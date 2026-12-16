@@ -543,6 +543,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
                         ttl_ms: 60_000,
                         called: Vec::new(),
                         exclusive_files: false,
+                        revalidated_from: Vec::new(),
                         git_ignored: None,
                     },
                 );

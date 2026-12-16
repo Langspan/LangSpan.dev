@@ -40,6 +40,7 @@ fn admit_cmd(by: &str, path: &str, ttl_ms: u64) -> Command {
         keys: vec![],
         called: vec![],
         exclusive_files: false,
+        revalidated_from: Vec::new(),
         git_ignored: None,
     }
 }

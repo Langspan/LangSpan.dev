@@ -150,7 +150,8 @@ fn line_from_end(output: &Output, back: usize) -> String {
 }
 
 /// How `install --apply` and `setup` tell you to work (ADR 0046).
-const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.";
+const ONE_CHECKOUT: &str =
+    "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
 
 #[test]
 fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {

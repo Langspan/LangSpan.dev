@@ -154,7 +154,7 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             &root,
             &home,
             size,
-            &[("◐ bbbbbbbb waiting", ""), ("◆ langspan 1 working", QUIT)],
+            &[("◐ Codex waiting", ""), ("◆ langspan 1 working", QUIT)],
         );
         let rows = waiters_per_agents_row(&shown);
         assert!(!rows.is_empty(), "{size:?} no agents row\n{shown}");
@@ -165,9 +165,9 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
         );
         for (text, seen) in [
             ("◆ langspan 1 working", true),
-            ("● aaaaaaaa api.rs", true),
-            ("◐ aaaaaaaa", false),
-            ("● bbbbbbbb", false),
+            ("● Claude Code api.rs", true),
+            ("◐ Claude Code", false),
+            ("● Codex", false),
         ] {
             assert_eq!(
                 shown.contains(&squeezed(text)),
@@ -202,7 +202,7 @@ fn squeezed(text: &str) -> String {
 
 fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
     shown
-        .split(&squeezed("● aaaaaaaa api.rs"))
+        .split(&squeezed("● Claude Code api.rs"))
         .skip(1)
         .map(|row| {
             let end = row.find(['╭', '◆', '⏺', '│']).unwrap_or(row.len());
@@ -215,12 +215,12 @@ fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
 fn a_duplicated_waiter_in_one_agents_row_is_counted_twice() {
     let row = |text: &str| squeezed(&format!("{text}\n╭──╮\n◆ langspan 1 working"));
     assert_eq!(
-        waiters_per_agents_row(&row("● aaaaaaaa api.rs  ◐ bbbbbbbb waiting")),
+        waiters_per_agents_row(&row("● Claude Code api.rs  ◐ Codex waiting")),
         [1]
     );
     assert_eq!(
         waiters_per_agents_row(&row(
-            "● aaaaaaaa api.rs  ◐ bbbbbbbb waiting  ◐ bbbbbbbb waiting"
+            "● Claude Code api.rs  ◐ Codex waiting  ◐ Codex waiting"
         )),
         [2]
     );
@@ -282,8 +282,8 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         );
         for text in [
             "◆ langspan 1 working",
-            "● aaaaaaaa api.rs",
-            "◐ bbbbbbbb waiting",
+            "● Claude Code api.rs",
+            "◐ Codex waiting",
             "Codex paused on caller.rs while Claude Code updates Clock in api.rs",
         ] {
             assert!(shown.contains(&squeezed(text)), "{size:?} {text}\n{shown}");

@@ -26,6 +26,7 @@ struct Fixture {
     base: PathBuf,
     _daemon: support::Owned,
     calls: AtomicU64,
+    hook_spawn: std::sync::Mutex<()>,
     conflict_wait_ms: Option<u64>,
 }
 
@@ -68,6 +69,7 @@ impl Fixture {
             base,
             _daemon: daemon,
             calls: AtomicU64::new(0),
+            hook_spawn: std::sync::Mutex::new(()),
             conflict_wait_ms,
         };
         let root = fixture.work().to_string_lossy().into_owned();
@@ -104,6 +106,7 @@ impl Fixture {
             command.args(["--budget-ms", &budget.to_string()]);
         }
         let started = Instant::now();
+        let spawning = self.hook_spawn.lock().unwrap();
         let mut child = command.spawn().unwrap();
         child
             .stdin
@@ -111,6 +114,7 @@ impl Fixture {
             .unwrap()
             .write_all(event.to_string().as_bytes())
             .unwrap();
+        drop(spawning);
         let output = child.wait_with_output().unwrap();
         let elapsed = started.elapsed();
         let stderr = String::from_utf8(output.stderr).unwrap();
@@ -561,6 +565,94 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
         settled[0]["ms_to_next_admitted"].as_u64().is_some(),
         "{settled:?}"
     );
+}
+
+#[test]
+fn six_waiting_editors_keep_every_disjoint_function_change() {
+    let f = Fixture::with_long_wait();
+    let path = f.work().join("shared.py");
+    let source = |value| {
+        (0..6)
+            .map(|i| format!("def f{i}(): return {value}{i}\n"))
+            .collect::<String>()
+    };
+    fs::write(&path, source("old")).unwrap();
+    let session = |i| format!("00000000-0000-4000-8000-00000000000{i}");
+    let hook = |i, phase| {
+        let input = json!({"file_path": path, "old_string": format!("old{i}"), "new_string": format!("new{i}")});
+        f.hook(
+            "claude-code",
+            Some(4000),
+            &f.claude_event(&session(i), "edit", phase, "Edit", input),
+        )
+    };
+    let finish = |i| {
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace(&format!("old{i}"), &format!("new{i}"))).unwrap();
+        assert_eq!(hook(i, "PostToolUse").coverage, "observed");
+    };
+    for i in 0..6 {
+        f.read(&session(i), "shared.py");
+    }
+    assert_eq!(hook(0, "PreToolUse").coverage, "admitted");
+    std::thread::scope(|scope| {
+        let writers: Vec<_> = (1..6)
+            .map(|i| {
+                let (hook, finish) = (&hook, &finish);
+                scope.spawn(move || {
+                    let pre = hook(i, "PreToolUse");
+                    if pre.coverage == "admitted" {
+                        finish(i);
+                    }
+                    pre
+                })
+            })
+            .collect();
+        let db = rusqlite::Connection::open(f.base.join("state/state.sqlite3")).unwrap();
+        support::wait_for(
+            "five writers to reach the lock",
+            Duration::from_secs(5),
+            || {
+                let count: i64 = db.query_row(
+                "SELECT count(DISTINCT json_extract(command_json,'$.session_id')) FROM receipts
+                 WHERE json_extract(command_json,'$.op')='admit_tool' AND json_extract(outcome_json,'$.type')='conflict'",
+                [], |row| row.get(0)).unwrap();
+                if count == 5 {
+                    Ok(())
+                } else {
+                    Err(format!("only {count} writers reached the lock"))
+                }
+            },
+        );
+        finish(0);
+        for writer in writers {
+            let pre = writer.join().unwrap();
+            assert_eq!(pre.coverage, "admitted", "{pre:?}");
+        }
+    });
+    assert_eq!(fs::read_to_string(path).unwrap(), source("new"));
+    assert!(f.events(&["write_refused"]).is_empty());
+}
+
+#[test]
+fn a_waiting_edit_to_an_intervening_writers_line_is_refused_once() {
+    let f = Fixture::with_long_wait();
+    f.wait_policy(&[]);
+    f.read(BOB, "a.txt");
+    f.alice_holds("alice");
+    let input =
+        json!({"file_path": f.work().join("a.txt"), "old_string": "hello", "new_string": "bye"});
+    let event = f.claude_event(BOB, "edit", "PreToolUse", "Edit", input);
+    let run = || f.hook("claude-code", Some(4000), &event);
+    let pre = std::thread::scope(|scope| {
+        let bob = scope.spawn(run);
+        f.waits(&format!("claude-code.{BOB}"), &bob);
+        f.alice_ends("alice", true);
+        bob.join().unwrap()
+    });
+    assert_eq!(pre.coverage, "denied_stale", "{pre:?}");
+    assert_eq!(run().reason, pre.reason);
+    assert_eq!(f.events(&["write_refused"]).len(), 1);
 }
 
 /// Review follow-up #244: the host delivers Bob's pre-tool event again

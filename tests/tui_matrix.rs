@@ -427,3 +427,492 @@ fn every_slash_command_names_a_real_subcommand() {
     }
     fs::remove_dir_all(temp).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "leads a terminal session for the tests here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
+}
+
+#[cfg(unix)]
+mod story {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::support;
+    use support::terminal::{Session, plain};
+
+    const READY: &str = "? for shortcuts";
+    const RAW: [&str; 11] = [
+        "session seen",
+        "session registered",
+        "context added",
+        "swarm join observed",
+        "branch observed",
+        "disk observed",
+        "scan recovered",
+        "turn renewed",
+        "lease granted",
+        "briefing delivered",
+        "write refused",
+    ];
+
+    fn squash(text: &str) -> String {
+        text.split_whitespace().collect()
+    }
+
+    fn has(shown: &str, text: &str) -> bool {
+        squash(shown).contains(&squash(text))
+    }
+
+    struct Tui {
+        session: Session,
+        answered: usize,
+    }
+
+    impl Tui {
+        fn open(command: &Command) -> Self {
+            Self::at_width(command, 100)
+        }
+
+        fn at_width(command: &Command, cols: u16) -> Self {
+            Self {
+                session: Session::lead(command, 30, cols),
+                answered: 0,
+            }
+        }
+
+        fn shown(&self) -> String {
+            plain(&self.session.out)
+        }
+
+        fn wait(&mut self, time: Duration) {
+            let deadline = Instant::now() + time;
+            while Instant::now() < deadline {
+                self.until("");
+                assert!(self.session.pump(Duration::from_millis(100)), "exited");
+            }
+        }
+
+        fn until(&mut self, needle: &str) -> String {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                while let Some(at) = self.session.out[self.answered..]
+                    .windows(4)
+                    .position(|w| w == b"\x1b[6n")
+                {
+                    self.answered += at + 4;
+                    self.session.send(b"\x1b[1;1R");
+                }
+                let shown = self.shown();
+                if has(&shown, needle) {
+                    return shown;
+                }
+                assert!(Instant::now() < deadline, "did not see {needle:?}\n{shown}");
+                assert!(
+                    self.session.pump(Duration::from_millis(100)),
+                    "exited before {needle:?}\n{shown}"
+                );
+            }
+        }
+
+        fn answer(&mut self, command: &str, head: &str) -> (usize, String) {
+            let from = self.session.out.len();
+            self.session.send(format!("{command}\r").as_bytes());
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let raw = String::from_utf8_lossy(&self.session.out[from..]).into_owned();
+                self.until("");
+                if let Some(answer) = answer_rows(&raw, command) {
+                    assert!(answer.1.contains(head), "{answer:?}");
+                    return answer;
+                }
+                assert!(Instant::now() < deadline, "{head:?} never finished");
+                assert!(self.session.pump(Duration::from_millis(100)), "exited");
+            }
+        }
+
+        fn quit(mut self) -> String {
+            self.session.send(b"\x03");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !self.session.exited() && Instant::now() < deadline {
+                self.session.pump(Duration::from_millis(100));
+            }
+            self.shown()
+        }
+    }
+
+    fn rendered_rows(frame: &str) -> Vec<String> {
+        frame
+            .split(";1H")
+            .map(|row| {
+                let text = row
+                    .rsplit_once("\x1b[")
+                    .filter(|(_, tail)| tail.bytes().all(|b| b.is_ascii_digit()))
+                    .map_or(row, |(text, _)| text);
+                plain(text.as_bytes())
+            })
+            .collect()
+    }
+
+    fn answer_rows(raw: &str, command: &str) -> Option<(usize, String)> {
+        let echo = format!("> {command}");
+        let (complete, _) = raw.rsplit_once("\x1b[6n")?;
+        for frame in complete.split("\x1b[6n") {
+            let rows = rendered_rows(frame);
+            if let Some(at) = rows.iter().position(|row| row.trim_end() == echo) {
+                let answer = &rows[at + 1..];
+                if answer.first().is_some_and(|row| row.contains('⏺')) {
+                    return Some((answer.len(), answer.join("\n")));
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn an_answer_counts_every_row_after_its_command() {
+        let raw = "> /why Codex\x1b[5;1H⏺ Codex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
+        let (rows, _) = answer_rows(raw, "/why Codex").expect("a finished answer");
+        assert_eq!(rows, 4);
+    }
+
+    fn tui(home: &Path, dir: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, home)
+            .current_dir(dir)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_NO_ANIMATION", "1")
+            .env("NO_COLOR", "1")
+            .env("TERM", "xterm-256color")
+            .arg("--home")
+            .arg(home);
+        command
+    }
+
+    struct Story {
+        state: PathBuf,
+        repo: PathBuf,
+    }
+
+    impl Story {
+        fn run(&self, vendor: &str, event: &serde_json::Value) -> String {
+            let output = support::hook_call(&self.state, vendor, "w1", &self.repo, &[], event);
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            let last = stderr.lines().last().unwrap_or_default();
+            let diagnostic: serde_json::Value = serde_json::from_str(last)
+                .unwrap_or_else(|_| panic!("{vendor} hook said\n{stderr}"));
+            diagnostic["coverage"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        }
+
+        fn claude(&self, phase: &str, tool: &str, call: &str) -> String {
+            self.claude_file(phase, tool, call, "src/theme.css")
+        }
+
+        fn claude_file(&self, phase: &str, tool: &str, call: &str, path: &str) -> String {
+            let file = self.repo.join(path);
+            self.run(
+                "claude-code",
+                &serde_json::json!({
+                    "session_id": "f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+                    "cwd": self.repo, "hook_event_name": phase,
+                    "tool_name": tool, "tool_use_id": call,
+                    "tool_input": {"file_path": file, "content": "body { color: blue }\n"},
+                }),
+            )
+        }
+
+        fn codex(&self, phase: &str, call: &str) -> String {
+            let mut event = serde_json::json!({
+                "session_id": "b2c3d4e5-6f70-4182-93a4-b5c6d7e8f901", "turn_id": "turn",
+                "cwd": self.repo, "hook_event_name": phase,
+                "tool_name": "apply_patch", "tool_use_id": call,
+                "tool_input": {"command": "*** Begin Patch\n*** Update File: src/theme.css\n@@\n-body {}\n+body { color: red }\n*** End Patch"},
+            });
+            if phase == "PostToolUse" {
+                event["tool_response"] =
+                    serde_json::json!("Success. Updated the following files:\nM src/theme.css\n");
+            }
+            self.run("codex", &event)
+        }
+    }
+
+    fn daemon(home: &Path, state: &Path) -> support::Owned {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, home)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(state)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut daemon = support::Owned::spawn(&mut command);
+        support::wait_for("story daemon", support::DAEMON_START_HANG, || {
+            match (
+                state.join("daemon.sock").exists(),
+                daemon.child().try_wait(),
+            ) {
+                (true, _) => Ok(()),
+                (false, Ok(Some(_))) => Err("daemon exited before its socket".into()),
+                _ => Err("socket not ready yet".into()),
+            }
+        });
+        daemon
+    }
+
+    fn hex_run(text: &str) -> Option<String> {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .find(|word| {
+                word.len() >= 8
+                    && word.chars().all(|c| c.is_ascii_hexdigit())
+                    && word.chars().any(|c| c.is_ascii_digit())
+                    && word.chars().any(|c| c.is_ascii_alphabetic())
+            })
+            .map(str::to_owned)
+    }
+
+    #[test]
+    fn a_two_agent_same_file_story_reads_as_people_would_say_it() {
+        let base = support::socket_fits(support::scratch_dir("tui-feed-story"));
+        let home = base.join("home");
+        let repo = base.join("repo");
+        fs_setup(&home, &repo);
+        let repo = std::fs::canonicalize(&repo).unwrap();
+        let state = home.join(".local/state/langspan");
+        let mut daemon = daemon(&home, &state);
+        let story = Story {
+            state: state.clone(),
+            repo: repo.clone(),
+        };
+        story.claude("UserPromptSubmit", "", "a-0");
+        let mut tui_session = Tui::open(&tui(&home, &repo));
+        tui_session.until(READY);
+        assert_eq!(story.codex("PreToolUse", "bob-1"), "admitted");
+        tui_session.until("Codex working on src/theme.css");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-1"), "denied");
+        tui_session.until("Claude Code is waiting: Codex is editing src/theme.css");
+        let why = "/why Claude Code";
+        let mut answers =
+            vec![tui_session.answer(why, "is waiting: Codex is editing src/theme.css.")];
+        std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
+        assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
+        tui_session.wait(Duration::from_secs(4));
+        answers.push(tui_session.answer(why, "Claude Code isn't waiting."));
+        assert!(!has(&answers[1].1, "is editing"), "{}", answers[1].1);
+        assert_eq!(story.claude("PreToolUse", "Write", "a-2"), "denied_stale");
+        tui_session.until("Claude Code must reread src/theme.css");
+        let mut newcomer = Tui::open(&tui(&home, &repo));
+        newcomer.until(READY);
+        answers.push(newcomer.answer(why, "it changed since its last read."));
+        newcomer.quit();
+        assert_eq!(story.claude("PostToolUse", "Read", "a-3"), "read_recorded");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-4"), "admitted");
+        tui_session.until("Claude Code resumed");
+        answers.push(tui_session.answer(why, "Claude Code isn't waiting."));
+        assert_eq!(story.run("codex", &serde_json::json!({
+            "session_id": "b2c3d4e5-6f70-4182-93a4-b5c6d7e8f901", "turn_id": "turn",
+            "cwd": repo, "hook_event_name": "PreToolUse", "tool_name": "apply_patch",
+            "tool_use_id": "two-paths", "tool_input": {"command":
+            "*** Begin Patch\n*** Update File: src/theme.css\n@@\n-body {}\n+body { color: red }\n*** Add File: src/unused.css\n+body {}\n*** End Patch"}
+        })), "denied");
+        tui_session.until("Codex is waiting: Claude Code is editing src/theme.css");
+        answers.push(tui_session.answer("/why Codex", "Claude Code is editing src/theme.css."));
+        assert!(!answers.last().unwrap().1.contains("unused.css"));
+        let shown = tui_session.quit();
+        daemon.stop();
+
+        for raw in RAW {
+            assert!(!has(&shown, raw), "raw event {raw:?} in the feed\n{shown}");
+        }
+        assert_eq!(hex_run(&shown), None, "a hex id without a name\n{shown}");
+        for (rows, answer) in answers {
+            assert!((1..=3).contains(&rows), "{rows} rows: {answer}");
+            assert_eq!(hex_run(&answer), None, "{answer}");
+        }
+        assert!(!has(&shown, "coordination data"), "{shown}");
+        assert!(!has(&shown, "langspan brief"), "{shown}");
+        assert!(!has(&shown, "src/theme.css, src/theme.css"), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_fresh_terminal_shows_a_long_stale_refusal_in_three_rows() {
+        let base = support::socket_fits(support::scratch_dir("why-long"));
+        let home = base.join("home");
+        let repo = base.join("repo");
+        fs_setup(&home, &repo);
+        let state = home.join(".local/state/langspan");
+        let mut daemon = daemon(&home, &state);
+        let story = Story {
+            state,
+            repo: repo.canonicalize().unwrap(),
+        };
+        let path = format!("src/{}.css", "a".repeat(200));
+        std::fs::write(repo.join(&path), "old").unwrap();
+        assert_eq!(
+            story.claude_file("PostToolUse", "Read", "read", &path),
+            "read_recorded"
+        );
+        std::fs::write(repo.join(&path), "new").unwrap();
+        assert_eq!(
+            story.claude_file("PreToolUse", "Write", "write", &path),
+            "denied_stale"
+        );
+        let mut terminal = Tui::at_width(&tui(&home, &repo), 60);
+        terminal.until(READY);
+        let (rows, answer) = terminal.answer("/why Claude Code", "must reread");
+        assert!((1..=3).contains(&rows), "{rows} rows: {answer}");
+        assert!(answer.contains('…') && answer.contains(".css"), "{answer}");
+        terminal.quit();
+        daemon.stop();
+    }
+
+    #[test]
+    fn ignored_edits_and_a_landing_hold_do_not_become_file_waits() {
+        use langspan_core::{Command as RequestCommand, Outcome, RefusalKind, Request};
+        let base = support::socket_fits(support::scratch_dir("why-holds"));
+        let home = base.join("home");
+        let repo = base.join("repo");
+        fs_setup(&home, &repo);
+        std::fs::write(repo.join(".gitignore"), "src/theme.css\n").unwrap();
+        let state = home.join(".local/state/langspan");
+        let mut daemon = daemon(&home, &state);
+        let story = Story {
+            state: state.clone(),
+            repo: repo.canonicalize().unwrap(),
+        };
+        story.claude("UserPromptSubmit", "", "start");
+        let mut terminal = Tui::open(&tui(&home, &repo));
+        terminal.until(READY);
+        let request = |id, command| {
+            let response = langspan::ipc::client::call(&state, &Request::new(id, command)).unwrap();
+            assert!(
+                !matches!(response.outcome, Outcome::Error { .. }),
+                "{response:?}"
+            );
+        };
+        let sid = "f1e66ebf".to_owned();
+        request(
+            "dotless",
+            RequestCommand::SessionRegister {
+                session_id: sid,
+                workspace_id: "w1".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+        assert_eq!(story.codex("PreToolUse", "ignored"), "admitted");
+        assert_eq!(
+            story.claude("PreToolUse", "Write", "ignored-conflict"),
+            "denied"
+        );
+        let queue = state.join("land-queue");
+        std::fs::create_dir_all(&queue).unwrap();
+        let entry = queue.join("waiting.json");
+        std::fs::write(&entry, serde_json::to_vec(&serde_json::json!({
+            "submitted_workspace": "w1", "session": "claude-code.f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+            "commits": ["a"], "queued_ms": 1
+        })).unwrap()).unwrap();
+        request(
+            "landing",
+            RequestCommand::RecordRefusal {
+                session_id: "claude-code.f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b".into(),
+                kind: RefusalKind::LandingHeld,
+                paths: vec!["src/other.css".into()],
+                peer_session_id: None,
+                renamed: vec![],
+            },
+        );
+        terminal.until("landing is held: the integration branch is red");
+        assert_eq!(story.codex("PostToolUse", "ignored"), "observed");
+        assert_eq!(
+            story.claude_file("PreToolUse", "Write", "visible", "src/other.css"),
+            "admitted"
+        );
+        terminal.until("Claude Code working on src/other.css");
+        let (rows, _) = terminal.answer(
+            "/why Claude Code",
+            "landing is waiting for the integration checks to pass.",
+        );
+        assert!((1..=3).contains(&rows));
+        let waiting = || {
+            let command = RequestCommand::StateSummary {
+                root: Some(story.repo.to_string_lossy().into_owned()),
+                from_ms: 0,
+            };
+            let response =
+                langspan::ipc::client::call(&state, &Request::new("read", command)).unwrap();
+            let Outcome::StateSummary { summary, .. } = response.outcome else {
+                panic!("expected a state summary");
+            };
+            summary.waiting
+        };
+        assert_eq!(waiting(), 1);
+        std::fs::remove_file(entry).unwrap();
+        assert_eq!(waiting(), 0);
+        let mut reopened = Tui::open(&tui(&home, &repo));
+        reopened.until(READY);
+        reopened.answer("/why Claude Code", "Claude Code isn't waiting.");
+        reopened.quit();
+        let shown = terminal.quit();
+        assert!(
+            shown.contains("agent joined") || shown.contains("An agent joined"),
+            "{shown}"
+        );
+        assert!(!shown.contains("f1e66ebf"), "{shown}");
+        assert!(!shown.contains("⏺ Codex working on"), "{shown}");
+        assert!(!shown.contains("⏺ Claude Code is waiting"), "{shown}");
+        assert!(!shown.contains("resumed on src/other.css"), "{shown}");
+        daemon.stop();
+    }
+
+    fn fs_setup(home: &Path, repo: &Path) {
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(
+            home.join(".claude/settings.json"),
+            r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(repo.join("src/theme.css"), "body {}\n").unwrap();
+        assert!(
+            Command::new("git")
+                .args(["init", "--quiet"])
+                .arg(repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    #[test]
+    fn setup_names_files_under_home_with_a_tilde_and_one_short_line() {
+        let base = support::scratch_dir("tui-feed-setup");
+        let home = base.join("home");
+        std::fs::create_dir_all(home.join(".grok")).unwrap();
+        let mut tui_session = Tui::open(&tui(&home, &base));
+        tui_session.until("Connect them?");
+        tui_session.session.send(b"\r");
+        tui_session.until("Connected Grok Build");
+        let line = "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
+        tui_session.until(line);
+        let raw = String::from_utf8_lossy(&tui_session.session.out);
+        assert!(
+            rendered_rows(&raw)
+                .iter()
+                .any(|row| row.trim_end().ends_with(line)),
+            "{raw:?}"
+        );
+        let shown = tui_session.quit();
+        let home = home.to_string_lossy().into_owned();
+        assert!(!has(&shown, &home), "{shown}");
+        assert!(has(&shown, "~/.grok/"), "{shown}");
+        assert!(!has(&shown, "A worktree per agent works too"), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

@@ -154,11 +154,34 @@ fn drive(home: &UserHome, state: &Path, session: &mut Session, key: KeyEvent) ->
 
 fn connect(home: &UserHome, state: &Path, chosen: &[usize], progress: &Sender<Progress>) {
     let (result, output) = super::say::captured(|| apply_install(home, state, chosen, progress));
-    let _ = progress.send(Progress::Output(output));
+    let _ = progress.send(Progress::Output(tilde(&home.home, output)));
     let _ = progress.send(match result {
         Ok(report) => Progress::Finished(report.steps, report.note),
         Err(error) => Progress::Failed(error.to_string()),
     });
+}
+
+fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
+    let mut homes = vec![home.to_path_buf()];
+    homes.extend(std::fs::canonicalize(home).ok());
+    homes.sort_by_key(|home| std::cmp::Reverse(home.as_os_str().len()));
+    let homes: Vec<String> = (homes.iter())
+        .map(|home| {
+            home.display()
+                .to_string()
+                .trim_end_matches(['/', '\\'])
+                .to_owned()
+        })
+        .filter(|home| home.len() > 1)
+        .collect();
+    let under = |line: String, home: &String| {
+        ['/', '\\'].into_iter().fold(line, |line, sep| {
+            line.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+        })
+    };
+    (lines.into_iter())
+        .map(|line| homes.iter().fold(line, under))
+        .collect()
 }
 
 fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
@@ -187,17 +210,16 @@ fn watch(state: PathBuf) -> Receiver<(Option<Counted>, Vec<DashboardEvent>)> {
             let mut after = None;
             loop {
                 let next = Instant::now() + Duration::from_millis(200);
+                let page =
+                    after.and_then(|seq| crate::dashboard::read_events(&state, seq, 50).ok());
                 let read = read_workspace(&state, Duration::from_millis(400));
                 let mut events = Vec::new();
                 if let Some((root, _, dashboard)) = &read {
-                    match after {
-                        Some(seq) => {
-                            if let Ok(page) = crate::dashboard::read_events(&state, seq, 50) {
-                                after = Some(page.next);
-                                events = scoped_events(root, dashboard, page.events);
-                            }
-                        }
-                        None => after = crate::person::watch::head_seq(&state).ok(),
+                    if let Some(page) = page {
+                        after = Some(page.next);
+                        events = scoped_events(root, dashboard, page.events);
+                    } else if after.is_none() {
+                        after = crate::person::watch::head_seq(&state).ok();
                     }
                 }
                 let live = read.map(|(root, (summary, passed), dashboard)| {
@@ -469,6 +491,21 @@ fn note_for(
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
+
+    #[test]
+    fn native_windows_paths_under_home_take_a_tilde() {
+        let shown = tilde(
+            Path::new(r"C:\Users\me"),
+            vec![
+                r"Wrote C:\Users\me\.claude\settings.json".into(),
+                r"Wrote C:\Users\me2\x".into(),
+            ],
+        );
+        assert_eq!(
+            shown,
+            [r"Wrote ~\.claude\settings.json", r"Wrote C:\Users\me2\x"]
+        );
+    }
 
     fn press_enter() -> KeyEvent {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::empty())

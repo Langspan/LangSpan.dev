@@ -35,6 +35,8 @@ mod stop;
 #[path = "swarm_launch/stop_exits.rs"]
 mod stop_exits;
 mod support;
+#[path = "swarm_launch/tui.rs"]
+mod tui;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
 #[path = "swarm_launch/workspace.rs"]
@@ -43,7 +45,7 @@ mod workspace;
 use langspan::{
     protocol::Request,
     swarm::{self, Env, Launched, LaunchedMember, StartRequest},
-    tmux::{TmuxEnv, TmuxVersion, parse_version, private_socket_name},
+    tmux::{TmuxEnv, TmuxVersion, parse_version, private_socket_name, resolve_program},
 };
 use langspan_core::{
     Command, Outcome, Swarm, SwarmMemberState, SwarmReservation, SwarmStep, WaitKind,
@@ -60,13 +62,21 @@ use std::{
 
 /// tmux 3.2 or later; skipped without it unless `LANGSPAN_REQUIRE_TOOLS=1`.
 fn require_tmux() -> bool {
-    let found = Process::new("tmux")
-        .arg("-V")
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| parse_version(&String::from_utf8_lossy(&out.stdout)).ok())
-        .is_some_and(|v: TmuxVersion| v.is_supported());
+    tmux_supported(Path::new("tmux"))
+}
+
+fn tmux_supported(tmux: &Path) -> bool {
+    let found = tmux
+        .to_str()
+        .and_then(|name| resolve_program(name, std::env::var_os("PATH").as_deref()))
+        .is_some_and(|program| {
+            let mut command = Process::new(program);
+            command.arg("-V");
+            let out = support::run_step("tmux -V", Duration::from_secs(5), command);
+            out.status.success()
+                && parse_version(&String::from_utf8_lossy(&out.stdout))
+                    .is_ok_and(|v: TmuxVersion| v.is_supported())
+        });
     if !found {
         assert!(
             std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
@@ -81,13 +91,22 @@ const FAKE_HOST_HOOK_BUDGET_MS: u64 = 15_000;
 
 struct Fixture {
     base: PathBuf,
+    state_path: &'static str,
     daemon: Option<support::Owned>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_state("state")
+    }
+
+    fn with_state(state_path: &'static str) -> Self {
         let base = support::scratch_dir("lsl");
-        let fixture = Self { base, daemon: None };
+        let fixture = Self {
+            base,
+            state_path,
+            daemon: None,
+        };
         for dir in ["home", "bin", "tools", "t", "empty"] {
             fs::create_dir(fixture.base.join(dir)).unwrap();
         }
@@ -133,7 +152,7 @@ impl Fixture {
         self.base.join("work")
     }
     fn state(&self) -> PathBuf {
-        self.base.join("state")
+        self.base.join(self.state_path)
     }
     fn home(&self) -> PathBuf {
         self.base.join("home")
@@ -304,7 +323,15 @@ done
     }
 
     fn tmux(&self, args: &[&str]) -> std::process::Output {
-        Process::new(self.base.join("tools/tmux"))
+        self.tmux_command(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn tmux_command(&self, args: &[&str]) -> Process {
+        let mut command = Process::new(self.base.join("tools/tmux"));
+        command
             .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-L", &self.socket()])
@@ -312,10 +339,8 @@ done
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .env("TMUX_TMPDIR", self.base.join("t"))
-            .env("HOME", self.home())
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .env("HOME", self.home());
+        command
     }
 
     fn pane_exists(&self, pane: &str) -> bool {
@@ -346,10 +371,16 @@ done
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = self.tmux(&["kill-server"]);
+        let mut servers = vec![self.tmux_command(&["kill-server"])];
         let auxiliary = self.base.join("recorder");
         if auxiliary.exists() {
-            let _ = self.tmux(&["-S", auxiliary.to_str().unwrap(), "kill-server"]);
+            servers.push(self.tmux_command(&["-S", auxiliary.to_str().unwrap(), "kill-server"]));
+        }
+        for command in servers {
+            let _ = std::thread::spawn(move || {
+                support::run_step("kill-server", Duration::from_secs(5), command)
+            })
+            .join();
         }
         if let Some(mut daemon) = self.daemon.take() {
             daemon.stop();

@@ -123,6 +123,7 @@ fn write(
             keys: Vec::new(),
             called: called.to_vec(),
             exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         },
         now,

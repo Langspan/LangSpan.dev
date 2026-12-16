@@ -72,6 +72,7 @@ export interface AdmitToolCommand {
   ttl_ms: number;
   operation: ToolIdentity;
   base?: ObservedFile[];
+  revalidated_from?: ObservedFile[];
   regions?: PathRegions[];
   overwrites?: WrittenLines[];
   /** Paths whose entire contents the tool replaces. */

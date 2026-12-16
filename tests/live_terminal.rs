@@ -694,14 +694,14 @@ fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
         24,
         80,
         &[
-            ("◐ bbbbbbbb waiting", "/why bbbbbbbb\r"),
-            ("> /why bbbbbbbb", ""),
-            ("⎿", QUIT),
+            ("◐ Codex waiting", "/why Codex\r"),
+            ("It resumes when that edit finishes", QUIT),
         ],
     );
     daemon.stop();
-    assert!(has(&shown, "● aaaaaaaa src/lib.rs"), "{shown}");
-    assert!(has(&shown, "◐ bbbbbbbb waiting"), "{shown}");
+    assert!(has(&shown, "> /why Codex"), "{shown}");
+    assert!(has(&shown, "● Claude Code src/lib.rs"), "{shown}");
+    assert!(has(&shown, "◐ Codex waiting"), "{shown}");
     assert!(!has(&shown, "No agent named"), "{shown}");
     let _ = std::fs::remove_dir_all(&base);
 }

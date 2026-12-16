@@ -692,6 +692,7 @@ pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> Lease
 
 #[derive(Default)]
 struct AdmitArgs<'a> {
+    revalidated_from: &'a [ObservedFile],
     session_id: &'a str,
     paths: &'a [String],
     ttl_ms: u64,
@@ -745,6 +746,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             called,
             whole_file,
             exclusive_files,
+            revalidated_from,
             git_ignored,
         } => {
             validate_tool_identity(operation)?;
@@ -773,6 +775,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 called,
                 whole_file,
                 exclusive_files: *exclusive_files,
+                revalidated_from,
                 git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
@@ -829,6 +832,14 @@ fn check_admit_base(
     };
     ensure_requested(base, paths, "invalid_base", "Base version")?;
     let mut stale = stale_files(state, session, base, expected);
+    stale.retain(|file| {
+        !args.exclusive_files
+            || args.whole_file.contains(&file.path)
+            || !args
+                .revalidated_from
+                .iter()
+                .any(|old| old.path == file.path && old.state == file.read)
+    });
     stale.extend(unseen_whole_files(
         state,
         session,
