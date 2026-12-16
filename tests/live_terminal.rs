@@ -262,13 +262,19 @@ fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
         shown(&session)
     );
     session.send(QUIT.as_bytes());
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while !session.exited() && Instant::now() < deadline {
+    let quit = Instant::now();
+    support::wait_for("Ctrl+C to end the prompt", Duration::from_secs(5), || {
         session.pump(Duration::from_millis(50));
-    }
+        if session.exited() {
+            Ok(())
+        } else {
+            Err(shown(&session))
+        }
+    });
     assert!(
-        session.exited(),
-        "Ctrl+C waited on the coordinator\n{}",
+        quit.elapsed() < Duration::from_secs(1),
+        "Ctrl+C waited on the coordinator for {:?}\n{}",
+        quit.elapsed(),
         shown(&session)
     );
     let _ = std::fs::remove_dir_all(&home);
