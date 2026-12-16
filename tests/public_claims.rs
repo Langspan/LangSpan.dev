@@ -60,15 +60,15 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     (
         "your agents. on the same page",
-        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+        "a retired headline (docs/positioning.md); use the current tagline",
     ),
     (
         "run agents in parallel. build as a team",
-        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+        "a retired headline (docs/positioning.md); use the current tagline",
     ),
     (
         "the open-source coordination layer",
-        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+        "a retired headline (docs/positioning.md); use the current tagline",
     ),
     (
         "hive mind",
@@ -222,7 +222,7 @@ fn planted_positioning_violations_are_refused() {
     assert!(
         refusals(
             "x.md",
-            "The shipping layer for AI coding agents coordinates edits locally.\n"
+            "Put several coding agents on one feature. Get one working change.\n"
         )
         .is_empty()
     );
@@ -274,14 +274,7 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
     );
 }
 
-const HEADLESS_SENTENCES: &[&str] = &[
-    "`langspan watch --ndjson` prints one JSON line per event.",
-    "`langspan status --json` adds `summary` counts.",
-    "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
-    "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
-    "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
-    "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
-];
+const HEADLESS_COMMANDS: &[&str] = &["`langspan watch --ndjson`", "`langspan status --json`"];
 
 #[test]
 fn readme_headless_sentences_have_claim_entries() {
@@ -291,30 +284,30 @@ fn readme_headless_sentences_have_claim_entries() {
         serde_json::from_str(&std::fs::read_to_string(root.join("docs/claims.json")).unwrap())
             .unwrap();
     let entries = claims.as_array().unwrap();
-    assert!(
-        readme.contains("## Run it headless"),
-        "missing Run it headless"
-    );
-    assert!(
-        readme.contains("## A status bar in your harness"),
-        "missing status bar section"
-    );
-    assert!(
-        readme.contains("langspan watch --ndjson --max-lines 1"),
-        "missing watch example"
-    );
-    let bar = readme
-        .split_once("## A status bar in your harness")
+    let table = readme
+        .split_once("## Pick how you work\n")
         .unwrap()
         .1
         .split_once("\n## ")
         .unwrap()
         .0;
+    let events = table
+        .lines()
+        .find(|row| row.starts_with("| Events for scripts and CI |"))
+        .unwrap();
+    let bar = table
+        .lines()
+        .find(|row| row.contains("status bar"))
+        .unwrap();
+    assert!(
+        bar.contains("Claude Code")
+            && bar.contains("`langspan install --hosts claude-code --statusline on --apply`")
+    );
     for name in ["Codex", "Antigravity", "Cursor", "Grok", "Hermes"] {
         assert!(!bar.contains(name), "status bar names {name}");
     }
-    for sentence in HEADLESS_SENTENCES {
-        assert!(readme.contains(sentence), "README lacks {sentence}");
+    for &sentence in HEADLESS_COMMANDS {
+        assert!(events.contains(sentence), "README lacks {sentence}");
         assert!(
             refusals("README.md", sentence).is_empty(),
             "public claims refuse {sentence}: {:?}",
@@ -322,7 +315,10 @@ fn readme_headless_sentences_have_claim_entries() {
         );
         assert!(
             entries.iter().any(|entry| {
-                entry.get("sentence").and_then(|value| value.as_str()) == Some(*sentence)
+                entry
+                    .get("sentence")
+                    .and_then(|value| value.as_str())
+                    .is_some_and(|claim| claim.contains(sentence))
                     && entry.get("id").and_then(|value| value.as_str()).is_some()
                     && entry
                         .get("evidence")
@@ -343,8 +339,11 @@ fn readme_headless_sentences_have_claim_entries() {
 }
 
 const STORY_SENTENCES: &[&str] = &[
-    "[One TUI](#follow-the-work-in-the-terminal); also [fully headless](#run-it-headless); also [a status bar in your own harness](#a-status-bar-in-your-harness); all powered by [WCP](docs/wcp.md).",
-    "MCP connects agents to tools; WCP connects agents to each other.",
+    "**Put several coding agents on one feature. Get one working change.**",
+    "Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build.",
+    "docs/assets/recordings/story.gif",
+    "combined builds passed with LangSpan.",
+    "passed with separate clones. [The study](docs/evidence/k1-private-decision/README.md)",
 ];
 
 #[test]
@@ -362,26 +361,8 @@ fn readme_opens_with_the_four_part_story() {
             "public claims refuse {sentence}"
         );
     }
-    for anchor in [
-        "#follow-the-work-in-the-terminal",
-        "#run-it-headless",
-        "#a-status-bar-in-your-harness",
-    ] {
-        let heading = anchor.trim_start_matches('#').replace('-', " ");
-        assert!(
-            readme.lines().any(|line| line
-                .strip_prefix("## ")
-                .is_some_and(|title| title.to_lowercase() == heading)),
-            "README has no section for {anchor}"
-        );
-    }
-    let recording = opening.find("docs/assets/recordings/story.gif");
-    for sentence in STORY_SENTENCES {
-        let story = opening.find(sentence).unwrap();
-        assert!(
-            recording.is_some_and(|at| story < at),
-            "{sentence} precedes the recording in the README opening"
-        );
+    for pair in STORY_SENTENCES.windows(2) {
+        assert!(opening.find(pair[0]).unwrap() < opening.find(pair[1]).unwrap());
     }
     let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
     assert!(
@@ -403,5 +384,12 @@ fn readme_wcp_link_names_the_protocol() {
         "docs/wcp.md does not define WCP"
     );
     let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
-    assert!(readme.contains("Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md)."));
+    let docs = readme
+        .split_once("## Documentation\n")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    assert!(docs.contains("[WCP protocol](docs/wcp.md)"));
 }
