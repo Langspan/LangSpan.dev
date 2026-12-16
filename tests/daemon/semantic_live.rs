@@ -3,7 +3,7 @@ use std::path::Path;
 
 const HOLDER: &str = "claude-code.aaaaaaaa";
 const CALLER: &str = "codex.bbbbbbbb";
-const EDGE: &str = "uses Clock ──✗ [◐ Codex] caller.rs (paused · waiting)";
+const QUIT: &str = "\x03";
 const SIZES: [(u16, u16); 3] = [(24, 80), (36, 120), (48, 160)];
 
 fn occupied() -> (Fixture, PathBuf, PathBuf) {
@@ -85,9 +85,14 @@ fn workspace(
     drop(slave);
     let mut raw = Vec::new();
     let mut shown = String::new();
+    let mut answered = 0;
     for (needle, keys) in steps {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !squeezed(&shown).contains(&squeezed(needle)) {
+            while let Some(at) = raw[answered..].windows(4).position(|w| w == b"\x1b[6n") {
+                answered += at + 4;
+                support::terminal::send(&mut master, b"\x1b[1;1R");
+            }
             if Instant::now() > deadline || child.try_wait().unwrap().is_some() {
                 let _ = child.kill();
                 panic!("{size:?} did not see {needle:?}\n{shown}");
@@ -136,14 +141,20 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             &root,
             &home,
             size,
-            &[("⏎ details", "2"), ("same file ──✗ [◐ Codex]", "q")],
+            &[("◐ bbbbbbbb waiting", ""), ("◆ langspan 1 working", QUIT)],
         );
-        let rows = shown.matches("[◐").count();
-        assert_eq!(rows, 1, "{size:?} {shown}");
-        assert!(
-            shown.contains(&format!("1working·{rows}waiting")),
-            "{size:?} {shown}"
-        );
+        for (text, seen) in [
+            ("◆ langspan 1 working", true),
+            ("● aaaaaaaa api.rs", true),
+            ("◐ aaaaaaaa", false),
+            ("● bbbbbbbb", false),
+        ] {
+            assert_eq!(
+                shown.contains(&squeezed(text)),
+                seen,
+                "{size:?} {text}\n{shown}"
+            );
+        }
     }
     assert!(status_bar(&f, &root, &home).starts_with("◆ langspan  1 working"));
     release(&f, HOLDER, "held");
@@ -219,19 +230,15 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             &home,
             size,
             &[
-                ("⏎ details", "2"),
-                (EDGE, "j\r"),
-                ("SEMANTIC_CONFLICT · -32005", "q"),
+                ("⏺ Breaking change prevented", ""),
+                ("◆ langspan 1 working", QUIT),
             ],
         );
         for text in [
-            "1 working · 1 waiting",
-            "[● Claude Code] api.rs",
-            "Breaking change prevented: Codex paused on caller.rs",
-            "updates Clock in api.rs",
-            "relation uses Clock · ● Claude Code",
-            "hops 1",
-            "retry_after_ms",
+            "◆ langspan 1 working",
+            "● aaaaaaaa api.rs",
+            "◐ bbbbbbbb waiting",
+            "Codex paused on caller.rs while Claude Code updates Clock in api.rs",
         ] {
             assert!(shown.contains(&squeezed(text)), "{size:?} {text}\n{shown}");
         }
@@ -255,22 +262,12 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         "{bar}"
     );
     for size in SIZES {
-        let shown = workspace(
-            &f,
-            &root,
-            &home,
-            size,
-            &[
-                ("⏎ details", "2"),
-                ("2 Map", "j\r"),
-                ("Codex · bbbbbbbb", "q"),
-            ],
-        );
+        let shown = workspace(&f, &root, &home, size, &[("◆ langspan 2 working", QUIT)]);
         for gone in [
-            "──✗",
+            "waiting",
             "Breaking change prevented",
-            "SEMANTIC_CONFLICT",
-            "uses Clock",
+            "paused on",
+            "updates Clock",
         ] {
             assert!(!shown.contains(&squeezed(gone)), "{size:?} {gone}\n{shown}");
         }
