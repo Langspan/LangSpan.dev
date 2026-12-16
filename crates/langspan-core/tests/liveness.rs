@@ -55,6 +55,30 @@ fn process_observations_do_not_grant_renew_release_or_reattach() {
 }
 
 #[test]
+fn only_a_witnessed_incarnation_ends_once_including_across_restart() {
+    for first in ["alive", "unknown", "exited"] {
+        for restart in [false, true] {
+            let mut state = ready();
+            run(&mut state, "first", probe(first, 42, "host"), 20);
+            if restart {
+                apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+                state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+            }
+            for at in [30, 31] {
+                let result = decide(&state, &probe("exited", 42, "host"), "absent", at);
+                assert!(matches!(result.outcome, Outcome::SessionLiveness { .. }));
+                let ends = result.events.iter().filter(|event| matches!(event,
+                    Event::SessionEnded { session_id } if session_id == "alice")).count();
+                assert_eq!(ends, usize::from(first == "alive" && at == 30), "{first}, restart={restart}, probe={at}");
+                for event in result.events {
+                    apply(&mut state, &event).unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn restart_marks_liveness_unknown_and_old_times_remain_generation_scoped() {
     let mut state = ready();
     run(&mut state, "alive", probe("alive", 42, "boot-start-1"), 100);
