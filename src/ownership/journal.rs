@@ -263,9 +263,9 @@ fn err(error: impl std::fmt::Display) -> String {
 }
 
 /// Write one entry file whole, in an owner-only directory.
-fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    crate::fs::local::private_directory(directory).map_err(err)?;
-    crate::fs::local::replace_file(&directory.join(name), bytes, true).map_err(err)
+fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
+    crate::fs::local::private_directory(directory)?;
+    crate::fs::local::replace_file(&directory.join(name), bytes, true).map_err(Into::into)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -289,7 +289,7 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             if content.len() as u64 <= MAX_FILE_BYTES {
-                write_private(&blobs(state_dir), &digest, content)?;
+                write_private(&blobs(state_dir), &digest, content).map_err(err)?;
             }
         }
         Err(error) => return Err(err(error)),
@@ -406,6 +406,17 @@ pub fn record(
     paths: &[String],
     origin: Origin<'_>,
 ) -> Result<usize, String> {
+    record_with_edits(state_dir, root, session_id, paths, origin, &[]).map_err(err)
+}
+
+pub(crate) fn record_with_edits(
+    state_dir: &Path,
+    root: &Path,
+    session_id: &str,
+    paths: &[String],
+    origin: Origin<'_>,
+    edits: &[(String, crate::regions::Edit)],
+) -> Result<usize, crate::Error> {
     let (before, operation) = match &origin {
         Origin::Edit { operation_id } => {
             let path = pre_dir(state_dir).join(operation_id);
@@ -431,12 +442,12 @@ pub fn record(
         {
             break;
         }
-        let (after, lines) = match read_file(root, path) {
+        let (after, lines, partial) = match read_file(root, path) {
             None => {
                 let Some(after) = crate::fs::file_state::file_state(root, path) else {
                     continue;
                 };
-                (after, None)
+                (after, None, false)
             }
             Some(after) => {
                 let start = match &origin {
@@ -453,10 +464,14 @@ pub fn record(
                     let _ = keep_blob(state_dir, bytes);
                 }
                 let after_bytes = after.as_deref().unwrap_or_default();
-                (
-                    version_of(after.as_deref()),
-                    start.and_then(|start| diff_lines(&start, after_bytes)),
-                )
+                let edit = edits
+                    .iter()
+                    .find(|(key, _)| key == path)
+                    .map(|(_, edit)| edit);
+                let (lines, partial) = start.map_or((None, false), |start| {
+                    crate::regions::line_keys::journal_delta(&start, after_bytes, edit)
+                });
+                (version_of(after.as_deref()), lines, partial)
             }
         };
         let entry = Entry {
@@ -465,7 +480,7 @@ pub fn record(
             at_ms: now_ms(),
             after,
             lines,
-            partial: false,
+            partial,
             adopted_from: None,
         };
         if entry.lines.is_some() && already_credited(&kept, &entry) {
@@ -608,7 +623,7 @@ pub(crate) fn record_partial(
         if already_credited(&kept, &entry) {
             continue;
         }
-        write_entry(&directory, "", &entry)?;
+        write_entry(&directory, "", &entry).map_err(err)?;
         recorded += 1;
     }
     Ok(recorded)
@@ -687,7 +702,7 @@ fn head_blob(
     Some(Some(bytes))
 }
 
-fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), String> {
+fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), crate::Error> {
     let time = if operation.is_empty() {
         entry.at_ms.to_string()
     } else {
@@ -697,7 +712,7 @@ fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), S
         "journal-entry",
         &[&entry.session_id, operation, &entry.path, &time],
     );
-    let bytes = serde_json::to_vec(entry).map_err(err)?;
+    let bytes = serde_json::to_vec(entry)?;
     let directory = path_dir(directory, &entry.path);
     // Once more if pruning removed the path's directory as the write began.
     write_private(&directory, &name, &bytes).or_else(|_| write_private(&directory, &name, &bytes))

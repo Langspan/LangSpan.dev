@@ -53,3 +53,82 @@ pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
     }
     (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
 }
+
+pub(crate) fn journal_delta(
+    before: &[u8],
+    after: &[u8],
+    edit: Option<&super::Edit>,
+) -> (Option<Lines>, bool) {
+    let Some(super::Edit::Replace(replacements)) = edit else {
+        return (diff_lines(before, after), false);
+    };
+    let Some(expected) = std::str::from_utf8(before)
+        .ok()
+        .and_then(|text| super::replaced(text, replacements))
+    else {
+        return (diff_lines(before, after), false);
+    };
+    let has_bare_lf = |bytes: &[u8]| {
+        bytes
+            .split_inclusive(|byte| *byte == b'\n')
+            .any(|line| line.ends_with(b"\n") && !line.ends_with(b"\r\n"))
+    };
+    let expected = if expected.as_bytes() != after
+        && has_bare_lf(expected.as_bytes())
+        && !has_bare_lf(before)
+        && !has_bare_lf(after)
+    {
+        expected.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        expected
+    };
+    if expected.as_bytes() == after {
+        return (diff_lines(before, after), false);
+    }
+    let includes = |seen: &[String], wanted: &[String]| {
+        let mut seen = seen.iter();
+        wanted.iter().all(|key| seen.any(|actual| actual == key))
+    };
+    let observed = diff_lines(before, after);
+    if let Some(seen) = &observed
+        && let Some(intended) = diff_lines(before, expected.as_bytes())
+        && includes(&seen.added, &intended.added)
+        && includes(&seen.removed, &intended.removed)
+    {
+        return (Some(intended), true);
+    }
+    (observed, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::regions::{Edit, Replacement};
+
+    #[test]
+    fn crlf_replay_attributes_only_the_replacement_in_a_combined_delta() {
+        let edit = Edit::Replace(vec![Replacement {
+            old: "first".into(),
+            new: "a\nb".into(),
+            replace_all: false,
+        }]);
+        let before = b"first\r\nsecond\r\n";
+        assert_eq!(
+            journal_delta(before, b"a\r\nb\r\npeer\r\n", Some(&edit)),
+            (diff_lines(before, b"a\r\nb\r\nsecond\r\n"), true)
+        );
+    }
+
+    #[test]
+    fn an_overlapping_replacement_needs_every_observed_copy() {
+        let edit = Edit::Replace(vec![Replacement {
+            old: "one".into(),
+            new: "two".into(),
+            replace_all: true,
+        }]);
+        assert_eq!(
+            journal_delta(b"one\none\n", b"two\npeer\n", Some(&edit)),
+            (diff_lines(b"one\none\n", b"two\npeer\n"), false)
+        );
+    }
+}

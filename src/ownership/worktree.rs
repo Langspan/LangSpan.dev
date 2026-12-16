@@ -4,7 +4,7 @@ use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
-    rewrites_others,
+    record_with_edits, rewrites_others,
 };
 use crate::{
     fs::file_state::{file_content, version_of},
