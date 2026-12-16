@@ -963,3 +963,15 @@ fn a_dirty_file_a_peer_wrote_back_committed_and_whose_record_was_pruned_is_still
     assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "hello\n");
 }
+
+#[test]
+fn a_file_a_peer_left_dirty_before_the_session_started_is_admitted_unread() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
+    started(&f, &[ALICE]);
+
+    let first = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(first.coverage, "admitted", "{}", first.detail);
+    assert!(first.reason.is_none(), "{:?}", first.reason);
+}
