@@ -654,6 +654,109 @@ fn a_refresh_between_picking_an_agent_and_enter_keeps_the_picked_agent() {
     assert_eq!(briefed(&calls), ["brief", "codex.two"]);
 }
 
+fn without(
+    session: &Session,
+    gone: &str,
+) -> Option<(langspan_core::StateSummary, Vec<crate::tui::model::Worker>)> {
+    let workers = (session.app.data().workers.iter())
+        .filter(|worker| worker.session != gone)
+        .cloned()
+        .collect();
+    Some((langspan_core::StateSummary::default(), workers))
+}
+
+#[test]
+fn a_refresh_before_the_first_key_keeps_the_needs_you_keys_on_the_waiting_agent() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Hold),
+        ("Grok Build", "grok.three", State::Moving),
+    ]);
+    for (at, pane) in ["%1", "%2", "%3"].into_iter().enumerate() {
+        app.fixtures[0].workers[at].live.pane = Some(("s1".into(), pane.into()));
+    }
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&opened);
+    let (session, calls) = recording_with(app);
+    let mut session = session.with_opener(Arc::new(move |_: &str, pane: &str| {
+        seen.lock().expect("opened").push(pane.into());
+        Item::new(Tone::Good, "Opened its pane")
+    }));
+    let shown = printed(&mut session);
+    let keys = shown
+        .iter()
+        .find_map(|row| {
+            let row = row.trim_start().trim_start_matches('⎿').trim_start();
+            row.split_once(" then Enter opens Codex")
+                .map(|(keys, _)| keys.to_owned())
+        })
+        .unwrap_or_else(|| panic!("{shown:#?}"));
+    let refreshed = without(&session, "claude-code.one");
+    session.set_live(refreshed);
+    for key in keys.split_whitespace() {
+        let code = match key {
+            "↑" => KeyCode::Up,
+            "→" => KeyCode::Right,
+            other => panic!("unexpected key {other} in {keys}"),
+        };
+        press(&mut session, code);
+    }
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(*opened.lock().expect("opened"), ["%2"]);
+    assert!(calls.lock().expect("calls").is_empty());
+}
+
+#[test]
+fn a_refresh_keeps_the_highlighted_why_choice_on_its_agent() {
+    let (mut session, calls) = recording_with(named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Moving),
+        ("Grok Build", "grok.three", State::Moving),
+    ]));
+    for c in "/why ".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    press(&mut session, KeyCode::Down);
+    press(&mut session, KeyCode::Down);
+    assert!(
+        live(&session, 80).contains(&"❯ /why Codex".to_owned()),
+        "{:#?}",
+        live(&session, 80)
+    );
+    let refreshed = without(&session, "claude-code.one");
+    session.set_live(refreshed);
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+}
+
+#[test]
+fn a_picked_agent_past_the_row_edge_stays_on_screen_at_sixty_columns() {
+    let mut app = App::default();
+    app.fixture = (fixtures::all().iter())
+        .position(|fixture| fixture.name == "steady-swarm")
+        .expect("steady-swarm");
+    let (mut session, calls) = recording_with(app);
+    for key in [KeyCode::Up, KeyCode::Right, KeyCode::Right] {
+        press(&mut session, key);
+    }
+    let third = labels(&session.app.data().workers).swap_remove(2);
+    let wanted = session.app.data().workers[2].session.clone();
+    let shown = live(&session, 60);
+    assert!(
+        shown.iter().any(|row| row.contains(&format!(" {third} "))),
+        "{shown:#?}"
+    );
+    assert!(
+        shown.iter().all(|row| super::width(row) <= 60),
+        "{shown:#?}"
+    );
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief".to_owned(), wanted]);
+}
+
 #[test]
 fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
     let (release, stalled) = std::sync::mpsc::channel::<()>();

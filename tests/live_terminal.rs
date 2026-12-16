@@ -234,11 +234,6 @@ fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
             held.push(stream);
         }
     });
-    let warmed = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert!(warmed.status.success());
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
