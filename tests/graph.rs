@@ -4480,6 +4480,65 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
     context
 }
 
+#[test]
+fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a_stale_refusal() {
+    let w = World::with_files(Vec::new(), PARSE_CONFIG);
+    let root = w.work();
+    w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let hook = |event: &Value| {
+        let (coverage, reply, detail) = w.hook_reply_in("app", &root, event.clone(), &[]);
+        let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+        (coverage, reply, detail)
+    };
+    let tool = |session: &str, name: &str, call: &str, input: Value| {
+        json!({"session_id": session, "cwd": root, "hook_event_name": name,
+               "tool_name": if input["command"].is_null() { "Write" } else { "Bash" },
+               "tool_use_id": call, "tool_input": input})
+    };
+    let mut told = w.prompt("bob").unwrap_or_default();
+    let rename = tool(
+        "alice",
+        "PreToolUse",
+        "a1",
+        json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG}),
+    );
+    let (coverage, reply, detail) = hook(&rename);
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    fs::write(root.join("src/config.rs"), LOAD_CONFIG).unwrap();
+    let (coverage, _, detail) = hook(&tool(
+        "alice",
+        "PostToolUse",
+        "a1",
+        rename["tool_input"].clone(),
+    ));
+    assert_eq!(coverage, "observed", "{detail}");
+
+    let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
+    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b1", caller.clone()));
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    told.push_str(&reply);
+    fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
+    let (coverage, reply, detail) = hook(&tool("bob", "PostToolUse", "b1", caller));
+    assert_eq!(coverage, "observed", "{detail}: {reply}");
+    told.push_str(&reply);
+    told.push_str(
+        &hook(
+            &json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
+                      "tool_calls": [{"tool_use_id": "b1"}]}),
+        )
+        .1,
+    );
+    let commit = json!({"command": "git commit -qam report"});
+    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b2", commit));
+    told.push_str(&reply);
+    assert!(
+        !told.contains("LangSpan stale source"),
+        "bob reached its commit ({coverage}: {detail}) through a stale refusal: {told}"
+    );
+}
+
 /// Issue #194, first acceptance criterion: Bob's write that calls the old
 /// name gets the break alert naming the rename at that write, before any
 /// later prompt.

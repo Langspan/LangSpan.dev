@@ -335,6 +335,20 @@ fn pre_dir(state_dir: &Path) -> PathBuf {
     root(state_dir).join("pre")
 }
 
+fn last_edits(state_dir: &Path) -> PathBuf {
+    root(state_dir).join("last-edit")
+}
+
+fn last_edit_name(state_dir: &Path, root: &Path, path: &str) -> String {
+    let workspace = workspace_dir(state_dir, root);
+    crate::ids::wire_id("journal-last-edit", &[&workspace.to_string_lossy(), path])
+}
+
+pub(crate) fn last_edit(state_dir: &Path, root: &Path, path: &str) -> Option<Entry> {
+    read_entry(&last_edits(state_dir).join(last_edit_name(state_dir, root, path)))
+        .filter(|entry| entry.path == path)
+}
+
 /// Before an edit tool runs: keep the files it names as they are now.
 pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[String]) {
     let files = paths
@@ -472,6 +486,10 @@ pub fn record(
             continue;
         }
         write_entry(&directory, &operation, &entry)?;
+        if let Ok(bytes) = serde_json::to_vec(&entry) {
+            let name = last_edit_name(state_dir, root, path);
+            let _ = write_private(&last_edits(state_dir), &name, &bytes);
+        }
         recorded += 1;
     }
     prune(state_dir, &directory);
@@ -756,6 +774,7 @@ fn prune(state_dir: &Path, directory: &Path) {
         (workspace_listing(directory), MAX_ENTRIES, WEEK_MS),
         (listing(&blobs(state_dir)), MAX_BLOBS, WEEK_MS),
         (listing(&pre_dir(state_dir)), MAX_ENTRIES, DAY_MS),
+        (listing(&last_edits(state_dir)), MAX_ENTRIES, WEEK_MS),
     ] {
         files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
         for (index, (path, modified)) in files.into_iter().enumerate() {
