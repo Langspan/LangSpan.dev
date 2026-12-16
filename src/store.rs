@@ -2532,10 +2532,7 @@ mod tests {
             run(&mut store, "denied", admit("alice"), earlier),
             Outcome::Conflict { .. }
         ));
-        assert_eq!(
-            store.state().leases()["grant"].status,
-            LeaseStatus::Active
-        );
+        assert_eq!(store.state().leases()["grant"].status, LeaseStatus::Active);
         let opened: i64 = store
             .connection
             .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {

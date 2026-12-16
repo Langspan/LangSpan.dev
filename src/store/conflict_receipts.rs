@@ -1,5 +1,7 @@
 use super::{Store, StoreResult};
-use langspan_core::{ConflictHistory, ConflictReceipt, Event, Outcome, RecordedEvent};
+use langspan_core::{
+    Conflict, ConflictHistory, ConflictReceipt, Event, LeaseStatus, Outcome, RecordedEvent,
+};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::BTreeSet;
 
@@ -98,6 +100,130 @@ impl Store {
                 }
             }
         }
+        self.carry_open(&mut history, events, first.seq)?;
         Ok(history)
+    }
+
+    fn carry_open(
+        &self,
+        history: &mut ConflictHistory,
+        events: &[RecordedEvent],
+        first: u64,
+    ) -> StoreResult<()> {
+        let in_slice: BTreeSet<&str> = events
+            .iter()
+            .filter_map(|record| match &record.event {
+                Event::LeaseGranted { lease } => Some(lease.lease_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut open = Vec::new();
+        {
+            let mut grants = self.connection.prepare_cached(
+                "SELECT seq FROM events WHERE json_valid(event_json)
+                 AND json_extract(event_json, '$.type') = 'lease_granted'
+                 AND json_extract(event_json, '$.lease.lease_id') = ?1
+                 ORDER BY seq DESC LIMIT 1",
+            )?;
+            for lease in self.state.leases().values() {
+                if lease.status != LeaseStatus::Active || in_slice.contains(lease.lease_id.as_str())
+                {
+                    continue;
+                }
+                let Some(seq) = grants
+                    .query_row([&lease.lease_id], |row| row.get::<_, i64>(0))
+                    .optional()?
+                else {
+                    continue;
+                };
+                open.push((
+                    u64::try_from(seq)?,
+                    lease.session_id.clone(),
+                    lease.paths.clone(),
+                ));
+            }
+        }
+        let Some(&from) = open.iter().map(|(seq, _, _)| seq).min() else {
+            return Ok(());
+        };
+        let mut rows = self.connection.prepare_cached(&format!(
+            "SELECT request_id, before_seq, decided_at_ms, event_count,
+                    CASE WHEN json_valid(coalesce(prepared_json, command_json))
+                         THEN json_extract(coalesce(prepared_json, command_json), '$.session_id') END,
+                    outcome_json
+             FROM receipts WHERE {CONFLICT} AND before_seq >= ?1 AND before_seq < ?2
+             ORDER BY before_seq, rowid"
+        ))?;
+        let mut rows = rows.query([i64::try_from(from)?, i64::try_from(first)?])?;
+        while let Some(row) = rows.next()? {
+            let Some(mut receipt) = read_conflict(row)? else {
+                continue;
+            };
+            if let Some(outcome) = still_held(&receipt.outcome, &open, receipt.after_seq) {
+                receipt.outcome = outcome;
+                history.open.push(receipt);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn read_conflict(row: &rusqlite::Row<'_>) -> StoreResult<Option<ConflictReceipt>> {
+    let (Some(waiter), Some(at_ms), Ok(outcome)) = (
+        row.get::<_, Option<String>>(4)?,
+        row.get::<_, Option<i64>>(2)?,
+        serde_json::from_str::<Outcome>(&row.get::<_, String>(5)?),
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(ConflictReceipt {
+        after_seq: u64::try_from(row.get::<_, i64>(1)?)?,
+        at_ms: u64::try_from(at_ms)?,
+        waiter,
+        outcome,
+    }))
+}
+
+fn still_held(
+    outcome: &Outcome,
+    open: &[(u64, String, Vec<String>)],
+    after_seq: u64,
+) -> Option<Outcome> {
+    let holds = |session: &str, path: &str| {
+        open.iter().any(|(grant, holder, paths)| {
+            after_seq >= *grant && holder == session && paths.iter().any(|held| held == path)
+        })
+    };
+    match outcome {
+        Outcome::Conflict {
+            holders,
+            semantic_status,
+        } => {
+            let holders: Vec<_> = holders
+                .iter()
+                .filter_map(|holder| {
+                    let paths: Vec<_> = holder
+                        .paths
+                        .iter()
+                        .filter(|path| holds(&holder.session_id, path))
+                        .cloned()
+                        .collect();
+                    (!paths.is_empty()).then(|| Conflict {
+                        paths,
+                        ..holder.clone()
+                    })
+                })
+                .collect();
+            (!holders.is_empty()).then_some(Outcome::Conflict {
+                holders,
+                semantic_status: *semantic_status,
+            })
+        }
+        Outcome::SemanticConflict {
+            holder_session_id,
+            holder_scope,
+            ..
+        } if holds(holder_session_id, holder_scope) => Some(outcome.clone()),
+        _ => None,
     }
 }

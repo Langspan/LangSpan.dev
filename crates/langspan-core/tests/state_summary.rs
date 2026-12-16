@@ -196,6 +196,11 @@ fn resumed_holder_starts_a_new_conflict_episode() {
         event: serde_json::from_value(event).unwrap(),
     })
     .collect();
-    let summary = state_summary(&State::default(), None, &query(&events, 0), &Default::default());
+    let summary = state_summary(
+        &State::default(),
+        None,
+        &query(&events, 0),
+        &Default::default(),
+    );
     assert_eq!(summary.collisions_avoided_today, 2);
 }

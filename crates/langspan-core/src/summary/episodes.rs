@@ -1,6 +1,7 @@
 use crate::today::Placement;
 use crate::{
-    Command, Event, Lease, Outcome, RefusalKind, SemanticClaims, State, TodayQuery, WaitResult,
+    Command, Event, Lease, LeaseStatus, Outcome, RecordedEvent, RefusalKind, SemanticClaims, State,
+    TodayQuery, WaitResult,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +17,7 @@ pub struct ConflictHistory {
     pub receipts: Vec<ConflictReceipt>,
     pub reported: BTreeSet<u64>,
     pub symbol_grants: BTreeMap<String, Command>,
+    pub open: Vec<ConflictReceipt>,
 }
 
 #[derive(Default)]
@@ -103,9 +105,13 @@ impl<'a> Episodes<'a> {
             Event::WorkspaceRemoved { workspace_id } => {
                 self.paths.retain(|(ws, _, _), _| *ws != workspace_id)
             }
-            Event::MessageSent { .. }
-            | Event::SessionEnded { .. }
-            | Event::SessionResumed { .. }
+            Event::SessionResumed { liveness, .. } => {
+                let session = liveness.session_id.as_str();
+                self.leases.retain(|_, lease| lease.session_id != session);
+                self.paths
+                    .retain(|(_, holder, _), _| *holder != Some(session));
+            }
+            Event::MessageSent { .. } | Event::SessionEnded { .. }
                 if !history.symbol_grants.is_empty() =>
             {
                 for ((_, holder, path), held) in &mut self.paths {
@@ -165,6 +171,67 @@ impl<'a> Episodes<'a> {
         }
     }
 
+    fn seed_open(&mut self, state: &'a State, events: &'a [RecordedEvent]) {
+        let granted: BTreeSet<&str> = events
+            .iter()
+            .filter_map(|record| match &record.event {
+                Event::LeaseGranted { lease } => Some(lease.lease_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        for lease in state.leases().values() {
+            if lease.status != LeaseStatus::Active || granted.contains(lease.lease_id.as_str()) {
+                continue;
+            }
+            for path in &lease.paths {
+                self.paths
+                    .entry((
+                        lease.workspace_id.as_str(),
+                        Some(lease.session_id.as_str()),
+                        path.as_str(),
+                    ))
+                    .or_default()
+                    .leases += 1;
+            }
+        }
+    }
+
+    fn open_count(
+        &mut self,
+        state: &'a State,
+        query: &TodayQuery<'a>,
+        history: &'a ConflictHistory,
+        ours: &impl Fn(Option<&str>) -> bool,
+    ) -> u32 {
+        self.seed_open(state, query.events);
+        let generation = query.anchor.map(|anchor| anchor.generation);
+        let placement = Placement::new(query.anchor);
+        let window = query.window.from_ms..=query.window.to_ms;
+        let mut total = 0u32;
+        for receipt in &history.open {
+            let workspace = self
+                .sessions
+                .get(receipt.waiter.as_str())
+                .copied()
+                .or_else(|| {
+                    state
+                        .sessions()
+                        .get(&receipt.waiter)
+                        .map(|session| session.workspace_id.as_str())
+                });
+            if let Some(workspace) = workspace.filter(|id| ours(Some(id))) {
+                let new = self.receipt(receipt, workspace);
+                if generation
+                    .and_then(|generation| placement.wall_of(receipt.at_ms, generation))
+                    .is_some_and(|wall| window.contains(&wall))
+                {
+                    total = total.saturating_add(new);
+                }
+            }
+        }
+        total
+    }
+
     fn legacy(&mut self, event: &'a Event) -> Option<(u32, &'a str, u64, u64)> {
         let (Event::WriteRefused {
             kind: RefusalKind::Conflict,
@@ -208,7 +275,7 @@ pub(super) fn count(
     let mut generation = query.anchor.map(|a| a.generation);
     let mut receipts = history.receipts.iter().peekable();
     let window = query.window.from_ms..=query.window.to_ms;
-    let mut total = 0u32;
+    let mut total = episodes.open_count(state, query, history, &ours);
     for record in query.events {
         let event = &record.event;
         placement.place(event);
