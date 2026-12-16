@@ -382,7 +382,7 @@ fn build_case(case: &Case) -> Value {
                 1 => ("sessions/register", json!({"session_id": "s1"})),
                 2 => (
                     "sessions/register",
-                    json!({"session_id": "s1", "workspace_id": "w1", "request_id": "bad id!"}),
+                    json!({"session_id": "s1", "workspace_id": "w1", "request_id": "bad id"}),
                 ),
                 3 => (
                     "leases/acquire",
