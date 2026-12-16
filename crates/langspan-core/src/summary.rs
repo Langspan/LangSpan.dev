@@ -17,12 +17,14 @@ pub struct StateSummary {
     pub usage_pct: Option<u8>,
 }
 
-pub fn conflict_waiters(
+pub(crate) fn conflict_waiters(
     state: &State,
     now_ms: u64,
     conflicts: &[crate::DenialRecord],
-    collisions: &crate::CollisionList,
 ) -> BTreeSet<String> {
+    if conflicts.is_empty() {
+        return BTreeSet::new();
+    }
     let mut held = BTreeSet::new();
     for lease in state
         .leases
@@ -43,28 +45,17 @@ pub fn conflict_waiters(
         }
     }
     let mut waiting = BTreeSet::new();
-    let mut check = |requester: &str, holders: &[String], paths: &[String]| {
-        let Some(session) = state.sessions.get(requester) else {
-            return;
+    for denial in conflicts {
+        let Some(session) = state.sessions.get(denial.session_id.as_str()) else {
+            continue;
         };
-        if holders.iter().any(|owner| {
-            owner != requester
-                && paths.iter().any(|path| {
+        if denial.holders.iter().any(|owner| {
+            owner != &denial.session_id
+                && denial.paths.iter().any(|path| {
                     held.contains(&(session.workspace_id.as_str(), owner.as_str(), path.as_str()))
                 })
         }) {
-            waiting.insert(requester.to_owned());
-        }
-    };
-    for denial in conflicts {
-        check(&denial.session_id, &denial.holders, &denial.paths);
-    }
-    for collision in &collisions.items {
-        if collision.kind == crate::CollisionKind::Conflict
-            && collision.state == crate::CollisionState::Open
-            && let Some((requester, holders)) = collision.sessions.split_first()
-        {
-            check(requester, holders, &collision.paths);
+            waiting.insert(denial.session_id.clone());
         }
     }
     waiting

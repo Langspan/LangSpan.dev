@@ -1250,6 +1250,7 @@ pub fn dashboard_denials(
         );
         (rows, omitted > 0)
     };
+    paused.extend(crate::summary::conflict_waiters(state, now_ms, &conflicts));
     let (conflicts, more_conflicts) = rows(conflicts);
     let (stale_refusals, more_stale_refusals) = rows(stale_refusals);
     let denials = Denials {

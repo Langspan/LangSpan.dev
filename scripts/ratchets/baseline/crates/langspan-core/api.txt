@@ -610,7 +610,6 @@ briefing_stats
 call_breaks
 call_candidates
 collisions
-conflict_waiters
 count_refusals
 dashboard_denials
 decide
