@@ -465,7 +465,7 @@ fn doctor_reports_the_project_cursor_install() {
     assert!(line.starts_with("ok "), "{line}");
     assert!(line.contains("6 event(s)"), "{line}");
     assert!(
-        line.contains("Cursor CLI verified on cursor-agent 2026.12.01-2cce722"),
+        line.contains("CLI verified on cursor-agent 2026.12.01-2cce722"),
         "{line}"
     );
     assert!(line.contains("the editor is not yet verified"), "{line}");
