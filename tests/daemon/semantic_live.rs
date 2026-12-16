@@ -4,7 +4,7 @@ use std::path::Path;
 const HOLDER: &str = "claude-code.aaaaaaaa";
 const CALLER: &str = "codex.bbbbbbbb";
 const QUIT: &str = "\x03";
-const SIZES: [(u16, u16); 3] = [(24, 80), (36, 120), (48, 160)];
+const SIZES: [(u16, u16); 4] = [(24, 60), (24, 80), (36, 120), (48, 160)];
 
 fn occupied() -> (Fixture, PathBuf, PathBuf) {
     let mut f = Fixture::new();
@@ -135,6 +135,19 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
         f.call("refused", edit(CALLER)).outcome,
         Outcome::Conflict { .. }
     ));
+    let summary = f
+        .call(
+            "summary",
+            Command::StateSummary {
+                root: None,
+                from_ms: 0,
+            },
+        )
+        .outcome;
+    assert!(
+        matches!(&summary, Outcome::StateSummary { summary, .. } if (summary.active, summary.waiting) == (1, 1)),
+        "{summary:?}"
+    );
     for size in SIZES {
         let shown = workspace(
             &f,
