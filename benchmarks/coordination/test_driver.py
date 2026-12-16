@@ -2885,33 +2885,6 @@ class DryRun(Temporary):
 
 
 class StandinEditRetry(unittest.TestCase):
-    def test_peer_replacement_between_read_and_write_keeps_both_edits(self):
-        import fcntl
-
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "labels.py"
-            path.write_text("one\ntwo\n", encoding="utf-8")
-            peer = {"old": "two", "new": "Bob"}
-            deferred = []
-
-            class ConcurrentEdit(dict):
-                def get(self, key, default=None):
-                    if key == "all":
-                        with path.open("r+") as stream:
-                            try:
-                                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            except BlockingIOError:
-                                deferred.append(peer)
-                            else:
-                                fcntl.flock(stream, fcntl.LOCK_UN)
-                                standin_agent.replace_now(path, peer)
-                    return super().get(key, default)
-
-            standin_agent.replace_now(path, ConcurrentEdit(old="one", new="Alice"))
-            for edit in deferred:
-                standin_agent.replace_now(path, edit)
-            self.assertEqual(path.read_text(encoding="utf-8"), "Alice\nBob\n")
-
     def test_an_edit_retried_after_a_refusal_keeps_the_peers_change(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.py"

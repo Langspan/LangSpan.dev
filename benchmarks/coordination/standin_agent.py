@@ -474,16 +474,10 @@ def in_checkout_files(plan, task):
 def replace_now(path, op):
     """Apply OP's replacement to PATH as it is when the edit runs, as Claude
     Code's Edit does, so a retry after a refusal keeps a peer's change."""
-    import fcntl
-
-    with path.open("r+", encoding="utf-8") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        current = stream.read()
-        if op["old"] in current:
-            count = -1 if op.get("all") else 1
-            stream.seek(0)
-            stream.write(current.replace(op["old"], op["new"], count))
-            stream.truncate()
+    current = path.read_text(encoding="utf-8")
+    if op["old"] in current:
+        count = -1 if op.get("all") else 1
+        path.write_text(current.replace(op["old"], op["new"], count), encoding="utf-8")
 
 
 def apply_edits(session, ops):
