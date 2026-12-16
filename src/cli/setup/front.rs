@@ -604,4 +604,64 @@ mod tests {
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn pending_codex_approval_keeps_the_doctor_text_off_the_card() {
+        let base = scratch("codex-step");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        let root = base.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let files = home.files(crate::install::Vendor::Codex);
+        std::fs::create_dir_all(files.hooks.parent().unwrap()).unwrap();
+        let registration = crate::install::UserRegistration {
+            executable: "langspan".into(),
+            state_dir: state.clone(),
+            share_prompt: true,
+            presence: Default::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        let command =
+            registration.command_for_event(crate::install::Vendor::Codex, Some("PreToolUse"));
+        let managed = serde_json::json!({"type":"command", "command": command, "timeout": 12});
+        let settings = serde_json::json!({"hooks":{"PreToolUse":[{"hooks":[managed]}]}});
+        std::fs::write(&files.hooks, settings.to_string()).unwrap();
+        std::fs::write(&files.mcp, "").unwrap();
+        let problem = crate::cli::doctor::codex_trust_problem(&home, Some(&root))
+            .expect("doctor keeps the raw hook trust text");
+        assert!(
+            problem.contains("hook trust") && problem.contains("PreToolUse"),
+            "{problem}"
+        );
+        let note = note_for(&[(1, 1)], &[1], None, &home, Some(&root)).expect("note");
+        assert!(
+            note.contains(
+                "Open Codex in this folder, type /hooks and approve LangSpan. Then press r."
+            ),
+            "{note}"
+        );
+        assert!(
+            !note.contains("hook trust")
+                && !note.contains("PreToolUse")
+                && !note.contains("pre_tool_use"),
+            "{note}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_claude_json_names_the_next_step() {
+        let base = scratch("no-claude-json");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        assert!(!home.files(crate::install::Vendor::ClaudeCode).mcp.is_file());
+        let note = note_for(&[(0, 0)], &[0], None, &home, None).expect("note");
+        assert!(
+            note.contains("Claude Code: open it once, then press r"),
+            "{note}"
+        );
+        assert!(!note.contains("was not saved"), "{note}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

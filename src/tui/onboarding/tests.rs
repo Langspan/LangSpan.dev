@@ -259,3 +259,66 @@ fn a_failed_install_returns_to_approval_with_the_message() {
     assert!(text.contains("Found your AI tools"), "{text}");
     assert_plain(&text);
 }
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const CODEX_DOCTOR: &str = "codex: hook trust in /private/var/tmp/lsd/tui-review-home3/.codex/config.toml: PreToolUse (pre_tool_use:0:0) not recorded, PostToolUse (post_tool_use:0:0) not recorded. To trust the current LangSpan hooks, open Codex at /private/var/tmp/lsd/tui-review-repo and review them with /hooks.";
+
+#[test]
+fn codex_hook_approval_is_an_almost_done_card_at_every_width() {
+    let mut setup = Onboarding::new([true, true, false, false, true]);
+    setup.key(KeyCode::Enter);
+    setup.finish(&[(0, 2), (1, 1), (4, 2)], Some(CODEX_DOCTOR.into()));
+    let sentence = "Open Codex in this folder, type /hooks and approve LangSpan. Then press r.";
+    for (width, height) in [(60, 24), (80, 24), (120, 36)] {
+        let text = screen(&setup, width, height);
+        let shown = flat(&text);
+        assert!(text.contains("╭ Almost done"), "{width}x{height}\n{text}");
+        assert!(
+            shown.contains("✓ 2 tools ready · 1 needs one more step"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(
+            text.contains("Codex          ✓ Connected  ! Approve in Codex"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(
+            text.contains("Claude Code    ✓ Connected  ✓ Ready"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(shown.contains(sentence), "{width}x{height}\n{text}");
+        assert!(text.contains("r retry"), "{width}x{height}\n{text}");
+        assert!(!text.contains("Setting up"), "{width}x{height}\n{text}");
+        assert!(
+            !text.contains("Connecting 3 tools"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(!text.contains("hook trust"), "{width}x{height}\n{text}");
+        assert!(!text.contains("pre_tool_use"), "{width}x{height}\n{text}");
+        assert!(!text.contains("config.toml"), "{width}x{height}\n{text}");
+    }
+}
+
+#[test]
+fn claude_not_saved_says_open_it_once_then_retry() {
+    let mut setup = Onboarding::new([true, false, false, false, false]);
+    setup.key(KeyCode::Enter);
+    setup.finish(&[(0, 0)], Some("Claude Code was not saved.".into()));
+    for (width, height) in [(60, 24), (80, 24), (120, 36)] {
+        let text = screen(&setup, width, height);
+        assert!(text.contains("╭ Almost done"), "{width}x{height}\n{text}");
+        assert!(
+            text.contains("✓ 0 tools ready · 1 needs one more step"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(
+            flat(&text).contains("Claude Code: open it once, then press r"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(text.contains("r retry"), "{width}x{height}\n{text}");
+        assert!(!text.contains("was not saved"), "{width}x{height}\n{text}");
+        assert!(!text.contains("Setting up"), "{width}x{height}\n{text}");
+    }
+}
