@@ -237,22 +237,26 @@ impl Session {
         }
         let workers = &self.app.data().workers;
         let labels = shell::labels(workers);
-        let mut free = !(self.promised.as_deref()).is_some_and(|session| waits(workers, session));
+        let mut free = !(self.promised.as_ref())
+            .is_some_and(|session| waits(workers, session) && self.asked.contains(session));
+        if free {
+            self.promised = None;
+        }
         let mut holding = Vec::new();
         for (worker, label) in workers.iter().zip(labels) {
             if worker.state != State::Hold {
                 continue;
             }
             holding.push(worker.session.clone());
-            if !self.asked.contains(&worker.session) {
-                let pane = worker.live.pane.is_some();
-                if pane && free {
-                    self.promised = Some(worker.session.clone());
-                }
-                self.items
-                    .push(slash::needs_you(&label, pane, pane && free));
-                free &= !pane;
+            let pane = worker.live.pane.is_some();
+            let first = pane && free;
+            if first {
+                self.promised = Some(worker.session.clone());
             }
+            if first || !self.asked.contains(&worker.session) {
+                self.items.push(slash::needs_you(&label, pane, first));
+            }
+            free &= !pane;
         }
         holding.sort_by_key(|session| {
             (self.asked.iter())

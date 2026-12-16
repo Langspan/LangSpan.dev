@@ -783,7 +783,10 @@ fn a_needs_you_line_printed_after_the_promised_agent_drops_out_names_the_keys_up
     }));
     let latest = |shown: &[String], name: &str| {
         (shown.iter().rev())
-            .find(|row| row.contains(&format!("Enter opens {name}")) || row.contains(&format!("to {name}, Enter")))
+            .find(|row| {
+                row.contains(&format!("Enter opens {name}"))
+                    || row.contains(&format!("to {name}, Enter"))
+            })
             .and_then(|row| row.trim_start().trim_start_matches('⎿').split(" · ").next())
             .map(|keys| keys.trim().to_owned())
             .unwrap_or_else(|| panic!("{shown:#?}"))
@@ -805,11 +808,17 @@ fn a_needs_you_line_printed_after_the_promised_agent_drops_out_names_the_keys_up
     assert_eq!(*opened.lock().expect("opened"), ["%2"]);
     set(&mut session, 2, State::Hold);
     let shown = printed(&mut session);
-    assert_eq!(latest(&shown, "Grok Build"), "↑ then ← → to Grok Build, Enter opens it");
+    assert_eq!(
+        latest(&shown, "Grok Build"),
+        "↑ then ← → to Grok Build, Enter opens it"
+    );
     let refreshed = without(&session, "codex.two");
     session.set_live(refreshed);
     let shown = printed(&mut session);
-    assert_eq!(latest(&shown, "Grok Build"), "↑ then Enter opens Grok Build");
+    assert_eq!(
+        latest(&shown, "Grok Build"),
+        "↑ then Enter opens Grok Build"
+    );
     press(&mut session, KeyCode::Up);
     press(&mut session, KeyCode::Enter);
     session.settle();
