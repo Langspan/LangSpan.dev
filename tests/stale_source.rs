@@ -844,6 +844,12 @@ fn a_peer_edit_undone_before_the_session_started_is_not_named_for_a_later_outsid
     assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
     let reason = denied.reason.unwrap();
     assert!(!reason.contains(BOB), "{reason}");
+    assert!(
+        reason.contains(
+            "\"a.txt\" (differs from the commit this session started from, outside any reported edit)"
+        ),
+        "{reason}"
+    );
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
 }
 
@@ -911,4 +917,22 @@ fn a_peer_edit_committed_with_commit_mine_is_still_named() {
     let reason = denied.reason.unwrap();
     assert!(reason.contains(&bob), "{reason}");
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
+}
+
+#[test]
+fn a_dirty_file_a_peer_wrote_back_to_the_start_commit_stays_refused_once_its_edit_record_is_gone() {
+    let f = Fixture::new();
+    let work = f.base.join("work");
+    support::git(&work, &["init", "--quiet"]);
+    support::git(&work, &["add", "."]);
+    support::git(&work, &["commit", "--quiet", "-m", "init"]);
+    fs::write(f.file(), "dirty\n").unwrap();
+    started(&f, &[ALICE]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hello\n").coverage, "admitted");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "");
+    fs::remove_dir_all(f.base.join("state/journal")).unwrap();
+
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hello\n");
 }
