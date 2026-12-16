@@ -1,10 +1,11 @@
 use super::{Host, Joins, Lead};
+use crate::hosts::vendor::GROK_BUILD;
 use crate::{install::user_install::detect, tmux};
 use langspan_core::CLAUDE_CODE_HOST;
 use std::{ffi::OsString, path::Path};
 
 pub(super) static GROK: Host = Host {
-    id: "grok",
+    id: GROK_BUILD,
     records_as: CLAUDE_CODE_HOST,
     binary: "grok",
     member_prefix: "grok-",
