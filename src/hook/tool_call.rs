@@ -196,7 +196,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         }
     }
     if let Some(Err(error)) = journaled {
-        reply.detail = format!("{}; line journal: {error}", reply.detail);
+        reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
