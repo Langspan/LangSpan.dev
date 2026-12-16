@@ -210,8 +210,12 @@ mod story {
 
     impl Tui {
         fn open(command: &Command) -> Self {
+            Self::at_width(command, 100)
+        }
+
+        fn at_width(command: &Command, cols: u16) -> Self {
             Self {
-                session: Session::lead(command, 30, 100),
+                session: Session::lead(command, 30, cols),
                 answered: 0,
             }
         }
@@ -251,11 +255,14 @@ mod story {
         }
 
         fn answer(&mut self, command: &str, head: &str) -> (usize, String) {
-            self.until(head);
+            let from = self.session.out.len();
+            self.session.send(format!("{command}\r").as_bytes());
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
-                let raw = String::from_utf8_lossy(&self.session.out).into_owned();
-                if let Some(answer) = answer_rows(&raw, command, head) {
+                let raw = String::from_utf8_lossy(&self.session.out[from..]).into_owned();
+                self.until("");
+                if let Some(answer) = answer_rows(&raw, command) {
+                    assert!(answer.1.contains(head), "{answer:?}");
                     return answer;
                 }
                 assert!(Instant::now() < deadline, "{head:?} never finished");
@@ -273,22 +280,30 @@ mod story {
         }
     }
 
-    fn answer_rows(raw: &str, command: &str, head: &str) -> Option<(usize, String)> {
-        let at = raw
-            .rfind(head)
-            .unwrap_or_else(|| panic!("no {head:?} in\n{raw:?}"));
-        let start = raw[..at]
-            .rfind(command)
-            .unwrap_or_else(|| panic!("no {command:?} before {head:?} in\n{raw:?}"));
-        let end = at + raw[at..].find("\x1b[6n")?;
-        let block = &raw[start + command.len()..end];
-        Some((block.matches(";1H").count(), plain(block.as_bytes())))
+    fn answer_rows(raw: &str, command: &str) -> Option<(usize, String)> {
+        let echo = format!("> {command}");
+        let (complete, _) = raw.rsplit_once("\x1b[6n")?;
+        for frame in complete.split("\x1b[6n") {
+            let rows: Vec<_> = frame.split(";1H").map(|row| {
+                let text = row.rsplit_once("\x1b[")
+                    .filter(|(_, tail)| tail.bytes().all(|b| b.is_ascii_digit()))
+                    .map_or(row, |(text, _)| text);
+                plain(text.as_bytes())
+            }).collect();
+            if let Some(at) = rows.iter().position(|row| row.trim_end() == echo) {
+                let answer = &rows[at + 1..];
+                if answer.first().is_some_and(|row| row.contains('⏺')) {
+                    return Some((answer.len(), answer.join("\n")));
+                }
+            }
+        }
+        None
     }
 
     #[test]
     fn an_answer_counts_every_row_after_its_command() {
-        let raw = "> /why Codex\x1b[5;1HCodex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
-        let (rows, _) = answer_rows(raw, "/why Codex", "it changed since its last read.")
+        let raw = "> /why Codex\x1b[5;1H⏺ Codex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
+        let (rows, _) = answer_rows(raw, "/why Codex")
             .expect("a finished answer");
         assert_eq!(rows, 4);
     }
@@ -325,7 +340,11 @@ mod story {
         }
 
         fn claude(&self, phase: &str, tool: &str, call: &str) -> String {
-            let file = self.repo.join("src/theme.css");
+            self.claude_file(phase, tool, call, "src/theme.css")
+        }
+
+        fn claude_file(&self, phase: &str, tool: &str, call: &str, path: &str) -> String {
+            let file = self.repo.join(path);
             self.run(
                 "claude-code",
                 &serde_json::json!({
@@ -414,25 +433,33 @@ mod story {
         tui_session.until("Codex working on src/theme.css");
         assert_eq!(story.claude("PreToolUse", "Write", "a-1"), "denied");
         tui_session.until("Claude Code is waiting: Codex is editing src/theme.css");
-        tui_session.session.send(b"/why Claude Code\r");
         let why = "/why Claude Code";
         let mut answers =
             vec![tui_session.answer(why, "is waiting: Codex is editing src/theme.css.")];
         std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
         assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
         tui_session.wait(Duration::from_secs(4));
-        tui_session.session.send(b"/why Claude Code\r");
-        answers.push(tui_session.answer(why, "Codex finished editing src/theme.css."));
+        answers.push(tui_session.answer(why, "Claude Code isn't waiting."));
         assert!(!has(&answers[1].1, "is editing"), "{}", answers[1].1);
         assert_eq!(story.claude("PreToolUse", "Write", "a-2"), "denied_stale");
         tui_session.until("Claude Code must reread src/theme.css");
-        tui_session.session.send(b"/why Claude Code\r");
-        answers.push(tui_session.answer(why, "it changed since its last read."));
+        let mut newcomer = Tui::open(&tui(&home, &repo));
+        newcomer.until(READY);
+        answers.push(newcomer.answer(why, "it changed since its last read."));
+        newcomer.quit();
         assert_eq!(story.claude("PostToolUse", "Read", "a-3"), "read_recorded");
         assert_eq!(story.claude("PreToolUse", "Write", "a-4"), "admitted");
         tui_session.until("Claude Code resumed");
-        tui_session.session.send(b"/why Claude Code\r");
-        answers.push(tui_session.answer(why, "is not waiting"));
+        answers.push(tui_session.answer(why, "Claude Code isn't waiting."));
+        assert_eq!(story.run("codex", &serde_json::json!({
+            "session_id": "b2c3d4e5-6f70-4182-93a4-b5c6d7e8f901", "turn_id": "turn",
+            "cwd": repo, "hook_event_name": "PreToolUse", "tool_name": "apply_patch",
+            "tool_use_id": "two-paths", "tool_input": {"command":
+            "*** Begin Patch\n*** Update File: src/theme.css\n@@\n-body {}\n+body { color: red }\n*** Add File: src/unused.css\n+body {}\n*** End Patch"}
+        })), "denied");
+        tui_session.until("Codex is waiting: Claude Code is editing src/theme.css");
+        answers.push(tui_session.answer("/why Codex", "Claude Code is editing src/theme.css."));
+        assert!(!answers.last().unwrap().1.contains("unused.css"));
         let shown = tui_session.quit();
         daemon.stop();
 
@@ -448,6 +475,29 @@ mod story {
         assert!(!has(&shown, "langspan brief"), "{shown}");
         assert!(!has(&shown, "src/theme.css, src/theme.css"), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_fresh_terminal_shows_a_long_stale_refusal_in_three_rows() {
+        let base = support::socket_fits(support::scratch_dir("why-long"));
+        let home = base.join("home");
+        let repo = base.join("repo");
+        fs_setup(&home, &repo);
+        let state = home.join(".local/state/langspan");
+        let mut daemon = daemon(&home, &state);
+        let story = Story { state, repo: repo.canonicalize().unwrap() };
+        let path = format!("src/{}.css", "a".repeat(200));
+        std::fs::write(repo.join(&path), "old").unwrap();
+        assert_eq!(story.claude_file("PostToolUse", "Read", "read", &path), "read_recorded");
+        std::fs::write(repo.join(&path), "new").unwrap();
+        assert_eq!(story.claude_file("PreToolUse", "Write", "write", &path), "denied_stale");
+        let mut terminal = Tui::at_width(&tui(&home, &repo), 60);
+        terminal.until(READY);
+        let (rows, answer) = terminal.answer("/why Claude Code", "must reread");
+        assert!((1..=3).contains(&rows), "{rows} rows: {answer}");
+        assert!(answer.contains('…') && answer.contains(".css"), "{answer}");
+        terminal.quit();
+        daemon.stop();
     }
 
     fn fs_setup(home: &Path, repo: &Path) {
