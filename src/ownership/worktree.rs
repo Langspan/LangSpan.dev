@@ -144,7 +144,7 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-type Located = (
+pub(crate) type Located = (
     Vec<langspan_core::ObservedFile>,
     Vec<langspan_core::PathRegions>,
     Vec<langspan_core::WrittenLines>,

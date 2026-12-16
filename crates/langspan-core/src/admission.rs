@@ -30,6 +30,8 @@ pub struct Lease {
     pub generation: u64,
     pub expires_at_ms: u64,
     pub status: LeaseStatus,
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub exclusive_files: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<ToolIdentity>,
     /// Admitted paths whose source version could not be compared with what
@@ -287,6 +289,8 @@ impl<'de> Deserialize<'de> for FileState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Conflict {
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub exclusive_files: bool,
     pub lease_id: String,
     pub session_id: String,
     pub paths: Vec<String>,
@@ -515,10 +519,11 @@ fn conflicts(
                 .iter()
                 .filter(|path| lease.paths.binary_search(path).is_ok())
                 .filter(|path| {
-                    !separate(
-                        held(regions, renamed_to, path).as_ref(),
-                        held(&lease.regions, &lease.renamed_to, path).as_ref(),
-                    )
+                    lease.exclusive_files
+                        || !separate(
+                            held(regions, renamed_to, path).as_ref(),
+                            held(&lease.regions, &lease.renamed_to, path).as_ref(),
+                        )
                 })
                 .cloned()
                 .collect();
@@ -526,6 +531,7 @@ fn conflicts(
                 None
             } else {
                 Some(Conflict {
+                    exclusive_files: lease.exclusive_files,
                     lease_id: lease.lease_id.clone(),
                     session_id: lease.session_id.clone(),
                     regions: intersection
@@ -537,6 +543,17 @@ fn conflicts(
             }
         })
         .collect()
+}
+
+pub fn disjoint_holders(holders: &[Conflict], regions: &[PathRegions]) -> bool {
+    holders.iter().all(|holder| {
+        holder.paths.iter().all(|path| {
+            separate(
+                regions.iter().find(|r| &r.path == path),
+                holder.regions.iter().find(|r| &r.path == path),
+            )
+        })
+    })
 }
 
 /// True only when two edits of one path cannot touch the same code: both were
@@ -686,6 +703,7 @@ struct AdmitArgs<'a> {
     keys: &'a [crate::KeyedWrite],
     called: &'a [String],
     whole_file: &'a [String],
+    exclusive_files: bool,
     git_ignored: Option<&'a [String]>,
 }
 
@@ -726,6 +744,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             keys,
             called,
             whole_file,
+            exclusive_files,
             git_ignored,
         } => {
             validate_tool_identity(operation)?;
@@ -753,6 +772,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 keys,
                 called,
                 whole_file,
+                exclusive_files: *exclusive_files,
                 git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
@@ -928,7 +948,10 @@ pub(crate) fn decide_admit(
         &SessionId::from(args.session_id),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
-        (&regions, &check.renamed_to),
+        (
+            if args.exclusive_files { &[] } else { &regions },
+            &check.renamed_to,
+        ),
         tool_call,
         now_ms,
     );
@@ -947,7 +970,8 @@ pub(crate) fn decide_admit(
         generation: state.generation,
     };
     if !holders.is_empty() {
-        let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0;
+        let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0
+            || (args.exclusive_files && disjoint_holders(&holders, &regions));
         return Ok(Decision {
             events: (tool_call && !waits)
                 .then(|| {
@@ -991,6 +1015,7 @@ pub(crate) fn decide_admit(
         generation: state.generation,
         expires_at_ms,
         status: LeaseStatus::Active,
+        exclusive_files: args.exclusive_files,
         operation: args.operation,
         base_unknown,
         regions,

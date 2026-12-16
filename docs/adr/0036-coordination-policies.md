@@ -51,6 +51,11 @@ wait` turns it on. A refusal of every other kind stays a refusal: `policy set`
 for any other case fails with `policy_fixed`, naming the case and its fixed
 policy, and no setting admits a write whose base changed during a wait.
 
+Native write hooks also serialize edits to disjoint regions of a file while
+a tool write is in flight. For these edits the hook uses a bounded wait even
+under `refuse`, then locates the edit again before requesting admission.
+Overlapping regions and whole-file edits follow the workspace conflict policy.
+
 **The setting.** `langspan policy set WORKSPACE conflict refuse|wait
 [--wait-ms N] --request-id ID`. `--wait-ms` is 0 to 2,000; without it, `wait`
 waits up to 2,000 ms, and 0 is `refuse`. The setting is a `policy_set` event,

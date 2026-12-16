@@ -273,6 +273,10 @@ fn deny_held(
 ) -> Reply {
     let waited = waited
         .map(|waited| {
+            if holders.iter().all(|holder| holder.exclusive_files) {
+                return " This edit waited, but another session is still writing the file."
+                    .to_owned();
+            }
             format!(
                 " This edit waited {} ms for the holder, which still holds the file.",
                 waited.as_millis()
@@ -356,6 +360,9 @@ fn overlap(
             } => format!("lines {start_line}-{end_line}"),
         })
         .collect();
+    if described.is_empty() {
+        return format!("{path} is being written in another region");
+    }
     let mut text = format!("{path} {}", described.join(", "));
     if let (Some(ours), Some(Region::Lines { .. })) = (ours, theirs.regions.first())
         && ours.digest != theirs.digest
@@ -443,6 +450,7 @@ mod tests {
     #[test]
     fn a_holder_located_with_no_regions_is_refused_without_a_panic() {
         let holder = Conflict {
+            exclusive_files: false,
             lease_id: "l1".into(),
             session_id: "codex.peer".into(),
             paths: vec!["a.rs".into()],
@@ -529,6 +537,7 @@ mod tests {
             prop::collection::vec(located(), 0..3),
         )
             .prop_map(|(lease_id, session_id, paths, regions)| Conflict {
+                exclusive_files: false,
                 lease_id,
                 session_id,
                 paths,

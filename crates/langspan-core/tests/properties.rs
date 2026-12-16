@@ -343,6 +343,7 @@ impl Run {
                         whole_file: Vec::new(),
                         keys: Vec::new(),
                         called: Vec::new(),
+                        exclusive_files: false,
                         git_ignored: None,
                     }
                 } else {
@@ -1726,6 +1727,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
+                exclusive_files: false,
                 git_ignored: None,
             })?;
         }

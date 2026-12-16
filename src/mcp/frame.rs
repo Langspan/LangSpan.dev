@@ -599,6 +599,7 @@ mod tests {
             outcome: Outcome::Conflict {
                 semantic_status: None,
                 holders: vec![langspan_core::Conflict {
+                    exclusive_files: false,
                     lease_id: "lease-1".into(),
                     session_id: "claude-code.alice".into(),
                     paths: vec!["src/api.rs".into()],

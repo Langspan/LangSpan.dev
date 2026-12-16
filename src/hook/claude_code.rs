@@ -541,6 +541,7 @@ mod tests {
     #[test]
     fn deny_reply_is_the_documented_shape_labelled_and_capped() {
         let holders = vec![Conflict {
+            exclusive_files: false,
             lease_id: "lease".into(),
             session_id: "claude-code.other".into(),
             paths: vec!["x".repeat(2000)],
@@ -594,6 +595,7 @@ mod tests {
         };
         let reason = |theirs: Vec<PathRegions>, ours: &[PathRegions]| {
             let holders = vec![Conflict {
+                exclusive_files: false,
                 lease_id: "lease".into(),
                 session_id: "claude-code.other".into(),
                 paths: vec!["src/lib.rs".into()],
