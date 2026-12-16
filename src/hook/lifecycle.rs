@@ -106,6 +106,10 @@ pub(crate) fn lifecycle_event(
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
     let prompted = matches!(kind, LifecycleKind::Prompt { .. });
+    if prompted || kind == LifecycleKind::Start {
+        let session_id = format!("{source}.{host_session}");
+        super::baseline::record(&config.state_dir, &config.root, &session_id, deadline);
+    }
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
         .filter(|_| prompted)
         .map(str::to_owned);
