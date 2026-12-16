@@ -1,3 +1,5 @@
+use std::sync::mpsc;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 
@@ -7,12 +9,19 @@ use super::onboarding::{Onboarding, Outcome, Phase};
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
+    install: Option<mpsc::Receiver<Progress>>,
 }
 
 pub(crate) enum Effect {
     Quit,
     Stay,
     Install,
+}
+
+pub(crate) enum Progress {
+    Saved(Vec<usize>),
+    Finished(Vec<(usize, u8)>, Option<String>),
+    Failed(String),
 }
 
 impl Session {
@@ -24,10 +33,47 @@ impl Session {
         Self {
             app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
+            install: None,
+        }
+    }
+
+    pub(crate) fn begin_install(
+        &mut self,
+        work: impl FnOnce(mpsc::Sender<Progress>) + Send + 'static,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        work(tx);
+        self.install = Some(rx);
+        self.poll_install();
+    }
+
+    fn poll_install(&mut self) {
+        while let Some(rx) = self.install.as_ref() {
+            match rx.try_recv() {
+                Ok(Progress::Saved(tools)) => {
+                    if let Some(card) = self.card.as_mut() {
+                        tools.into_iter().for_each(|tool| card.confirm(tool));
+                    }
+                }
+                Ok(Progress::Finished(steps, note)) => {
+                    self.install = None;
+                    self.installed(&steps, note);
+                }
+                Ok(Progress::Failed(message)) => {
+                    self.install = None;
+                    self.install_failed(message);
+                }
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.install = None;
+                    self.install_failed("Setup stopped before it finished.".to_owned());
+                }
+            }
         }
     }
 
     pub(crate) fn tick(&mut self) {
+        self.poll_install();
         self.app.on_tick();
         if self.app.motion.animate
             && let Some(setup) = self.card.as_mut()

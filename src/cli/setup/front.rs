@@ -492,6 +492,41 @@ mod tests {
     }
 
     #[test]
+    fn connect_runs_inside_the_tui_and_its_steps_tick_over() {
+        use crate::tui::launch::Progress;
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let started = Instant::now();
+        session.begin_install(move |progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Finished(vec![(1, 2)], None));
+        });
+        let blocked = started.elapsed();
+        assert!(
+            blocked < Duration::from_secs(1),
+            "Connect blocked the terminal for {blocked:?}"
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(&session).contains(&status("Codex", true, false)) && Instant::now() < deadline
+        {
+            session.tick();
+        }
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        assert!(shown.contains(&status("Codex", true, false)), "{shown}");
+        gate.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(&session).contains("Setup complete") && Instant::now() < deadline {
+            session.tick();
+        }
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
+        assert!(shown.contains("✓ 1 tool connected"), "{shown}");
+    }
+
+    #[test]
     fn grok_only_approval_stays_unconnected_until_its_hooks_are_written() {
         let base = scratch("only");
         let home = UserHome::new(Some(base.join("home"))).unwrap();

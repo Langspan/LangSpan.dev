@@ -10,6 +10,7 @@ pub use native::open_workspace;
 pub use repository::setup_repository;
 mod inline;
 mod plan;
+mod say;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
@@ -1269,5 +1270,34 @@ mod tests {
         assert!(RemovePolicy::VendorHooks(Vendor::Cursor).removes(br#"{"version": 1}"#));
         assert!(RemovePolicy::EmptyBytes.removes(b""));
         assert!(!RemovePolicy::EmptyBytes.removes(b"{}"));
+    }
+
+    #[test]
+    fn connect_install_output_is_captured_not_printed() {
+        let base = std::env::temp_dir().join(format!("ls-tui-i1-say-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("home/.grok")).unwrap();
+        let mut options = BTreeMap::from([
+            ("--home".to_owned(), base.join("home").display().to_string()),
+            (
+                "--state-dir".to_owned(),
+                base.join("state").display().to_string(),
+            ),
+            ("--hosts".to_owned(), String::new()),
+            ("--grok".to_owned(), "yes".to_owned()),
+        ]);
+        let (result, lines) = say::captured(|| user_install(true, &mut options, Mode::Apply));
+        let hooks = base.join("home/.grok/hooks/langspan.json");
+        assert!(result.is_ok(), "{result:?}");
+        assert!(hooks.is_file());
+        assert!(
+            lines.iter().any(|line| line.starts_with("Wrote ")),
+            "install output was not captured: {lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("Run your agents in one checkout")),
+            "{lines:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
