@@ -978,6 +978,7 @@ struct StubScan {
     hits: Vec<(usize, &'static str)>,
     modules: Vec<(Vec<String>, String, Option<String>)>,
     includes: Vec<String>,
+    sources: Vec<String>,
 }
 
 fn scan_stubs(source: &str) -> StubScan {
@@ -986,6 +987,7 @@ fn scan_stubs(source: &str) -> StubScan {
         hits: Vec::new(),
         modules: Vec::new(),
         includes: Vec::new(),
+        sources: Vec::new(),
     };
     let ident =
         |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
@@ -1058,12 +1060,15 @@ fn scan_stubs(source: &str) -> StubScan {
         if let RustToken::Str(text, lines) = token {
             text_hits(text, |start| lines[start], &mut scan.hits);
         }
-        if ident(token, "include_str")
-            && is_punct(tokens.get(index + 1), '!')
+        if is_punct(tokens.get(index + 1), '!')
             && is_punct(tokens.get(index + 2), '(')
             && let Some((_, RustToken::Str(included, _))) = tokens.get(index + 3)
         {
-            scan.includes.push(included.clone());
+            if ident(token, "include_str") {
+                scan.includes.push(included.clone());
+            } else if ident(token, "include") {
+                scan.sources.push(included.clone());
+            }
         }
         for (name, stub) in PLACEHOLDER_MACROS {
             if ident(token, name) && is_punct(tokens.get(index + 1), '!') {
@@ -1108,6 +1113,9 @@ fn placeholder_stubs(root: &Path) -> Vec<String> {
                 None if file.exists() => (file, false),
                 None => (base.join(name).join("mod.rs"), true),
             });
+        }
+        for included in &scan.sources {
+            pending.push((path.parent().unwrap().join(included), true));
         }
         scans.insert(path, scan);
     }
