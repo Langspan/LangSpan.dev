@@ -1,20 +1,21 @@
 #!/usr/bin/env sh
-# The cargo targets a pull request's fast lane builds, one argument per line
-# (scripts/check.sh passes them to scripts/test-foreign-home.sh). nextest
-# builds every target it is given and only then applies the profile's
-# filter, so without these the fast lane compiled all of the suite's test
-# binaries and ran 67 of 148.
+# The cargo targets a pull request's fast lane builds, one argument per line,
+# for scripts/check.sh to pass to nextest, which builds every target it is
+# given before filtering: without these it built every test binary to run 67
+# of 148. It prints `--lib`, `--bins`, a `--test` for each integration test of
+# langspan-core and langspan-graph, and one for each binary_id(langspan::NAME)
+# in the `ci-fast` filter (.config/nextest.toml). A `--test` name applies to
+# every package, so tests/briefing.rs is built, then left out by the filter.
 #
-# What runs stays the `ci-fast` profile's filter in .config/nextest.toml;
-# this only stops the build of what it leaves out. It prints `--lib` and
-# `--bins`, a `--test` for each integration test of langspan-core and
-# langspan-graph (the filter takes every test of those two crates), and a
-# `--test` for each `binary_id(langspan::NAME)` the filter names. A `--test`
-# name applies to every package in the workspace, so a langspan test that
-# shares a name with one of the two crates' (tests/briefing.rs and
-# crates/langspan-core/tests/briefing.rs) is built and then left out by the
-# filter. Run from the repository root.
+# On a pull request (GITHUB_EVENT_NAME) whose HEAD^1..HEAD, the range
+# scripts/ci-changes.sh reads, touches TUI_SOURCES, it adds the binaries that
+# drive the live TUI and widens the filter by TUI_TESTS (--ignore-default-filter
+# -E), or the merge queue is the first to run them (#1653). Not under ci-changes.sh
+# (EVENT set): its setup lane adds --ignore-default-filter too, which nextest
+# refuses twice. Left out: tests/live/claude_* and swarm_launch's tmux tests.
 set -eu
+TUI_SOURCES='^src/tui(/|\.rs$)|^src/dashboard\.rs$|^src/person/watch\.rs$'
+TUI_TESTS='binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)'
 printf '%s\n' --lib --bins
 for file in crates/langspan-core/tests/*.rs crates/langspan-graph/tests/*.rs; do
   name=${file##*/}
@@ -29,3 +30,18 @@ fi
 for name in $names; do
   printf -- '--test\n%s\n' "$name"
 done
+[ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ -z "${EVENT:-}" ] || exit 0
+changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+printf '%s\n' "$changed" | grep -Eq "$TUI_SOURCES" || exit 0
+filter=$(awk '/^\[profile\.ci-fast\]$/ { on = 1; next } /^\[/ { on = 0 }
+  on && grab && /^"""/ { exit } on && grab { printf "%s", $0 } on && /^default-filter = """$/ { grab = 1 }' .config/nextest.toml | tr -d ' ')
+case $filter in
+  *')-test('*) ;;
+  *)
+    echo "ci-fast-targets.sh: the ci-fast default-filter is not (...) - test(...); fix how this script adds TUI_TESTS to it" >&2
+    exit 1
+    ;;
+esac
+head=${filter%%")-test("*}
+printf -- '--test\n%s\n' daemon live_terminal swarm_launch tui_matrix
+printf -- '--ignore-default-filter\n-E\n%s\n' "$head|$TUI_TESTS${filter#"$head"}"

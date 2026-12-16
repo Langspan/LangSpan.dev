@@ -2081,6 +2081,114 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
     assert_eq!(full, expected_full);
 }
 
+fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
+    let out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .env("GIT_DIR", repo.0.join(".git"))
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
+    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
+    let default_filter = ci_fast_default_filter();
+    let docs = Repo::new();
+    docs.commit("README.md");
+    docs.commit("docs/only.md");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let plain = fast_targets_for(&pull_request, &docs);
+    for name in names {
+        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+        assert!(!default_filter.contains(&format!("langspan::{name})")));
+    }
+    assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
+
+    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
+    let widened_filter =
+        default_filter
+            .replace(' ', "")
+            .replacen(")-test(", &format!("|{fragment})-test("), 1);
+    assert!(widened_filter.contains(fragment), "{widened_filter}");
+    let mut widened = plain.clone();
+    widened.extend(
+        [
+            "--test",
+            "daemon",
+            "--test",
+            "live_terminal",
+            "--test",
+            "swarm_launch",
+            "--test",
+            "tui_matrix",
+            "--ignore-default-filter",
+            "-E",
+        ]
+        .map(str::to_owned),
+    );
+    widened.push(widened_filter);
+
+    for path in [
+        "src/tui/x.rs",
+        "src/tui.rs",
+        "src/dashboard.rs",
+        "src/person/watch.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
+        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
+        assert_eq!(
+            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
+            plain,
+            "{path}, merge group"
+        );
+        assert_eq!(
+            fast_targets_for(
+                &[
+                    ("GITHUB_EVENT_NAME", "pull_request"),
+                    ("EVENT", "pull_request")
+                ],
+                &repo
+            ),
+            plain,
+            "{path}, under ci-changes.sh's setup lane"
+        );
+    }
+    let other = Repo::new();
+    other.commit("README.md");
+    other.commit("src/mcp.rs");
+    assert_eq!(fast_targets_for(&pull_request, &other), plain);
+
+    let tui = Repo::new();
+    tui.commit("README.md");
+    tui.commit("src/tui/x.rs");
+    let git_dir = tui.0.join(".git");
+    let through_check = check_sh_fast_args(
+        "check-fast-tui",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(widened);
+    assert_eq!(through_check, expected);
+}
+
 #[test]
 fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
