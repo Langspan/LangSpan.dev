@@ -26,7 +26,7 @@ Product demo
 
 Inside Claude Code
 
-Ask it to plan and delegate; setup installs the skill, MCP tools and status line.
+Ask it to plan and delegate; setup installs the skill and MCP tools, and one command adds [the status line](#a-status-bar-in-your-harness).
 
 ## Powered by WCP
 
@@ -65,18 +65,18 @@ In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding 
 
 ## Start a swarm
 
-A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
+A **swarm** is a group of agents working on one task, each in its own pane.
 
 1. In `langspan`, press `n` for **New swarm**.
 2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
 3. **1 Progress** shows who is working. Answer an agent in its own pane.
 4. To land the result, each agent commits its own lines with `langspan commit --mine`, then `langspan land` pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
-A swarm holds a lead and up to three other agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
+A swarm holds up to four agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
 ## Follow the work in the terminal
 
-`langspan` is the one terminal interface: **1 Progress** shows who is working and what needs you; **2 Map** shows the files they share. Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm). [Terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal)
+`langspan` is the one terminal interface. In 0.62.0, **1 Progress** shows who is working and what needs you; **2 Map** shows the files they share. In 0.63.0 (not yet released), it becomes one inline screen: type `/` for `/status`, `/why <agent>`, `/swarm <goal>`, `/stop`, `/connect` and `/doctor`. Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm). [Terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal)
 
 ## What we've measured
 
@@ -128,10 +128,10 @@ LangSpan coordinates these four hosts, in sessions you open yourself or in a swa
 
 | Host | Coordination | Swarm |
 | --- | --- | --- |
-| [Claude Code](docs/hosts/claude-code.md) | Hooks, briefings, MCP tools and the status line. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member; native swarm run on 2.1.337 |
-| [Codex](docs/hosts/codex.md) | Hooks, briefings and MCP tools. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member; native swarm run on 0.174.0 |
-| [Grok Build](docs/hosts/grok-build.md) | Native hooks ([ADR 0066](docs/adr/0066-grok-build-native-hooks.md)); the status line is not yet released | Lead or member (not yet released) |
-| [Antigravity](docs/hosts/antigravity.md) | Edit admission, conflict and stale-source refusals, verified on `agy` 1.5.14 | Lead or member; join evidence on `agy` 1.5.25 |
+| [Claude Code](docs/hosts/claude-code.md) | Hooks, briefings, MCP tools and the status line. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Native swarm run on 2.1.337 |
+| [Codex](docs/hosts/codex.md) | Hooks, briefings and MCP tools. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Native swarm run on 0.174.0 |
+| [Grok Build](docs/hosts/grok-build.md) | Native hooks ([ADR 0066](docs/adr/0066-grok-build-native-hooks.md)) | In the swarm picker since 0.62.0 |
+| [Antigravity](docs/hosts/antigravity.md) | Edit admission, conflict and stale-source refusals, verified on `agy` 1.5.14 | Join evidence on `agy` 1.5.25 |
 
 [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's setup.
 

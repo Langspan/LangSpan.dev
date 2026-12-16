@@ -29,10 +29,15 @@ sessions (issue #1201).
 
 ## In a swarm
 
-The start screen lists Grok Build when `grok` is on `PATH`. A Grok session
-can be a lead or a member (not yet released).
-[Grok Build members](../usage/start-a-swarm.md#grok-build-members) has the
+Since 0.62.0, the start screen lists Grok Build when `grok` is on `PATH`, and
+LangSpan checks its invocation and role arguments. No live Grok swarm run is
+recorded yet. [Grok Build members](../usage/start-a-swarm.md#grok-build-members) has the
 details.
+
+## Status line
+
+Installing LangSpan's status line in Grok Build is not yet released; it
+ships after 0.62.0.
 
 ## Check that it works
 
