@@ -343,7 +343,10 @@ fn headless_swarm_lifecycle_without_tmux() {
 
     let (code, list_open, err) = run_env(&t, &t.base, &[], &["task", "list", "--session", worker1]);
     assert_eq!(code, Some(0), "{err}");
-    assert!(list_open.contains("t1") && list_open.contains("Check parser"), "{list_open}");
+    assert!(
+        list_open.contains("t1") && list_open.contains("Check parser"),
+        "{list_open}"
+    );
 
     let claimed = json_run(
         &t,
@@ -566,7 +569,10 @@ fn headless_swarm_lifecycle_without_tmux() {
         0,
     );
     assert_eq!(end_retry["replayed"], true);
-    assert_eq!(end_retry["outcome"]["swarm"]["ended"]["reason"], "lead_ended");
+    assert_eq!(
+        end_retry["outcome"]["swarm"]["ended"]["reason"],
+        "lead_ended"
+    );
     assert_eq!(
         end_retry["outcome"]["swarm"]["ended"]["summary"],
         "Parser checked"
@@ -747,7 +753,7 @@ fn headless_swarm_retries_refusals_cap_and_stop_without_tmux() {
         ],
         1,
     );
-    assert_eq!(conflict_id["outcome"]["code"], "idempotency_conflict");
+    assert_eq!(conflict_id["outcome"]["code"], "request_id_conflict");
 
     let cap_refused = json_run(
         &t,
@@ -803,7 +809,7 @@ fn headless_swarm_retries_refusals_cap_and_stop_without_tmux() {
         ],
         1,
     );
-    assert_eq!(start_conflict["outcome"]["code"], "idempotency_conflict");
+    assert_eq!(start_conflict["outcome"]["code"], "request_id_conflict");
 
     json_run(
         &t,

@@ -258,6 +258,44 @@ It then closes the verified panes. Stop reports panes left open when the launch 
 On Linux, Stop also closes a verified dead pane if it can confirm that the group contains only zombies (exited processes waiting to be reaped).
 If an older run has no launch record for a pane, review and close that pane yourself.
 
+## Headless swarms
+
+A headless swarm lets live headless sessions share the task ledger without `tmux` or interactive panes. It enforces the same limits as a `tmux` swarm (4 live members, 16 members over the run, one live swarm per workspace).
+
+### Registering headless workers by host
+
+Every member of a headless swarm must be registered as a live headless session before starting or joining.
+
+| Host | Automatic detection | How worker loops register as headless |
+| --- | --- | --- |
+| Claude Code | Yes, when Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` (for example under `claude -p`). | Automatic under `claude -p`; also honors `LANGSPAN_HEADLESS=1` in hook environments or `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Codex | None (`codex exec` hooks match interactive sessions). | Set `LANGSPAN_HEADLESS=1` in the worker process environment so its hooks register as headless, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Cursor | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Antigravity | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Grok Build | None (runs through the Claude Code hook adapter). | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Hermes | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Custom loop without hooks | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+
+### Start, join, track tasks and shut down
+
+Both `swarm start --headless` and `swarm join` derive the workspace from the registered session, so they do not require `tmux` or a project hook in the current directory:
+
+```sh
+langspan session start codex.lead w --headless --request-id reg-lead
+langspan session start codex.w1 w --headless --request-id reg-w1
+langspan swarm start --headless --lead codex.lead --request-id start-1
+langspan swarm join --session codex.w1 --request-id join-1
+langspan task add "Check the parser" --session codex.lead --request-id add-1
+langspan task claim t1 --session codex.w1 --request-id claim-1
+langspan task verify t1 --evidence "unit tests passed" --session codex.w1 --request-id verify-1
+langspan task done t1 --session codex.lead --request-id done-1
+langspan swarm end --session codex.lead --summary "Parser checked" --request-id end-1
+```
+
+- **Retries:** Repeat `swarm start --headless --lead SESSION` with the same `--request-id` to replay the created swarm. Omitting `--request-id` also returns the running headless swarm while that lead is active. Repeat `swarm join --session SESSION --request-id ID` with the same ID to replay, or with a new ID while already joined to read the current roster without adding a duplicate member. Reusing a `--request-id` for a different session returns `request_id_conflict`.
+- **Refusals:** `swarm start --headless` refuses `--with` (workers join explicitly), unknown or interactive sessions, and a workspace that already has a live swarm. `swarm join` refuses interactive sessions, ended sessions, sessions in another workspace without a live headless swarm, and joins past the four-live / sixteen-total member cap.
+- **Shutdown:** The lead ends a headless swarm with `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` (without needing `LANGSPAN_SWARM`). The owner can stop a headless swarm without `tmux` using `langspan swarm stop [SWARM]`. Ending a worker's session returns its claimed and blocked tasks to `open`, and ending the last live member ends the run automatically.
+
 ## Related documents
 
 - [ADR 0063: Start a swarm of agents from LangSpan](../adr/0063-start-a-crew-from-langspan.md)

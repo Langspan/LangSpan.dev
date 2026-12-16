@@ -211,7 +211,7 @@ pub(crate) fn request(
                 session_id: (*id).into(),
                 workspace_id: (*workspace).into(),
                 parent: None,
-                headless: false,
+                headless: options.remove("--headless").is_some(),
             },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
