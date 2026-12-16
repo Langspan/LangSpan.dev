@@ -177,11 +177,11 @@ pub(crate) fn remaining_paths<'a>(
     }
 }
 
-pub(crate) fn changed_paths(
+pub(crate) fn path_status(
     root: &Path,
     pathspec: &[&str],
     deadline: Instant,
-) -> Option<BTreeSet<String>> {
+) -> Option<BTreeMap<String, [u8; 2]>> {
     const MAX_STATUS: usize = 1 << 20;
     let mut args = vec![
         "status",
@@ -197,8 +197,10 @@ pub(crate) fn changed_paths(
     Some(
         listing
             .split(|byte| *byte == 0)
-            .filter_map(|record| record.get(3..).filter(|path| !path.is_empty()))
-            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .filter_map(|record| {
+                let path = std::str::from_utf8(record.get(3..)?).ok()?;
+                Some((path.to_owned(), [record[0], record[1]]))
+            })
             .collect(),
     )
 }
@@ -206,7 +208,7 @@ pub(crate) fn changed_paths(
 /// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
 fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
     let pathspec = format!(":(literal){path}");
-    changed_paths(root, &[&pathspec], deadline).is_some_and(|paths| !paths.is_empty())
+    path_status(root, &[&pathspec], deadline).is_some_and(|paths| !paths.is_empty())
 }
 
 #[cfg(test)]

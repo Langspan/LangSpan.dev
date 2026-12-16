@@ -6658,12 +6658,18 @@ fn a_dependent_is_told_a_changers_unread_rename_at_or_before_its_commit() {
     git(&root, &["add", "src"]);
     git(&root, &["commit", "--quiet", "-m", "setup"]);
     let rename = json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG});
-    let (coverage, reply, detail) = hook(tool("alice", "PreToolUse", "a1", "Write", &rename));
+    let (mut coverage, mut reply, mut detail) =
+        hook(tool("alice", "PreToolUse", "a1", "Write", &rename));
+    let mut call = "a1";
+    if coverage == "denied_stale" {
+        call = "a1-retry";
+        (coverage, reply, detail) = hook(tool("alice", "PreToolUse", call, "Write", &rename));
+    }
     assert_eq!(coverage, "admitted", "{detail}: {reply}");
     fs::write(root.join("src/config.rs"), LOAD_CONFIG).unwrap();
-    hook(tool("alice", "PostToolUse", "a1", "Write", &rename));
+    hook(tool("alice", "PostToolUse", call, "Write", &rename));
 
-    let mut told = w.prompt("bob").unwrap_or_default();
+    let mut told = String::new();
     let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
     let (mut call, mut coverage) = ("", String::new());
     for attempt in ["b1", "b1-retry", "b1-again"] {

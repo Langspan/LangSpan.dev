@@ -250,6 +250,12 @@ pub(super) struct Renamed {
     private: Option<PrivateScope>,
 }
 
+impl Renamed {
+    pub(super) fn visibility_only(&self) -> bool {
+        self.private.is_some()
+    }
+}
+
 /// The exported names `after` renames or removes from `before`, each once,
 /// in the order `langspan_graph::diff` reports them. None for a file of an
 /// unsupported language or one either version of which does not parse

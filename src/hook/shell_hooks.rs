@@ -285,6 +285,7 @@ impl Session<'_> {
                     &self.config.state_dir,
                     self.root,
                     &ids.session_id,
+                    call,
                     until,
                 );
             }

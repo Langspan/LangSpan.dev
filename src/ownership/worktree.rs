@@ -13,7 +13,11 @@ use crate::{
     shell::Snapshot,
 };
 use langspan_core::{MAX_LEFT, MAX_WRITTEN, WrittenLines};
-use std::{path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 pub(crate) fn session_paths(
     state_dir: &Path,
@@ -29,25 +33,139 @@ pub(crate) fn session_paths(
         .collect()
 }
 
-pub(crate) fn uncommitted_paths(
+pub(crate) struct CommitSources {
+    pub peers: Vec<(String, Vec<u8>, Vec<u8>)>,
+    pub callers: Vec<(String, Vec<u8>)>,
+}
+
+fn selected_versions(
+    root: &Path,
+    start: &Path,
+    steps: &[crate::shell::GitStep],
+    changed: &BTreeMap<String, [u8; 2]>,
+    deadline: Instant,
+) -> Option<BTreeMap<String, bool>> {
+    use crate::shell::GitStep;
+    let mut selected = BTreeMap::new();
+    for (path, [index, _]) in changed {
+        if !matches!(index, b' ' | b'?' | b'D' | b'U') {
+            selected.insert(path.clone(), false);
+        }
+    }
+    let root = root.canonicalize().ok()?;
+    for step in steps {
+        let (cwd, paths, untracked, index_only, paths_only) = match step {
+            GitStep::Add {
+                cwd,
+                pathspecs,
+                update,
+            } => (cwd, pathspecs, !update, false, false),
+            GitStep::Commit {
+                cwd,
+                pathspecs,
+                all,
+                include,
+            } => (
+                cwd,
+                pathspecs,
+                false,
+                !all && pathspecs.is_empty(),
+                !include && !pathspecs.is_empty(),
+            ),
+        };
+        let dir = start
+            .join(cwd.as_deref().unwrap_or(Path::new("")))
+            .canonicalize()
+            .ok()?;
+        if !dir.starts_with(&root) {
+            return None;
+        }
+        if index_only {
+            break;
+        }
+        let scoped;
+        let listing = if paths.is_empty() {
+            changed
+        } else {
+            let specs: Vec<_> = paths.iter().map(String::as_str).collect();
+            scoped = uncommitted::path_status(&dir, &specs, deadline)?;
+            &scoped
+        };
+        if paths_only {
+            selected.retain(|path, _| listing.contains_key(path));
+        }
+        for (path, status) in listing {
+            if status != b"??" || untracked || selected.contains_key(path) {
+                selected.insert(path.clone(), true);
+            }
+        }
+    }
+    Some(selected)
+}
+
+pub(crate) fn commit_sources(
     state_dir: &Path,
     root: &Path,
     me: &str,
+    call: &crate::hosts::port::ShellCall,
+    limit: usize,
     deadline: Instant,
-) -> [Vec<String>; 2] {
-    let mut split: [Vec<String>; 2] = Default::default();
-    let Some(changed) = uncommitted::changed_paths(root, &[], deadline) else {
-        return split;
-    };
+) -> Option<CommitSources> {
+    let steps = crate::shell::git_steps(&call.command).ok()?;
+    let commit = steps
+        .iter()
+        .position(|step| matches!(step, crate::shell::GitStep::Commit { .. }))?;
+    let changed = uncommitted::path_status(root, &[], deadline)?;
+    let start = call.cwd.as_deref().map(Path::new).unwrap_or(root);
+    let mut selected = selected_versions(root, start, steps.get(..=commit)?, &changed, deadline)?;
     let mut entries = crate::ownership::journal::entries_until(state_dir, root, deadline).0;
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));
+    let mut seen = BTreeSet::new();
+    let mut sources = CommitSources {
+        peers: Vec::new(),
+        callers: Vec::new(),
+    };
     for entry in entries {
-        let side = &mut split[usize::from(is_own(me, &entry.session_id))];
-        if changed.contains(&entry.path) && !side.contains(&entry.path) {
-            side.push(entry.path);
+        let path = &entry.path;
+        if Instant::now() >= deadline {
+            break;
+        }
+        if !changed.contains_key(path) || langspan_graph::Language::for_path(path).is_none() {
+            continue;
+        }
+        let latest = seen.insert(path.clone());
+        if is_own(me, &entry.session_id) && sources.callers.len() < limit {
+            let Some(worktree) = selected.remove(path) else {
+                continue;
+            };
+            let bytes = if worktree {
+                read_file(root, path).flatten()
+            } else {
+                crate::git::output(
+                    root,
+                    &["cat-file", "blob", &format!(":{path}")],
+                    deadline,
+                    super::journal::MAX_FILE_BYTES as usize,
+                )
+                .ok()
+            };
+            if let Some(bytes) = bytes {
+                sources.callers.push((entry.path, bytes));
+            }
+        } else if latest
+            && !is_own(me, &entry.session_id)
+            && !entry.partial
+            && sources.peers.len() < limit
+            && let Some(Some(after)) = read_file(root, path)
+            && version_of(Some(&after)) == entry.after
+            && let Some(before) = head_content(root, path, Some("HEAD"), deadline)
+            && let Some(lines) = &entry.lines
+            && crate::regions::line_keys::diff_lines(&before, &after).as_ref() == Some(lines)
+        {
+            sources.peers.push((entry.path, before, after));
         }
     }
-    split
+    Some(sources)
 }
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:
