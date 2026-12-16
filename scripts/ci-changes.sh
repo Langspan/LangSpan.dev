@@ -2,7 +2,6 @@
 # Decides what a CI run's change touches, and writes `code` and `dry_runs`
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
-#
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
@@ -11,7 +10,6 @@
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
 # main, manual runs and the nightly run always check.
-#
 # The benchmark harness's dry runs (tests/benchmark_harness.rs) took about
 # 11 minutes of macOS's 18 (issue #286), so they run in bench.yml, outside
 # the merge queue, and only when the change
@@ -24,24 +22,12 @@
 # requests queued ahead count too. A push to main is HEAD^1..HEAD when it
 # adds one commit (a squash merge), and otherwise runs them. Manual and
 # nightly runs always run them. Every merge group runs the full code lane.
-#
-# A pull request that touches the TUI (src/tui.rs, anything under src/tui/,
-# src/dashboard.rs or src/person/watch.rs) keeps the ci-fast lane and also
-# builds and runs the tests that drive the live TUI. langspan::daemon runs
-# only its semantic::live module: tests/daemon/semantic_live.rs spawns
-# `langspan live` on a pty and reads the screen (the map check that #1653
-# missed). langspan::live_terminal is entirely that. langspan::swarm_launch
-# runs only its menu test, the one case there that does. langspan::tui_matrix
-# snapshots the TUI screen in-process, including the map. Every other pull
-# request keeps the ci-fast profile in .config/nextest.toml. Left out, because
-# they do not spawn langspan and read its TUI screen: tui_fuzz (in-process
-# copy checks, no binary), install_script (the installer stub), tmux (the
-# pane helper), capture_swarm_host and the ignored claude_* binaries (a real
-# host CLI).
-#
+# A diff matching TUI_SOURCES keeps ci-fast and also runs daemon's
+# semantic::live, live_terminal, swarm_launch's menu test and tui_matrix.
+# Left out: swarm_launch end, codex_replay, codex_sandbox (tmux Swarm control,
+# not this screen); tui_fuzz, install_script, tmux, capture_swarm_host, claude_*.
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
 # BASE_SHA and HEAD_SHA (the merge group's), GITHUB_OUTPUT.
-#
 # A failed git command stops the script (set -e) instead of reading as
 # "nothing changed".
 set -eu
@@ -139,7 +125,6 @@ ci_fast_default_filter() {
   ' "$here/../.config/nextest.toml"
 }
 
-# $1 starts with " | " and is inserted before the profile's ") - test(" exclusion.
 insert_before_slow_exclusion() {
   fragment=$1
   filter=$2
@@ -159,13 +144,7 @@ insert_before_slow_exclusion() {
 if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
   fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
   select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
-  raw=$(awk '
-    /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
-    /^\[/ { in_profile = 0 }
-    in_profile && /default-filter *= *"""/ { grab = 1; next }
-    grab && /^"""/ { exit }
-    grab { printf "%s ", $0 }
-  ' "$here/../.config/nextest.toml")
+  raw=$(ci_fast_default_filter)
   select_filter=$(printf '%s' "$raw" | sed 's/)[[:space:]]*-[[:space:]]*test(/ | binary_id(langspan::setup)) - test(/')
   case "$select_filter" in
     *'binary_id(langspan::setup)'*) ;;

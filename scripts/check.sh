@@ -3,13 +3,10 @@
 # as early as it can.
 #
 # LANGSPAN_CHECK_LANE picks the lane (docs/development-process.md#which-tests-run-when):
-# `full`, the default, runs everything; `fast`, a pull request's lane, runs
-# format, dependency policy, lint and the fast tests (nextest profile
-# ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
-# tests and the demonstration to the merge queue. A pull request that
-# touches the TUI passes a wider filter from scripts/ci-changes.sh, which
-# also runs the live TUI tests; --ignore-default-filter lets that filter
-# replace the profile instead of intersecting it.
+# `full`, the default, runs everything; `fast`, a pull request's lane, runs format,
+# dependency policy, lint and the fast tests (profile ci-fast, or NEXTEST_PROFILE)
+# and leaves the other tests and the demonstration to the merge queue. A TUI diff
+# widens that filter; --ignore-default-filter replaces the profile instead of intersecting it.
 #
 # CI splits the full lane in two, so the suite is built once per platform
 # and its tests run in parallel shards (.github/workflows/check.yml), and
