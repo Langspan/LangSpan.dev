@@ -33,10 +33,15 @@ cd "$root"
 if [ "$#" -gt 0 ]; then
   targets=("$@")
 else
+  listed="$(cargo +nightly fuzz list)"
   targets=()
   while IFS= read -r target; do
-    targets+=("$target")
-  done < <(cargo +nightly fuzz list)
+    [ -n "$target" ] && targets+=("$target")
+  done <<<"$listed"
+fi
+if [ "${#targets[@]}" -eq 0 ]; then
+  echo "no fuzz targets to run" >&2
+  exit 1
 fi
 
 for target in "${targets[@]}"; do

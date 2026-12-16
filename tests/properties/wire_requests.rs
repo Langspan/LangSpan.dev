@@ -100,10 +100,17 @@ proptest! {
     ) {
         let all: Vec<&str> = seeds().collect();
         let bytes = damaged(framed(all[seed.index(all.len())]), &damage);
-        let Ok(frame) = read_frame(bytes.as_slice()) else {
-            return Ok(());
+        let end = bytes.iter().position(|byte| *byte == b'\n');
+        let frame = match read_frame(bytes.as_slice()) {
+            Err(error) => {
+                prop_assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+                prop_assert_eq!(end, None, "a newline-terminated frame was refused: {}", error);
+                return Ok(());
+            }
+            Ok(frame) => frame,
         };
-        prop_assert_eq!(frame.last(), Some(&b'\n'));
+        prop_assert_eq!(Some(frame.len() - 1), end, "the frame is not the bytes up to the first newline");
+        prop_assert_eq!(&frame[..], &bytes[..frame.len()]);
         if let Ok(request) = serde_json::from_slice::<Request>(&frame) {
             round_trips(&request)?;
         }

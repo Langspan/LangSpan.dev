@@ -117,9 +117,18 @@ fn pointers(value: &Value, at: &str, out: &mut Vec<String>) {
     }
 }
 
+fn rooted(value: &mut Value, root: &str) {
+    match value {
+        Value::String(text) => *text = text.replace("/work/demo", root),
+        Value::Array(items) => items.iter_mut().for_each(|item| rooted(item, root)),
+        Value::Object(map) => map.values_mut().for_each(|child| rooted(child, root)),
+        _ => {}
+    }
+}
+
 fn mutated(seed: &str, root: &str, mutation: &Mutation) -> Vec<u8> {
-    let text = seed.replace("/work/demo", root);
-    let mut value: Value = serde_json::from_str(&text).expect("a recorded payload is JSON");
+    let mut value: Value = serde_json::from_str(seed).expect("a recorded payload is JSON");
+    rooted(&mut value, root);
     let mut all = Vec::new();
     pointers(&value, "", &mut all);
     match mutation {
@@ -201,6 +210,25 @@ fn every_recorded_payload_parses_as_a_supported_event() {
             let reply = host.run(&scratch, &mutated(seed, &root, &Mutation::Keep));
             assert_ne!(reply.coverage, "unsupported", "{host:?}: {reply:?}");
             defined(&reply).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_root_that_needs_escaping_keeps_every_recorded_payload_json() {
+    let root = r#"C:\Users\a "quoted" dir"#;
+    let escaped = serde_json::to_string(root).unwrap();
+    let escaped = &escaped[1..escaped.len() - 1];
+    for host in [Host::ClaudeCode, Host::Codex, Host::Cursor] {
+        for seed in host.seeds() {
+            let text = String::from_utf8(mutated(seed, root, &Mutation::Keep)).unwrap();
+            let value: Value = serde_json::from_str(&text).expect("still JSON");
+            assert!(!text.contains("/work/demo"), "{host:?}: {value}");
+            assert_eq!(
+                text.contains(escaped),
+                seed.contains("/work/demo"),
+                "{host:?}: {text}"
+            );
         }
     }
 }
