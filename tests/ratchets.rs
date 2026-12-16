@@ -1137,6 +1137,7 @@ fn a_seeded_placeholder_stub_tree_reports_each_shipped_stub() {
             format!("src/tui/draw.rs:7 ships 'todo!()' {wire}"),
             format!("src/tui/inline.rs:3 ships 'unimplemented!()' {wire}"),
             format!("src/tui/keys.rs:3 ships 'todo!()' {wire}"),
+            format!("src/tui/progress.rs:2 ships 'coming soon' {wire}"),
             format!("src/tui.rs:6 ships 'coming soon' {wire}"),
             format!("src/view.rs:7 ships 'not implemented' {wire}"),
         ]
