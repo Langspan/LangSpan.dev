@@ -20,6 +20,8 @@ pub use onboarding::Onboarding;
 pub use view::render;
 
 pub(crate) mod launch;
+#[cfg(test)]
+mod launch_tests;
 pub(crate) mod live;
 mod new_swarm;
 mod onboarding;

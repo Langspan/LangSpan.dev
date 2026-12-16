@@ -372,16 +372,14 @@ pub fn today(state: &State, query: &TodayQuery<'_>) -> Today {
     today_scoped(state, query, |workspace| {
         query.workspace_id.is_none_or(|id| Some(id) == workspace)
     })
-    .0
 }
 
 pub(crate) fn today_scoped(
     state: &State,
     query: &TodayQuery<'_>,
     ours: impl Fn(Option<&str>) -> bool,
-) -> (Today, u32) {
+) -> Today {
     let window = query.window;
-    let mut admitted_waits = 0u32;
     let mut placement = Placement::new(query.anchor);
     let mut sessions: BTreeMap<String, Tally> = BTreeMap::new();
     let mut refusals: BTreeMap<String, u32> = BTreeMap::new();
@@ -397,20 +395,6 @@ pub(crate) fn today_scoped(
             }
             continue;
         };
-        if let Event::WriteWaited {
-            workspace_id,
-            at_ms,
-            generation,
-            result: crate::WaitResult::Admitted,
-            ..
-        } = event
-            && ours(Some(workspace_id))
-            && placement
-                .wall_of(*at_ms, *generation)
-                .is_some_and(|t| (window.from_ms..=window.to_ms).contains(&t))
-        {
-            admitted_waits = admitted_waits.saturating_add(1);
-        }
         if wall < window.from_ms || wall > window.to_ms || !ours(event_workspace(state, event)) {
             continue;
         }
@@ -480,21 +464,18 @@ pub(crate) fn today_scoped(
     let omitted_sessions =
         u32::try_from(listed.len().saturating_sub(TODAY_SESSIONS)).unwrap_or(u32::MAX);
     listed.truncate(TODAY_SESSIONS);
-    (
-        Today {
-            workspace_id: query.workspace_id.map(Into::into),
-            window,
-            sessions: listed,
-            omitted_sessions,
-            refusals,
-            checks,
-            landings,
-            open: open(state, query.workspace_id, query.now_ms),
-            truncated,
-            undated,
-        },
-        admitted_waits,
-    )
+    Today {
+        workspace_id: query.workspace_id.map(Into::into),
+        window,
+        sessions: listed,
+        omitted_sessions,
+        refusals,
+        checks,
+        landings,
+        open: open(state, query.workspace_id, query.now_ms),
+        truncated,
+        undated,
+    }
 }
 
 /// What is still open now, from projected state.
