@@ -14,21 +14,17 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use crate::owner_only::check;
 
-/// Bytes available to the caller on the volume containing this directory.
-pub fn available_bytes(directory: &Path) -> io::Result<u64> {
+/// Available and total bytes for the caller on the volume containing this directory.
+pub fn volume_bytes(directory: &Path) -> io::Result<(u64, u64)> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path = crate::owner_only::wide(directory.as_os_str());
     let mut bytes = 0;
-    // SAFETY: path is NUL-terminated, bytes is writable and the other outputs are optional.
+    let mut total = 0;
+    // SAFETY: path is NUL-terminated, both sizes are writable and the final output is optional.
     check(unsafe {
-        GetDiskFreeSpaceExW(
-            path.as_ptr(),
-            &mut bytes,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
+        GetDiskFreeSpaceExW(path.as_ptr(), &mut bytes, &mut total, std::ptr::null_mut())
     })?;
-    Ok(bytes)
+    Ok((bytes, total))
 }
 
 /// Which file a handle is open on, and how many names it has.
