@@ -166,9 +166,8 @@ impl Vendor {
     }
 
     pub(crate) fn headless(self) -> bool {
-        std::env::var("LANGSPAN_HEADLESS").is_ok_and(|value| value == "1")
-            || (self == Self::ClaudeCode
-                && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0"))
+        self == Self::ClaudeCode
+            && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")
     }
 
     pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {

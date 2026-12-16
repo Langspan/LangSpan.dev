@@ -37,7 +37,6 @@ pub fn hook_command(
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_HOST_PID", CLEAR_TEST_HOST_ANCESTOR)
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-        .env_remove("LANGSPAN_HEADLESS")
         .args(["hook", vendor, "--state-dir"])
         .arg(state_dir)
         .args(["--workspace", workspace, "--root"])

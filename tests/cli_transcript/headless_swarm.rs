@@ -32,7 +32,6 @@ fn run_env(
         .env_remove("LANGSPAN_SWARM")
         .env_remove("LANGSPAN_SWARM_MEMBER")
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-        .env_remove("LANGSPAN_HEADLESS")
         .envs(extra_env.iter().copied())
         .current_dir(cwd)
         .args(args)
@@ -59,7 +58,6 @@ fn run_hook(
         super::support::hook_command(&t.base.join("state"), vendor, workspace, root, &[]);
     command
         .env("PATH", no_tmux_bin(&t.base))
-        .env_remove("LANGSPAN_HEADLESS")
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .envs(extra_env.iter().copied());
     let output = super::support::hook_output(&mut command, event);
@@ -125,14 +123,21 @@ fn headless_swarm_lifecycle_without_tmux() {
     );
 
     let worker1 = "codex.w1";
-    run_hook(
+    let reg1 = json_run(
         &t,
-        "codex",
-        "w",
-        &work,
-        &[("LANGSPAN_HEADLESS", "1")],
-        &json!({"hook_event_name": "SessionStart", "session_id": "w1", "cwd": work_str}),
+        &t.base,
+        &[
+            "session",
+            "start",
+            worker1,
+            "w",
+            "--headless",
+            "--request-id",
+            "reg-w1",
+        ],
+        0,
     );
+    assert_eq!(reg1["outcome"]["session"]["headless"], true);
 
     let worker2 = "antigravity.w2";
     let reg2 = json_run(
@@ -902,4 +907,265 @@ fn headless_swarm_retries_refusals_cap_and_stop_without_tmux() {
         1,
     );
     assert_eq!(after_all_left["outcome"]["code"], "invalid_swarm");
+}
+
+#[test]
+fn headless_swarm_omitted_from_dashboard_end_replay_and_handover() {
+    let t = Transcript::new("headless-clip");
+    let mut swarm_ids = Vec::new();
+    for i in 0..8 {
+        let ws = format!("w{i}");
+        let dir = t.base.join(&ws);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (code, _, err) = run_env(
+            &t,
+            &t.base,
+            &[],
+            &[
+                "workspace",
+                "add",
+                &ws,
+                dir.to_str().unwrap(),
+                "--request-id",
+                &format!("ws-{i}"),
+            ],
+        );
+        assert_eq!(code, Some(0), "{err}");
+        let lead = format!("codex.lead{i}");
+        json_run(
+            &t,
+            &t.base,
+            &[
+                "session",
+                "start",
+                &lead,
+                &ws,
+                "--headless",
+                "--request-id",
+                &format!("reg-lead-{i}"),
+            ],
+            0,
+        );
+        let started = json_run(
+            &t,
+            &t.base,
+            &[
+                "swarm",
+                "start",
+                "--headless",
+                "--lead",
+                &lead,
+                "--request-id",
+                &format!("start-{i}"),
+            ],
+            0,
+        );
+        swarm_ids.push(
+            started["outcome"]["swarm"]["swarm_id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+
+    let dashboard = langspan::ipc::client::call(
+        &t.base.join("state"),
+        &langspan::protocol::Request::new("dash-clip", langspan_core::Command::Dashboard),
+    )
+    .unwrap();
+    let langspan_core::Outcome::Dashboard { dashboard } = dashboard.outcome else {
+        panic!("expected dashboard outcome: {dashboard:?}");
+    };
+    assert!(
+        dashboard.more_swarms > 0,
+        "expected clipped dashboard swarms: {dashboard:?}"
+    );
+    let omitted_id = &swarm_ids[0];
+    assert!(
+        !dashboard
+            .swarms
+            .iter()
+            .any(|row| row.swarm.swarm_id == *omitted_id),
+        "expected {omitted_id} to be omitted from dashboard: {dashboard:?}"
+    );
+
+    let implicit_retry = json_run(
+        &t,
+        &t.base,
+        &["swarm", "start", "--headless", "--lead", "codex.lead0"],
+        0,
+    );
+    assert_eq!(
+        implicit_retry["outcome"]["swarm"]["swarm_id"],
+        omitted_id.as_str()
+    );
+
+    let ended_a = json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "end",
+            "--session",
+            "codex.lead0",
+            "--summary",
+            "Run A done",
+            "--request-id",
+            "end-run-a",
+        ],
+        0,
+    );
+    assert_eq!(ended_a["outcome"]["swarm"]["swarm_id"], omitted_id.as_str());
+    assert_eq!(ended_a["outcome"]["swarm"]["ended"]["reason"], "lead_ended");
+
+    let run_b = json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "start",
+            "--headless",
+            "--lead",
+            "codex.lead0",
+            "--request-id",
+            "start-0-b",
+        ],
+        0,
+    );
+    let run_b_id = run_b["outcome"]["swarm"]["swarm_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(run_b_id, *omitted_id);
+
+    let end_a_replayed = json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "end",
+            "--session",
+            "codex.lead0",
+            "--summary",
+            "Run A done",
+            "--request-id",
+            "end-run-a",
+        ],
+        0,
+    );
+    assert_eq!(end_a_replayed["replayed"], true);
+    assert_eq!(
+        end_a_replayed["outcome"]["swarm"]["swarm_id"],
+        omitted_id.as_str()
+    );
+    assert_eq!(
+        end_a_replayed["outcome"]["swarm"]["ended"]["summary"],
+        "Run A done"
+    );
+
+    let live_b = langspan::ipc::client::call(
+        &t.base.join("state"),
+        &langspan::protocol::Request::new(
+            "get-w0-b",
+            langspan_core::Command::SwarmGet {
+                swarm_id: None,
+                workspace_id: "w0".into(),
+            },
+        ),
+    )
+    .unwrap();
+    let langspan_core::Outcome::Swarm { swarm: live_b } = live_b.outcome else {
+        panic!("expected live swarm B: {live_b:?}");
+    };
+    assert_eq!(live_b.swarm_id, run_b_id);
+    assert!(live_b.ended.is_none());
+
+    let end_a_conflict = json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "end",
+            "--session",
+            "codex.lead0",
+            "--summary",
+            "Different summary",
+            "--request-id",
+            "end-run-a",
+        ],
+        1,
+    );
+    assert_eq!(end_a_conflict["outcome"]["code"], "request_id_conflict");
+
+    json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "end",
+            "--session",
+            "codex.lead0",
+            "--request-id",
+            "end-run-b",
+        ],
+        0,
+    );
+
+    json_run(
+        &t,
+        &t.base,
+        &[
+            "session",
+            "start",
+            "codex.lead0b",
+            "w0",
+            "--headless",
+            "--request-id",
+            "reg-lead0b",
+        ],
+        0,
+    );
+    let run_c = json_run(
+        &t,
+        &t.base,
+        &[
+            "swarm",
+            "start",
+            "--headless",
+            "--lead",
+            "codex.lead0b",
+            "--request-id",
+            "start-0-c",
+        ],
+        0,
+    );
+    let run_c_id = run_c["outcome"]["swarm"]["swarm_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let handover_busy = json_run(
+        &t,
+        &t.base,
+        &["swarm", "start", "--headless", "--lead", "codex.lead0"],
+        1,
+    );
+    assert_eq!(handover_busy["outcome"]["code"], "workspace_busy");
+
+    let live_c = langspan::ipc::client::call(
+        &t.base.join("state"),
+        &langspan::protocol::Request::new(
+            "get-w0-c",
+            langspan_core::Command::SwarmGet {
+                swarm_id: None,
+                workspace_id: "w0".into(),
+            },
+        ),
+    )
+    .unwrap();
+    let langspan_core::Outcome::Swarm { swarm: live_c } = live_c.outcome else {
+        panic!("expected live swarm C: {live_c:?}");
+    };
+    assert_eq!(live_c.swarm_id, run_c_id);
+    assert_eq!(live_c.members.len(), 1);
 }

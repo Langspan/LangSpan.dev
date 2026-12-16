@@ -31,7 +31,6 @@ langspan [--state-dir DIR] COMMAND [--json]
 | `LANGSPAN_STATE_DIR` | The state directory when `--state-dir` isn't given. |
 | `XDG_STATE_HOME` | The state directory is `$XDG_STATE_HOME/langspan` when neither of the above is set; otherwise `~/.local/state/langspan`. |
 | `LANGSPAN_AUTOSTART` | `off` stops a hook or `langspan mcp` from starting a coordinator when it finds none. |
-| `LANGSPAN_HEADLESS` | `1` marks sessions registered by any host's hooks as headless (in addition to Claude Code's automatic `CLAUDE_CODE_SESSION_ATTENDED=0` detection). |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME` | Where `install` and `doctor` find Claude Code's, Codex's and the Hermes agent's configuration. `--home DIR` ignores them. |
 
 The state directory can hold an owner-only `config.json`; see

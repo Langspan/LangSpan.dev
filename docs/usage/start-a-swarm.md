@@ -268,12 +268,12 @@ Every member of a headless swarm must be registered as a live headless session b
 
 | Host | Automatic detection | How worker loops register as headless |
 | --- | --- | --- |
-| Claude Code | Yes, when Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` (for example under `claude -p`). | Automatic under `claude -p`; also honors `LANGSPAN_HEADLESS=1` in hook environments or `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Codex | None (`codex exec` hooks match interactive sessions). | Set `LANGSPAN_HEADLESS=1` in the worker process environment so its hooks register as headless, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Cursor | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Antigravity | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Grok Build | None (runs through the Claude Code hook adapter). | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Hermes | None. | Set `LANGSPAN_HEADLESS=1` in the worker process environment for hooks, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Claude Code | Yes, when Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` (for example under `claude -p`). | Automatic under `claude -p`, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Codex | None (`codex exec` hooks match interactive sessions). | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Cursor | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Antigravity | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Grok Build | None (runs through the Claude Code hook adapter). | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
+| Hermes | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 | Custom loop without hooks | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 
 ### Start, join, track tasks and shut down

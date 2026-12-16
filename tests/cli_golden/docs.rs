@@ -2025,7 +2025,6 @@ fn docs_headless_swarm_commands_and_host_registration() {
     for term in [
         "langspan swarm start --headless --lead",
         "langspan swarm join --session",
-        "LANGSPAN_HEADLESS=1",
         "CLAUDE_CODE_SESSION_ATTENDED=0",
         "langspan session start",
         "--headless",
@@ -2046,7 +2045,6 @@ fn docs_headless_swarm_commands_and_host_registration() {
         "langspan swarm start --headless --lead SESSION",
         "langspan swarm join --session SESSION --request-id ID",
         "langspan session start ID WORKSPACE [--headless]",
-        "LANGSPAN_HEADLESS",
     ] {
         assert!(
             reference.contains(term),

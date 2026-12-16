@@ -129,31 +129,9 @@ fn start_headless(
         .ok_or("swarm start --headless requires --lead SESSION")?;
     let request_id = options.remove("--request-id");
     no_unused_options(options)?;
-    let (id, start) = match request_id {
-        Some(id) => {
-            let swarm_id = crate::ids::wire_id("swarm", &[&lead, &id]);
-            (id, Some(swarm_id))
-        }
-        None => match existing_headless_lead(state, &lead)? {
-            Some(swarm_id) => (
-                crate::ids::wire_id("swarm-headless-retry", &[&swarm_id, &lead]),
-                None,
-            ),
-            None => {
-                let swarm_id = unique_id("swarm", &[&lead]);
-                let id = unique_id("swarm-headless-start", &[&lead, &swarm_id]);
-                (id, Some(swarm_id))
-            }
-        },
-    };
-    let request = crate::protocol::Request::new(
-        id,
-        langspan_core::Command::SwarmHeadless {
-            session_id: lead.clone().into(),
-            start,
-        },
-    );
-    let response = crate::ipc::client::call(state, &request)?;
+    let response = start_headless_request(&lead, request_id, |request| {
+        crate::ipc::client::call(state, request)
+    })?;
     if json {
         println!("{}", serde_json::to_string(&response)?);
     } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {
@@ -170,6 +148,37 @@ fn start_headless(
         response.outcome,
         langspan_core::Outcome::Error { .. }
     )))
+}
+
+fn start_headless_request(
+    lead: &str,
+    request_id: Option<String>,
+    mut ask: impl FnMut(
+        &crate::protocol::Request,
+    ) -> Result<crate::protocol::Response, crate::ipc::client::ClientError>,
+) -> Result<crate::protocol::Response, crate::Error> {
+    let (id, swarm_id) = match request_id {
+        Some(id) => {
+            let swarm_id = crate::ids::wire_id("swarm", &[lead, &id]);
+            (id, swarm_id)
+        }
+        None => {
+            if let Some(observed) = live_headless_lead_response(&mut ask, lead)? {
+                return Ok(observed);
+            }
+            let swarm_id = unique_id("swarm", &[lead]);
+            let id = unique_id("swarm-headless-start", &[lead, &swarm_id]);
+            (id, swarm_id)
+        }
+    };
+    let request = crate::protocol::Request::new(
+        id,
+        langspan_core::Command::SwarmHeadless {
+            session_id: lead.into(),
+            start: Some(swarm_id),
+        },
+    );
+    Ok(ask(&request)?)
 }
 
 fn join(
@@ -212,53 +221,183 @@ fn join(
     )))
 }
 
-fn dashboard_swarms(state: &Path) -> Result<Vec<langspan_core::Swarm>, crate::Error> {
+fn session_workspace_with(
+    ask: &mut impl FnMut(
+        &crate::protocol::Request,
+    ) -> Result<crate::protocol::Response, crate::ipc::client::ClientError>,
+    session_id: &str,
+) -> Result<Option<String>, crate::Error> {
+    let mut read = |command| {
+        ask(&crate::protocol::Request::new("read", command)).map(|response| response.outcome)
+    };
+    let (view, summary) = crate::ipc::client::status_with(&mut read, &[])?;
+    let state = if summary.omitted_sessions > 0 {
+        crate::ipc::client::read_all(&mut read)?
+    } else {
+        view
+    };
+    Ok(state
+        .sessions()
+        .get(session_id)
+        .map(|session| session.workspace_id.clone()))
+}
+
+fn swarm_get_with(
+    ask: &mut impl FnMut(
+        &crate::protocol::Request,
+    ) -> Result<crate::protocol::Response, crate::ipc::client::ClientError>,
+    workspace_id: &str,
+    swarm_id: Option<&str>,
+) -> Result<Option<crate::protocol::Response>, crate::Error> {
     let request = crate::protocol::Request::new(
-        crate::ids::wire_id("swarm-read", &["dashboard"]),
-        langspan_core::Command::Dashboard,
+        crate::ids::wire_id("swarm-read", &[workspace_id, swarm_id.unwrap_or("")]),
+        langspan_core::Command::SwarmGet {
+            swarm_id: swarm_id.map(str::to_owned),
+            workspace_id: workspace_id.into(),
+        },
     );
-    match crate::ipc::client::call(state, &request)?.outcome {
-        langspan_core::Outcome::Dashboard { dashboard } => Ok(dashboard
-            .swarms
-            .into_iter()
-            .map(|view| view.swarm)
-            .collect()),
-        langspan_core::Outcome::Error { message, .. } => Err(message.into()),
+    let response = ask(&request)?;
+    match &response.outcome {
+        langspan_core::Outcome::Swarm { .. } => Ok(Some(response)),
+        langspan_core::Outcome::Error { code, .. }
+            if code == langspan_core::ErrorCode::InvalidSwarm.as_str()
+                || code == langspan_core::ErrorCode::WorkspaceNotFound.as_str() =>
+        {
+            Ok(None)
+        }
+        langspan_core::Outcome::Error { message, .. } => Err(message.clone().into()),
         other => Err(format!("unexpected reply: {other:?}").into()),
     }
 }
 
-fn existing_headless_lead(state: &Path, lead: &str) -> Result<Option<String>, crate::Error> {
-    Ok(dashboard_swarms(state)?
-        .into_iter()
-        .find(|swarm| {
-            swarm.headless
-                && !swarm.stopped
-                && swarm.ended.is_none()
-                && swarm.members.iter().any(|member| {
-                    member.reservation.lead
-                        && member.reservation.session_id == lead
-                        && member.state == langspan_core::SwarmMemberState::Joined
-                })
+fn is_live_headless_lead(swarm: &langspan_core::Swarm, lead: &str) -> bool {
+    swarm.headless
+        && !swarm.stopped
+        && swarm.ended.is_none()
+        && swarm.members.iter().any(|member| {
+            member.reservation.lead
+                && member.reservation.session_id == lead
+                && member.state == langspan_core::SwarmMemberState::Joined
         })
-        .map(|swarm| swarm.swarm_id))
 }
 
-fn headless_swarm_for_session(state: &Path, session: &str) -> Result<String, crate::Error> {
-    dashboard_swarms(state)?
-        .into_iter()
-        .find(|swarm| {
-            swarm.headless
+fn live_headless_lead_response(
+    ask: &mut impl FnMut(
+        &crate::protocol::Request,
+    ) -> Result<crate::protocol::Response, crate::ipc::client::ClientError>,
+    lead: &str,
+) -> Result<Option<crate::protocol::Response>, crate::Error> {
+    let Some(workspace_id) = session_workspace_with(ask, lead)? else {
+        return Ok(None);
+    };
+    let Some(response) = swarm_get_with(ask, &workspace_id, None)? else {
+        return Ok(None);
+    };
+    match &response.outcome {
+        langspan_core::Outcome::Swarm { swarm } if is_live_headless_lead(swarm, lead) => {
+            Ok(Some(response))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn find_headless_swarm_by_id(state: &Path, target: &str) -> Result<Option<String>, crate::Error> {
+    let (snapshot, _) = crate::ipc::client::status_from(state, &["workspaces"])?;
+    let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
+    for workspace_id in snapshot.workspaces().keys() {
+        let Some(response) = swarm_get_with(&mut ask, workspace_id.as_str(), Some(target))? else {
+            continue;
+        };
+        if let langspan_core::Outcome::Swarm { swarm } = response.outcome
+            && swarm.headless
+        {
+            return Ok(Some(swarm.swarm_id));
+        }
+    }
+    Ok(None)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndTarget {
+    swarm_id: String,
+}
+
+fn end_target_dir(state: &Path) -> std::path::PathBuf {
+    state.join("swarm").join("end-targets")
+}
+
+fn end_target_path(state: &Path, request_id: &str) -> std::path::PathBuf {
+    end_target_dir(state).join(crate::ids::wire_id("swarm-end-target", &[request_id]))
+}
+
+fn read_end_target(state: &Path, request_id: &str) -> Result<Option<String>, crate::Error> {
+    let path = end_target_path(state, request_id);
+    let Some(bytes) = crate::fs::local::read_private(&path, 512)? else {
+        return Ok(None);
+    };
+    let target: EndTarget = serde_json::from_slice(&bytes).map_err(|error| {
+        crate::text::newer_record(&path, &error)
+            .map_or_else(|| crate::Error::from(error), crate::Error::from)
+    })?;
+    Ok(Some(target.swarm_id))
+}
+
+fn record_end_target(
+    state: &Path,
+    request_id: &str,
+    swarm_id: &str,
+) -> Result<String, crate::Error> {
+    let dir = end_target_dir(state);
+    crate::fs::local::private_directory(&dir)?;
+    let path = end_target_path(state, request_id);
+    let bytes = serde_json::to_vec(&EndTarget {
+        swarm_id: swarm_id.to_owned(),
+    })?;
+    if crate::fs::local::prepare_file(&path, &bytes)?.publish_once()? {
+        return Ok(swarm_id.to_owned());
+    }
+    read_end_target(state, request_id)?
+        .ok_or_else(|| "Could not read recorded swarm end target.".into())
+}
+
+fn live_headless_swarm_for_session(state: &Path, session: &str) -> Result<String, crate::Error> {
+    let missing =
+        || "Run swarm end from the joined lead's pane, or pass a headless swarm lead's --session.";
+    let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
+    let workspace_id = session_workspace_with(&mut ask, session)?.ok_or_else(missing)?;
+    let Some(response) = swarm_get_with(&mut ask, &workspace_id, None)? else {
+        return Err(missing().into());
+    };
+    match response.outcome {
+        langspan_core::Outcome::Swarm { swarm }
+            if swarm.headless
                 && swarm
                     .members
                     .iter()
-                    .any(|member| member.reservation.session_id == session)
-        })
-        .map(|swarm| swarm.swarm_id)
-        .ok_or_else(|| {
-            "Run swarm end from the joined lead's pane, or pass a headless swarm lead's --session."
-                .into()
-        })
+                    .any(|member| member.reservation.session_id == session) =>
+        {
+            Ok(swarm.swarm_id)
+        }
+        _ => Err(missing().into()),
+    }
+}
+
+fn headless_end_target(
+    state: &Path,
+    request_id: &str,
+    session: &str,
+) -> Result<String, crate::Error> {
+    if !request_id.is_empty()
+        && let Some(swarm_id) = read_end_target(state, request_id)?
+    {
+        return Ok(swarm_id);
+    }
+    let swarm_id = live_headless_swarm_for_session(state, session)?;
+    if request_id.is_empty() {
+        return Ok(swarm_id);
+    }
+    record_end_target(state, request_id, &swarm_id)
 }
 
 fn check_stop_caller(state: &Path) -> Result<(), crate::Error> {
@@ -312,13 +451,10 @@ fn try_stop_headless(
                 Err(_) => None,
             }
         }
-        Err(_) => id.and_then(|target| {
-            dashboard_swarms(state)
-                .ok()?
-                .into_iter()
-                .find(|swarm| swarm.headless && swarm.swarm_id == target)
-                .map(|swarm| swarm.swarm_id)
-        }),
+        Err(_) => match id {
+            Some(target) => find_headless_swarm_by_id(state, target).ok().flatten(),
+            None => None,
+        },
     };
     let Some(swarm_id) = swarm_id else {
         return Ok(None);
@@ -356,7 +492,7 @@ fn end(
     no_unused_options(options)?;
     let swarm_id = match std::env::var("LANGSPAN_SWARM") {
         Ok(id) => id,
-        Err(_) => headless_swarm_for_session(state, &by)?,
+        Err(_) => headless_end_target(state, &id, &by)?,
     };
     let request = crate::protocol::Request::new(
         id,
@@ -447,4 +583,211 @@ fn show_return(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), cr
         println!("{destination}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use langspan_core::{Command, Event, Outcome, State, apply, decide};
+    use std::cell::RefCell;
+
+    fn run_command(state: &mut State, request_id: &str, command: &Command) -> Outcome {
+        let decision = decide(state, command, request_id, 10);
+        for event in &decision.events {
+            apply(state, event).unwrap();
+        }
+        decision.outcome
+    }
+
+    fn seed_handover_state() -> State {
+        let mut state = State::default();
+        apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        let outcome = run_command(
+            &mut state,
+            "ws-1",
+            &Command::WorkspaceRegister {
+                workspace_id: "w".into(),
+                root: "/tmp/w".into(),
+            },
+        );
+        assert!(matches!(outcome, Outcome::Workspace { .. }), "{outcome:?}");
+        for (rid, session_id) in [("reg-a", "codex.lead_a"), ("reg-b", "codex.lead_b")] {
+            let outcome = run_command(
+                &mut state,
+                rid,
+                &Command::SessionRegister {
+                    session_id: session_id.into(),
+                    workspace_id: "w".into(),
+                    parent: None,
+                    headless: true,
+                },
+            );
+            assert!(matches!(outcome, Outcome::Session { .. }), "{outcome:?}");
+        }
+        let started = run_command(
+            &mut state,
+            "start-a",
+            &Command::SwarmHeadless {
+                session_id: "codex.lead_a".into(),
+                start: Some("swarm-a".into()),
+            },
+        );
+        assert!(matches!(started, Outcome::Swarm { .. }), "{started:?}");
+        state
+    }
+
+    fn response_for(
+        state: &RefCell<State>,
+        sent: &RefCell<Vec<Command>>,
+        request: &crate::protocol::Request,
+    ) -> Result<crate::protocol::Response, crate::ipc::client::ClientError> {
+        sent.borrow_mut().push(request.command.clone());
+        let mut state = state.borrow_mut();
+        let outcome = run_command(&mut state, &request.request_id, &request.command);
+        Ok(crate::protocol::Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: request.request_id.clone(),
+            replayed: false,
+            generation: state.generation(),
+            lease_valid: None,
+            outcome,
+        })
+    }
+
+    #[test]
+    fn implicit_start_retry_does_not_join_new_swarm_after_handover() {
+        let state = RefCell::new(seed_handover_state());
+        let sent = RefCell::new(Vec::new());
+        let reply = start_headless_request("codex.lead_a", None, |request| {
+            let response = response_for(&state, &sent, request)?;
+            if matches!(request.command, Command::SwarmGet { .. }) {
+                let mut current = state.borrow_mut();
+                let ended = run_command(
+                    &mut current,
+                    "end-a",
+                    &Command::SwarmEnd {
+                        swarm_id: "swarm-a".into(),
+                        by: Some("codex.lead_a".into()),
+                        confirmed: false,
+                        summary: None,
+                    },
+                );
+                assert!(matches!(ended, Outcome::Swarm { .. }), "{ended:?}");
+                let started_b = run_command(
+                    &mut current,
+                    "start-b",
+                    &Command::SwarmHeadless {
+                        session_id: "codex.lead_b".into(),
+                        start: Some("swarm-b".into()),
+                    },
+                );
+                assert!(matches!(started_b, Outcome::Swarm { .. }), "{started_b:?}");
+            }
+            Ok(response)
+        })
+        .unwrap();
+        let Outcome::Swarm { swarm } = reply.outcome else {
+            panic!("expected observed swarm A: {reply:?}");
+        };
+        assert_eq!(swarm.swarm_id, "swarm-a");
+        assert!(
+            !sent
+                .borrow()
+                .iter()
+                .any(|command| matches!(command, Command::SwarmHeadless { .. })),
+            "implicit retry must not issue a join: {:?}",
+            sent.borrow()
+        );
+        let live = run_command(
+            &mut state.borrow_mut(),
+            "get-b",
+            &Command::SwarmGet {
+                swarm_id: None,
+                workspace_id: "w".into(),
+            },
+        );
+        let Outcome::Swarm { swarm: live } = live else {
+            panic!("expected live swarm B: {live:?}");
+        };
+        assert_eq!(live.swarm_id, "swarm-b");
+        assert_eq!(live.members.len(), 1);
+        assert_eq!(live.members[0].reservation.session_id, "codex.lead_b");
+    }
+
+    #[test]
+    fn implicit_start_after_handover_refuses_workspace_busy() {
+        let state = RefCell::new(seed_handover_state());
+        {
+            let mut current = state.borrow_mut();
+            run_command(
+                &mut current,
+                "end-a",
+                &Command::SwarmEnd {
+                    swarm_id: "swarm-a".into(),
+                    by: Some("codex.lead_a".into()),
+                    confirmed: false,
+                    summary: None,
+                },
+            );
+            run_command(
+                &mut current,
+                "start-b",
+                &Command::SwarmHeadless {
+                    session_id: "codex.lead_b".into(),
+                    start: Some("swarm-b".into()),
+                },
+            );
+        }
+        let sent = RefCell::new(Vec::new());
+        let reply = start_headless_request("codex.lead_a", None, |request| {
+            response_for(&state, &sent, request)
+        })
+        .unwrap();
+        assert!(
+            matches!(&reply.outcome, Outcome::Error { code, .. } if code == "workspace_busy"),
+            "{reply:?}"
+        );
+        let live = run_command(
+            &mut state.borrow_mut(),
+            "get-b",
+            &Command::SwarmGet {
+                swarm_id: None,
+                workspace_id: "w".into(),
+            },
+        );
+        let Outcome::Swarm { swarm: live } = live else {
+            panic!("expected live swarm B: {live:?}");
+        };
+        assert_eq!(live.members.len(), 1);
+        assert_eq!(live.members[0].reservation.session_id, "codex.lead_b");
+    }
+
+    #[test]
+    fn end_target_is_preserved_once_and_refuses_newer_record() {
+        let dir = std::env::temp_dir().join(format!("ls-end-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read_end_target(&dir, "end-1").unwrap(), None);
+        assert_eq!(
+            record_end_target(&dir, "end-1", "swarm-a").unwrap(),
+            "swarm-a"
+        );
+        assert_eq!(
+            record_end_target(&dir, "end-1", "swarm-b").unwrap(),
+            "swarm-a"
+        );
+        assert_eq!(
+            read_end_target(&dir, "end-1").unwrap().as_deref(),
+            Some("swarm-a")
+        );
+        let future = end_target_path(&dir, "end-future");
+        crate::fs::local::replace_private(
+            &end_target_dir(&dir),
+            future.file_name().unwrap().to_str().unwrap(),
+            br#"{"swarm_id":"swarm-a","from_the_future":1}"#,
+        )
+        .unwrap();
+        let error = read_end_target(&dir, "end-future").unwrap_err().to_string();
+        assert!(error.contains("from_the_future"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
