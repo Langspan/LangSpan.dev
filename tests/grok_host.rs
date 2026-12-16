@@ -493,12 +493,19 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
         .to_owned();
     let command = grok_status_command(&written);
     assert_eq!(command, claude);
-    let block = written.strip_prefix(config).expect("the person's lines stay first");
+    let block = written
+        .strip_prefix(config)
+        .expect("the person's lines stay first");
     let quoted = block
         .strip_prefix("\n[ui.status_line]\ntype = \"command\"\ncommand = ")
         .and_then(|rest| rest.strip_suffix('\n'))
         .unwrap_or_else(|| panic!("{block}"));
-    assert_eq!(grok_status_command(&format!("[ui.status_line]\ntype = \"command\"\ncommand = {quoted}")), claude);
+    assert_eq!(
+        grok_status_command(&format!(
+            "[ui.status_line]\ntype = \"command\"\ncommand = {quoted}"
+        )),
+        claude
+    );
     let output = h
         .process("/bin/sh")
         .args(["-c", &command])
@@ -510,7 +517,10 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
         "langspan · coordinator not running"
     );
 
-    for again in [&["install", "--statusline", "on", "--apply"][..], &["install", "--apply"]] {
+    for again in [
+        &["install", "--statusline", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
         h.cli(again);
         assert_eq!(fs::read_to_string(&path).unwrap(), written, "{again:?}");
     }
@@ -524,8 +534,14 @@ fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
     let path = h.home.join(CONFIG);
     h.cli(&["install", "--statusline", "on", "--apply"]);
     let written = fs::read_to_string(&path).unwrap();
-    assert!(written.starts_with("[ui.status_line]\ntype = \"command\"\n"), "{written}");
-    assert!(grok_status_command(&written).ends_with(" statusline # langspan-managed:claude-code:statusline:v1"));
+    assert!(
+        written.starts_with("[ui.status_line]\ntype = \"command\"\n"),
+        "{written}"
+    );
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1")
+    );
     h.cli(&["install", "--statusline", "off", "--apply"]);
     assert!(!path.exists());
     h.cli(&["install", "--statusline", "on", "--apply"]);
@@ -540,7 +556,10 @@ fn statusline_on_leaves_a_grok_status_line_of_the_persons_own_and_says_so() {
     let path = h.home.join(CONFIG);
     fs::write(&path, mine).unwrap();
     let applied = h.cli(&["install", "--statusline", "on", "--apply"]);
-    assert!(applied.contains("Grok Build already has a status line"), "{applied}");
+    assert!(
+        applied.contains("Grok Build already has a status line"),
+        "{applied}"
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);

@@ -635,7 +635,8 @@ pub fn user_install(
             plans.push(file);
             notes.extend(note);
         }
-        if let Some(dir) = native.filter(|_| *status_line != user_install::StatusLineChoice::Unchanged)
+        if let Some(dir) =
+            native.filter(|_| *status_line != user_install::StatusLineChoice::Unchanged)
         {
             let path = dir.join("config.toml");
             let original = crate::fs::settings_file::read_bytes(&path)?;
