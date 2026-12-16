@@ -38,10 +38,10 @@ fn completed(name: &str) -> String {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Pick {
     Menu(usize),
-    Agent(usize),
+    Agent(String),
 }
 
 impl Drop for Session {
@@ -206,14 +206,14 @@ impl Session {
         let workers = &self.app.data().workers;
         let labels = shell::labels(workers);
         let mut holding = BTreeSet::new();
-        for (worker, label) in workers.iter().zip(labels) {
+        for (at, (worker, label)) in workers.iter().zip(labels).enumerate() {
             if worker.state != State::Hold {
                 continue;
             }
             holding.insert(worker.session.clone());
             if !self.asked.contains(&worker.session) {
                 self.items
-                    .push(slash::needs_you(&label, worker.live.pane.is_some()));
+                    .push(slash::needs_you(&label, worker.live.pane.is_some(), at));
             }
         }
         self.asked = holding;
@@ -246,8 +246,10 @@ impl Session {
                 Some(Pick::Menu(at)) => Some(at),
                 _ => None,
             },
-            agent: match self.pick {
-                Some(Pick::Agent(at)) => Some(at),
+            agent: match &self.pick {
+                Some(Pick::Agent(session)) => {
+                    (self.app.data().workers.iter()).position(|worker| worker.session == *session)
+                }
                 _ => None,
             },
         };
@@ -313,20 +315,24 @@ impl Session {
 
     fn prompt_key(&mut self, code: KeyCode) {
         let menu = slash::choices(&self.input, &self.app.data().workers);
-        let agents = self.app.data().workers.len();
+        let workers = &self.app.data().workers;
         let last = |n: usize| n.saturating_sub(1);
-        self.pick = match (code, self.pick) {
+        let agent = |at: usize| workers.get(at).map(|w| Pick::Agent(w.session.clone()));
+        let slot = |session: &str| workers.iter().position(|w| w.session == session);
+        self.pick = match (code, self.pick.take()) {
             (KeyCode::Down, Some(Pick::Menu(at))) => Some(Pick::Menu((at + 1) % menu.len().max(1))),
             (KeyCode::Down, None) if !menu.is_empty() => Some(Pick::Menu(0)),
             (KeyCode::Up, Some(Pick::Menu(at))) => {
                 Some(Pick::Menu(at.checked_sub(1).unwrap_or(last(menu.len()))))
             }
             (KeyCode::Up, None) if !menu.is_empty() => Some(Pick::Menu(last(menu.len()))),
-            (KeyCode::Up, None) if self.input.is_empty() && agents > 0 => Some(Pick::Agent(0)),
-            (KeyCode::Right, Some(Pick::Agent(at))) => {
-                Some(Pick::Agent((at + 1).min(last(agents))))
+            (KeyCode::Up, None) if self.input.is_empty() => agent(0),
+            (KeyCode::Right, Some(Pick::Agent(session))) => {
+                slot(&session).and_then(|at| agent((at + 1).min(last(workers.len()))))
             }
-            (KeyCode::Left, Some(Pick::Agent(at))) => Some(Pick::Agent(at.saturating_sub(1))),
+            (KeyCode::Left, Some(Pick::Agent(session))) => {
+                slot(&session).and_then(|at| agent(at.saturating_sub(1)))
+            }
             (KeyCode::Up, pick @ Some(Pick::Agent(_))) => pick,
             (KeyCode::Tab | KeyCode::Enter, pick) => pick,
             _ => None,
@@ -354,7 +360,7 @@ impl Session {
                 }
             }
             KeyCode::Enter => match self.pick.take() {
-                Some(Pick::Agent(at)) => self.inspect(at),
+                Some(Pick::Agent(session)) => self.inspect(&session),
                 Some(Pick::Menu(at)) => match menu.get(at) {
                     Some((name, _)) if matches!(name.as_str(), "/why" | "/swarm") => {
                         self.input = completed(name);
@@ -371,11 +377,12 @@ impl Session {
         }
     }
 
-    fn inspect(&mut self, at: usize) {
+    fn inspect(&mut self, session: &str) {
         let workers = &self.app.data().workers;
-        let Some(worker) = workers.get(at) else {
+        let Some(at) = workers.iter().position(|w| w.session == session) else {
             return;
         };
+        let worker = &workers[at];
         let (session, pane, hold) = (
             worker.session.clone(),
             worker.live.pane.clone(),
@@ -386,7 +393,7 @@ impl Session {
             (Some((swarm, pane)), Some(open)) if hold => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("Open {label}")));
-                self.items.push(open(&swarm, &pane));
+                self.background(move || open(&swarm, &pane));
             }
             _ => {
                 self.items
@@ -423,11 +430,15 @@ impl Session {
                 .push(Item::new(Tone::Bad, "Commands are not available here"));
             return;
         };
+        self.background(move || run(&args));
+    }
+
+    fn background(&mut self, work: impl FnOnce() -> Item + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         let started = std::thread::Builder::new()
             .name("langspan-tui-command".into())
             .spawn(move || {
-                let _ = tx.send(run(&args));
+                let _ = tx.send(work());
             });
         match started {
             Ok(_) => self.pending.push(rx),

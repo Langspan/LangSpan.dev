@@ -6,8 +6,7 @@ pub fn open_workspace(home_option: Option<&String>) -> Result<u8, crate::Error> 
     let home = UserHome::new(home_option.map(PathBuf::from))?;
     let state = std::path::absolute(home.state_dir(None))?;
     if cfg!(unix)
-        && let Ok(workspace) = crate::cli::swarm_workspace(&state)
-        && let Ok(runs) = crate::swarm::review_runs(&state, &workspace.workspace_id)
+        && let Some((workspace, runs)) = swarms_to_return_to(&state)
         && !runs.is_empty()
     {
         let labels: Vec<_> = runs
@@ -33,4 +32,13 @@ pub fn open_workspace(home_option: Option<&String>) -> Result<u8, crate::Error> 
         }
     }
     crate::cli::setup::front::open(&home, &state)
+}
+
+fn swarms_to_return_to(state: &std::path::Path) -> Option<(crate::hook::Config, Vec<String>)> {
+    let asked = crate::protocol::Request::new("read", langspan_core::Command::Version);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    crate::ipc::client::call_until(state, &asked, deadline).ok()?;
+    let workspace = crate::cli::swarm_workspace(state).ok()?;
+    let runs = crate::swarm::review_runs(state, &workspace.workspace_id).ok()?;
+    Some((workspace, runs))
 }

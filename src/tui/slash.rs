@@ -51,7 +51,8 @@ pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
         "status" => args(&["status"]),
         "doctor" => args(&["doctor"]),
         "connect" => args(&["setup"]),
-        "stop" => args(&["swarm", "stop"]),
+        "stop" if rest.is_empty() => args(&["swarm", "stop"]),
+        "stop" => usage("Usage: /stop (stops the whole swarm; it takes no agent)"),
         "swarm" if rest.is_empty() => usage("Usage: /swarm <goal>"),
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
@@ -189,9 +190,9 @@ pub(crate) fn focus(state_dir: PathBuf) -> Open {
     })
 }
 
-pub(crate) fn needs_you(label: &str, pane: bool) -> Item {
+pub(crate) fn needs_you(label: &str, pane: bool, at: usize) -> Item {
     let how = match pane {
-        true => format!("↑ then Enter opens {label}"),
+        true => format!("↑{} then Enter opens {label}", " →".repeat(at)),
         false => format!("Answer it in {label}'s own window"),
     };
     Item::new(Tone::Alert, "Needs you")
