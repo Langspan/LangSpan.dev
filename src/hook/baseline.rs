@@ -321,6 +321,24 @@ mod tests {
     }
 
     #[test]
+    fn a_peer_writing_a_dirty_file_back_to_the_start_commit_is_a_change_by_that_peer() {
+        let (dir, state) = (scratch("dirty"), scratch("dirty-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        std::fs::write(dir.join("a.txt"), "dirty\n").unwrap();
+        record(&state, &dir, "alice", deadline);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        crate::ownership::journal::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
+        assert_eq!(
+            since_start((&state, &dir), &["alice"], &present("a.txt", b"x\n"), deadline),
+            Since::Changed(Some("bob".into()))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
     fn a_start_that_could_not_be_read_is_not_replaced_by_a_later_one() {
         let (dir, state) = (scratch("absent"), scratch("absent-state"));
         let deadline = Instant::now() + Duration::from_secs(20);
