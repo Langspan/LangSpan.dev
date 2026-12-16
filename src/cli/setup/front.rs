@@ -511,6 +511,78 @@ mod tests {
         assert!(shown.contains("✓ 1 tool connected"), "{shown}");
     }
 
+    fn press(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::empty())
+    }
+
+    fn gated_install(session: &mut Session) -> std::sync::mpsc::Sender<()> {
+        use crate::tui::launch::Progress;
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        session.begin_install(move |progress| {
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Finished(vec![(1, 2)], None));
+        });
+        gate
+    }
+
+    fn tick_until(session: &mut Session, text: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(session).contains(text) && Instant::now() < deadline {
+            session.tick();
+        }
+        card(session)
+    }
+
+    #[test]
+    fn esc_during_connect_keeps_the_install_on_screen_until_it_finishes() {
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let gate = gated_install(&mut session);
+        let shown = card(&session);
+        assert!(!shown.contains("Esc skip setup"), "{shown}");
+        assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
+        session.tick();
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        gate.send(()).unwrap();
+        let shown = tick_until(&mut session, "Setup complete");
+        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
+    }
+
+    #[test]
+    fn quit_during_connect_waits_for_the_install_to_finish() {
+        for quit in [
+            press(KeyCode::Char('q')),
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        ] {
+            let mut session = Session::open(None, [false, true, false, false, false], false);
+            let gate = gated_install(&mut session);
+            assert!(matches!(session.key(quit), Effect::Stay));
+            session.tick();
+            assert!(!session.quit_ready());
+            gate.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !session.quit_ready() && Instant::now() < deadline {
+                session.tick();
+            }
+            assert!(session.quit_ready());
+        }
+    }
+
+    #[test]
+    fn closing_the_session_waits_for_the_install_worker() {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let flag = done.clone();
+        session.begin_install(move |_| {
+            std::thread::sleep(Duration::from_millis(300));
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        drop(session);
+        assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
     #[test]
     fn grok_only_approval_stays_unconnected_until_its_hooks_are_written() {
         let base = scratch("only");

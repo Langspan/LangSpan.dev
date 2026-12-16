@@ -137,6 +137,10 @@ impl Session {
         Effect::Stay
     }
 
+    pub(crate) fn quit_ready(&self) -> bool {
+        false
+    }
+
     pub(crate) fn installed(&mut self, steps: &[(usize, u8)], note: Option<String>) {
         if let Some(card) = self.card.as_mut() {
             card.finish(steps, note);
