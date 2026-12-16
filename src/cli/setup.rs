@@ -477,6 +477,95 @@ fn accept_push_option(
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
 /// written. Returns how many files would change or changed.
+fn langspan_status(command: &str) -> bool {
+    crate::install::user_install::is_langspan_status_line(
+        &serde_json::json!({"type": "command", "command": command}),
+    )
+}
+
+fn grok_status_line<'a>(
+    dir: &std::path::Path,
+    choice: &crate::install::user_install::StatusLineChoice,
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan<'a>>, crate::Error> {
+    use crate::install::{self as hooks, user_install::StatusLineChoice};
+    let wanted = match choice {
+        StatusLineChoice::On {
+            executable,
+            state_dir,
+        } => Some(crate::install::user_install::status_line_command(
+            executable, state_dir,
+        )),
+        StatusLineChoice::Unchanged | StatusLineChoice::Off => None,
+    };
+    let path = dir.join("config.toml");
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing = hooks::parse_text(&path, original.as_deref())?;
+    let (planned, note) =
+        hooks::grok::plan_status_line(existing.as_deref(), wanted.as_deref(), &langspan_status)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    notes.extend(note);
+    if planned == existing.as_deref().unwrap_or_default() {
+        return Ok(None);
+    }
+    let target = path.clone();
+    let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+        let existing = hooks::parse_text(&target, now)?;
+        let (planned, _) =
+            hooks::grok::plan_status_line(existing.as_deref(), wanted.as_deref(), &langspan_status)
+                .map_err(|e| format!("{}: {e}", target.display()))?;
+        Ok(planned.into_bytes())
+    };
+    Ok(Some(FilePlan {
+        path,
+        planned: Planned::Text(existing, planned),
+        original,
+        replan: Box::new(replan),
+        remove: RemovePolicy::EmptyBytes,
+    }))
+}
+
+fn cursor_status_line<'a>(
+    files: &crate::install::user_install::HostFiles,
+    choice: &'a crate::install::user_install::StatusLineChoice,
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan<'a>>, crate::Error> {
+    use crate::install::{self as hooks, user_install};
+    let path = files.config_dir.join("cli-config.json");
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let Some(existing) = hooks::parse_json(&path, original.as_deref())? else {
+        if matches!(choice, user_install::StatusLineChoice::On { .. }) {
+            notes.push(format!(
+                "{} does not exist yet, so Cursor's status line was not set up. Start Cursor CLI once, then run this again.",
+                path.display()
+            ));
+        }
+        return Ok(None);
+    };
+    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "Cursor")
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    notes.extend(note);
+    let target = path.clone();
+    let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+        let existing = hooks::parse_json(&target, now)?.ok_or_else(|| {
+            format!(
+                "{} was removed while LangSpan was writing it; nothing was written",
+                target.display()
+            )
+        })?;
+        let (planned, _) = user_install::plan_status_line(existing, choice, "Cursor")
+            .map_err(|e| format!("{}: {e}", target.display()))?;
+        hooks::json_bytes(&planned)
+    };
+    Ok(Some(FilePlan {
+        path,
+        planned: Planned::Json(Some(existing), planned, None),
+        original,
+        replan: Box::new(replan),
+        remove: RemovePolicy::Never,
+    }))
+}
+
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
@@ -555,11 +644,26 @@ pub fn user_install(
             return Err(format!("--statusline takes on or off, not {other:?}").into());
         }
     };
+    let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
+    grok_flag::require_home(grok_choice, grok.as_deref())?;
+    let grok_status = grok.as_ref().filter(|_| {
+        if vendors.contains(&Vendor::ClaudeCode) {
+            grok_flag::beside_claude(grok_choice)
+        } else {
+            grok_flag::allows_empty(grok_choice)
+        }
+    });
     if status_line != user_install::StatusLineChoice::Unchanged
         && install
-        && !vendors.contains(&Vendor::ClaudeCode)
+        && grok_status.is_none()
+        && !vendors
+            .iter()
+            .any(|vendor| matches!(vendor, Vendor::ClaudeCode | Vendor::Cursor))
     {
-        return Err("--statusline is for Claude Code and Grok Build, which is set up with it; add claude-code to --hosts".into());
+        return Err(
+            "--statusline is for Claude Code, Cursor and Grok Build; add one of them to --hosts"
+                .into(),
+        );
     }
     let status_line = &status_line;
     let registration = install.then(|| hooks::UserRegistration {
@@ -602,8 +706,6 @@ pub fn user_install(
             ));
         }
     }
-    let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
-    grok_flag::require_home(grok_choice, grok.as_deref())?;
     let registration = registration.as_ref();
     let hooks_remove = |vendor: Vendor| {
         if install {
@@ -634,7 +736,8 @@ pub fn user_install(
                 }
                 let planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
-                    user_install::plan_status_line(planned, status_line).map_err(Into::into)
+                    user_install::plan_status_line(planned, status_line, "Claude Code")
+                        .map_err(Into::into)
                 } else {
                     Ok((planned, None))
                 }
@@ -643,32 +746,8 @@ pub fn user_install(
             plans.push(file);
             notes.extend(note);
         }
-        if let Some(dir) =
-            native.filter(|_| *status_line != user_install::StatusLineChoice::Unchanged)
-        {
-            let path = dir.join("config.toml");
-            let original = crate::fs::settings_file::read_bytes(&path)?;
-            let existing = hooks::parse_text(&path, original.as_deref())?;
-            let (planned, note) = hooks::grok::plan_status_line(existing.as_deref(), status_line)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            notes.extend(note);
-            if planned != existing.as_deref().unwrap_or_default() {
-                let target = path.clone();
-                let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                    let existing = hooks::parse_text(&target, now)?;
-                    let (planned, _) =
-                        hooks::grok::plan_status_line(existing.as_deref(), status_line)
-                            .map_err(|e| format!("{}: {e}", target.display()))?;
-                    Ok(planned.into_bytes())
-                };
-                plans.push(FilePlan {
-                    path,
-                    planned: Planned::Text(existing, planned),
-                    original,
-                    replan: Box::new(replan),
-                    remove: RemovePolicy::EmptyBytes,
-                });
-            }
+        if vendor == Vendor::Cursor && *status_line != user_install::StatusLineChoice::Unchanged {
+            plans.extend(cursor_status_line(&files, status_line, &mut notes)?);
         }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
@@ -785,6 +864,11 @@ pub fn user_install(
             }
             Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
+    }
+    if let Some(dir) =
+        grok_status.filter(|_| *status_line != user_install::StatusLineChoice::Unchanged)
+    {
+        plans.extend(grok_status_line(dir, status_line, &mut notes)?);
     }
     if let Some((file, note)) = grok_flag::standalone(
         install,
@@ -1051,6 +1135,16 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
                 .collect::<Vec<_>>()
                 .join(","),
         );
+    }
+    let takes_status_line = options.get("--hosts").is_some_and(|hosts| {
+        hosts
+            .split(',')
+            .any(|name| matches!(name.trim(), "claude-code" | "cursor"))
+    }) || options.get("--grok").is_some_and(|grok| grok == "yes");
+    if takes_status_line {
+        options
+            .entry("--statusline".into())
+            .or_insert_with(|| "on".into());
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;

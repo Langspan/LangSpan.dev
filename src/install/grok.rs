@@ -72,7 +72,7 @@ const STATUS_TYPE: &str = "type = \"command\"";
 fn status_block(command: &str) -> String {
     format!(
         "{STATUS_HEADER}\n{STATUS_TYPE}\ncommand = {}\n",
-        super::user_install::toml_string(command)
+        Value::from(command)
     )
 }
 
@@ -97,71 +97,66 @@ fn adds(before: &str, after: &str, command: &str) -> bool {
             == after
 }
 
-fn ours(text: &str) -> Option<(String, String)> {
+fn ours(text: &str, owned: &dyn Fn(&str) -> bool) -> Option<(String, String)> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     (0..lines.len().saturating_sub(2)).find_map(|start| {
-        let command = (lines[start].trim_end() == STATUS_HEADER
-            && lines[start + 1].trim_end() == STATUS_TYPE)
-            .then(|| status_command(lines[start + 2]))??;
-        let blank = start > 0 && lines[start - 1].trim().is_empty();
-        let without = lines[..start - usize::from(blank)].concat() + &lines[start + 3..].concat();
+        let &[header, kind, line] = lines.get(start..start + 3)? else {
+            return None;
+        };
+        let command = (header.trim_end() == STATUS_HEADER && kind.trim_end() == STATUS_TYPE)
+            .then(|| status_command(line, owned))??;
+        let blank = start > 0 && lines.get(start - 1).is_some_and(|l| l.trim().is_empty());
+        let without =
+            lines.get(..start - usize::from(blank))?.concat() + &lines.get(start + 3..)?.concat();
         adds(&without, text, &command).then_some((without, command))
     })
 }
 
-fn status_command(line: &str) -> Option<String> {
+fn status_command(line: &str, owned: &dyn Fn(&str) -> bool) -> Option<String> {
     let value = line.trim_end().strip_prefix("command = ")?;
     let table: toml::Table = toml::from_str(&format!("command = {value}")).ok()?;
     let command = table.get("command")?.as_str()?.to_owned();
-    super::user_install::is_langspan_status_line(&json!({"type": "command", "command": command}))
-        .then_some(command)
+    owned(&command).then_some(command)
 }
 
 pub(crate) fn plan_status_line(
     existing: Option<&str>,
-    choice: &super::user_install::StatusLineChoice,
+    wanted: Option<&str>,
+    owned: &dyn Fn(&str) -> bool,
 ) -> Result<(String, Option<String>), String> {
-    use super::user_install::StatusLineChoice;
     let text = existing.unwrap_or_default();
-    if *choice == StatusLineChoice::Unchanged {
-        return Ok((text.to_owned(), None));
-    }
     let table: toml::Table = toml::from_str(text)
         .map_err(|_| "config.toml is not valid TOML; nothing was changed".to_owned())?;
     let present = table
         .get("ui")
         .and_then(|ui| ui.get("status_line"))
         .is_some();
-    let ours = ours(text);
+    let ours = ours(text, owned);
     let without = ours.as_ref().map_or(text, |(without, _)| without.as_str());
-    match choice {
-        StatusLineChoice::Unchanged | StatusLineChoice::Off => Ok((without.to_owned(), None)),
-        StatusLineChoice::On { .. } if present && ours.is_none() => Ok((
+    let Some(command) = wanted else {
+        return Ok((without.to_owned(), None));
+    };
+    if present && ours.is_none() {
+        return Ok((
             text.to_owned(),
             Some("Grok Build already has a status line (`[ui.status_line]` in its config.toml); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command.".to_owned()),
-        )),
-        StatusLineChoice::On {
-            executable,
-            state_dir,
-        } => {
-            let command = super::user_install::status_line_command(executable, state_dir);
-            if ours.as_ref().is_some_and(|(_, current)| *current == command) {
-                return Ok((text.to_owned(), None));
-            }
-            let mut out = without.to_owned();
-            if !out.is_empty() {
-                if !out.ends_with('\n') {
-                    out.push('\n');
-                }
-                out.push('\n');
-            }
-            out.push_str(&status_block(&command));
-            if !adds(without, &out, &command) {
-                return Ok((text.to_owned(), Some("Grok Build's config.toml sets `ui` in a form LangSpan cannot add a `[ui.status_line]` table to; it was left as it is. To show LangSpan's counts, set `ui.status_line` to a command that runs `langspan statusline`.".to_owned())));
-            }
-            Ok((out, None))
-        }
+        ));
     }
+    if ours.as_ref().is_some_and(|(_, current)| current == command) {
+        return Ok((text.to_owned(), None));
+    }
+    let mut out = without.to_owned();
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out.push_str(&status_block(command));
+    if !adds(without, &out, command) {
+        return Ok((text.to_owned(), Some("Grok Build's config.toml sets `ui` in a form LangSpan cannot add a `[ui.status_line]` table to; it was left as it is. To show LangSpan's counts, set `ui.status_line` to a command that runs `langspan statusline`.".to_owned())));
+    }
+    Ok((out, None))
 }
 
 fn imports(config: &str, env: Option<&str>) -> bool {
@@ -217,25 +212,19 @@ pub(crate) fn import_finding(
 
 #[cfg(test)]
 mod tests {
-    use super::super::user_install::{StatusLineChoice, status_line_command, toml_string};
     use super::imports;
-    use std::path::PathBuf;
 
-    fn on() -> (StatusLineChoice, String) {
-        let (executable, state_dir) = (PathBuf::from("/opt/langspan"), PathBuf::from("/s"));
-        let command = status_line_command(&executable, &state_dir);
-        let choice = StatusLineChoice::On {
-            executable,
-            state_dir,
-        };
-        (choice, command)
+    const COMMAND: &str = "/opt/langspan statusline # langspan-managed:claude-code:statusline:v1";
+
+    fn plan(config: &str, wanted: Option<&str>) -> (String, Option<String>) {
+        let owned = |command: &str| command == COMMAND;
+        super::plan_status_line(Some(config), wanted, &owned).unwrap()
     }
 
     #[test]
     fn an_inline_ui_table_is_left_as_it_is_with_a_note() {
-        let (choice, _) = on();
         for config in ["ui = {}\n", "ui = { theme = \"dark\" }\n"] {
-            let (planned, note) = super::plan_status_line(Some(config), &choice).unwrap();
+            let (planned, note) = plan(config, Some(COMMAND));
             assert_eq!(planned, config);
             assert!(note.is_some_and(|note| note.contains("Grok Build")));
             assert!(toml::from_str::<toml::Table>(&planned).is_ok());
@@ -244,16 +233,12 @@ mod tests {
 
     #[test]
     fn a_copy_of_the_block_inside_a_string_is_never_removed() {
-        let (on, command) = on();
         let config = format!(
-            "note = \"\"\"\n[ui.status_line]\ntype = \"command\"\ncommand = {}\n[x]\n\"\"\"\n",
-            toml_string(&command)
+            "note = \"\"\"\n[ui.status_line]\ntype = \"command\"\ncommand = \"{COMMAND}\"\n[x]\n\"\"\"\n"
         );
-        let (off, _) = super::plan_status_line(Some(&config), &StatusLineChoice::Off).unwrap();
-        assert_eq!(off, config);
-        let (planned, _) = super::plan_status_line(Some(&config), &on).unwrap();
-        let (removed, _) = super::plan_status_line(Some(&planned), &StatusLineChoice::Off).unwrap();
-        assert_eq!(removed, config);
+        assert_eq!(plan(&config, None).0, config);
+        let (planned, _) = plan(&config, Some(COMMAND));
+        assert_eq!(plan(&planned, None).0, config);
     }
 
     #[test]

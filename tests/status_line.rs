@@ -446,7 +446,8 @@ fn cursor_alone_gets_the_status_line_and_uninstall_removes_only_it() {
 #[test]
 fn cursor_keeps_a_status_line_of_the_persons_own_and_says_so() {
     let home = Home::new();
-    let mine = json!({"version": 1, "statusLine": {"type": "command", "command": "~/.cursor/my-line.sh"}});
+    let mine =
+        json!({"version": 1, "statusLine": {"type": "command", "command": "~/.cursor/my-line.sh"}});
     let path = home.cursor_config(Some(&mine));
     let applied = home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
     assert!(

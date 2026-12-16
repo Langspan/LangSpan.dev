@@ -297,6 +297,9 @@ fn install_options(
         "--grok".to_owned(),
         if grok_on { "yes" } else { "no" }.to_owned(),
     );
+    if chosen.iter().any(|tool| matches!(tool, 0 | 2 | 4)) {
+        options.insert("--statusline".to_owned(), "on".to_owned());
+    }
     Ok(options)
 }
 

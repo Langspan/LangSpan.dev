@@ -323,7 +323,7 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
     }
 }
 
-pub(super) fn toml_string(value: &str) -> String {
+fn toml_string(value: &str) -> String {
     let mut out = String::from("\"");
     for c in value.chars() {
         match c {
@@ -711,6 +711,7 @@ pub fn is_langspan_status_line(value: &Value) -> bool {
 pub fn plan_status_line(
     existing: Value,
     choice: &StatusLineChoice,
+    host: &str,
 ) -> Result<(Value, Option<String>), String> {
     let Value::Object(mut settings) = existing else {
         return Err("the settings must be a JSON object; nothing was changed".into());
@@ -725,9 +726,9 @@ pub fn plan_status_line(
             }
             None
         }
-        StatusLineChoice::On { .. } if current.is_some() && !ours => Some(
-            "Claude Code already has a status line (`statusLine` in its settings); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command.".to_owned(),
-        ),
+        StatusLineChoice::On { .. } if current.is_some() && !ours => Some(format!(
+            "{host} already has a status line (`statusLine` in its settings); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command."
+        )),
         StatusLineChoice::On {
             executable,
             state_dir,
