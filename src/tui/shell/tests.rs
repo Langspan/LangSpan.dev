@@ -677,6 +677,77 @@ fn a_grant_on_another_file_does_not_resume_the_refused_edit() {
 }
 
 #[test]
+fn a_retry_refused_for_another_reason_says_the_new_reason() {
+    use langspan_core::RefusalKind::{Conflict, UnreadLines};
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let released = DashboardEvent::new(
+        2,
+        "lease_completed",
+        Some("claude-code.one"),
+        Some("w"),
+        Some(5),
+        vec!["src/theme.css".into()],
+    );
+    session.feed(&[
+        refusal_event(1, "src/theme.css", Some("claude-code.one"), Conflict),
+        released,
+        refusal_event(3, "src/theme.css", Some("claude-code.one"), UnreadLines),
+        grant(4, "src/theme.css"),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css",
+            "⏺ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read",
+            "⏺ Codex resumed on src/theme.css",
+        ]
+    );
+}
+
+#[test]
+fn a_held_landing_or_rename_is_not_a_file_wait() {
+    use langspan_core::RefusalKind::{LandingHeld, RenameHeld};
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    session.feed(&[
+        refusal_event(1, "src/theme.css", None, LandingHeld),
+        grant(2, "src/theme.css"),
+        refusal_event(3, "src/app.rs", Some("claude-code.one"), RenameHeld),
+        grant(4, "src/app.rs"),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Codex's landing is held: the integration branch is red",
+            "⏺ Codex working on src/theme.css",
+            "⏺ Codex's rename in src/app.rs is held: Claude Code 1 still uses that name",
+            "⏺ Codex working on src/app.rs",
+        ]
+    );
+}
+
+#[test]
+fn slash_why_keeps_a_long_member_name_answer_within_three_rows_at_60_columns() {
+    let mut app = dupes();
+    app.fixtures[0].workers[0].live.name = Some(format!("dark-mode-{}", "x".repeat(118)));
+    app.fixtures[0].workers[1].live.file = Some("src/theme.css".into());
+    app.fixtures[0].workers[1].wait = Some(crate::tui::Wait {
+        owner: 0,
+        relation: crate::tui::Relation::SameFile,
+    });
+    let (mut session, _) = recording_with(app);
+    session.scrollback(60);
+    submit(&mut session, "/why Codex");
+    let rows = text(&session.scrollback(60), 60);
+    let answer = rows[2..].join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(rows.len() - 2 <= 3, "{rows:#?}");
+    for words in ["dark-mode-", "is editing src/theme.css", "It resumes"] {
+        assert!(answer.contains(words), "{rows:#?}");
+    }
+}
+
+#[test]
 fn a_recorded_landing_without_a_session_reaches_the_feed() {
     let line = r#"{"type":"landed","landing":{"landing_id":"land","workspace_id":"work","onto":"main","commit_oid":"3333333333333333333333333333333333333333","tree_oid":"1111111111111111111111111111111111111111","inputs":[],"check_id":"check-1"}}"#;
     let event = serde_json::from_str(line).expect("landed event");
