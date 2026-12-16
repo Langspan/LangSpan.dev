@@ -3196,7 +3196,9 @@ fn a_held_commit_says_a_change_to_the_held_lines_holds_the_retry_again() {
 fn edits_admitted_together_to_nearby_label_returns_each_commit_with_their_own_new_test() {
     let f = Fixture::new();
     let labels = "shelf/labels.py";
-    let start = include_str!("../benchmarks/coordination/fixture/shelf/labels.py");
+    let start = "def label_name(name):\n    return name\n\n\
+                 def label_price(price):\n    return \"%.2f\" % price\n\n\
+                 def label_stock(qty):\n    return str(qty)\n";
     fs::create_dir_all(f.work().join("shelf")).unwrap();
     fs::create_dir_all(f.work().join("tests")).unwrap();
     fs::write(f.work().join(labels), start).unwrap();
