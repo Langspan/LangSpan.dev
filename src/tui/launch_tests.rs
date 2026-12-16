@@ -521,9 +521,9 @@ fn the_dialog_lists_connected_tools_says_how_to_connect_the_rest_and_tabs_betwee
         assert!(!app.handle_key(key));
     }
     assert!(!app.handle_key(KeyCode::Tab));
-    assert!(!app.handle_key(KeyCode::Char('!')));
+    assert!(!app.handle_key(KeyCode::Char('.')));
     let dialog = app.new_swarm.as_ref().expect("dialog open");
     assert_eq!(dialog.agents, vec![(0, 1), (1, 2)]);
-    assert_eq!(dialog.goal, "Add dark mode!");
+    assert_eq!(dialog.goal, "Add dark mode.");
     assert!(card_text(&screen(&app)).contains("[x] Codex        2 agents"));
 }
