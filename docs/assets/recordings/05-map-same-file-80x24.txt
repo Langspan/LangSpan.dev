@@ -1,0 +1,24 @@
+ ◆ LangSpan                                                1 Progress  2 Map ·1
+ ✓ All clear · 3 working · 1 waiting    4.6k tok/min  18% usage  ▄▅▅▅▆▆▆▆▆▇▇▇▇█
+ Today: 0 shipped · 1 conflict prevented · 0 broken builds
+ ▌ Conflict prevented: Grok Build waited for Claude Code to finish editing
+ ▌ core/clock.rs
+
+ ╭ Active dependencies ───────────────────────────────────────────────────────╮
+ │ [● Claude Code] core/clock.rs · editing                                    │
+ │   └─ same file ──✗ [◐ Grok Build] core/clock.rs (paused · waiting)         │
+ │                                                                            │
+ │ Independent (no overlap)                                                   │
+ │ [● Codex] cli/status.rs · editing                                          │
+ │ [● Antigravity] windows/retry.rs · editing                                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+Two tools reached core/clock.rs · Grok Build waits its turn
