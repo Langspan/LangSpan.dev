@@ -2023,6 +2023,29 @@ fn headless_reference_documents_the_stream_and_its_bounded_form() {
 }
 
 #[test]
+fn troubleshooting_quotes_setup_and_install_errors() {
+    let scratch = Scratch::new("setup-errors");
+    let home = scratch.0.join("owner");
+    let home = home.to_str().unwrap();
+    let guide = include_str!("../../docs/troubleshooting.md");
+    for args in [
+        vec!["setup", "--yes", "--home", home],
+        vec!["install", "--hosts", "hermes", "--apply", "--home", home],
+    ] {
+        let args = args.into_iter().map(String::from).collect::<Vec<_>>();
+        let output = super::run(&scratch.0, &scratch.0.join("state"), &args);
+        assert!(!output.status.success());
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let message = error["message"]
+            .as_str()
+            .unwrap()
+            .replace(home, "~")
+            .replace('\\', "/");
+        assert!(guide.contains(&format!("`{message}`")), "{message}");
+    }
+}
+
+#[test]
 fn docs_headless_swarm_commands_and_host_registration() {
     let root = Path::new(ROOT);
     let guide = read(root, "docs/usage/start-a-swarm.md");

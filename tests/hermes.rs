@@ -542,6 +542,13 @@ fn install_adds_one_hooks_block_and_removal_leaves_the_owners_settings_byte_for_
     );
 
     let doctor = String::from_utf8(langspan(&f, &["doctor"]).stdout).unwrap();
+    let guide = include_str!("../docs/hosts/hermes.md");
+    let sample = guide
+        .lines()
+        .find(|line| line.starts_with("ok hermes:"))
+        .unwrap();
+    let expected = sample.replace('~', f.base.join("home").to_str().unwrap());
+    assert!(doctor.lines().any(|line| line == expected), "{doctor}");
     assert!(
         doctor.contains("hermes: LangSpan's hooks are in")
             && doctor.contains("placed in the directory its profile's state.db records"),
