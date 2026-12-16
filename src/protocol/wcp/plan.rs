@@ -93,13 +93,13 @@ fn plan_value(value: &Value) -> Action {
         return Action::Reply(invalid_request_id(&Value::Null));
     }
     if !rpc2(value) {
-        return Action::Reply(invalid_request_id(&usable_id(value)));
+        return Action::Reply(invalid_request_id(&Value::Null));
     }
     let Ok(id) = request_id_value(value) else {
         return Action::Reply(invalid_request_id(&Value::Null));
     };
     let Some(method) = value.get("method").and_then(Value::as_str) else {
-        return Action::Reply(invalid_request_id(&usable_id(value)));
+        return Action::Reply(invalid_request_id(&Value::Null));
     };
     if method == "notifications/initialized" && id.is_none() {
         return Action::Silent;
