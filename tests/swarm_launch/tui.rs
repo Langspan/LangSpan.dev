@@ -268,14 +268,34 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 fn reap_stalled_client(head: &str, tail: &str, step: &str) {
+    reap_client(head, tail, step, false);
+}
+
+fn reap_client(head: &str, tail: &str, step: &str, own_group: bool) {
     let base = support::scratch_dir("lss");
     let leader_path = base.join("leader");
     let grandchild_path = base.join("grandchild");
+    let group_path = base.join("group");
     let script = base.join("hang");
+    let writer = if own_group {
+        let writer_path = base.join("writer.pl");
+        fs::write(
+            &writer_path,
+            "use POSIX qw(setpgid getpgrp);\nsetpgid(0, 0) or die \"setpgid: $!\";\nopen my $fh, \">\", $ARGV[0] or die $!;\nprint {$fh} getpgrp(), \"\\n\" or die $!;\nclose $fh or die $!;\nsleep 30 while 1;\n",
+        )
+        .unwrap();
+        format!(
+            "perl {} {} &\n",
+            writer_path.display(),
+            group_path.display()
+        )
+    } else {
+        "sleep 30 &\n".to_owned()
+    };
     support::write_executable(
         &script,
         format!(
-            "#!/bin/sh\n{head}echo $$ > {}\nsleep 30 &\necho $! > {}\n{tail}\n",
+            "#!/bin/sh\n{head}echo $$ > {}\n{writer}echo $! > {}\n{tail}\n",
             leader_path.display(),
             grandchild_path.display(),
         ),
@@ -315,6 +335,33 @@ fn reap_stalled_client(head: &str, tail: &str, step: &str) {
     );
     let _stop = StopGroup(leader);
     let writer = StopGroup(grandchild);
+    if own_group {
+        let recorded = support::wait_for(
+            "the writer's recorded process group",
+            std::time::Duration::from_secs(5),
+            || {
+                let text =
+                    std::fs::read_to_string(&group_path).map_err(|error| error.to_string())?;
+                text.trim().parse::<i32>().map_err(|_| text)
+            },
+        );
+        let observed =
+            rustix::process::getpgid(rustix::process::Pid::from_raw(grandchild)).unwrap();
+        let leader_group = rustix::process::Pid::from_raw(leader).unwrap();
+        assert_ne!(
+            observed, leader_group,
+            "writer stayed in the leader's group"
+        );
+        assert_eq!(
+            rustix::process::Pid::from_raw(recorded),
+            Some(observed),
+            "writer reported a different group than it is in"
+        );
+        assert!(
+            support::alive(grandchild),
+            "writer died before the deadline"
+        );
+    }
     match rx.recv_timeout(std::time::Duration::from_secs(12)) {
         Ok(Err(payload)) => {
             let text = panic_text(payload.as_ref());
@@ -324,8 +371,14 @@ fn reap_stalled_client(head: &str, tail: &str, step: &str) {
         Ok(Ok(_)) => panic!("a stalled client returned"),
         Err(_) => panic!("a stalled client ignored its deadline"),
     }
+    if own_group {
+        assert!(
+            support::alive(grandchild),
+            "the writer died with the leader's group"
+        );
+    }
     support::process_gone(leader);
-    if !head.is_empty() {
+    if own_group || !head.is_empty() {
         drop(writer);
     }
     support::process_gone(grandchild);
@@ -368,7 +421,32 @@ fn a_leader_that_exits_first_is_reaped_with_its_writer() {
 
 #[test]
 fn a_writer_in_its_own_group_cannot_hold_a_step_past_its_deadline() {
-    reap_stalled_client("set -m\n", "exit 0", "collect-output");
+    reap_client("", "exit 0", "collect-output", true);
+}
+
+#[test]
+fn a_non_executable_tmux_is_unavailable() {
+    let stub = support::scratch_dir("lsn").join("tmux");
+    fs::write(&stub, b"#!/bin/sh\necho tmux 3.3a\n").unwrap();
+    let mut perms = fs::metadata(&stub).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o644);
+    fs::set_permissions(&stub, perms).unwrap();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tmux_supported(&stub)));
+    match caught {
+        Ok(true) => panic!("a non-executable file counted as supported tmux"),
+        Ok(false) => assert!(
+            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|value| value != "1"),
+            "LANGSPAN_REQUIRE_TOOLS=1 skipped a missing tmux"
+        ),
+        Err(payload) => {
+            let text = panic_text(payload.as_ref());
+            assert!(
+                text.contains("LANGSPAN_REQUIRE_TOOLS=1 needs tmux 3.2 or later"),
+                "{text}"
+            );
+            assert!(!text.contains("Permission denied"), "{text}");
+        }
+    }
 }
 
 #[test]
