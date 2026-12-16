@@ -249,7 +249,7 @@ def altered_fixture_lines(plan, checkout):
             for edit in edits:
                 if edit["op"] == "replace":
                     for path in edit["paths"]:
-                        targets.setdefault(path, set()).add(edit["old"].encode().rstrip(b"\r\n"))
+                        targets.setdefault(path, set()).add(edit["old"].encode())
     problems = []
     for source in sorted(fixture.rglob("*")):
         if not source.is_file() or "__pycache__" in source.parts:
@@ -261,11 +261,18 @@ def altered_fixture_lines(plan, checkout):
             problems.append(f"{path} is missing from the fixture")
             continue
         after = result.read_bytes().splitlines(keepends=True)
+        # The line numbers each target's full bytes cover in the original file.
+        original, allowed = b"".join(before), set()
+        for text in targets.get(path.as_posix(), ()):
+            at = original.find(text)
+            while text and at >= 0:
+                first = original.count(b"\n", 0, at)
+                allowed.update(range(first, first + text.rstrip(b"\n").count(b"\n") + 1))
+                at = original.find(text, at + 1)
         for change, start, end, _, _ in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
             if change == "equal":
                 continue
-            allowed = targets.get(path.as_posix(), ())
-            if start == end or any(not any(text in line for text in allowed) for line in before[start:end]):
+            if start == end or not allowed.issuperset(range(start, end)):
                 problems.append(f"{path} line {start + 1} changed outside the task targets")
                 break
     return problems
