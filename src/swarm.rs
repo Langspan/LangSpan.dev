@@ -253,6 +253,11 @@ pub(crate) fn supports_host(id: &str) -> bool {
 }
 
 #[cfg(not(unix))]
+pub(crate) fn claude_ready(_state_dir: &Path, _cwd: Option<&Path>, _home: Option<PathBuf>) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
 pub(crate) fn supports_host(id: &str) -> bool {
     langspan_core::SWARM_HOSTS.contains(&id) || id == "grok"
 }
@@ -1174,6 +1179,20 @@ mod unix {
             report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, state_dir))
         )
         .into())
+    }
+
+    pub(crate) fn claude_ready(
+        state_dir: &Path,
+        cwd: Option<&Path>,
+        home: Option<PathBuf>,
+    ) -> bool {
+        super::launch::workspace(state_dir, cwd).is_ok_and(|workspace| {
+            let env = Env {
+                home,
+                ..Env::current()
+            };
+            hooked(state_dir, &workspace.root, &env).is_ok()
+        })
     }
 
     fn complete_hooks(

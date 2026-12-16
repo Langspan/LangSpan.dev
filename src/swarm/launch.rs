@@ -237,7 +237,11 @@ pub(crate) struct ClaudeSettings {
 }
 
 impl ClaudeSettings {
-    pub(crate) fn read(root: &Path, user: PathBuf, deadline: Instant) -> Result<Self, crate::Error> {
+    pub(crate) fn read(
+        root: &Path,
+        user: PathBuf,
+        deadline: Instant,
+    ) -> Result<Self, crate::Error> {
         let root = std::fs::canonicalize(root)?;
         let mut local_root = root.clone();
         if root.ancestors().any(|dir| dir.join(".git").exists()) {
@@ -259,10 +263,6 @@ impl ClaudeSettings {
             root,
             local_root,
         })
-    }
-
-    pub(crate) fn plugin_enabled(&self) -> bool {
-        plugin_enabled(&[&self.local.1, &self.shared.1, &self.user.1])
     }
 }
 
@@ -393,10 +393,8 @@ mod tests {
 
     impl Daemon {
         fn new(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "ls-launch-{label}-{}",
-                std::process::id()
-            ));
+            let dir =
+                std::env::temp_dir().join(format!("ls-launch-{label}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).expect("temp dir");
             let store = crate::store::Store::open(&dir.join("state.sqlite3")).expect("store");

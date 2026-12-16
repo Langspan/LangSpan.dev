@@ -460,8 +460,15 @@ fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) 
                 *slot = report.present == Some(true);
             }
             if let Some(slot) = status.connected.get_mut(tool) {
-                *slot = report.user_install == detect::UserInstall::Current
-                    || (tool == 0 && claude_plugin_covers(home, workspace));
+                *slot = if tool == 0 && cfg!(unix) {
+                    crate::swarm::claude_ready(
+                        state_dir,
+                        workspace,
+                        home.explicit().then(|| home.home.clone()),
+                    )
+                } else {
+                    report.user_install == detect::UserInstall::Current
+                };
             }
         } else if tool == 2 {
             let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
@@ -483,21 +490,6 @@ pub(crate) fn claude_plugin_enabled(home: &UserHome) -> bool {
         .ok()
         .flatten()
         .is_some_and(|settings| crate::swarm::launch::plugin_enabled(&[&settings]))
-}
-
-fn claude_plugin_covers(home: &UserHome, workspace: Option<&Path>) -> bool {
-    let Some(root) = workspace
-        .map(Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-    else {
-        return false;
-    };
-    crate::swarm::launch::ClaudeSettings::read(
-        &root,
-        home.files(crate::install::Vendor::ClaudeCode).hooks,
-        Instant::now() + Duration::from_secs(2),
-    )
-    .is_ok_and(|settings| settings.plugin_enabled())
 }
 
 fn first_line(text: &str) -> String {

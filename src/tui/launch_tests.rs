@@ -303,7 +303,10 @@ fn claude_is_offered_from_a_subdirectory_by_the_root_plugin_setting() {
         .with_home(&home, &state_dir)
         .with_launch_cwd(&sub);
     app.refresh_hosts();
-    assert!(app.connected[0], "the repository root's plugin covers its subdirectory");
+    assert!(
+        app.connected[0],
+        "the repository root's plugin covers its subdirectory"
+    );
     assert!(app.can_launch());
 }
 
