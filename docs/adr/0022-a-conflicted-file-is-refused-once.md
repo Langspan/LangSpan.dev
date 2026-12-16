@@ -48,12 +48,17 @@ can require a fresh read while preserving recovery for hosts without read events
 **Amended 16 December 2026 (#1636).** That first refusal now needs a change.
 The hook keeps the `HEAD` a session started from, taken once when any hook
 event of any host first registers it; if that fails, the session keeps no
-start, and a later event does not take one. A whole-file replacement of a
+start, and a later event does not take one; a start is kept for the
+session's lifetime. A whole-file replacement of a
 file it never read is admitted when the file on disk is as it was in that
-commit (read without running any filter program), since nobody changed it.
-Otherwise it is refused once, naming the peer whose reported edit left the
-version on disk, or as differing from that commit outside any reported edit.
-Without a kept start, or for a filtered file, the refusal stays as before. Agents often read with a shell command, which records no version, and
+commit, as Git itself would store it (line endings converted only where its
+attributes convert them, without running any filter program), since nobody
+changed it. Otherwise, including a file absent from that commit, it is
+refused once, naming the peer whose edit, journaled on this machine after
+the start, left the version on disk, or as differing from that commit
+outside any reported edit. Without a kept start, for a filtered file, or
+when a peer's edit before the start left that version, the refusal stays as
+before. Agents often read with a shell command, which records no version, and
 the old refusal held their first real write back for nothing.
 
 ## Consequences

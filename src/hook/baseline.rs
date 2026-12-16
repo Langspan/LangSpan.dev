@@ -1,15 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Instant, UNIX_EPOCH};
 
 const DIR: &str = "baseline";
-const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 const MAX_OID_BYTES: u64 = 128;
 const NO_START: &str = "none";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Since {
     Unchanged,
-    Changed,
+    Changed(Option<String>),
     Unknown,
 }
 
@@ -41,7 +40,6 @@ pub(super) fn record(state_dir: &Path, root: &Path, session_id: &str, deadline: 
     )
     .map(|head| String::from_utf8_lossy(&head).trim().to_owned())
     .filter(|head| valid_oid(head));
-    prune(&dir);
     if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
         use std::io::Write;
         let _ = out.write_all(head.as_deref().unwrap_or(NO_START).as_bytes());
@@ -52,14 +50,16 @@ fn valid_oid(oid: &str) -> bool {
     matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn recorded(state_dir: &Path, session_id: &str) -> Option<String> {
+fn recorded(state_dir: &Path, session_id: &str) -> Option<(String, u64)> {
     let file = path(state_dir, session_id);
     let meta = std::fs::symlink_metadata(&file).ok()?;
     if !meta.is_file() || meta.len() > MAX_OID_BYTES {
         return None;
     }
+    let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let at_ms = u64::try_from(at.as_millis()).ok()?;
     let oid = std::fs::read_to_string(file).ok()?;
-    valid_oid(oid.trim()).then(|| oid.trim().to_owned())
+    valid_oid(oid.trim()).then(|| (oid.trim().to_owned(), at_ms))
 }
 
 #[cfg(test)]
@@ -78,62 +78,77 @@ pub(super) fn since_start(
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> Since {
-    let Some(oid) = sessions
-        .iter()
-        .find_map(|session| recorded(state_dir, session))
-    else {
+    let (Some(&me), Some((oid, at_ms))) = (
+        sessions.first(),
+        sessions
+            .iter()
+            .find_map(|session| recorded(state_dir, session)),
+    ) else {
         return Since::Unknown;
     };
     if !matches!(file.state, langspan_core::FileState::Present { .. }) {
         return Since::Unknown;
     }
-    let spec = format!("{oid}:./{}", file.path);
-    let limit = usize::try_from(crate::fs::file_state::MAX_VERSION_BYTES + 1).unwrap_or(usize::MAX);
-    let Some(blob) = git_out(root, &["cat-file", "blob", &spec], deadline, limit) else {
+    let path = format!("./{}", file.path);
+    let Some(listed) = git_out(root, &["ls-tree", "-z", &oid, "--", &path], deadline, 4096) else {
         return Since::Unknown;
     };
-    let same = |bytes: &[u8]| crate::fs::file_state::version_of(Some(bytes)) == file.state;
-    if same(&blob) || same(&crlf(&blob)) {
-        return Since::Unchanged;
+    if !listed.is_empty() {
+        let entry = listed.split(|&b| b == b'\t').next().unwrap_or_default();
+        let mut fields = entry.split(|&b| b == b' ');
+        let (Some(b"blob"), Some(blob)) = (fields.nth(1), fields.next()) else {
+            return Since::Unknown;
+        };
+        let filter = ["check-attr", "filter", "--", &file.path];
+        let plain = git_out(root, &filter, deadline, 4096)
+            .is_some_and(|out| out.ends_with(b": unspecified\n"));
+        let raw = if plain { None } else { Some("--no-filters") };
+        let args: Vec<&str> = ["hash-object"]
+            .into_iter()
+            .chain(raw)
+            .chain(["--", &path])
+            .collect();
+        let hash = git_out(root, &args, deadline, 256);
+        let max = crate::fs::file_state::MAX_VERSION_BYTES;
+        let now = crate::fs::file_state::read_within(root, &file.path, max)
+            .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()));
+        let Some(hash) = hash.filter(|_| now.as_ref() == Some(&file.state)) else {
+            return Since::Unknown;
+        };
+        if hash.trim_ascii() == blob {
+            return Since::Unchanged;
+        }
+        if !plain {
+            return Since::Unknown;
+        }
     }
-    let filter = ["check-attr", "filter", "--", &file.path];
-    match git_out(root, &filter, deadline, 4096) {
-        Some(out) if out.ends_with(b": unspecified\n") => Since::Changed,
-        _ => Since::Unknown,
-    }
+    written_by((state_dir, root), me, file, at_ms)
 }
 
-fn crlf(blob: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(blob.len() + blob.len() / 16);
-    for (at, &byte) in blob.iter().enumerate() {
-        if byte == b'\n' && (at == 0 || blob[at - 1] != b'\r') {
-            out.push(b'\r');
-        }
-        out.push(byte);
-    }
-    out
-}
-
-fn prune(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten().take(10_000) {
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > MAX_AGE);
-        if old && entry.file_type().is_ok_and(|t| t.is_file()) {
-            let _ = std::fs::remove_file(entry.path());
-        }
+fn written_by(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    file: &langspan_core::ObservedFile,
+    since_ms: u64,
+) -> Since {
+    let entries =
+        crate::ownership::journal::entries_for(state_dir, root, std::slice::from_ref(&file.path));
+    let last = entries
+        .iter()
+        .filter(|entry| entry.session_id != me && entry.path == file.path)
+        .filter(|entry| !entry.partial && entry.after == file.state)
+        .max_by_key(|entry| entry.at_ms);
+    match last {
+        Some(entry) if entry.at_ms >= since_ms => Since::Changed(Some(entry.session_id.clone())),
+        Some(_) => Since::Unknown,
+        None => Since::Changed(None),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn only_a_full_hex_object_id_is_a_baseline() {
@@ -289,8 +304,18 @@ mod tests {
         record(&state, &dir, "new", deadline);
         record(&state, &dir, "old", deadline);
         let dirs = (state.as_path(), dir.as_path());
-        assert!(!unchanged(dirs, &["old"], &present("a.txt", b"y\n"), deadline));
-        assert!(unchanged(dirs, &["new"], &present("a.txt", b"y\n"), deadline));
+        assert!(!unchanged(
+            dirs,
+            &["old"],
+            &present("a.txt", b"y\n"),
+            deadline
+        ));
+        assert!(unchanged(
+            dirs,
+            &["new"],
+            &present("a.txt", b"y\n"),
+            deadline
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&state);
     }

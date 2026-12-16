@@ -17,7 +17,7 @@ pub(crate) fn deny_stale(
 
 pub(super) fn deny_stale_unread(
     stale: &[langspan_core::StaleFile],
-    whole: (&[String], &[String]),
+    whole: (&[String], &[(String, Option<String>)]),
     session_id: &str,
     shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
 ) -> Reply {
@@ -47,7 +47,7 @@ pub(super) fn deny_stale_with(
 fn deny_stale_whole(
     stale: &[langspan_core::StaleFile],
     unreadable: &[String],
-    (whole, started): (&[String], &[String]),
+    (whole, started): (&[String], &[(String, Option<String>)]),
     session_id: &str,
     shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
     lead: &str,
@@ -86,12 +86,15 @@ fn deny_stale_whole(
             continue;
         }
         let unread = matches!(file.read, langspan_core::FileState::Missing);
-        let since_start = unread && started.contains(&file.path);
+        let start = started
+            .iter()
+            .find(|(path, _)| unread && *path == file.path);
+        let since_start = start.is_some();
         if unread && !since_start && (file.changed_by.is_none() || whole.contains(&file.path)) {
             changed.push_str(" (this session has no recorded version of it); ");
             continue;
         }
-        match &file.changed_by {
+        match start.map_or(&file.changed_by, |(_, peer)| peer) {
             Some(session) => changed.push_str(&format!(
                 " (last reported edit by session {})",
                 clean(session, 64)
