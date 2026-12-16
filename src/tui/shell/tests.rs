@@ -778,6 +778,80 @@ fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
     }
 }
 
+fn holding(paths: &[&str]) -> App {
+    let mut app = dupes();
+    let holder = &mut app.fixtures[0].workers[0];
+    holder.live.live = true;
+    holder.live.leases = paths.iter().map(|path| (*path).to_owned()).collect();
+    app
+}
+
+#[test]
+fn slash_why_stops_naming_a_holder_that_released_and_the_grant_still_resumes() {
+    let (mut session, _) = recording_with(holding(&["src/theme.css"]));
+    session.feed(&[refusal_event(
+        1,
+        "src/theme.css",
+        Some("claude-code.one"),
+        langspan_core::RefusalKind::Conflict,
+    )]);
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    assert_eq!(
+        printed(&mut session)[2],
+        "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css."
+    );
+    session.app.fixtures[0].workers[0].live.leases.clear();
+    submit(&mut session, "/why Codex");
+    let shown = printed(&mut session);
+    assert_eq!(
+        shown[2..],
+        [
+            "⏺ Codex is not waiting any more: Claude Code 1 finished editing src/theme.css.",
+            "  ⎿  It resumes on its next try."
+        ],
+        "{shown:#?}"
+    );
+    session.feed(&[grant(2, "src/theme.css")]);
+    assert_eq!(printed(&mut session), ["⏺ Codex resumed on src/theme.css"]);
+}
+
+#[test]
+fn a_refusal_names_only_the_files_its_holder_holds() {
+    let two = || {
+        let mut row = DashboardEvent::new(
+            1,
+            "write_refused",
+            Some("codex.two"),
+            Some("w"),
+            Some(5),
+            vec!["src/theme.css".into(), "src/unused.css".into()],
+        );
+        row.peer_session_id = Some("claude-code.one".into());
+        row.refusal = Some(langspan_core::RefusalKind::Conflict);
+        row
+    };
+    let (mut session, _) = recording_with(holding(&["src/theme.css"]));
+    printed(&mut session);
+    session.feed(&[two()]);
+    assert_eq!(
+        printed(&mut session),
+        ["⏺ Codex is waiting: Claude Code 1 is editing src/theme.css"]
+    );
+    submit(&mut session, "/why Codex");
+    assert_eq!(
+        printed(&mut session)[2..],
+        ["⏺ Codex is waiting: Claude Code 1 is editing src/theme.css."]
+    );
+    let (mut unknown, _) = recording_with(dupes());
+    printed(&mut unknown);
+    unknown.feed(&[two()]);
+    assert_eq!(
+        printed(&mut unknown),
+        ["⏺ Codex is waiting: Claude Code 1 is editing one of src/theme.css, src/unused.css"]
+    );
+}
+
 #[test]
 fn a_grant_or_refusal_on_only_ignored_paths_prints_nothing() {
     let (mut session, _) = recording_with(dupes());

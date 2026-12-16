@@ -220,6 +220,14 @@ mod story {
             plain(&self.session.out)
         }
 
+        fn wait(&mut self, time: Duration) {
+            let deadline = Instant::now() + time;
+            while Instant::now() < deadline {
+                self.until("");
+                assert!(self.session.pump(Duration::from_millis(100)), "exited");
+            }
+        }
+
         fn until(&mut self, needle: &str) -> String {
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
@@ -412,6 +420,10 @@ mod story {
             vec![tui_session.answer(why, "is waiting: Codex is editing src/theme.css.")];
         std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
         assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
+        tui_session.wait(Duration::from_secs(4));
+        tui_session.session.send(b"/why Claude Code\r");
+        answers.push(tui_session.answer(why, "Codex finished editing src/theme.css."));
+        assert!(!has(&answers[1].1, "is editing"), "{}", answers[1].1);
         assert_eq!(story.claude("PreToolUse", "Write", "a-2"), "denied_stale");
         tui_session.until("Claude Code must reread src/theme.css");
         tui_session.session.send(b"/why Claude Code\r");
