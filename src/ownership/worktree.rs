@@ -160,7 +160,7 @@ pub(crate) fn commit_sources(
             && version_of(Some(&after)) == entry.after
             && let Some(before) = head_content(root, path, Some("HEAD"), deadline)
             && let Some(outstanding) = crate::regions::line_keys::diff_lines(&before, &after)
-            && sums_to(&entries[at..], entry, &outstanding)
+            && sums_to(entries.iter().skip(at), entry, &outstanding)
         {
             sources.peers.push((path.clone(), before, after));
         }
@@ -168,8 +168,8 @@ pub(crate) fn commit_sources(
     Some(sources)
 }
 
-fn sums_to(
-    entries: &[crate::ownership::journal::Entry],
+fn sums_to<'a>(
+    entries: impl Iterator<Item = &'a crate::ownership::journal::Entry>,
     latest: &crate::ownership::journal::Entry,
     target: &crate::regions::line_keys::Lines,
 ) -> bool {
@@ -179,7 +179,7 @@ fn sums_to(
             *left.entry(key).or_default() += sign;
         }
     }
-    for entry in entries.iter().filter(|entry| entry.path == latest.path) {
+    for entry in entries.filter(|entry| entry.path == latest.path) {
         let Some(lines) = entry.lines.as_ref().filter(|_| !entry.partial) else {
             return false;
         };
