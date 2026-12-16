@@ -121,4 +121,76 @@ mod tests {
             Instant::now() + Duration::from_secs(5)
         ));
     }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ls-baseline-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn committed(dir: &Path, deadline: Instant) {
+        let git = |args: &[&str]| crate::git::output(dir, args, deadline, 1 << 16).unwrap();
+        git(&["init", "--quiet"]);
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "init",
+        ]);
+    }
+
+    fn present(path: &str, bytes: &[u8]) -> langspan_core::ObservedFile {
+        langspan_core::ObservedFile {
+            path: path.into(),
+            state: crate::fs::file_state::version_of(Some(bytes)),
+        }
+    }
+
+    #[test]
+    fn comparing_with_the_start_commit_runs_no_filter_program() {
+        let (dir, state) = (scratch("filter"), scratch("filter-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join(".gitattributes"), "a.txt filter=mark\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        let marker = state.join("filter-ran");
+        let program = format!("touch '{}'; cat", marker.display());
+        for setting in ["filter.mark.smudge", "filter.mark.clean"] {
+            crate::git::output(&dir, &["config", setting, &program], deadline, 1024).unwrap();
+        }
+        record(&state, &dir, "s", deadline);
+        let _ = unchanged((&state, &dir), &["s"], &present("a.txt", b"x\n"), deadline);
+        assert!(!marker.exists(), "a filter program ran");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn a_start_that_could_not_be_read_is_not_replaced_by_a_later_one() {
+        let (dir, state) = (scratch("absent"), scratch("absent-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        record(&state, &dir, "s", deadline);
+        committed(&dir, deadline);
+        record(&state, &dir, "s", deadline);
+        assert!(!unchanged(
+            (&state, &dir),
+            &["s"],
+            &present("a.txt", b"x\n"),
+            deadline
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
 }
