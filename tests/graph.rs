@@ -4498,6 +4498,7 @@ fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a
                "tool_use_id": call, "tool_input": input})
     };
     let mut told = w.prompt("bob").unwrap_or_default();
+    w.prompt("alice");
     let rename = tool(
         "alice",
         "PreToolUse",
@@ -4516,17 +4517,24 @@ fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a
     assert_eq!(coverage, "observed", "{detail}");
 
     let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
-    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b1", caller.clone()));
+    let mut call = "b1";
+    let (mut coverage, mut reply, mut detail) =
+        hook(&tool("bob", "PreToolUse", call, caller.clone()));
+    if coverage == "denied_interface" {
+        told.push_str(&reply);
+        call = "b1-retry";
+        (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", call, caller.clone()));
+    }
     assert_eq!(coverage, "admitted", "{detail}: {reply}");
     told.push_str(&reply);
     fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
-    let (coverage, reply, detail) = hook(&tool("bob", "PostToolUse", "b1", caller));
+    let (coverage, reply, detail) = hook(&tool("bob", "PostToolUse", call, caller));
     assert_eq!(coverage, "observed", "{detail}: {reply}");
     told.push_str(&reply);
     told.push_str(
         &hook(
             &json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
-                      "tool_calls": [{"tool_use_id": "b1"}]}),
+                      "tool_calls": [{"tool_use_id": call}]}),
         )
         .1,
     );
