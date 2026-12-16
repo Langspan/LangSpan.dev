@@ -68,7 +68,6 @@ mod tests {
     use std::{
         io::{BufRead, BufReader},
         process::{Command, Stdio},
-        sync::mpsc,
         time::{Duration, Instant},
     };
 
@@ -90,27 +89,39 @@ mod tests {
         false
     }
 
+    const LAUNCHER: &str = "LANGSPAN_JOB_TEST_LAUNCHER";
+
+    #[test]
+    fn a_launcher_starts_a_sleeper_once_its_input_closes() {
+        if std::env::var_os(LAUNCHER).is_none() {
+            return;
+        }
+        let _ = std::io::stdin().read_line(&mut String::new());
+        let mut sleeper = spawn_sleeper();
+        println!("{}", sleeper.id());
+        sleeper.wait().unwrap();
+    }
+
     fn shell_with_grandchild(job: &Job) -> (Child, u32) {
-        let mut child = Command::new("powershell")
+        let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$p = Start-Process cmd -ArgumentList '/c ping -n 60 127.0.0.1 >nul' -NoNewWindow -PassThru; $p.Id; Wait-Process -Id $p.Id",
+                "--exact",
+                "job::tests::a_launcher_starts_a_sleeper_once_its_input_closes",
+                "--nocapture",
+                "--quiet",
             ])
-            .stdin(Stdio::null())
+            .env(LAUNCHER, "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
         job.assign(&child).unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let _ = BufReader::new(stdout).read_line(&mut line);
-            let _ = tx.send(line);
-        });
-        let grandchild = rx.recv_timeout(BOUND).unwrap().trim().parse().unwrap();
+        drop(child.stdin.take());
+        let grandchild = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| line.trim().parse::<u32>().ok())
+            .unwrap();
         assert!(!sample_process(grandchild).unwrap().exited);
         (child, grandchild)
     }
