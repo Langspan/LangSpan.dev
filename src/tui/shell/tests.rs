@@ -987,20 +987,112 @@ fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
 const SESSIONS: [&str; 4] = ["claude-code.a1", "codex.b2", "grok.c3", "antigravity.d4"];
 
 fn refusal() -> Outcome {
+    conflict(SESSIONS[0], "core/clock.rs", "cli/status.rs", "UnixMs")
+}
+
+fn conflict(holder: &str, holder_scope: &str, requested_scope: &str, symbol: &str) -> Outcome {
     Outcome::SemanticConflict {
         semantic_status: Some(SemanticStatus::Warm),
-        holder_session_id: SESSIONS[0].into(),
-        symbol: "UnixMs".into(),
+        holder_session_id: holder.into(),
+        symbol: symbol.into(),
         edge: SemanticEdge {
             relation: "uses".into(),
-            symbol: "UnixMs".into(),
+            symbol: symbol.into(),
             hops: 1,
         },
-        requested_scope: "cli/status.rs".into(),
-        holder_scope: "core/clock.rs".into(),
+        requested_scope: requested_scope.into(),
+        holder_scope: holder_scope.into(),
         retry_after_ms: 950,
         summary: String::new(),
     }
+}
+
+fn swarm_with(edit: impl FnOnce(&mut Vec<crate::tui::model::Worker>)) -> App {
+    let mut workers: Vec<_> = ["Claude Code", "Codex", "Grok Build", "Antigravity"]
+        .into_iter()
+        .enumerate()
+        .map(|(id, name)| {
+            let mut worker = fixtures::worker(id, id % 3, State::Moving, 0, 1200);
+            worker.name = name;
+            worker.session = SESSIONS[id].into();
+            worker
+        })
+        .collect();
+    edit(&mut workers);
+    App {
+        fixtures: vec![fixtures::fixture("live", 18, 0, 0, workers)],
+        fixture: 0,
+        ..App::default()
+    }
+}
+
+#[test]
+fn an_unresolvable_semantic_conflict_leaves_every_agent_unchanged() {
+    for outcome in [
+        conflict(SESSIONS[0], "core/other.rs", "cli/status.rs", "UnixMs"),
+        conflict(SESSIONS[0], "core/clock.rs", "cli/missing.rs", "UnixMs"),
+        conflict(SESSIONS[0], "core/clock.rs", "cli/status.rs", "Clock"),
+        conflict(SESSIONS[0], "core/clock.rs", "core/clock.rs", "UnixMs"),
+        Outcome::Holders {
+            holders: Vec::new(),
+        },
+    ] {
+        let mut app = swarm_with(|_| {});
+        let before = app.data().clone();
+        assert!(
+            !semantic_conflict(&mut app, SESSIONS[1], &outcome),
+            "{outcome:?}"
+        );
+        assert_eq!(app.data(), &before, "{outcome:?}");
+    }
+}
+
+#[test]
+fn a_semantic_conflict_resolves_both_ends_by_session_not_by_file() {
+    let mut app = swarm_with(|workers| workers[2].file = "cli/status.rs");
+    assert!(semantic_conflict(&mut app, SESSIONS[2], &refusal()));
+    let workers = &app.data().workers;
+    assert_eq!(workers[1].wait, None);
+    assert_eq!(workers[1].state, State::Moving);
+    assert_eq!(workers[2].state, State::Waiting);
+    assert_eq!(workers[2].wait.map(|w| w.owner), Some(0));
+    assert!(
+        app.data()
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Breaking change prevented: Grok Build paused")),
+        "{:?}",
+        app.data().notice
+    );
+    for (requester, holder) in [(SESSIONS[3], SESSIONS[0]), (SESSIONS[1], "claude-code.z9")] {
+        let mut app = swarm_with(|_| {});
+        let before = app.data().clone();
+        let outcome = conflict(holder, "core/clock.rs", "cli/status.rs", "UnixMs");
+        assert!(
+            !semantic_conflict(&mut app, requester, &outcome),
+            "{requester} {holder}"
+        );
+        assert_eq!(app.data(), &before, "{requester} {holder}");
+    }
+}
+
+#[test]
+fn a_semantic_conflict_never_hides_an_agent_already_waiting_on_the_requester() {
+    let mut app = swarm_with(|workers| {
+        let grok = &mut workers[2];
+        grok.file = "cli/status.rs";
+        grok.state = State::Waiting;
+        grok.tokens_per_min = 0;
+        grok.wait = Some(crate::tui::model::Wait {
+            owner: 1,
+            relation: crate::tui::model::Relation::SameFile,
+        });
+    });
+    let before = app.data().clone();
+    assert!(!semantic_conflict(&mut app, SESSIONS[1], &refusal()));
+    assert_eq!(app.data(), &before);
+    assert_eq!(app.data().workers[1].state, State::Moving);
+    assert_eq!(app.data().workers[2].wait.map(|w| w.owner), Some(1));
 }
 
 #[test]
