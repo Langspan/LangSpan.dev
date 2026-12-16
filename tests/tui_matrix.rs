@@ -118,22 +118,17 @@ fn spawn_stand_in(
     fs::create_dir_all(base.join(".claude")).unwrap();
     fs::create_dir_all(base.join("bin")).unwrap();
     fs::write(base.join("work/src/theme.css"), light_theme()).unwrap();
-    let mut hooks = serde_json::Map::new();
-    hooks.insert(
-        "PreToolUse".into(),
-        serde_json::json!([{ "hooks": [{ "type": "command", "command": pre }] }]),
-    );
-    if let Some(post) = post {
-        hooks.insert(
-            "PostToolUse".into(),
-            serde_json::json!([{ "hooks": [{ "type": "command", "command": post }] }]),
-        );
-    }
-    fs::write(
-        base.join(".claude/settings.json"),
-        serde_json::Value::Object(hooks).to_string(),
-    )
-    .unwrap();
+    let pre_hook = serde_json::json!([{ "hooks": [{ "type": "command", "command": pre }] }]);
+    let settings = match post {
+        Some(post) => serde_json::json!({
+            "hooks": {
+                "PreToolUse": pre_hook,
+                "PostToolUse": [{ "hooks": [{ "type": "command", "command": post }] }]
+            }
+        }),
+        None => serde_json::json!({ "hooks": { "PreToolUse": pre_hook } }),
+    };
+    fs::write(base.join(".claude/settings.json"), settings.to_string()).unwrap();
     let executable = |path: &Path, text: &str| {
         fs::write(path, text).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();

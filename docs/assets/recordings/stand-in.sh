@@ -35,7 +35,18 @@ admitted() {
   case "$out" in *deny*) return 1 ;; esac
 }
 dark() {
-  sed -i '' 's/--bg: #ffffff;/--bg: #0d1117;/' src/theme.css
+  sed 's/--bg: #ffffff;/--bg: #0d1117;/' src/theme.css > src/theme.css.next || {
+    rm -f src/theme.css.next
+    return 1
+  }
+  grep -q -F -- '--bg: #0d1117;' src/theme.css.next || {
+    rm -f src/theme.css.next
+    return 1
+  }
+  mv src/theme.css.next src/theme.css
+}
+report() {
+  printf '%s\n' "$1" > "$STORY_BASE/attempt-$LANGSPAN_SWARM_MEMBER"
 }
 hook SessionStart ',"source":"startup"' > /dev/null
 case "$LANGSPAN_SWARM_MEMBER" in
@@ -48,10 +59,15 @@ case "$LANGSPAN_SWARM_MEMBER" in
     sleep 1.5
     if admitted a1; then
       sleep 6
-      dark
-      hook PostToolUse "$(edit a1),\"tool_response\":\"ok\"" > /dev/null
-      langspan commit --mine --session "$me" -m "feat(theme): add dark mode colors" >> "$log" 2>&1
-      langspan land --session "$me" >> "$log" 2>&1
+      if dark && hook PostToolUse "$(edit a1),\"tool_response\":\"ok\"" > /dev/null; then
+        report edited
+        langspan commit --mine --session "$me" -m "feat(theme): add dark mode colors" >> "$log" 2>&1
+        langspan land --session "$me" >> "$log" 2>&1
+      else
+        report failed
+      fi
+    else
+      report refused
     fi ;;
   *)
     sleep 2.5
@@ -60,7 +76,13 @@ case "$LANGSPAN_SWARM_MEMBER" in
       read='"tool_name":"Read","tool_use_id":"toolu_r1","tool_input":{"file_path":"'"$cwd"'/src/theme.css"}'
       hook PreToolUse ",$read" > /dev/null
       hook PostToolUse ",$read,\"tool_response\":\"ok\"" > /dev/null
-      admitted b2
+      if admitted b2; then
+        report resumed
+      else
+        report refused
+      fi
+    else
+      report edited
     fi ;;
 esac
 while :; do sleep 60; done
