@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace Coordination Protocol 0.1 optional messages and roles",
+  "description": "Frames a coordinator exchanges only when it advertises capabilities.messages. See spec.md, Messages and roles.",
+  "$defs": {
+    "id": {"type":["string","number","null"]},
+    "rpc": {"type":"string","enum":["2.0"]},
+    "sessionId": {"type":"string","minLength":1,"maxLength":256},
+    "messageId": {"type":"string","minLength":1,"maxLength":128},
+    "seq": {"type":"integer","minimum":1},
+    "timeoutMs": {"type":"integer","minimum":1,"maximum":600000},
+    "summary": {"type":"string","minLength":1,"maxLength":512},
+    "door": {"type":"string","enum":["two-way"]},
+    "support": {"type":"string","enum":["built","planned"]},
+    "role": {"type":"string","enum":["peer","lead"]},
+    "discovery": {
+      "$ref": "schema.json#/$defs/discovery",
+      "properties": {
+        "capabilities": {
+          "type": "object",
+          "properties": {"messages": {"$ref":"#/$defs/support"}}
+        }
+      }
+    },
+    "registerRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "method": {"type":"string","enum":["sessions/register"]},
+        "params": {
+          "type": "object",
+          "properties": {
+            "session_id": {"$ref":"#/$defs/sessionId"},
+            "workspace_id": {"type":"string","minLength":1},
+            "parent": {"$ref":"#/$defs/sessionId"},
+            "headless": {"type":"boolean"},
+            "role": {"$ref":"#/$defs/role"}
+          },
+          "required": ["session_id","workspace_id"]
+        }
+      },
+      "required": ["jsonrpc","id","method","params"]
+    },
+    "sendRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "method": {"type":"string","enum":["messages/send"]},
+        "params": {
+          "type": "object",
+          "properties": {
+            "session_id": {"$ref":"#/$defs/sessionId"},
+            "to": {"$ref":"#/$defs/sessionId"},
+            "message_id": {"$ref":"#/$defs/messageId"},
+            "body": {"type":"string","minLength":1,"maxLength":4096},
+            "timeout_ms": {"$ref":"#/$defs/timeoutMs"}
+          },
+          "required": ["session_id","to","message_id","body"]
+        }
+      },
+      "required": ["jsonrpc","id","method","params"]
+    },
+    "sendSuccess": {
+      "type": "object",
+      "not": {"required":["error"]},
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "result": {
+          "type": "object",
+          "properties": {
+            "structured": {
+              "type": "object",
+              "properties": {
+                "message_id": {"$ref":"#/$defs/messageId"},
+                "to": {"$ref":"#/$defs/sessionId"},
+                "seq": {"$ref":"#/$defs/seq"},
+                "via": {"type":"string","enum":["hook","wait"]}
+              },
+              "required": ["message_id","to","seq","via"]
+            },
+            "summary": {"$ref":"#/$defs/summary"},
+            "door": {"$ref":"#/$defs/door"}
+          },
+          "required": ["structured","summary","door"]
+        }
+      },
+      "required": ["jsonrpc","id","result"]
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref":"#/$defs/sessionId"},
+        "message_id": {"$ref":"#/$defs/messageId"},
+        "seq": {"$ref":"#/$defs/seq"},
+        "body": {"type":"string","minLength":1,"maxLength":4096}
+      },
+      "required": ["from","message_id","seq","body"]
+    },
+    "failure": {
+      "type": "object",
+      "not": {"required":["result"]},
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {"type":"integer","minimum":-32006,"maximum":-32006},
+                "message": {"const":"ROLE_FORBIDDEN"},
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "structured": {
+                      "type": "object",
+                      "properties": {
+                        "session_id": {"$ref":"#/$defs/sessionId"},
+                        "role": {"$ref":"#/$defs/role"},
+                        "operation": {"type":"string","minLength":1}
+                      },
+                      "required": ["session_id","role","operation"]
+                    },
+                    "summary": {"$ref":"#/$defs/summary"},
+                    "door": {"$ref":"#/$defs/door"}
+                  },
+                  "required": ["structured","summary","door"]
+                }
+              },
+              "required": ["code","message","data"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {"type":"integer","minimum":-32007,"maximum":-32007},
+                "message": {"const":"RECIPIENT_EXITED"},
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "structured": {
+                      "type": "object",
+                      "properties": {
+                        "message_id": {"$ref":"#/$defs/messageId"},
+                        "to": {"$ref":"#/$defs/sessionId"}
+                      },
+                      "required": ["message_id","to"]
+                    },
+                    "summary": {"$ref":"#/$defs/summary"},
+                    "door": {"$ref":"#/$defs/door"}
+                  },
+                  "required": ["structured","summary","door"]
+                }
+              },
+              "required": ["code","message","data"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {"type":"integer","minimum":-32008,"maximum":-32008},
+                "message": {"const":"DELIVERY_TIMEOUT"},
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "structured": {
+                      "type": "object",
+                      "properties": {
+                        "message_id": {"$ref":"#/$defs/messageId"},
+                        "to": {"$ref":"#/$defs/sessionId"},
+                        "timeout_ms": {"$ref":"#/$defs/timeoutMs"}
+                      },
+                      "required": ["message_id","to","timeout_ms"]
+                    },
+                    "summary": {"$ref":"#/$defs/summary"},
+                    "door": {"$ref":"#/$defs/door"}
+                  },
+                  "required": ["structured","summary","door"]
+                }
+              },
+              "required": ["code","message","data"]
+            }
+          ]
+        }
+      },
+      "required": ["jsonrpc","id","error"]
+    }
+  }
+}
