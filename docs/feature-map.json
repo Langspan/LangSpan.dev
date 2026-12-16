@@ -112,7 +112,7 @@
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
           "tests": ["tests/status_line.rs"],
-          "verify": "langspan statusline --root . prints one line, or \"coordinator not running\" within 200 ms"
+          "verify": "langspan statusline --root . prints one line, or \"paused · run langspan to restart\" within 200 ms"
         },
         {
           "id": "doctor",
