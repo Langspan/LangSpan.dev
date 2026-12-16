@@ -810,6 +810,31 @@ class DriverUnitTests(Temporary):
         self.assertEqual(code, 1)
         self.assertTrue(any(reason.startswith("shared checkout: ") for reason in verdict["semantic_conflicts"]))
 
+    def test_same_file_oracle_allows_only_the_owned_function_span(self):
+        task = dict(tasks.same_file_task(*tasks.LABEL_EDITS[0]), role="same_file")
+        plan = {"family": "same_file_edits", "tasks": [task], "config_users": [],
+                "integration": [{"session": 1, "merged": True}]}
+        checkout = self.root / "checkout"
+        shutil.copytree(HERE / "fixture", checkout)
+        labels = checkout / tasks.LABELS
+        correct = labels.read_text().replace("    return name\n", "    return name.title()\n")
+        cases = [
+            ("owned docstring", correct.replace("Return the item name", "Return the title-cased name"), True),
+            ("owned insertion", correct.replace("    return name.title()", "    name = name.strip()\n    return name.title()"), True),
+            ("module docstring", correct.replace("How an item is shown", "How a pear is shown"), False),
+            ("module import", "import re\n" + correct, False),
+            ("import beside changed return", correct.replace("return name.title()", "return name.title()\nimport re"), False),
+            ("unowned function", correct.replace("return name.upper()", "return name.lower()"), False),
+        ]
+        for case, text, allowed in cases:
+            with self.subTest(case=case):
+                labels.write_text(text)
+                code, verdict = self.oracle(plan, checkout)
+                self.assertTrue(verdict["tasks"][0]["accepted"], verdict)
+                self.assertEqual(verdict["fixture_tests"], "passed", verdict)
+                self.assertEqual(verdict["semantic_conflicts"] == [], allowed, verdict)
+                self.assertEqual(code, 0 if allowed else 1, verdict)
+
     def test_the_same_file_oracle_rejects_a_change_to_a_line_that_only_starts_like_a_target(self):
         merged = [{"session": 1, "merged": True}, {"session": 2, "merged": True}]
         edits = [dict(tasks.same_file_task(*e), role="same_file") for e in tasks.LABEL_EDITS[:2]]
