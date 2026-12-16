@@ -27,6 +27,14 @@ impl Session {
         }
     }
 
+    pub(crate) fn with_home(
+        self,
+        _home: &crate::install::user_install::detect::UserHome,
+        _state_dir: &std::path::Path,
+    ) -> Self {
+        self
+    }
+
     pub(crate) fn tick(&mut self) {
         self.app.on_tick();
         if self.app.motion.animate
