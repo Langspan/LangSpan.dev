@@ -471,6 +471,15 @@ def in_checkout_files(plan, task):
     return False
 
 
+def replace_now(path, op):
+    """Apply OP's replacement to PATH as it is when the edit runs, as Claude
+    Code's Edit does, so a retry after a refusal keeps a peer's change."""
+    current = path.read_text(encoding="utf-8")
+    if op["old"] in current:
+        count = -1 if op.get("all") else 1
+        path.write_text(current.replace(op["old"], op["new"], count), encoding="utf-8")
+
+
 def apply_edits(session, ops):
     """Make each edit of OPS through SESSION; return the paths edited."""
     edited = []
@@ -487,10 +496,9 @@ def apply_edits(session, ops):
                 before = path.read_text(encoding="utf-8")
                 if op["old"] not in before:
                     continue
-                after = before.replace(op["old"], op["new"]) if op.get("all") else before.replace(op["old"], op["new"], 1)
                 done = session.edit(path, "Edit", {"file_path": str(path.resolve()), "old_string": op["old"],
                                                    "new_string": op["new"], "replace_all": bool(op.get("all"))},
-                                    lambda: path.write_text(after, encoding="utf-8"))
+                                    lambda op=op, path=path: replace_now(path, op))
             if done:
                 edited.append(name)
     return edited
