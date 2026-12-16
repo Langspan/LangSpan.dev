@@ -6,6 +6,24 @@ fn press(view: &mut View, key: KeyCode) -> bool {
     view.key(KeyEvent::new(key, KeyModifiers::NONE))
 }
 
+#[test]
+fn idle_heading_holds_still() {
+    let mut view = View::new(Tones::new(theme::Depth::True, false), true);
+    view.update(Ok(Live::default()));
+    let mut frame = || {
+        let mut terminal = Terminal::new(TestBackend::new(80, 6)).unwrap();
+        terminal.draw(|f| view.draw(f)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let first = frame();
+    assert!(
+        first.content().iter().any(|c| c.symbol() == "S"),
+        "{first:?}"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(frame(), first);
+}
+
 fn screen(view: &mut View, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|f| view.draw(f)).unwrap();

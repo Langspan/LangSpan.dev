@@ -347,3 +347,125 @@ fn hint_row_offers_keys_and_drops_them_first_when_narrow() {
         "{footer}"
     );
 }
+
+fn frame_buffer(app: &App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
+    terminal.draw(|frame| render(frame, app)).expect("draw");
+    terminal.backend().buffer().clone()
+}
+
+const KEYS_80: [&str; 9] = [
+    "↑ ↓     select an agent",
+    "⏎       details: why it's waiting, what happened",
+    "Esc     close details or this panel",
+    "1  2    Progress · Map",
+    "n       start a new swarm",
+    "s       show finished agents",
+    "q       quit (agents keep running)",
+    "Any key closes this.",
+    "╭ Keys ",
+];
+
+#[test]
+fn keys_overlay_uses_the_approved_copy_and_footer_at_80x24() {
+    use crossterm::event::KeyCode;
+    let mut app = fixture("steady-swarm");
+    app.handle_key(KeyCode::Char('?'));
+    let rows = screen(&app, 80, 24);
+    let text = rows.join("\n");
+    for line in KEYS_80 {
+        assert!(text.contains(line), "missing {line:?}:\n{text}");
+    }
+    assert_eq!(
+        rows.last().expect("footer"),
+        " ↑↓ select  ⏎ details  ? keys  n new swarm  q quit"
+    );
+}
+
+#[test]
+fn keys_overlay_lists_only_keys_that_work_here() {
+    use crossterm::event::KeyCode;
+    let mut empty = fixture("empty");
+    assert_eq!(
+        screen(&empty, 80, 24).last().expect("footer"),
+        " ? keys  n new swarm  q quit"
+    );
+    empty.handle_key(KeyCode::Char('?'));
+    let text = screen(&empty, 80, 24).join("\n");
+    for gone in ["select an agent", "details:", "show finished agents"] {
+        assert!(!text.contains(gone), "empty offers {gone:?}:\n{text}");
+    }
+    for kept in [
+        "close details or this panel",
+        "start a new swarm",
+        "quit (agents keep running)",
+    ] {
+        assert!(text.contains(kept), "empty lacks {kept:?}:\n{text}");
+    }
+
+    let mut drawer = fixture("steady-swarm");
+    drawer.handle_key(KeyCode::Enter);
+    assert!(drawer.expanded);
+    drawer.handle_key(KeyCode::Char('?'));
+    let text = screen(&drawer, 80, 24).join("\n");
+    assert!(text.contains("select an agent"), "{text}");
+    assert!(!text.contains("details:"), "{text}");
+}
+
+#[test]
+fn keys_overlay_keeps_quit_on_progress_at_the_minimum_size() {
+    use crossterm::event::KeyCode;
+    let mut app = fixture("steady-swarm");
+    assert_eq!(app.layout, 0);
+    let before = screen(&app, 58, 14).join("\n");
+    assert!(before.contains("3 settled · 1 snoozed"), "{before}");
+    app.handle_key(KeyCode::Char('?'));
+    let text = screen(&app, 58, 14).join("\n");
+    for line in [
+        "select an agent",
+        "show finished agents",
+        "quit (agents keep running)",
+        "Any key closes this.",
+    ] {
+        assert!(text.contains(line), "58x14 missing {line:?}:\n{text}");
+    }
+}
+
+#[test]
+fn hint_row_drops_whole_actions_and_keeps_quit() {
+    let app = fixture("steady-swarm");
+    let units = ["↑↓ select", "⏎ details", "? keys", "n new swarm", "q quit"];
+    for room in [49, 48, 40, 30, 20, 6] {
+        let row = super::hint_row(&app, room);
+        assert!(super::width(&row) <= room, "{room}: {row}");
+        assert!(row.ends_with("q quit"), "{room}: {row}");
+        for unit in row.split("  ") {
+            assert!(units.contains(&unit), "{room}: partial {unit:?} in {row}");
+        }
+    }
+    assert_eq!(super::hint_row(&app, 40), "↑↓ select  ⏎ details  q quit");
+    assert_eq!(
+        super::hint_row(&app, 48),
+        "↑↓ select  ⏎ details  n new swarm  q quit"
+    );
+}
+
+#[test]
+fn idle_frames_hold_still_between_ticks() {
+    use crossterm::event::KeyCode;
+    let mut app = fixture("steady-swarm");
+    app.motion = crate::tui::motion::Motion::live();
+    for layout in ['1', '2'] {
+        app.handle_key(KeyCode::Char(layout));
+        let first = frame_buffer(&app, 80, 24);
+        for _ in 0..10 {
+            app.motion.on_tick();
+            assert_eq!(
+                frame_buffer(&app, 80, 24),
+                first,
+                "layout {layout} tick {}",
+                app.motion.tick
+            );
+        }
+    }
+}

@@ -143,6 +143,10 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
         app.new_swarm.as_ref().expect("dialog open").goal,
         "q12sfb?n"
     );
+    assert!(!app.handle_key(KeyCode::Esc));
+    assert!(app.new_swarm.is_none());
+    assert!(!app.handle_key(KeyCode::Char('2')));
+    assert_eq!(app.layout, 1, "first key after the dialog reaches the Map");
 }
 
 #[test]
