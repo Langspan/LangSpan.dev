@@ -33,7 +33,11 @@ against the file as it was just before the write:
 
 - an edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`):
   the pre-tool hook keeps the files it names; the post-tool hook of a
-  successful call compares;
+  successful call compares. For a string replacement, the journal applies the
+  stated edit to the pre-tool bytes. If the observed file also includes other
+  changes, the session receives partial credit for its replacement only when
+  the observed delta contains every added and removed line at its stated
+  multiplicity. Otherwise its lines remain unknown.
 - a `Bash` command: the version its pre-tool snapshot recorded (its content
   kept at that moment when it was not kept already, at most 4 MiB per
   command), or, for a file Git did not list, its `HEAD` content. Contested

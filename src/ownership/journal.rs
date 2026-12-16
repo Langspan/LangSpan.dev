@@ -406,6 +406,17 @@ pub fn record(
     paths: &[String],
     origin: Origin<'_>,
 ) -> Result<usize, String> {
+    record_with_edits(state_dir, root, session_id, paths, origin, &[])
+}
+
+pub(crate) fn record_with_edits(
+    state_dir: &Path,
+    root: &Path,
+    session_id: &str,
+    paths: &[String],
+    origin: Origin<'_>,
+    edits: &[(String, crate::regions::Edit)],
+) -> Result<usize, String> {
     let (before, operation) = match &origin {
         Origin::Edit { operation_id } => {
             let path = pre_dir(state_dir).join(operation_id);
@@ -431,12 +442,12 @@ pub fn record(
         {
             break;
         }
-        let (after, lines) = match read_file(root, path) {
+        let (after, lines, partial) = match read_file(root, path) {
             None => {
                 let Some(after) = crate::fs::file_state::file_state(root, path) else {
                     continue;
                 };
-                (after, None)
+                (after, None, false)
             }
             Some(after) => {
                 let start = match &origin {
@@ -453,10 +464,14 @@ pub fn record(
                     let _ = keep_blob(state_dir, bytes);
                 }
                 let after_bytes = after.as_deref().unwrap_or_default();
-                (
-                    version_of(after.as_deref()),
-                    start.and_then(|start| diff_lines(&start, after_bytes)),
-                )
+                let edit = edits
+                    .iter()
+                    .find(|(key, _)| key == path)
+                    .map(|(_, edit)| edit);
+                let (lines, partial) = start.map_or((None, false), |start| {
+                    crate::regions::line_keys::journal_delta(&start, after_bytes, edit)
+                });
+                (version_of(after.as_deref()), lines, partial)
             }
         };
         let entry = Entry {
@@ -465,7 +480,7 @@ pub fn record(
             at_ms: now_ms(),
             after,
             lines,
-            partial: false,
+            partial,
             adopted_from: None,
         };
         if entry.lines.is_some() && already_credited(&kept, &entry) {

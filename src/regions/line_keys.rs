@@ -53,3 +53,52 @@ pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
     }
     (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
 }
+
+pub(crate) fn journal_delta(
+    before: &[u8],
+    after: &[u8],
+    edit: Option<&super::Edit>,
+) -> (Option<Lines>, bool) {
+    let Some(super::Edit::Replace(replacements)) = edit else {
+        return (diff_lines(before, after), false);
+    };
+    let Some(expected) = std::str::from_utf8(before)
+        .ok()
+        .and_then(|text| super::replaced(text, replacements))
+    else {
+        return (None, true);
+    };
+    if expected.as_bytes() == after {
+        return (diff_lines(before, after), false);
+    }
+    let includes = |seen: &[String], wanted: &[String]| {
+        let mut seen = seen.iter();
+        wanted.iter().all(|key| seen.any(|actual| actual == key))
+    };
+    let confirmed = diff_lines(before, after).and_then(|observed| {
+        diff_lines(before, expected.as_bytes()).filter(|intended| {
+            includes(&observed.added, &intended.added)
+                && includes(&observed.removed, &intended.removed)
+        })
+    });
+    (confirmed, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::regions::{Edit, Replacement};
+
+    #[test]
+    fn an_overlapping_replacement_needs_every_observed_copy() {
+        let edit = Edit::Replace(vec![Replacement {
+            old: "one".into(),
+            new: "two".into(),
+            replace_all: true,
+        }]);
+        assert_eq!(
+            journal_delta(b"one\none\n", b"two\npeer\n", Some(&edit)),
+            (None, true)
+        );
+    }
+}
