@@ -381,6 +381,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&state);
     }
 
+    fn record_from(at_ms: u64, state: &Path, dir: &Path, ids: (&str, &str), deadline: Instant) {
+        let _ = at_ms;
+        record(state, dir, ids, deadline);
+    }
+
+    #[test]
+    fn a_peer_edit_between_registration_and_the_start_capture_is_a_change_by_that_peer() {
+        let (dir, state) = (scratch("capture"), scratch("capture-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        std::fs::write(dir.join("a.txt"), "dirty\n").unwrap();
+        let registered = crate::shell::now_ms();
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        crate::ownership::worktree::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
+        record_from(registered, &state, &dir, ("alice", "start"), deadline);
+        let captured = std::time::SystemTime::now() + Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(path(&state, "alice"))
+            .unwrap()
+            .set_modified(captured)
+            .unwrap();
+        assert_eq!(
+            since_start(
+                (&state, &dir),
+                (&["alice"], "now"),
+                &present("a.txt", b"x\n"),
+                deadline
+            ),
+            Since::Changed(Some("bob".into()))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
     #[test]
     fn a_dirty_file_back_at_the_start_commit_with_no_edit_evidence_is_a_change() {
         let (dir, state) = (scratch("evicted"), scratch("evicted-state"));
