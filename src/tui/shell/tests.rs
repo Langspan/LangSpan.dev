@@ -481,7 +481,8 @@ fn the_event_log_prints_each_event_with_its_paths() {
             "".to_owned(),
             "> /log".to_owned(),
             format!("⏺ {name} write refused"),
-            "  ⎿  src/lib.rs +2 more".to_owned()
+            "  ⎿  src/lib.rs +2 more".to_owned(),
+            "⏺ session liveness observed".to_owned()
         ]
     );
 }

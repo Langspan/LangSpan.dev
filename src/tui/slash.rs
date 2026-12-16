@@ -68,7 +68,9 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
     let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
         return Item::new(Tone::Hint, "That agent has left");
     };
-    let answer = |file: &str| {
+    let file = worker.display_file();
+    let answer = |keep: usize| {
+        let file = &truncate_start(file, keep);
         let (head, then) = match (&worker.live.refusal, worker.wait) {
             (
                 Some(Outcome::SemanticConflict {
@@ -80,8 +82,9 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
                 _,
             ) => (
                 format!(
-                    "{name} is waiting: {} is changing {symbol} in {holder_scope}.",
-                    who(holder_session_id, workers)
+                    "{name} is waiting: {} is changing {symbol} in {}.",
+                    who(holder_session_id, workers),
+                    truncate_start(holder_scope, keep)
                 ),
                 "It resumes when that change finishes.",
             ),
@@ -122,13 +125,17 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
             false => item.detail(then),
         }
     };
-    let file = worker.display_file();
+    let longest = match &worker.live.refusal {
+        Some(Outcome::SemanticConflict { holder_scope, .. }) => width(holder_scope),
+        _ => 0,
+    }
+    .max(width(file));
     let rows = |item: &Item| item_lines(item, columns, Palette::no_color()).len();
-    (1..=width(file))
+    (1..=longest)
         .rev()
-        .map(|keep| answer(&truncate_start(file, keep)))
+        .map(answer)
         .find(|item| rows(item) <= 3)
-        .unwrap_or_else(|| answer(file))
+        .unwrap_or_else(|| answer(longest))
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
@@ -219,10 +226,7 @@ fn paths(event: &DashboardEvent) -> String {
 }
 
 pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<Item> {
-    if matches!(
-        event.kind.as_str(),
-        "session_liveness_observed" | "clock_anchored"
-    ) {
+    if event.kind == "clock_anchored" {
         return None;
     }
     let what = event.kind.replace('_', " ");
@@ -254,9 +258,7 @@ pub(crate) fn story_item(
     let held = |(who, path): &(String, String)| who == session && event.paths.contains(path);
     let waited = waiting.iter().position(held);
     match event.kind.as_str() {
-        "session_registered" | "swarm_member_joined" | "headless_member_joined" => {
-            Some(Item::new(Tone::Plain, format!("{name} joined")))
-        }
+        "session_registered" => Some(Item::new(Tone::Plain, format!("{name} joined"))),
         "write_refused" if waited.is_none() => {
             let files = paths(event);
             waiting.extend(event.paths.iter().map(|p| (session.to_owned(), p.clone())));
@@ -265,6 +267,10 @@ pub(crate) fn story_item(
                 (Some(RefusalKind::StaleBase), _) => (
                     Tone::Plain,
                     format!("{name} must reread {files}: it changed since its last read"),
+                ),
+                (Some(RefusalKind::UnreadLines), Some(peer)) => (
+                    Tone::Plain,
+                    format!("{name} must reread {files}: {peer} changed lines it has not read"),
                 ),
                 (_, Some(peer)) => (
                     Tone::Warn,
