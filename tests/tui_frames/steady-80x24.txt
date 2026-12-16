@@ -1,0 +1,6 @@
+
+   ● ash core/clock.rs  ● elm cli/status.rs  ● fir graph/walk.rs  +6 more
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ > Type / for commands                                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ◆ langspan  5 working · all clear · checks ✓                 ? for shortcuts

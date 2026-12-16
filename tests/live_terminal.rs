@@ -124,14 +124,10 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[
-            ("No AI coding tools found", "\r"),
-            ("1 Progress", "q"),
-            ("2 Map", ""),
-        ],
+        &[("No AI coding tools found", "\r"), (READY, QUIT)],
     );
-    assert!(shown.contains("2 Map"), "{shown}");
-    assert!(!shown.contains("Choose agents"), "{shown}");
+    assert!(has(&shown, "No agents yet"), "{shown}");
+    assert!(!has(&shown, "Choose agents"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -152,9 +148,9 @@ fn bare_langspan_says_when_workspace_state_is_unavailable() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(&mut command, &[("1 Progress", "q")]);
-    assert!(shown.contains("Workspace state is unavailable"), "{shown}");
-    assert!(!shown.contains("All clear"), "{shown}");
+    let shown = scripted(&mut command, &[(READY, QUIT)]);
+    assert!(has(&shown, "coordinator is not running"), "{shown}");
+    assert!(!has(&shown, "all clear"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -195,10 +191,10 @@ fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(&mut command, &[("1 Progress", "q")]);
+    let shown = scripted(&mut command, &[("all clear", QUIT)]);
     daemon.stop();
-    assert!(shown.contains("All clear"), "{shown}");
-    assert!(!shown.contains("Workspace state is unavailable"), "{shown}");
+    assert!(has(&shown, "all clear"), "{shown}");
+    assert!(!has(&shown, "coordinator is not running"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -215,50 +211,23 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), ("1 Progress", "q")],
+        &[("No AI coding tools found", "\r"), (READY, QUIT)],
     );
-    assert!(shown.contains("2 Map"), "{shown}");
-    assert!(!shown.contains("Overview"), "{shown}");
+    assert!(has(&shown, "No agents yet"), "{shown}");
+    assert!(!has(&shown, "Overview"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
+const READY: &str = "? for shortcuts";
+const QUIT: &str = "\x03";
+
+fn has(shown: &str, text: &str) -> bool {
+    let squash = |s: &str| s.split_whitespace().collect::<String>();
+    squash(shown).contains(&squash(text))
+}
+
 fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
-    let (mut master, slave) = support::terminal::pair(24, 80);
-    let mut child = command
-        .stdin(Stdio::from(slave.try_clone().unwrap()))
-        .stdout(Stdio::from(slave.try_clone().unwrap()))
-        .stderr(Stdio::from(slave.try_clone().unwrap()))
-        .spawn()
-        .unwrap();
-    drop(slave);
-    let mut raw = Vec::new();
-    let mut shown = String::new();
-    for (needle, keys) in steps {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if shown.contains(needle) {
-                if !keys.is_empty() {
-                    support::terminal::send(&mut master, keys.as_bytes());
-                }
-                break;
-            }
-            let running = child.try_wait().unwrap().is_none();
-            if Instant::now() > deadline
-                || !running && !support::terminal::readable(&master, Duration::ZERO)
-            {
-                panic!("did not see {needle:?}\n{shown}");
-            }
-            if !support::terminal::readable(&master, Duration::from_millis(200)) {
-                continue;
-            }
-            if let Some(chunk) = support::terminal::read_chunk(&mut master) {
-                raw.extend_from_slice(&chunk);
-                shown = support::terminal::plain(&raw);
-            }
-        }
-    }
-    let _ = child.wait();
-    shown
+    scripted_size(command, 24, 80, steps)
 }
 
 fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]) -> String {
@@ -276,7 +245,7 @@ fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]
                 answered += rel + 4;
                 session.send(b"\x1b[1;1R");
             }
-            if shown[cursor..].contains(needle) {
+            if has(&shown[cursor..], needle) {
                 cursor = shown.len();
                 if !keys.is_empty() {
                     session.send(keys.as_bytes());
@@ -288,7 +257,7 @@ fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]
             }
             let alive = session.pump(Duration::from_millis(200));
             shown = support::terminal::plain(&session.out);
-            if !alive && !shown[cursor..].contains(needle) {
+            if !alive && !has(&shown[cursor..], needle) {
                 panic!("process exited before seeing {needle:?} after offset {cursor}\n{shown}");
             }
         }
@@ -324,7 +293,7 @@ fn scripted_size_either(
             }
             if let Some((_, keys)) = choices
                 .iter()
-                .find(|choice| shown[cursor..].contains(choice.0))
+                .find(|choice| has(&shown[cursor..], choice.0))
             {
                 cursor = shown.len();
                 if !keys.is_empty() {
@@ -340,7 +309,7 @@ fn scripted_size_either(
             if !alive
                 && choices
                     .iter()
-                    .all(|choice| !shown[cursor..].contains(choice.0))
+                    .all(|choice| !has(&shown[cursor..], choice.0))
             {
                 panic!("process exited before seeing {choices:?} after offset {cursor}\n{shown}");
             }
@@ -408,12 +377,13 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         24,
         80,
         &[
-            ("Found your AI tools", " \r"),
-            ("Open workspace", "\r"),
-            ("1 Progress", "q"),
+            ("Connect them?", "2"),
+            ("Space toggle", " \r"),
+            ("Connected Grok Build", ""),
+            (READY, QUIT),
         ],
     );
-    assert!(shown.contains("1 Progress"), "{shown}");
+    assert!(has(&shown, "⏺ Connected Grok Build"), "{shown}");
     assert!(
         home.join(".grok/hooks/langspan.json").is_file(),
         "grok hooks were not written"
@@ -429,9 +399,9 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let reopened = scripted_size(&reopen, 24, 80, &[("1 Progress", "q")]);
-    assert!(reopened.contains("1 Progress"), "{reopened}");
-    assert!(!reopened.contains("Found your AI tools"), "{reopened}");
+    let reopened = scripted_size(&reopen, 24, 80, &[(READY, QUIT)]);
+    assert!(has(&reopened, READY), "{reopened}");
+    assert!(!has(&reopened, "Connect them?"), "{reopened}");
     assert_eq!(std::fs::read(&claude_path).unwrap(), claude_bytes);
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -453,14 +423,14 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
         24,
         80,
         &[
-            ("Found your AI tools", "\r"),
-            ("Open workspace", "\r"),
-            ("1 Progress", "q"),
+            ("Connect them?", "\r"),
+            ("Connected Grok Build", ""),
+            (READY, QUIT),
         ],
     );
     assert!(home.join(".grok/hooks/langspan.json").is_file());
-    let reopened = scripted_size(&command, 24, 80, &[("1 Progress", "q")]);
-    assert!(!reopened.contains("Found your AI tools"), "{reopened}");
+    let reopened = scripted_size(&command, 24, 80, &[(READY, QUIT)]);
+    assert!(!has(&reopened, "Connect them?"), "{reopened}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -483,11 +453,14 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &blocked,
         24,
         80,
-        ("Found your AI tools", "\r"),
-        &[("Found your AI tools", "q"), ("✓ Connected", "q")],
+        ("Connect them?", "\r"),
+        &[("Connect them?", QUIT), ("Connected Grok Build", QUIT)],
     );
     assert!(!home.join(".grok/hooks/langspan.json").is_file());
-    assert!(!blocked_screen.contains("✓ Connected"), "{blocked_screen}");
+    assert!(
+        !has(&blocked_screen, "⏺ Connected Grok Build"),
+        "{blocked_screen}"
+    );
 
     std::fs::remove_file(home.join(".grok/hooks")).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
@@ -503,16 +476,14 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &command,
         24,
         80,
-        &[("Found your AI tools", "\r"), ("Open workspace", "q")],
+        &[("Connect them?", "\r"), ("Connected Grok Build", QUIT)],
     );
     let hooks = std::fs::read_to_string(home.join(".grok/hooks/langspan.json")).unwrap_or_default();
     assert!(
         hooks.contains("langspan-managed:grok:v1"),
         "grok hooks were not written\n{shown}"
     );
-    assert!(shown.contains("✓ Connected"), "{shown}");
-    assert!(shown.contains("○ Ready"), "{shown}");
-    assert!(!shown.contains("✓ Ready"), "{shown}");
+    assert!(has(&shown, "⏺ Connected Grok Build"), "{shown}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -641,25 +612,15 @@ fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
         24,
         80,
         &[
-            ("⏎ details", "2"),
-            ("same file", "k\r"),
-            ("waits until it finishes", "\x1b"),
-            ("[● Claude Code] src/lib.rs · editing", "q"),
+            ("◐ bbbbbbbb waiting", "/why bbbbbbbb\r"),
+            ("> /why bbbbbbbb", ""),
+            ("⎿", QUIT),
         ],
     );
     daemon.stop();
-    assert!(shown.contains("Claude Code"), "{shown}");
-    assert!(shown.contains("Codex"), "{shown}");
-    assert!(shown.contains("src/lib.rs"), "{shown}");
-    assert!(shown.contains("2 Map ·1"), "{shown}");
-    assert!(shown.contains("(paused · waiting)"), "{shown}");
-    assert!(shown.contains("waits until it finishes"), "{shown}");
-    assert!(shown.contains("waiting         ◐ Codex"), "{shown}");
-    assert!(shown.contains("lease           src/lib.rs"), "{shown}");
-    assert!(
-        !shown.contains("Agent details are not available yet"),
-        "{shown}"
-    );
+    assert!(has(&shown, "● aaaaaaaa src/lib.rs"), "{shown}");
+    assert!(has(&shown, "◐ bbbbbbbb waiting"), "{shown}");
+    assert!(!has(&shown, "No agent named"), "{shown}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -686,15 +647,23 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
         .arg(&home);
     let mut session = support::terminal::Session::lead(&command, 24, 80);
 
-    let wait_for_text = |session: &mut support::terminal::Session,
-                         cursor: &mut usize,
-                         needle: &str,
-                         timeout: Duration|
+    let mut answered = 0usize;
+    let mut wait_for_text = |session: &mut support::terminal::Session,
+                             cursor: &mut usize,
+                             needle: &str,
+                             timeout: Duration|
      -> String {
         let deadline = Instant::now() + timeout;
         loop {
+            while let Some(rel) = session.out[answered..]
+                .windows(4)
+                .position(|w| w == b"\x1b[6n")
+            {
+                answered += rel + 4;
+                session.send(b"\x1b[1;1R");
+            }
             let shown = support::terminal::plain(&session.out);
-            if shown[*cursor..].contains(needle) {
+            if has(&shown[*cursor..], needle) {
                 let slice = shown[*cursor..].to_owned();
                 *cursor = shown.len();
                 return slice;
@@ -704,7 +673,7 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
             }
             let alive = session.pump(Duration::from_millis(200));
             let shown = support::terminal::plain(&session.out);
-            if !alive && !shown[*cursor..].contains(needle) {
+            if !alive && !has(&shown[*cursor..], needle) {
                 panic!("process exited before seeing {needle:?}\n{shown}");
             }
         }
@@ -714,31 +683,30 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
     let initial = wait_for_text(
         &mut session,
         &mut cursor,
-        "All clear",
+        "all clear",
         Duration::from_secs(15),
     );
-    assert!(!initial.contains("state is unavailable"), "{initial}");
+    assert!(!has(&initial, "coordinator is not running"), "{initial}");
 
     daemon.stop();
     let lost = wait_for_text(
         &mut session,
         &mut cursor,
-        "state is unavailable",
+        "coordinator is not running",
         Duration::from_secs(12),
     );
-    assert!(lost.contains("state is unavailable"), "{lost}");
+    assert!(has(&lost, "coordinator is not running"), "{lost}");
 
     let mut daemon2 = spawn_daemon(&home, &state);
     let recovered = wait_for_text(
         &mut session,
         &mut cursor,
-        "Today: 0 shipped",
+        "0 working · all clear",
         Duration::from_secs(12),
     );
-    assert!(recovered.contains("Today: 0 shipped"), "{recovered}");
-    assert!(recovered.contains("All cl"), "{recovered}");
+    assert!(has(&recovered, "0 working · all clear"), "{recovered}");
 
-    session.send(b"q");
+    session.send(QUIT.as_bytes());
     let deadline = Instant::now() + Duration::from_secs(5);
     while !session.exited() && Instant::now() < deadline {
         session.pump(Duration::from_millis(100));
@@ -748,7 +716,7 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
 }
 
 #[test]
-fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_below() {
+fn bare_langspan_draws_the_inline_screen_at_small_sizes() {
     let home = support::scratch_dir("ls-bare-threshold");
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::write(
@@ -756,7 +724,7 @@ fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_b
         r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
     )
     .unwrap();
-    for (rows, cols) in [(14, 58), (15, 59)] {
+    for (rows, cols) in [(14, 57), (14, 58), (15, 59)] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &home)
             .env("LANGSPAN_AUTOSTART", "off")
@@ -765,23 +733,9 @@ fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_b
             .env("TERM", "xterm-256color")
             .arg("--home")
             .arg(&home);
-        let shown = scripted_size(&command, rows, cols, &[("1 Progress", "q")]);
-        assert!(shown.contains("1 Progress"), "{cols}x{rows}:\n{shown}");
-        assert!(
-            !shown.contains("Terminal too small"),
-            "{cols}x{rows}:\n{shown}"
-        );
+        let shown = scripted_size(&command, rows, cols, &[(READY, QUIT)]);
+        assert!(has(&shown, READY), "{cols}x{rows}:\n{shown}");
+        assert!(!has(&shown, "Choose agents"), "{cols}x{rows}:\n{shown}");
     }
-    let mut small = Command::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut small, &home)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_NO_ANIMATION", "1")
-        .env("NO_COLOR", "1")
-        .env("TERM", "xterm-256color")
-        .arg("--home")
-        .arg(&home);
-    let shown = scripted_size(&small, 14, 57, &[("Terminal too small", "q")]);
-    assert!(shown.contains("Terminal too small"), "{shown}");
-    assert!(!shown.contains("Choose agents"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }

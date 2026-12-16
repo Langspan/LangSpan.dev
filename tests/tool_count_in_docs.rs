@@ -388,12 +388,15 @@ fn the_feature_map_names_every_command_and_view() {
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
-    let sections: BTreeSet<String> = langspan::tui::LAYOUTS
-        .into_iter()
-        .map(str::to_owned)
+    let shell = fs::read_to_string(root.join("src/tui/shell.rs")).unwrap();
+    let slash: BTreeSet<String> = shell
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("(\"/"))
+        .filter_map(|rest| rest.split('"').next())
+        .map(|name| format!("/{name}"))
         .collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert_eq!(langspan::tui::LAYOUTS, ["Progress", "Map"]);
+    assert_eq!(slash.len(), 6, "read {slash:?} from src/tui/shell.rs");
 
     let mut problems = Vec::new();
     for (field, what, product, source) in [
@@ -404,10 +407,10 @@ fn the_feature_map_names_every_command_and_view() {
             "src/cli/run/option_table.rs",
         ),
         (
-            "workspace_views",
-            "workspace view",
-            &sections,
-            "src/tui/model.rs LAYOUTS",
+            "slash_commands",
+            "slash command",
+            &slash,
+            "src/tui/shell.rs COMMANDS",
         ),
     ] {
         let (missing, unknown) = held_to(&map, field, product);
