@@ -26,14 +26,18 @@ running coordinator. A value of `built` identifies an available binding in
 the [bindings table](bindings.md). A value of `planned` supplies no operation.
 Task and build leases are planned. When present, `conflicts.semantic` reports
 direct-dependent blocking with `mode: "block"` and `maxHops: 1`.
-Only `wcp/initialize` has a JSON-RPC request binding.
+Only `wcp/initialize` has a JSON-RPC request binding, except that a
+coordinator advertising `capabilities.messages` as `built` also binds the
+requests in [Messages and roles](#messages-and-roles).
 
 ## Results and errors
 
 Both `result` and `error.data` MUST contain a machine-readable `structured`
 object, a nonempty plain-English `summary` of at most 512 UTF-8 bytes and
 `door` equal to `"two-way"`. Clients SHOULD branch on structured fields.
-The [JSON Schema](schema.json) describes each frame. Transport and summary
+The [JSON Schema](schema.json) describes each frame, and
+[messages.schema.json](messages.schema.json) each optional messaging frame,
+with [examples](examples/messages.json). Transport and summary
 byte limits apply in addition to schema string-length limits.
 
 | Code | Message | When returned |
@@ -44,7 +48,83 @@ byte limits apply in addition to schema string-length limits.
 | -32602 | INVALID_PARAMS | Discovery lacks a string protocolVersion. |
 | -32603 | INTERNAL_ERROR | The stdio adapter cannot obtain a matching coordinator reply. |
 | -32004 | UNSUPPORTED_VERSION | The requested string version differs from "0.1". |
+| -32006 | ROLE_FORBIDDEN | The session's role does not permit the operation. |
+| -32007 | RECIPIENT_EXITED | A message's recipient exited before delivery. |
+| -32008 | DELIVERY_TIMEOUT | A message was not delivered within `timeout_ms`. |
 
 The unsupported-version error MUST include `error.data.structured.protocolVersion`
-with the supported string. The other errors carry an empty structured object.
-Parse and invalid-request errors use a null ID.
+with the supported string. The last three errors carry the fields given in
+[Messages and roles](#messages-and-roles); the other errors carry an empty
+structured object. Parse and invalid-request errors use a null ID.
+
+## Messages and roles
+
+This section is optional. An implementation MAY omit it and remains a
+conforming WCP 0.1 coordinator. A peer discovers it from `wcp/initialize`:
+`capabilities.messages` equal to `built` means the coordinator implements this
+whole section. An absent member or `planned` means it implements none of it,
+and a client MUST NOT send `messages/send` or a `role` to it.
+
+Starting worker processes is outside this protocol: LangSpan's local runner
+spawns them, and a spawned worker joins like any peer, through
+`sessions/register` and the leases it declares.
+
+### Roles
+
+`sessions/register` takes `session_id`, `workspace_id` and optional `parent`,
+`headless` and `role`. `role` is `peer` (the default when omitted) or `lead`.
+A lead is an ordinary peer that coordinates other sessions and does not write
+code: it registers, reads state, sends messages and leaves handoffs like any
+peer, but the coordinator MUST NOT grant it a file lease. A coordinator MUST
+answer an unknown `role` value with INVALID_PARAMS and register nothing. A
+session's role is fixed by its first registration; a later registration
+that omits `role` keeps it.
+
+ROLE_FORBIDDEN is returned when a session asks for an operation its role does
+not permit: a lead asking for a file lease through any binding of Claim files,
+or a session re-registering with a different role. Its structured object
+carries `session_id`, the session's registered `role` and the refused
+`operation` (the JSON-RPC method or the bindings-table operation). The request
+changes no state.
+
+### Message delivery
+
+`messages/send` takes the sender's `session_id`, the recipient `to`, a
+`message_id` unique per sender, a `body` and an optional `timeout_ms`
+(default 60,000, at most 600,000). The coordinator delivers a message only at
+one of two points, which are the only inbound channel of a headless worker
+such as `claude -p` or `codex exec`:
+
+- An active recipient receives it in the response to its next hook call.
+- A recipient blocked in a coordinator wait is woken: the coordinator ends
+  the wait at once and its reply carries the message instead of the awaited
+  outcome, which the recipient MAY wait for again.
+
+Each delivered message carries `from`, `message_id`, `seq` and `body`. A
+message is delivered when the coordinator writes it into that response or
+reply; it is never written again, so delivery is at most once. Delivery proves
+the message reached the recipient's host, not that the recipient acted on it.
+
+Ordering holds per sender-recipient pair. The coordinator numbers accepted
+messages from 1 in `seq` and MUST NOT deliver a message before every earlier
+message of the same pair is delivered or withdrawn. A response that carries
+several messages lists each pair's messages in `seq` order.
+
+The coordinator holds the `messages/send` reply until one outcome is final,
+and the sender observes exactly one:
+
+- Success: the message was delivered. `structured` carries `message_id`,
+  `to`, `seq` and `via` (`hook` or `wait`).
+- RECIPIENT_EXITED: the recipient's session ended, or the coordinator
+  observed its process gone, before delivery. A message to an exited
+  recipient is refused at once and never queued; a queued message whose
+  recipient exits is withdrawn. `structured` carries `message_id` and `to`.
+- DELIVERY_TIMEOUT: `timeout_ms` passed without delivery. The coordinator
+  withdraws the message in the same step, so it is never delivered later.
+  `structured` carries `message_id`, `to` and `timeout_ms`.
+
+A message is never dropped without one of these outcomes. A sender that loses
+the connection retries with the same `session_id`, `message_id` and identical
+parameters; the coordinator answers with the recorded outcome or keeps
+waiting, and never delivers the message twice. The same `message_id` with
+different parameters is INVALID_PARAMS.
