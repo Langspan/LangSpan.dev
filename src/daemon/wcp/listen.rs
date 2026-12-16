@@ -712,4 +712,126 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&state);
     }
+
+    #[tokio::test]
+    async fn malformed_stdio_json_matches_the_typed_parse_error() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let (mut stdin_writer, stdin_reader) = tokio::io::duplex(1024);
+        let (stdout_writer, stdout_reader) = tokio::io::duplex(8192);
+        let proxy = tokio::spawn(async move {
+            super::proxy(
+                std::path::Path::new("unused-wcp-state"),
+                BufReader::new(stdin_reader),
+                stdout_writer,
+            )
+            .await
+        });
+        let reader = tokio::spawn(async move {
+            let mut lines = Vec::new();
+            let mut reader = BufReader::new(stdout_reader);
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                lines.push(line);
+            }
+            lines
+        });
+        stdin_writer.write_all(b"{not-json\n").await.unwrap();
+        drop(stdin_writer);
+        tokio::time::timeout(std::time::Duration::from_secs(5), proxy)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let lines = tokio::time::timeout(std::time::Duration::from_secs(5), reader)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let got: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        let expected = serde_json::to_value(langspan_core::wcp::failure(
+            langspan_core::wcp::Id::<serde_json::Number>::Null,
+            langspan_core::wcp::ErrorKind::Parse,
+        ))
+        .unwrap();
+        assert_eq!(got, expected);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dropped_stdio_connection_matches_the_typed_internal_error() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let state =
+            std::path::PathBuf::from(format!("/tmp/ls-wcp-loss-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let listener = tokio::net::UnixListener::bind(state.join("daemon.sock")).unwrap();
+        std::fs::set_permissions(
+            state.join("daemon.sock"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        let daemon = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            drop(reader);
+        });
+
+        let (mut stdin_writer, stdin_reader) = tokio::io::duplex(1024);
+        let (stdout_writer, stdout_reader) = tokio::io::duplex(8192);
+        let proxy_state = state.clone();
+        let proxy = tokio::spawn(async move {
+            super::proxy(&proxy_state, BufReader::new(stdin_reader), stdout_writer).await
+        });
+        let reader = tokio::spawn(async move {
+            let mut lines = Vec::new();
+            let mut reader = BufReader::new(stdout_reader);
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                lines.push(line);
+            }
+            lines
+        });
+        stdin_writer
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":\"lost\",\"method\":\"sessions/list\",\"params\":{}}\n",
+            )
+            .await
+            .unwrap();
+        stdin_writer.flush().await.unwrap();
+        drop(stdin_writer);
+        tokio::time::timeout(std::time::Duration::from_secs(5), proxy)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        daemon.await.unwrap();
+        let lines = tokio::time::timeout(std::time::Duration::from_secs(5), reader)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let got: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        let expected = serde_json::to_value(langspan_core::wcp::failure(
+            langspan_core::wcp::Id::<serde_json::Number>::Text("lost".into()),
+            langspan_core::wcp::ErrorKind::Internal,
+        ))
+        .unwrap();
+        assert_eq!(got, expected);
+        let _ = std::fs::remove_dir_all(&state);
+    }
 }
