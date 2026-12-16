@@ -862,9 +862,6 @@ proptest! {
     ) {
         let (method, params, _) = method_params(method_index, &req_id);
         let value = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        // spec.md: only wcp/initialize has a request binding in schema.json, so
-        // operational calls are checked against the planner contract instead.
-        // If the schema gains a method, this fails until a round-trip covers it.
         prop_assert_eq!(
             &schema()["$defs"]["request"]["properties"]["method"]["enum"],
             &json!(["wcp/initialize"])
