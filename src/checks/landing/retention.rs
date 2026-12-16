@@ -20,6 +20,11 @@ pub(super) fn limit(name: &str, default: u64) -> Result<u64, Error> {
 }
 
 fn available(state: &Path) -> Result<u64, Error> {
+    #[cfg(debug_assertions)]
+    if let Ok(value) = std::env::var("LANGSPAN_TEST_STATE_VOLUME") {
+        let (free, _) = value.split_once('/').ok_or("expected free/total bytes")?;
+        return Ok(free.parse()?);
+    }
     #[cfg(unix)]
     {
         let volume = rustix::fs::statvfs(state)?;

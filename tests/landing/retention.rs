@@ -91,6 +91,54 @@ fn stale_cache(w: &World, id: u32) -> PathBuf {
     path
 }
 
+#[cfg(debug_assertions)]
+fn land_on_volume(w: &World, volume: &str) -> std::process::Output {
+    support::gate_command()
+        .current_dir(w.work())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("LANGSPAN_STATE_FLOOR_BYTES")
+        .env("LANGSPAN_TEST_STATE_VOLUME", volume)
+        .arg("--state-dir")
+        .arg(w.base.join("state"))
+        .args(["land", "feature-a", "--session", "worker"])
+        .output()
+        .unwrap()
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn default_floor_lands_with_47_gb_free_on_a_228_gb_disk() {
+    let w = gated_world();
+    let out = land_on_volume(&w, "47000000000/228000000000");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(git(&w.hub(), &["show", "main:a.txt"]), "A");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn default_floor_refuses_in_words_below_ten_percent() {
+    let w = gated_world();
+    let before = git(&w.hub(), &["rev-parse", "main"]);
+    let out = land_on_volume(&w, "3000000000/40000000000");
+    let words = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{words}");
+    assert!(
+        words.starts_with("Not landed: LangSpan needs 4 GB free for gate builds and 3 GB is free on "),
+        "{words}"
+    );
+    assert!(words.contains("Retrying will not help"), "{words}");
+    assert_eq!(git(&w.hub(), &["rev-parse", "main"]), before);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn default_floor_lands_at_the_ten_gb_cap() {
+    let w = gated_world();
+    let out = land_on_volume(&w, "10000000000/228000000000");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(git(&w.hub(), &["show", "main:a.txt"]), "A");
+}
+
 #[test]
 fn a_locked_stale_checkout_survives_rotation() {
     let w = gated_world();
