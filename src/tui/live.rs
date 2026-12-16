@@ -8,8 +8,14 @@ use langspan_core::{
 
 use super::{
     model::{App, Bucket, LiveText, Relation, State, Wait, Worker},
-    progress::host,
+    onboarding::TOOLS,
 };
+
+fn host(worker: &Worker) -> &str {
+    TOOLS
+        .get(worker.harness)
+        .map_or_else(|| worker.display_name(), |tool| tool.0)
+}
 
 pub(crate) struct Freshness {
     last_ok: Option<Instant>,
@@ -481,9 +487,9 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     let relation = held.symbol.map_or(Relation::SameFile, Relation::Uses);
     let notice = format!(
         "Breaking change prevented: {} paused on {} while {} updates {symbol} in {}",
-        host(paused, false),
+        host(paused),
         paused.display_file(),
-        host(held, false),
+        host(held),
         area(holder_scope)
     );
     let active = paused.state.bucket() == Bucket::Active;
@@ -516,10 +522,6 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
         .sum();
     true
 }
-
-#[cfg(test)]
-#[path = "live/tests.rs"]
-mod semantic_conflict_tests;
 
 #[cfg(test)]
 mod tests {

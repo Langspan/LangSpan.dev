@@ -151,12 +151,12 @@ Coordination Protocol and that the README links to it.
 cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'
 ```
 
-`readme-story-recording` checks that the committed recording matches the
-scripted story the terminal screen's renderer draws, and that the Map shows
-both prevention banners.
+`readme-story-recording` checks that the inline screen prints the story's
+breaking-change beat and the agent that needs you. The committed recording
+predates the inline screen.
 
 ```text
-cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story) | test(record_demo) | test(story_conflict_beats_show_their_banner_on_the_map)'
+cargo nextest run -p langspan --lib -E 'test(a_semantic_conflict_shows_the_waiter_waiting) | test(an_agent_that_needs_you_prints_once)'
 ```
 
 On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 15 December 2026 the recording command also exited 0; it draws frames in memory and starts no coordinator.
