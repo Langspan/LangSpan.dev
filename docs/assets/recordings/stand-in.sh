@@ -2,7 +2,8 @@
 # A stand-in for Claude Code in the recorded swarm. It sends Claude Code's own
 # hook payloads through the hooks `langspan install` wrote, so every refusal,
 # check and landing on screen comes from the real coordinator. The lead adds
-# two workers; both reach for src/theme.css and the second one is held.if [ "${1:-}" = "--version" ]; then echo '2.1.337 (Claude Code)'; exit 0; fi
+# two workers; both reach for src/theme.css and the second one is held.
+if [ "${1:-}" = "--version" ]; then echo '2.1.337 (Claude Code)'; exit 0; fi
 session=""
 while [ $# -gt 0 ]; do
   [ "$1" = "--session-id" ] && session="$2"
@@ -14,18 +15,23 @@ settings="$HOME/.claude/settings.json"
 log="$STORY_BASE/stand-in.log"
 cwd=$(pwd -P)
 hook() {
-  jq -r --arg e "$1" '.hooks[$e][]?.hooks[]? | select(.type == "command") | .command' "$settings" |
-    while IFS= read -r command; do
-      printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s"%s}' "$session" "$cwd" "$1" "$2" |
-        sh -c "$command" 2>> "$log"
-    done
+  commands=$(jq -r --arg e "$1" '.hooks[$e][]?.hooks[]? | select(.type == "command") | .command' "$settings") || return 1
+  [ -n "$commands" ] || return 1
+  while IFS= read -r command; do
+    printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s"%s}' "$session" "$cwd" "$1" "$2" |
+      sh -c "$command" 2>> "$log" || return 1
+  done <<EOF
+$commands
+EOF
 }
 edit() {
   printf ',"tool_name":"Edit","tool_use_id":"toolu_%s","tool_input":{"file_path":"%s/src/theme.css","old_string":"  --bg: #ffffff;","new_string":"  --bg: #0d1117;"}' "$1" "$cwd"
 }
 admitted() {
   out=$(hook PreToolUse "$(edit "$1")")
-  printf '%s %s\n' "$LANGSPAN_SWARM_MEMBER" "$out" >> "$log"
+  ran=$?
+  printf '%s %s %s\n' "$LANGSPAN_SWARM_MEMBER" "$ran" "$out" >> "$log"
+  [ "$ran" -eq 0 ] || return 1
   case "$out" in *deny*) return 1 ;; esac
 }
 dark() {
@@ -40,12 +46,13 @@ case "$LANGSPAN_SWARM_MEMBER" in
     langspan swarm add --session "$me" --host claude-code --request-id story-add-2 >> "$log" 2>&1 ;;
   claude-2)
     sleep 1.5
-    admitted a1
-    sleep 6
-    dark
-    hook PostToolUse "$(edit a1),\"tool_response\":\"ok\"" > /dev/null
-    langspan commit --mine --session "$me" -m "feat(theme): add dark mode colors" >> "$log" 2>&1
-    langspan land --session "$me" >> "$log" 2>&1 ;;
+    if admitted a1; then
+      sleep 6
+      dark
+      hook PostToolUse "$(edit a1),\"tool_response\":\"ok\"" > /dev/null
+      langspan commit --mine --session "$me" -m "feat(theme): add dark mode colors" >> "$log" 2>&1
+      langspan land --session "$me" >> "$log" 2>&1
+    fi ;;
   *)
     sleep 2.5
     if ! admitted b1; then

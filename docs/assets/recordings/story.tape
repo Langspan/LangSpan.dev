@@ -31,7 +31,8 @@ Sleep 400ms
 Right
 Sleep 500ms
 Enter
-Sleep 3s
+Wait+Screen@20s /editing now: .?src.theme\.css/
+Sleep 2.5s
 Wait+Screen@60s /check recorded/
 Wait+Screen@60s /landed/
 Sleep 2.5s
