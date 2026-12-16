@@ -1171,7 +1171,8 @@ mod unix {
                 install::parse_user_hook(vendor, h)
                     .is_some_and(|hook| runnable(&hook.executable, &hook.state_dir))
             })
-        }) {
+        }) || super::launch::plugin_enabled(&[&local.1, &shared.1, &user.1])
+        {
             return Ok(());
         }
         let report = detect::inspect(vendor, &home, state_dir);

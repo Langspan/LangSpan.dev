@@ -375,7 +375,11 @@ fn enter_in_new_swarm_delivers_goal_and_counts_to_launcher_exactly_once() {
     assert_eq!(launched.lock().expect("lock").len(), 1);
 
     let req = recorded[0]
-        .goal_message_request("ws-1", "s1234")
+        .goal_message_request(&super::model::Started {
+            swarm_id: "s1234".into(),
+            workspace_id: "ws-1".into(),
+            lead: "claude-code.lead".into(),
+        })
         .expect("goal message request");
     let mut state = langspan_core::State::default();
     let reg = langspan_core::Command::WorkspaceRegister {
@@ -385,6 +389,21 @@ fn enter_in_new_swarm_delivers_goal_and_counts_to_launcher_exactly_once() {
     let decision = langspan_core::decide(&state, &reg, "r-ws", 100);
     for event in &decision.events {
         langspan_core::apply(&mut state, event).expect("apply register");
+    }
+    for (n, session) in ["codex.bystander", "claude-code.lead"]
+        .into_iter()
+        .enumerate()
+    {
+        let join = langspan_core::Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "ws-1".into(),
+            parent: None,
+            headless: false,
+        };
+        let decision = langspan_core::decide(&state, &join, &format!("r-join-{n}"), 150);
+        for event in &decision.events {
+            langspan_core::apply(&mut state, event).expect("apply join");
+        }
     }
     let decision = langspan_core::decide(&state, &req.command, &req.request_id, 200);
     assert!(
@@ -399,6 +418,12 @@ fn enter_in_new_swarm_delivers_goal_and_counts_to_launcher_exactly_once() {
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].text, "Ship faster checks");
     assert_eq!(messages[0].from, None);
+    assert_eq!(
+        messages[0].to,
+        langspan_core::Recipient::Session {
+            session_id: "claude-code.lead".into()
+        }
+    );
 }
 
 #[test]
@@ -889,7 +914,7 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
         assert!(!app.handle_key(KeyCode::Char(ch)));
     }
     assert!(!app.handle_key(KeyCode::Enter));
-    assert!(app.new_swarm.is_none());
+    assert!(app.new_swarm.as_ref().is_some_and(|dialog| dialog.starting));
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline && app.launch_in_flight() {

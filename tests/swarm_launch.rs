@@ -692,7 +692,10 @@ fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_
 
     fs::write(&local, r#"{"enabledPlugins":{"langspan@langspan":false}}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
-    assert!(error.contains("hooks don't cover this workspace"), "{error}");
+    assert!(
+        error.contains("hooks don't cover this workspace"),
+        "{error}"
+    );
     fs::write(&local, r#"{"disableAllHooks":true}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
     assert!(error.contains("disableAllHooks"), "{error}");

@@ -64,7 +64,9 @@ fn card_text(shown: &str) -> String {
     let Some((top, left, right)) = rows.iter().enumerate().find_map(|(y, row)| {
         let text: String = row.iter().collect();
         let title: Vec<char> = "╭ New swarm".chars().collect();
-        let left = row.windows(title.len()).position(|w| w == title.as_slice())?;
+        let left = row
+            .windows(title.len())
+            .position(|w| w == title.as_slice())?;
         let right = left + row.iter().skip(left).position(|c| *c == '╮')?;
         text.contains("╭ New swarm").then_some((y, left, right))
     }) else {
@@ -272,7 +274,9 @@ fn a_tool_connected_during_onboarding_is_offered_by_n() {
     assert!(screen(&session.app).contains("n new swarm"));
 }
 
-fn gated() -> (Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Option<String>>>>, std::sync::mpsc::Sender<Option<String>>) {
+type Gate = Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Option<String>>>>;
+
+fn gated() -> (Gate, std::sync::mpsc::Sender<Option<String>>) {
     let (tx, rx) = std::sync::mpsc::channel();
     (Arc::new(std::sync::Mutex::new(rx)), tx)
 }
@@ -303,12 +307,18 @@ fn the_dialog_waits_while_the_swarm_starts_and_keeps_its_input() {
     let waiting = screen(&app);
     assert!(waiting.contains("╭ New swarm"), "{waiting}");
     assert!(card_text(&waiting).contains("Starting"), "{waiting}");
-    assert_eq!(app.new_swarm.as_ref().expect("dialog stays").goal, "Ship it");
+    assert_eq!(
+        app.new_swarm.as_ref().expect("dialog stays").goal,
+        "Ship it"
+    );
 
     let reason = "tmux could not open a window because the server refused the request. Install tmux 3.2 or later, then press Enter to try again.";
     release.send(Some(reason.into())).expect("release");
     settle(&mut app);
-    assert_eq!(app.new_swarm.as_ref().expect("dialog stays").goal, "Ship it");
+    assert_eq!(
+        app.new_swarm.as_ref().expect("dialog stays").goal,
+        "Ship it"
+    );
     let failed = screen(&app);
     assert!(card_text(&failed).contains(reason), "{failed}");
     assert_plain(&failed);
@@ -319,6 +329,57 @@ fn the_dialog_waits_while_the_swarm_starts_and_keeps_its_input() {
     assert!(app.new_swarm.is_none());
     assert_eq!(app.launch_error(), None);
     assert!(!screen(&app).contains("╭ New swarm"));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
+    use super::model::{LaunchFailure, Started};
+    let dir = TempDir::new("unsent");
+    let (home, state_dir) = codex_home(&dir);
+    let swarm = Started {
+        swarm_id: "s9".into(),
+        workspace_id: "ws".into(),
+        lead: "codex.lead".into(),
+    };
+    let starts = Arc::new(AtomicUsize::new(0));
+    let sends: Arc<std::sync::Mutex<Vec<(String, Started)>>> = Arc::default();
+    let (started, counted, sent) = (swarm.clone(), Arc::clone(&starts), Arc::clone(&sends));
+    let mut app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(repo(&dir))
+        .with_launch_start(Arc::new(move |_, _, _, _| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Err(LaunchFailure {
+                started: Some(started.clone()),
+                error: "the coordinator closed the connection".into(),
+            })
+        }))
+        .with_goal_send(Arc::new(move |goal, target| {
+            sent.lock()
+                .expect("lock")
+                .push((goal.to_owned(), target.clone()));
+            Ok(())
+        }));
+
+    type_goal(&mut app, "Ship it");
+    assert!(!app.handle_key(KeyCode::Enter));
+    settle(&mut app);
+    let error = app.launch_error().expect("error shown").to_owned();
+    assert!(error.starts_with("Swarm s9 started"), "{error}");
+    assert!(card_text(&screen(&app)).contains(&error));
+    assert!(!app.handle_key(KeyCode::Right));
+    assert_eq!(app.new_swarm.as_ref().expect("dialog").agents, vec![(1, 1)]);
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *sends.lock().expect("lock"),
+        vec![("Ship it".to_owned(), swarm)]
+    );
+    assert!(app.new_swarm.is_none());
+    assert_eq!(app.launch_error(), None);
 }
 
 #[test]

@@ -101,6 +101,7 @@ impl Session {
         if let Some(card) = self.card.as_mut() {
             card.finish(steps, note);
         }
+        self.app.refresh_hosts();
     }
 
     pub(crate) fn install_failed(&mut self, message: String) {

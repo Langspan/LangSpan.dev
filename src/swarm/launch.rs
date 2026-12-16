@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use super::{Choice, Launched, StartRequest};
 
@@ -61,20 +62,70 @@ pub(crate) fn choice(hosts: &[(String, u8)]) -> Result<Choice, crate::Error> {
     })
 }
 
-pub(crate) fn goal_request(
-    goal: &str,
-    workspace_id: &str,
-    swarm_id: &str,
-) -> Option<crate::protocol::Request> {
+const JOIN_WAIT: Duration = Duration::from_secs(60);
+const JOIN_POLL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Started {
+    pub(crate) swarm_id: String,
+    pub(crate) workspace_id: String,
+    pub(crate) lead: String,
+}
+
+impl Started {
+    pub(crate) fn of(launched: &Launched) -> Self {
+        Self {
+            swarm_id: launched.swarm_id.clone(),
+            workspace_id: launched.workspace_id.clone(),
+            lead: launched
+                .members
+                .iter()
+                .find(|member| member.lead)
+                .map_or_else(String::new, |member| member.session_id.clone()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Failure {
+    pub(crate) started: Option<Started>,
+    pub(crate) error: crate::Error,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.started {
+            Some(started) => write!(
+                f,
+                "Swarm {} started, but its goal was not sent: {}",
+                started.swarm_id, self.error
+            ),
+            None => write!(f, "{}", self.error),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+impl From<crate::Error> for Failure {
+    fn from(error: crate::Error) -> Self {
+        Self {
+            started: None,
+            error,
+        }
+    }
+}
+
+pub(crate) fn goal_request(goal: &str, started: &Started) -> Option<crate::protocol::Request> {
     let goal = goal.trim();
     if goal.is_empty() {
         return None;
     }
-    let id = crate::ids::wire_id("swarm-goal", &[swarm_id, goal]);
+    let id = crate::ids::wire_id("swarm-goal", &[&started.swarm_id, &started.lead, goal]);
     let command = langspan_core::Command::SendMessage {
-        workspace_id: workspace_id.to_owned(),
+        workspace_id: started.workspace_id.clone(),
         from: None,
-        to: None,
+        to: Some(started.lead.clone()),
         text: goal.to_owned(),
         paths: Vec::new(),
         to_paths: Vec::new(),
@@ -86,7 +137,36 @@ pub(crate) fn goal_request(
     Some(crate::protocol::Request::new(id, command))
 }
 
-pub fn start(launch: &Launch) -> Result<Launched, crate::Error> {
+pub(crate) fn send_goal(
+    state_dir: &Path,
+    started: &Started,
+    goal: &str,
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let Some(request) = goal_request(goal, started) else {
+        return Ok(());
+    };
+    let not_joined = langspan_core::ErrorCode::RecipientNotFound.as_str();
+    loop {
+        let response = crate::ipc::client::call(state_dir, &request)?;
+        match response.outcome {
+            langspan_core::Outcome::Error { code, .. }
+                if code == not_joined && Instant::now() < deadline =>
+            {
+                crate::process::bounded::wait_for_deadline(
+                    (Instant::now() + JOIN_POLL).min(deadline),
+                );
+            }
+            langspan_core::Outcome::Error { code, .. } if code == not_joined => {
+                return Err("its lead has not joined yet. Press Enter to send it again.".into());
+            }
+            langspan_core::Outcome::Error { message, .. } => return Err(message.into()),
+            _ => return Ok(()),
+        }
+    }
+}
+
+pub(crate) fn start(launch: &Launch) -> Result<Launched, Failure> {
     let choice = choice(launch.hosts)?;
     let mut launched = super::start(&StartRequest {
         state_dir: launch.state_dir,
@@ -102,17 +182,26 @@ pub fn start(launch: &Launch) -> Result<Launched, crate::Error> {
             .notices
             .push(format!("Could not remember the swarm size: {error}"));
     }
-    if let Some(request) = goal_request(launch.goal, &launched.workspace_id, &launched.swarm_id) {
-        let response = crate::ipc::client::call(launch.state_dir, &request)?;
-        if let langspan_core::Outcome::Error { message, .. } = response.outcome {
-            return Err(format!(
-                "Swarm {} started, but its goal was not sent: {message}",
-                launched.swarm_id
-            )
-            .into());
-        }
-    }
+    let started = Started::of(&launched);
+    send_goal(
+        launch.state_dir,
+        &started,
+        launch.goal,
+        Instant::now() + JOIN_WAIT,
+    )
+    .map_err(|error| Failure {
+        started: Some(started),
+        error,
+    })?;
     Ok(launched)
+}
+
+pub(crate) fn plugin_enabled(layers: &[&serde_json::Value]) -> bool {
+    layers.iter().find_map(|settings| {
+        settings
+            .pointer("/enabledPlugins/langspan@langspan")?
+            .as_bool()
+    }) == Some(true)
 }
 
 #[cfg(test)]
@@ -152,13 +241,104 @@ mod tests {
         assert!(error.to_string().contains("not-a-host"), "{error}");
     }
 
+    fn started() -> super::Started {
+        super::Started {
+            swarm_id: "s1".into(),
+            workspace_id: "ws".into(),
+            lead: "claude-code.lead".into(),
+        }
+    }
+
     #[test]
     fn a_blank_goal_sends_no_message() {
-        assert!(super::goal_request("  ", "ws", "s1").is_none());
-        let request = super::goal_request("Fix flaky tests", "ws", "s1").expect("goal message");
+        assert!(super::goal_request("  ", &started()).is_none());
+        let request = super::goal_request("Fix flaky tests", &started()).expect("goal message");
         assert!(matches!(
             request.command,
             langspan_core::Command::SendMessage { ref text, .. } if text == "Fix flaky tests"
         ));
+    }
+
+    fn run(state: &mut langspan_core::State, command: &langspan_core::Command, id: &str, at: u64) {
+        let decision = langspan_core::decide(state, command, id, at);
+        assert!(
+            !matches!(decision.outcome, langspan_core::Outcome::Error { .. }),
+            "{:?}",
+            decision.outcome
+        );
+        for event in &decision.events {
+            langspan_core::apply(state, event).expect("apply");
+        }
+    }
+
+    fn register(session: &str) -> langspan_core::Command {
+        langspan_core::Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        }
+    }
+
+    #[test]
+    fn the_goal_reaches_only_the_lead_once_it_has_joined() {
+        let mut state = langspan_core::State::default();
+        let workspace = langspan_core::Command::WorkspaceRegister {
+            workspace_id: "ws".into(),
+            root: "/repo".into(),
+        };
+        run(&mut state, &workspace, "r-ws", 100);
+        run(&mut state, &register("codex.bystander"), "r-other", 110);
+        let request = super::goal_request("Fix flaky tests", &started()).expect("goal message");
+
+        let early = langspan_core::decide(&state, &request.command, &request.request_id, 120);
+        assert!(
+            matches!(
+                early.outcome,
+                langspan_core::Outcome::Error { ref code, .. }
+                    if code == langspan_core::ErrorCode::RecipientNotFound.as_str()
+            ),
+            "{:?}",
+            early.outcome
+        );
+        assert!(early.events.is_empty());
+
+        run(&mut state, &register("claude-code.lead"), "r-lead", 130);
+        run(&mut state, &request.command, &request.request_id, 140);
+        let messages = state.messages().get("ws").expect("workspace messages");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].text, "Fix flaky tests");
+        assert_eq!(
+            messages[0].to,
+            langspan_core::Recipient::Session {
+                session_id: "claude-code.lead".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_failure_after_start_names_the_started_swarm() {
+        let failure = super::Failure {
+            started: Some(started()),
+            error: "socket closed".into(),
+        };
+        assert_eq!(
+            failure.to_string(),
+            "Swarm s1 started, but its goal was not sent: socket closed"
+        );
+        let before: super::Failure = crate::Error::from("no tmux").into();
+        assert!(before.started.is_none());
+        assert_eq!(before.to_string(), "no tmux");
+    }
+
+    #[test]
+    fn the_plugin_setting_nearest_the_workspace_wins() {
+        let on = serde_json::json!({"enabledPlugins": {"langspan@langspan": true}});
+        let off = serde_json::json!({"enabledPlugins": {"langspan@langspan": false}});
+        let none = serde_json::json!({});
+        assert!(super::plugin_enabled(&[&none, &none, &on]));
+        assert!(!super::plugin_enabled(&[&off, &none, &on]));
+        assert!(super::plugin_enabled(&[&none, &on, &off]));
+        assert!(!super::plugin_enabled(&[&none, &none, &none]));
     }
 }
