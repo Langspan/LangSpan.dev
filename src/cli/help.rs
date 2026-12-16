@@ -623,7 +623,7 @@ Usage: langspan --help
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
-                                 prints "coordinator not running" and exits 0
+                                 prints "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
   events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)

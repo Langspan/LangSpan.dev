@@ -540,11 +540,29 @@ fn summary_line_grammar_and_width_keep_human_attention_visible() {
         let short = format!("◆ langspan  {n} working · {attention}");
         let middle = format!("{short}{checks}");
         let full = format!("{short}{conflicts}{checks}");
-        assert_eq!(summary_text(&s, None), full);
-        assert_eq!(summary_text(&s, Some(full.chars().count())), full);
-        assert_eq!(summary_text(&s, Some(middle.chars().count())), middle);
-        assert_eq!(summary_text(&s, Some(1)), short);
+        assert_eq!(summary_text(&s, n, None), full);
+        assert_eq!(summary_text(&s, n, Some(full.chars().count())), full);
+        assert_eq!(summary_text(&s, n, Some(middle.chars().count())), middle);
+        assert_eq!(summary_text(&s, n, Some(1)), short);
     }
+}
+
+#[test]
+fn checks_tick_needs_a_passing_check_and_no_broken_build_today() {
+    use langspan::person::status_line::summary_text;
+    use langspan_core::StateSummary;
+    let calm = StateSummary::default();
+    let broken = StateSummary {
+        broken_builds_today: 1,
+        ..Default::default()
+    };
+    let base = "◆ langspan  0 working · all clear";
+    assert_eq!(summary_text(&calm, 0, None), base);
+    assert_eq!(summary_text(&calm, 3, None), format!("{base} · checks ✓"));
+    assert_eq!(
+        summary_text(&broken, 3, None),
+        format!("{base} · 1 broken build")
+    );
 }
 
 #[test]
