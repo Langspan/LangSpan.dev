@@ -92,8 +92,8 @@
     "id": "readme-story-recording",
     "sentence": "Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.",
     "evidence": "docs/evidence/k1-private-decision/results.md",
-    "reproduce": "cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_shows_one_wait_one_pause_then_both_resume)'",
+    "reproduce": "cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_drives_the_real_binary_through_the_story)'",
     "values": {},
-    "note": "The committed recording (docs/assets/recordings/story.tape and story.gif) was drawn by the tabbed screen that the inline front door replaced; it is a scripted session, not a live run, and F05 re-records it from the inline screen. The reproduce test reads the committed tape, GIF and frames and checks the wait, the pause and both agents resuming, in playback order. The breaking-change beat relies on semantic blocking being on by default (task E07c), so this entry ships only after E07c's test proves it. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
+    "note": "The committed recording (docs/assets/recordings/story.tape and story.gif, task TUI-REC) is the real binary's inline screen with three stand-in Claude Code sessions (stand-in.sh) sending Claude Code's hook payloads through the hooks connect installed: connect, /swarm add dark mode, one worker refused while another holds src/theme.css, /why on the refused worker, then the land gate's check and the landing on a local origin. `vhs docs/assets/recordings/story.tape` regenerates it. It shows a refused edit and a landing, not the breaking-change pause this sentence names; F05 owns the README sentence and rewrites it for this recording. The reproduce test checks the tape's beats in order and that no hand-built frames remain. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
   }
 ]
