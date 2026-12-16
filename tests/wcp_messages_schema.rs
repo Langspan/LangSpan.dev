@@ -1,8 +1,8 @@
 #[path = "support/json_schema.rs"]
 mod json_schema;
 
-use serde_json::Value;
-use std::collections::BTreeSet;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 fn spec_dir() -> PathBuf {
@@ -66,6 +66,121 @@ fn messaging_examples_meet_or_break_the_published_schemas() {
             met.contains(reference),
             "no valid example meets {reference}"
         );
+    }
+}
+
+#[test]
+fn the_messaging_schema_file_accepts_frames_and_refuses_anything_else() {
+    let schemas = json_schema::Schemas::at(&spec_dir());
+    let cases = read_json("examples/messages.json");
+    let frames: Vec<&Value> = cases["valid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| &case["value"])
+        .filter(|value| value.get("jsonrpc").is_some())
+        .collect();
+    assert!(frames.len() >= 6, "too few frame examples: {}", frames.len());
+    for frame in frames {
+        let outcome = schemas.check("messages.schema.json", frame);
+        assert!(outcome.is_ok(), "{frame}\n{outcome:?}");
+    }
+    for malformed in [
+        json!(false),
+        json!({}),
+        json!({"jsonrpc":"2.0","id":1,"method":"messages/send"}),
+        json!({"jsonrpc":"2.0","id":1,"method":"messages/ack","params":{"session_id":"w"}}),
+        json!({"jsonrpc":"2.0","id":1,"result":{"structured":{},"summary":"s","door":"two-way"}}),
+    ] {
+        assert!(
+            schemas.check("messages.schema.json", &malformed).is_err(),
+            "the schema file accepts {malformed}"
+        );
+    }
+}
+
+#[derive(Default)]
+struct Run {
+    injected: usize,
+    replies: usize,
+    exited: bool,
+    retried: bool,
+}
+
+fn run_scenario(schemas: &json_schema::Schemas, name: &str, steps: &[Value]) -> Run {
+    let mut run = Run::default();
+    let (mut acked, mut sent, mut first_error) = (false, None, None);
+    for step in steps {
+        let frame = &step["frame"];
+        let kind = step["step"].as_str().unwrap();
+        let reference = match kind {
+            "inject" => "messages.schema.json#/$defs/delivery",
+            "exit" => "",
+            _ => "messages.schema.json",
+        };
+        if !reference.is_empty() {
+            let outcome = schemas.check(reference, frame);
+            assert!(outcome.is_ok(), "{name}: {kind} {frame}\n{outcome:?}");
+        }
+        match kind {
+            "send" | "retry" => {
+                run.retried |= kind == "retry";
+                let params = &frame["params"];
+                assert_eq!(*sent.get_or_insert(params), params, "{name}: retry differs");
+            }
+            "inject" => run.injected += 1,
+            "ack" => acked = !run.exited,
+            "exit" => run.exited = true,
+            "reply" => {
+                run.replies += 1;
+                if frame.get("result").is_some() {
+                    assert!(acked, "{name}: success before an acknowledgement");
+                    continue;
+                }
+                let error = &frame["error"];
+                assert_eq!(error["message"], "MESSAGE_UNDELIVERED", "{name}");
+                let structured = &error["data"]["structured"];
+                assert!(!acked, "{name}: undelivered after an acknowledgement");
+                assert_eq!(structured["injected"], run.injected > 0, "{name}");
+                if run.exited {
+                    assert_eq!(structured["reason"], "recipient_exited", "{name}");
+                }
+                let first = first_error.get_or_insert(structured);
+                assert_eq!(*first, structured, "{name}: a retry saw another outcome");
+            }
+            other => panic!("{name}: unknown step {other}"),
+        }
+    }
+    run
+}
+
+#[test]
+fn exit_scenarios_report_undelivered_and_never_inject_twice() {
+    let schemas = json_schema::Schemas::at(&spec_dir());
+    let cases = read_json("examples/messages.json");
+    let runs: BTreeMap<String, Run> = cases["scenarios"]
+        .as_array()
+        .expect("examples/messages.json lists no scenarios")
+        .iter()
+        .map(|scenario| {
+            let name = scenario["name"].as_str().unwrap();
+            let steps = scenario["steps"].as_array().unwrap();
+            (name.to_string(), run_scenario(&schemas, name, steps))
+        })
+        .collect();
+    for (name, injections, exits) in [
+        ("acknowledged", 1, false),
+        ("exit before injection", 0, true),
+        ("exit after injection before acknowledgement", 1, true),
+    ] {
+        let run = runs
+            .get(name)
+            .unwrap_or_else(|| panic!("no scenario {name}"));
+        assert_eq!(run.injected, injections, "{name}: injection count");
+        assert_eq!(run.exited, exits, "{name}");
+        if exits {
+            assert!(run.retried && run.replies == 2, "{name}: needs a retried send");
+        }
     }
 }
 
