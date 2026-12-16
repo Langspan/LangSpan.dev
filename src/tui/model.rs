@@ -1324,16 +1324,13 @@ impl App {
     }
 
     fn handle_onboarding_key(&mut self, key: KeyCode) {
-        let Some(setup) = self.onboarding.as_mut() else {
+        let Some((outcome, start_connecting, chosen)) = self.onboarding.as_mut().map(|setup| {
+            let was_approve = setup.phase == onboarding::Phase::Approve;
+            let outcome = setup.key(key);
+            let start_connecting = was_approve && setup.phase == onboarding::Phase::Connecting;
+            (outcome, start_connecting, setup.chosen_ids())
+        }) else {
             return;
-        };
-        let was_approve = setup.phase == onboarding::Phase::Approve;
-        let outcome = setup.key(key);
-        let start_connecting = was_approve && setup.phase == onboarding::Phase::Connecting;
-        let chosen = if start_connecting {
-            setup.chosen_ids()
-        } else {
-            Vec::new()
         };
         match outcome {
             onboarding::Outcome::Skip | onboarding::Outcome::Open => {
@@ -1342,6 +1339,7 @@ impl App {
                 self.setup_error = None;
                 self.layout = 0;
             }
+            onboarding::Outcome::Retry => self.start_onboarding_connect(&chosen),
             onboarding::Outcome::Stay => {
                 if start_connecting {
                     self.start_onboarding_connect(&chosen);

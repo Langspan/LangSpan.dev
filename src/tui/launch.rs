@@ -81,7 +81,9 @@ impl Session {
             self.card = None;
             return Effect::Stay;
         }
-        if was_approve && connecting && key.code == KeyCode::Enter {
+        if matches!(outcome, Outcome::Retry)
+            || (was_approve && connecting && key.code == KeyCode::Enter)
+        {
             return Effect::Install;
         }
         Effect::Stay
@@ -124,5 +126,27 @@ mod tests {
         assert_eq!(session.app.motion.tick, before);
         session.tick();
         assert_eq!(session.app.motion.tick, before.saturating_add(1));
+    }
+
+    #[test]
+    fn r_retries_when_a_tool_still_needs_a_step() {
+        let mut session = super::Session::open(None, [true, true, false, false, false], false);
+        assert!(matches!(
+            session.key(press(KeyCode::Enter)),
+            super::Effect::Install
+        ));
+        session.installed(
+            &[(0, 2), (1, 1)],
+            Some(
+                "codex: hook trust in config.toml: PreToolUse (pre_tool_use:0:0) not recorded."
+                    .into(),
+            ),
+        );
+        assert!(session.card.is_some());
+        assert!(matches!(
+            session.key(press(KeyCode::Char('r'))),
+            super::Effect::Install
+        ));
+        assert!(session.card.is_some());
     }
 }

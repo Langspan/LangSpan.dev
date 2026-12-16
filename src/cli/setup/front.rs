@@ -418,13 +418,19 @@ fn note_for(
             .find(|(id, _)| id == tool)
             .is_some_and(|(_, step)| *step > 0);
         if !saved && let Some(name) = tool_name(*tool) {
-            parts.push(format!("{name} was not saved."));
+            parts.push(
+                if *tool == 0 && !home.files(Vendor::ClaudeCode).mcp.is_file() {
+                    "Claude Code: open it once, then press r".into()
+                } else {
+                    format!("{name} was not saved.")
+                },
+            );
         }
     }
-    if chosen.contains(&1)
-        && let Some(problem) = crate::cli::doctor::codex_trust_problem(home, root)
-    {
-        parts.push(problem);
+    if chosen.contains(&1) && crate::cli::doctor::codex_trust_problem(home, root).is_some() {
+        parts.push(
+            "Open Codex in this folder, type /hooks and approve LangSpan. Then press r.".into(),
+        );
     }
     if parts.is_empty() {
         None
@@ -556,7 +562,10 @@ mod tests {
             "{shown}"
         );
         assert!(!shown.contains("✓ Connected"), "{shown}");
-        assert!(shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(
+            shown.contains("Claude Code: open it once, then press r"),
+            "{shown}"
+        );
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
 
         write_grok_hooks(&home.home);
@@ -570,7 +579,10 @@ mod tests {
         );
         assert!(shown.contains(&status("Grok Build", true, true)), "{shown}");
         assert!(!shown.contains("✓ 2 tools connected"), "{shown}");
-        assert!(shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(
+            shown.contains("Claude Code: open it once, then press r"),
+            "{shown}"
+        );
         assert!(!shown.contains("Grok Build was not saved."), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -654,7 +666,6 @@ mod tests {
     fn missing_claude_json_names_the_next_step() {
         let base = scratch("no-claude-json");
         let home = UserHome::new(Some(base.join("home"))).unwrap();
-        let state = base.join("state");
         assert!(!home.files(crate::install::Vendor::ClaudeCode).mcp.is_file());
         let note = note_for(&[(0, 0)], &[0], None, &home, None).expect("note");
         assert!(

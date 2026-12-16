@@ -261,7 +261,15 @@ fn a_failed_install_returns_to_approval_with_the_message() {
 }
 
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.lines()
+        .map(|line| {
+            line.trim()
+                .trim_matches(['│', '╭', '╮', '╰', '╯', '─'])
+                .trim()
+        })
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 const CODEX_DOCTOR: &str = "codex: hook trust in /private/var/tmp/lsd/tui-review-home3/.codex/config.toml: PreToolUse (pre_tool_use:0:0) not recorded, PostToolUse (post_tool_use:0:0) not recorded. To trust the current LangSpan hooks, open Codex at /private/var/tmp/lsd/tui-review-repo and review them with /hooks.";
@@ -299,6 +307,7 @@ fn codex_hook_approval_is_an_almost_done_card_at_every_width() {
         assert!(!text.contains("pre_tool_use"), "{width}x{height}\n{text}");
         assert!(!text.contains("config.toml"), "{width}x{height}\n{text}");
     }
+    assert_eq!(setup.key(KeyCode::Char('r')), Outcome::Retry);
 }
 
 #[test]
@@ -321,4 +330,5 @@ fn claude_not_saved_says_open_it_once_then_retry() {
         assert!(!text.contains("was not saved"), "{width}x{height}\n{text}");
         assert!(!text.contains("Setting up"), "{width}x{height}\n{text}");
     }
+    assert_eq!(setup.key(KeyCode::Char('r')), Outcome::Retry);
 }

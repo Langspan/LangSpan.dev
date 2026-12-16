@@ -31,6 +31,7 @@ pub(crate) enum Outcome {
     Stay,
     Skip,
     Open,
+    Retry,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -82,6 +83,7 @@ impl Onboarding {
         match (self.phase, key) {
             (Phase::Done, KeyCode::Enter | KeyCode::Esc) => return Outcome::Open,
             (Phase::Connecting, KeyCode::Enter) if self.settled => return Outcome::Open,
+            (Phase::Connecting, KeyCode::Char('r')) if self.needs_step() => return Outcome::Retry,
             (_, KeyCode::Esc) => return Outcome::Skip,
             (Phase::Approve, KeyCode::Enter) if self.tools.is_empty() => return Outcome::Open,
             (Phase::Approve, KeyCode::Enter) if !self.chosen().is_empty() => {
@@ -144,6 +146,15 @@ impl Onboarding {
 
     pub(crate) fn on_tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
+    }
+
+    fn needs_step(&self) -> bool {
+        self.settled
+            && self.phase == Phase::Connecting
+            && self
+                .fault
+                .as_deref()
+                .is_some_and(|fault| codex_approval(fault) || claude_open(fault))
     }
 }
 
@@ -280,36 +291,124 @@ fn approve(setup: &Onboarding, palette: Palette, room: usize) -> Vec<Line<'stati
     lines
 }
 
-fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
+const CODEX_STEP: &str =
+    "Open Codex in this folder, type /hooks and approve LangSpan. Then press r.";
+const CLAUDE_STEP: &str = "Claude Code: open it once, then press r";
+
+fn codex_approval(fault: &str) -> bool {
+    fault.contains("hook trust") || fault.contains("type /hooks and approve LangSpan")
+}
+
+fn claude_open(fault: &str) -> bool {
+    fault.contains("Claude Code was not saved") || fault.contains(CLAUDE_STEP)
+}
+
+fn ready_line(ready: usize, needs: usize) -> String {
+    format!(
+        "✓ {} ready · {} {} one more step",
+        plural(ready, "tool", "tools"),
+        needs,
+        if needs == 1 { "needs" } else { "need" }
+    )
+}
+
+fn step_copy(fault: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut rest = fault.to_owned();
+    if claude_open(fault) {
+        lines.push(CLAUDE_STEP.to_owned());
+        rest = rest.replace("Claude Code was not saved.", "");
+        rest = rest.replace(CLAUDE_STEP, "");
+    }
+    if codex_approval(fault) {
+        lines.push(CODEX_STEP.to_owned());
+        if let Some(start) = rest.find("codex:")
+            && rest[start..].contains("hook trust")
+        {
+            rest.truncate(start);
+        }
+        rest = rest.replace(CODEX_STEP, "");
+    }
+    let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !rest.is_empty() {
+        lines.push(rest);
+    }
+    lines
+}
+
+fn connecting(setup: &Onboarding, palette: Palette, room: usize) -> Vec<Line<'static>> {
+    let chosen_ids = setup.chosen_ids();
     let chosen = setup.chosen();
+    let fault = setup.fault.as_deref().unwrap_or("");
+    let codex = codex_approval(fault);
+    let claude = claude_open(fault);
+    let almost = setup.needs_step();
     let tools = plural(chosen.len(), "tool", "tools");
-    let mut lines = vec![match setup.phase {
-        Phase::Done => Line::from(format!("✓ {tools} connected")).style(palette.ok()),
-        _ => Line::from(format!("Connecting {tools}")).bold(),
+    let ready = chosen_ids
+        .iter()
+        .filter(|id| setup.reached.get(**id).copied().unwrap_or(0) == 2)
+        .count();
+    let needs = usize::from(
+        codex && chosen_ids.contains(&1) && setup.reached.get(1).copied().unwrap_or(0) < 2,
+    ) + usize::from(
+        claude && chosen_ids.contains(&0) && setup.reached.first().copied().unwrap_or(0) < 2,
+    );
+    let mut lines = vec![if almost {
+        Line::from(ready_line(ready, needs)).style(palette.ok())
+    } else {
+        match setup.phase {
+            Phase::Done => Line::from(format!("✓ {tools} connected")).style(palette.ok()),
+            _ => Line::from(format!("Connecting {tools}")).bold(),
+        }
     }];
     lines.push(Line::default());
-    for (tool, name) in setup.chosen_ids().into_iter().zip(chosen) {
+    for (tool, name) in chosen_ids.into_iter().zip(chosen) {
         let mut line = Line::from(format!("{name:<15}"));
         let reached = setup.reached.get(tool).copied().unwrap_or(0);
+        let approve = codex && tool == 1 && reached == 1;
         for (i, label) in ["Connected", "Ready"].into_iter().enumerate() {
             let done = usize::from(reached) > i;
-            let mark = if done { "✓" } else { "○" };
+            let (mark, text) = if approve && i == 1 {
+                ("!", "Approve in Codex")
+            } else if done {
+                ("✓", label)
+            } else {
+                ("○", label)
+            };
             line.push_span(Span::raw(["", "  "][i]));
-            line.push_span(Span::styled(
-                mark,
-                palette.ink(done.then_some(Color::Green)),
-            ));
-            line.push_span(Span::raw(format!(" {label}")).dim());
+            let style = if approve && i == 1 {
+                palette.attention()
+            } else {
+                palette.ink(done.then_some(Color::Green))
+            };
+            line.push_span(Span::styled(mark, style));
+            line.push_span(Span::raw(format!(" {text}")).dim());
         }
         lines.push(line);
     }
-    if let Some(fault) = &setup.fault {
+    let notes = if almost {
+        step_copy(fault)
+    } else if fault.is_empty() {
+        Vec::new()
+    } else {
+        vec![fault.to_owned()]
+    };
+    if !notes.is_empty() {
         lines.push(Line::default());
-        lines.extend(wrap(fault, 72).into_iter().map(Line::from));
+        for (i, note) in notes.into_iter().enumerate() {
+            if i > 0 {
+                lines.push(Line::default());
+            }
+            lines.extend(wrap(&note, room).into_iter().map(Line::from));
+        }
     }
     lines.push(Line::default());
     lines.push(match setup.phase {
         Phase::Done => action(palette, "Open workspace", ""),
+        _ if almost => Line::from(vec![
+            Span::styled("r", palette.accent().bold()),
+            Span::raw(" retry").bold(),
+        ]),
         _ if setup.settled => action(palette, "Open workspace", ""),
         _ => Line::from(format!(
             "{} Starting background sync",
@@ -340,12 +439,18 @@ pub(crate) fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
         );
     }
     let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
-    let room = usize::from(area.width.saturating_sub(8)).min(72);
+    let approve_room = usize::from(area.width.saturating_sub(8)).min(72);
+    let card_room = usize::from(area.width.saturating_sub(6)).max(1);
     let (title, lines) = match setup.phase {
-        Phase::Approve if setup.tools.is_empty() => ("Welcome", approve(setup, palette, room)),
-        Phase::Approve => ("Found your AI tools", approve(setup, palette, room)),
-        Phase::Connecting => ("Setting up", connecting(setup, palette)),
-        Phase::Done => ("Setup complete", connecting(setup, palette)),
+        Phase::Approve if setup.tools.is_empty() => {
+            ("Welcome", approve(setup, palette, approve_room))
+        }
+        Phase::Approve => ("Found your AI tools", approve(setup, palette, approve_room)),
+        Phase::Connecting if setup.needs_step() => {
+            ("Almost done", connecting(setup, palette, card_room))
+        }
+        Phase::Connecting => ("Setting up", connecting(setup, palette, card_room)),
+        Phase::Done => ("Setup complete", connecting(setup, palette, card_room)),
     };
     card(frame, body, palette, title, lines);
 }
