@@ -431,6 +431,18 @@ fn the_hint_row_offers_n_only_when_a_launchable_tool_is_connected() {
 }
 
 #[test]
+fn the_hint_row_hides_n_where_swarms_cannot_run() {
+    let app = App::default().with_hosts(HostStatus {
+        detected: [false, true, false, false, false],
+        connected: [false, true, false, false, false],
+    });
+    assert!(app.can_launch_on(true));
+    assert!(!app.can_launch_on(false));
+    assert_eq!(app.can_launch(), cfg!(unix));
+    assert_eq!(screen(&app).contains("n new swarm"), cfg!(unix));
+}
+
+#[test]
 fn the_dialog_lists_connected_tools_says_how_to_connect_the_rest_and_tabs_between_fields() {
     let mut app = App::default().with_hosts(HostStatus {
         detected: [true, true, false, false, false],

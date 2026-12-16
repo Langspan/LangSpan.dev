@@ -354,6 +354,129 @@ mod tests {
         );
     }
 
+    struct Daemon {
+        _dir: TempDir,
+        store: crate::store::Store,
+    }
+
+    struct TempDir(std::path::PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Daemon {
+        fn new(label: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "ls-launch-{label}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let store = crate::store::Store::open(&dir.join("state.sqlite3")).expect("store");
+            let mut daemon = Self {
+                _dir: TempDir(dir),
+                store,
+            };
+            let workspace = langspan_core::Command::WorkspaceRegister {
+                workspace_id: "ws".into(),
+                root: "/repo".into(),
+            };
+            daemon.ok(&workspace, "r-ws");
+            daemon.ok(&register("codex.bystander"), "r-other");
+            daemon
+        }
+
+        fn send(
+            &mut self,
+            request: &crate::protocol::Request,
+        ) -> Result<(langspan_core::Outcome, bool), crate::Error> {
+            let now = crate::time::clock::now_ms();
+            let done = self
+                .store
+                .execute(&request.request_id, &request.command, &request.command, now)
+                .expect("execute");
+            Ok((done.outcome, done.replayed))
+        }
+
+        fn ok(&mut self, command: &langspan_core::Command, id: &str) {
+            let request = crate::protocol::Request::new(id, command.clone());
+            let (outcome, _) = self.send(&request).expect("send");
+            assert!(
+                !matches!(outcome, langspan_core::Outcome::Error { .. }),
+                "{outcome:?}"
+            );
+        }
+
+        fn goals(&mut self) -> Vec<String> {
+            let status = crate::protocol::Request::new("status", langspan_core::Command::Status);
+            let (outcome, _) = self.send(&status).expect("status");
+            let langspan_core::Outcome::Status { state, .. } = outcome else {
+                panic!("{outcome:?}");
+            };
+            state
+                .messages()
+                .get("ws")
+                .map(|messages| messages.iter().map(|m| m.text.clone()).collect())
+                .unwrap_or_default()
+        }
+    }
+
+    #[test]
+    fn a_lead_that_joins_while_the_goal_waits_gets_it_once_through_the_store() {
+        let mut daemon = Daemon::new("waits");
+        let mut calls = 0;
+        super::deliver_goal(
+            &started(),
+            "Fix flaky tests",
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+            |request| {
+                calls += 1;
+                if calls == 2 {
+                    daemon.ok(&register("claude-code.lead"), "r-lead");
+                }
+                daemon.send(request)
+            },
+        )
+        .expect("the goal reaches the lead once it joins");
+        assert_eq!(calls, 2);
+        super::deliver_goal(
+            &started(),
+            "Fix flaky tests",
+            std::time::Instant::now(),
+            |request| daemon.send(request),
+        )
+        .expect("a retry replays the delivery");
+        assert_eq!(daemon.goals(), vec!["Fix flaky tests"]);
+    }
+
+    #[test]
+    fn enter_after_the_wait_ran_out_delivers_the_goal_exactly_once() {
+        let mut daemon = Daemon::new("late");
+        let error = super::deliver_goal(
+            &started(),
+            "Fix flaky tests",
+            std::time::Instant::now(),
+            |request| daemon.send(request),
+        )
+        .expect_err("the lead has not joined");
+        assert!(error.to_string().contains("has not joined"), "{error}");
+
+        daemon.ok(&register("claude-code.lead"), "r-lead");
+        for _ in 0..2 {
+            super::deliver_goal(
+                &started(),
+                "Fix flaky tests",
+                std::time::Instant::now(),
+                |request| daemon.send(request),
+            )
+            .expect("Enter sends the goal to the lead that joined late");
+        }
+        assert_eq!(daemon.goals(), vec!["Fix flaky tests"]);
+    }
+
     #[test]
     fn a_failure_after_start_names_the_started_swarm() {
         let failure = super::Failure {
