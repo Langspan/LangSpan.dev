@@ -32,6 +32,53 @@
 # dependencies and the docs. CI's macOS job sets it, since Linux runs them
 # on the same commit; lint, the build and the tests still run.
 set -eu
+if [ "${1:-}" = fuzz ]; then
+  shift
+  case "${1:-}" in
+    -h | --help)
+      cat <<'EOF'
+Run cargo-fuzz targets locally for longer than the nightly job does, each on a
+scratch copy of its committed seeds, so the seeds in fuzz/corpus stay as they are.
+
+Usage: sh scripts/check.sh fuzz [SECONDS] [TARGET...]
+  SECONDS  how long to run each target (default: 600)
+  TARGET   targets to run (default: every target `cargo +nightly fuzz list` names)
+
+Needs a nightly toolchain and `cargo install --locked cargo-fuzz --version 0.13.1`.
+A crash is written to fuzz/artifacts/<target>/ and stops the run; reproduce it with
+`cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<file>`, then add a
+minimized regression test and the fix.
+EOF
+      exit 0
+      ;;
+  esac
+  seconds=${1:-600}
+  [ "$#" -gt 0 ] && shift
+  case $seconds in
+    '' | *[!0-9]*)
+      echo "check.sh fuzz: SECONDS must be a non-negative integer, got '$seconds'" >&2
+      exit 2
+      ;;
+  esac
+  root=$(git rev-parse --show-toplevel)
+  cd "$root"
+  if [ "$#" -eq 0 ]; then
+    listed=$(cargo +nightly fuzz list)
+    set -- $listed
+  fi
+  if [ "$#" -eq 0 ]; then
+    echo "check.sh fuzz: no fuzz targets to run" >&2
+    exit 1
+  fi
+  for target in "$@"; do
+    scratch="${CARGO_TARGET_DIR:-target}/fuzz-corpus/$target"
+    mkdir -p "$scratch"
+    cp -R "fuzz/corpus/$target/." "$scratch/"
+    echo "fuzzing $target for ${seconds}s"
+    cargo +nightly fuzz run "$target" "$scratch" -- -max_total_time="$seconds"
+  done
+  exit 0
+fi
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 gate_checks() {
   bash "$policy_scripts/gate-checks.sh" "$@"
