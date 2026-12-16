@@ -42,9 +42,13 @@ impl Session {
         work: impl FnOnce(mpsc::Sender<Progress>) + Send + 'static,
     ) {
         let (tx, rx) = mpsc::channel();
-        work(tx);
-        self.install = Some(rx);
-        self.poll_install();
+        match std::thread::Builder::new()
+            .name("langspan-tui-connect".into())
+            .spawn(move || work(tx))
+        {
+            Ok(_) => self.install = Some(rx),
+            Err(error) => self.install_failed(error.to_string()),
+        }
     }
 
     fn poll_install(&mut self) {

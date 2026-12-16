@@ -1,5 +1,6 @@
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -16,7 +17,7 @@ use ratatui::backend::CrosstermBackend;
 use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
 use crate::tui::Worker;
-use crate::tui::launch::{Effect, Session};
+use crate::tui::launch::{Effect, Progress, Session};
 use crate::tui::live::{Freshness, snapshot};
 
 use super::{Mode, user_install};
@@ -108,34 +109,31 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             }
             continue;
         }
-        if drive(&mut terminal, home, state, &mut session, key)? {
+        if drive(home, state, &mut session, key) {
             return Ok(0);
         }
     }
 }
 
-fn drive(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    home: &UserHome,
-    state: &Path,
-    session: &mut Session,
-    key: KeyEvent,
-) -> Result<bool, crate::Error> {
+fn drive(home: &UserHome, state: &Path, session: &mut Session, key: KeyEvent) -> bool {
     match session.key(key) {
-        Effect::Quit => Ok(true),
-        Effect::Stay => Ok(false),
+        Effect::Quit => true,
+        Effect::Stay => false,
         Effect::Install => {
             let chosen = session.chosen_tools();
-            suspend()?;
-            let result = apply_install(home, state, &chosen);
-            resume(terminal)?;
-            match result {
-                Ok(report) => session.installed(&report.steps, report.note),
-                Err(error) => session.install_failed(error.to_string()),
-            }
-            Ok(false)
+            let (home, state) = (home.clone(), state.to_path_buf());
+            session.begin_install(move |progress| connect(&home, &state, &chosen, &progress));
+            false
         }
     }
+}
+
+fn connect(home: &UserHome, state: &Path, chosen: &[usize], progress: &Sender<Progress>) {
+    let (result, _output) = super::say::captured(|| apply_install(home, state, chosen, progress));
+    let _ = progress.send(match result {
+        Ok(report) => Progress::Finished(report.steps, report.note),
+        Err(error) => Progress::Failed(error.to_string()),
+    });
 }
 
 fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
@@ -150,27 +148,6 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
         Clear(ClearType::All)
     )?;
     Ok((screen, Terminal::new(CrosstermBackend::new(io::stdout()))?))
-}
-
-fn suspend() -> Result<(), crate::Error> {
-    disable_raw_mode()?;
-    execute!(io::stdout(), Show, LeaveAlternateScreen)?;
-    io::stdout().flush()?;
-    Ok(())
-}
-
-fn resume(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), crate::Error> {
-    enable_raw_mode()?;
-    #[cfg(unix)]
-    crate::cli::allow_partial_terminal_input()?;
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        Hide,
-        Clear(ClearType::All)
-    )?;
-    terminal.clear()?;
-    Ok(())
 }
 
 fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
@@ -271,6 +248,7 @@ fn apply_install(
     home: &UserHome,
     state: &Path,
     chosen: &[usize],
+    progress: &Sender<Progress>,
 ) -> Result<InstallReport, crate::Error> {
     let hosts = host_list(chosen);
     let grok_on = chosen.contains(&2);
@@ -288,8 +266,16 @@ fn apply_install(
         if grok_on { "yes" } else { "no" }.to_owned(),
     );
     user_install(true, &mut options, Mode::Apply)?;
-    let sync = super::background_sync(home, state)?;
     let root = std::env::current_dir().ok();
+    let saved = evidence(home, state, chosen, false, root.as_deref());
+    let _ = progress.send(Progress::Saved(
+        saved
+            .iter()
+            .filter(|(_, step)| *step > 0)
+            .map(|(tool, _)| *tool)
+            .collect(),
+    ));
+    let sync = super::background_sync(home, state)?;
     let steps = evidence(home, state, chosen, sync.ready, root.as_deref());
     let note = note_for(
         &steps,
@@ -509,8 +495,7 @@ mod tests {
             "Connect blocked the terminal for {blocked:?}"
         );
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !card(&session).contains(&status("Codex", true, false)) && Instant::now() < deadline
-        {
+        while !card(&session).contains(&status("Codex", true, false)) && Instant::now() < deadline {
             session.tick();
         }
         let shown = card(&session);
