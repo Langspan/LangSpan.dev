@@ -6,7 +6,7 @@
 
 **The shipping layer for AI coding agents.**
 
-LangSpan helps developers take a task from parallel edits in one checkout to a combined change ready for review. Give a lead agent the task. LangSpan tells agents when a peer changes code they use, shows you which pane needs a decision, and checks their work together before it lands. You keep your agents, Git, CI, and release process.
+Agents can finish their assigned code while the combined change is still not ready to land. LangSpan coordinates those edits in one checkout: it tells each agent when a peer changes code they use, shows which pane needs a decision, and checks the combined tree before it lands. You keep your agents, Git, CI, and release process.
 
 **Recorded terminal output** · [Two Claude Code sessions on macOS](docs/evidence/swarm-claude-code/README.md)
 
@@ -15,6 +15,8 @@ LangSpan helps developers take a task from parallel edits in one checkout to a c
 ```
 
 [![Latest stable release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![Rust checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![Core license](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/LICENSE) [![Supported release platforms: macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/#start) [![Project website](https://img.shields.io/badge/website-langspan.dev-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/)
+
+[Quickstart](#quickstart) · [Start a swarm](#start-a-swarm) · [What we've measured](#what-weve-measured) · [How it works](#how-it-works) · [Hosts](#hosts) · [Limits](#limits) · [Documentation](#documentation)
 
 <a id="get-started"></a>
 <a id="verify-the-binary"></a>
@@ -25,7 +27,8 @@ LangSpan helps developers take a task from parallel edits in one checkout to a c
 
 ## Quickstart
 
-For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code, Codex or the Antigravity CLI (`agy`). Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
+> [!NOTE]
+> For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code, Codex or the Antigravity CLI (`agy`). Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
@@ -37,18 +40,23 @@ If setup didn't open, follow any PATH instructions the installer printed, then r
 langspan
 ```
 
-In **Found your AI tools**, review the selected tools and approve setup. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open workspace**.
+> [!IMPORTANT]
+> In **Found your AI tools**, review the selected tools and approve setup. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open workspace**.
 
 In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
+
+> [!TIP]
+> The [quickstart](docs/quickstart.md) continues from install to a landed change. `langspan demo` runs the optional example with no agent.
 
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
 
 1. In `langspan`, press `n` for **New swarm**.
-2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
-3. **1 Progress** shows who is working. Answer an agent in its own pane.
-4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
+2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.”
+3. Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
+4. **1 Progress** shows who is working. Answer an agent in its own pane.
+5. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
 A swarm holds a lead and up to three other agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
@@ -56,7 +64,8 @@ A swarm holds a lead and up to three other agents. If setup needs attention, `la
 
 `langspan` is the one terminal interface: **1 Progress** and **2 Map**. Progress shows who is working and what needs you. Map shows the files they share.
 
-Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
+> [!NOTE]
+> Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
 The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) names that screen. For scripts, use `langspan status --json` or `langspan watch --ndjson`.
 
@@ -123,7 +132,10 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Not offered |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Not offered |
 
-A Codex sandbox must reach LangSpan's socket; the picker warns when it cannot. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
+> [!NOTE]
+> A Codex sandbox must reach LangSpan's socket. The picker warns when it cannot.
+
+[Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
 
 Grok Build gets native hooks without the between-steps watcher.
 
@@ -131,9 +143,10 @@ Grok Build gets native hooks without the between-steps watcher.
 
 ## Limits
 
-LangSpan runs locally and requires no LangSpan account. [Sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md) is opt-in. Your coding agent's provider has its own data handling.
+> [!WARNING]
+> Coordination covers edits that go through the hooks. A write outside them can bypass it. In one checkout, one agent's unfinished edit can break another's build.
 
-Coordination covers edits that go through the hooks. A write outside them can bypass it. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
+LangSpan runs locally and requires no LangSpan account. [Sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md) is opt-in. Your coding agent's provider has its own data handling. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
 One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
@@ -147,11 +160,5 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
 - [Workspace Coordination Protocol](docs/wcp.md): `langspan mcp --tools wcp` connects agents to each other inside a shared workspace.
 - [What leaves your machine](docs/reference/what-leaves-your-machine.md), the [security model](docs/security/threat-model.md) and the [coordination benchmark](benchmarks/coordination/README.md)
-
-## Contributing
-
-[![Rust (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&color=3F3E44&logo=rust)](https://github.com/Langspan/LangSpan.dev/blob/main/rust-toolchain.toml) [![MCP SDK (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.rmcp.version&label=MCP%20SDK&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml) [![rusqlite (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.rusqlite.version&label=rusqlite&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml) [![Tree-sitter (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2Fcrates%2Flangspan-graph%2FCargo.toml&query=%24.dependencies%5B%22tree-sitter%22%5D&label=Tree-sitter&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/crates/langspan-graph/Cargo.toml) [![Tokio (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.tokio.version&label=Tokio&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml)
-
-<sub>Dependency badges track the pins on main.</sub>
-
-[Contributing](CONTRIBUTING.md) · [Engineering guide](docs/engineering.md) · [Agent context](AGENTS.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE)
+- [Contributing](CONTRIBUTING.md), the [engineering guide](docs/engineering.md) and [agent context](AGENTS.md)
+- [Security](SECURITY.md) and the [Apache-2.0 license](LICENSE)
