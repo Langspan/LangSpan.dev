@@ -170,6 +170,16 @@ fn slash_stop_runs_swarm_stop() {
 }
 
 #[test]
+fn slash_stop_with_an_agent_named_stops_nothing() {
+    let (calls, shown) = ran("/stop Codex");
+    assert!(calls.is_empty(), "{calls:?}");
+    assert!(
+        shown.iter().any(|row| row.contains("Usage: /stop")),
+        "{shown:#?}"
+    );
+}
+
+#[test]
 fn slash_connect_runs_the_setup_plan() {
     assert_eq!(ran("/connect").0, [["setup"]]);
 }
@@ -549,12 +559,13 @@ fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
     assert!(
         shown
             .iter()
-            .any(|row| row.contains("↑ then Enter opens Codex · /why Codex shows why")),
+            .any(|row| row.contains("↑ → then Enter opens Codex · /why Codex shows why")),
         "{shown:#?}"
     );
     for key in [KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
         press(&mut session, key);
     }
+    session.settle();
     assert_eq!(
         *opened.lock().expect("opened"),
         [("s1".to_owned(), "%2".to_owned())]
@@ -566,6 +577,109 @@ fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
     session.settle();
     assert_eq!(opened.lock().expect("opened").len(), 1);
     assert_eq!(briefed(&calls), ["brief", "claude-code.one"]);
+}
+
+fn waiting_second() -> App {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Hold),
+    ]);
+    for (at, pane) in ["%1", "%2"].into_iter().enumerate() {
+        app.fixtures[0].workers[at].live.pane = Some(("s1".into(), pane.into()));
+    }
+    app
+}
+
+#[test]
+fn the_keys_the_needs_you_hint_names_open_the_waiting_agent_in_the_second_slot() {
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&opened);
+    let (session, calls) = recording_with(waiting_second());
+    let mut session = session.with_opener(Arc::new(move |_: &str, pane: &str| {
+        seen.lock().expect("opened").push(pane.into());
+        Item::new(Tone::Good, "Opened its pane")
+    }));
+    let shown = printed(&mut session);
+    let keys = shown
+        .iter()
+        .filter_map(|row| {
+            let row = row.trim_start().trim_start_matches('⎿').trim_start();
+            row.split_once(" then Enter opens Codex")
+                .map(|(keys, _)| keys)
+        })
+        .next()
+        .unwrap_or_else(|| panic!("{shown:#?}"))
+        .to_owned();
+    for key in keys.split_whitespace() {
+        let code = match key {
+            "↑" => KeyCode::Up,
+            "→" => KeyCode::Right,
+            other => panic!("unexpected key {other} in {keys}"),
+        };
+        press(&mut session, code);
+    }
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(*opened.lock().expect("opened"), ["%2"]);
+    assert!(calls.lock().expect("calls").is_empty());
+}
+
+#[test]
+fn a_refresh_between_picking_an_agent_and_enter_keeps_the_picked_agent() {
+    let (mut session, calls) = recording_with(named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Moving),
+        ("Grok Build", "grok.three", State::Moving),
+    ]));
+    let without = |session: &Session, gone: &str| {
+        let workers = (session.app.data().workers.iter())
+            .filter(|worker| worker.session != gone)
+            .cloned()
+            .collect();
+        Some((langspan_core::StateSummary::default(), workers))
+    };
+    press(&mut session, KeyCode::Up);
+    press(&mut session, KeyCode::Right);
+    let refreshed = without(&session, "claude-code.one");
+    session.set_live(refreshed);
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+    press(&mut session, KeyCode::Up);
+    press(&mut session, KeyCode::Right);
+    let refreshed = without(&session, "grok.three");
+    session.set_live(refreshed);
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+}
+
+#[test]
+fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
+    let (release, stalled) = std::sync::mpsc::channel::<()>();
+    let stalled = Mutex::new(stalled);
+    let (session, _) = recording_with(waiting_second());
+    let mut session = session.with_opener(Arc::new(move |_: &str, _: &str| {
+        let _ = (stalled.lock().expect("stalled")).recv_timeout(std::time::Duration::from_secs(3));
+        Item::new(Tone::Good, "Opened its pane")
+    }));
+    printed(&mut session);
+    press(&mut session, KeyCode::Up);
+    press(&mut session, KeyCode::Right);
+    let started = std::time::Instant::now();
+    press(&mut session, KeyCode::Enter);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "Enter waited {:?} on the pane opener",
+        started.elapsed()
+    );
+    press(&mut session, KeyCode::Char('/'));
+    assert_eq!(session.input, "/");
+    let quit = session.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(matches!(quit, Effect::Quit));
+    let _ = release.send(());
+    session.settle();
+    assert!(printed(&mut session).contains(&"⏺ Opened its pane".to_owned()));
 }
 
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
@@ -731,15 +845,86 @@ fn occupied(editing: &[(&str, &str)], semantic: serde_json::Value) -> langspan_c
 
 fn refreshed(
     dash: &langspan_core::Dashboard,
+    daily: u32,
     waiting: u32,
 ) -> Option<(langspan_core::StateSummary, Vec<crate::tui::Worker>)> {
     let daemon = langspan_core::StateSummary {
         active: 3 - waiting,
         waiting,
         total: 3,
+        collisions_avoided_today: daily,
         ..langspan_core::StateSummary::default()
     };
     Some(crate::tui::live::snapshot("/tmp/repo", daemon, dash))
+}
+
+fn refused(requester: &str, path: &str, symbol: &str, holder: &str) -> serde_json::Value {
+    serde_json::json!({
+        "session_id": requester, "paths": [path], "more_paths": 0,
+        "holders": [SESSIONS[0]], "age_ms": null,
+        "semantic": {
+            "symbol": symbol, "holderScope": holder, "requestedScope": path,
+            "retry_after_ms": 950, "edge": {"relation": "uses", "symbol": symbol, "hops": 1}
+        }
+    })
+}
+
+#[test]
+fn one_holder_blocking_two_agents_keeps_both_waiting_on_it() {
+    let dash = occupied(
+        &[
+            (SESSIONS[0], "core/clock.rs"),
+            (SESSIONS[0], "core/time.rs"),
+        ],
+        serde_json::json!([
+            refused(SESSIONS[2], "cli/print.rs", "Instant", "core/time.rs"),
+            refused(SESSIONS[1], "cli/status.rs", "UnixMs", "core/clock.rs"),
+        ]),
+    );
+    let session = Session::with_app(App::workspace_live(refreshed(&dash, 0, 2)));
+    let workers = &session.app.data().workers;
+    let waiter = |sid: &str| {
+        let worker = workers.iter().find(|w| w.session == sid).expect(sid);
+        (
+            worker.wait.map(|wait| wait.owner),
+            worker.live.wait_symbol.as_deref(),
+        )
+    };
+    assert_eq!(waiter(SESSIONS[1]), (Some(0), Some("UnixMs")));
+    assert_eq!(waiter(SESSIONS[2]), (Some(0), Some("Instant")));
+    assert_eq!(session.app.summary().waiting, 2);
+    let screen = live(&session, 120);
+    for agent in ["◐ codex.b2 waiting", "◐ grok.c3 waiting"] {
+        assert!(
+            screen.iter().any(|row| row.contains(agent)),
+            "{agent}\n{screen:#?}"
+        );
+    }
+}
+
+#[test]
+fn the_daily_conflict_count_stays_canonical_across_a_refresh() {
+    let held = occupied(
+        &[(SESSIONS[0], "core/clock.rs")],
+        serde_json::json!([refused(
+            SESSIONS[1],
+            "cli/status.rs",
+            "UnixMs",
+            "core/clock.rs"
+        )]),
+    );
+    let released = occupied(&[(SESSIONS[0], "core/clock.rs")], serde_json::json!([]));
+    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 4, 1)));
+    let status = |session: &Session| live(session, 120).last().cloned().unwrap_or_default();
+    assert_eq!(session.app.summary().collisions_avoided_today, 4);
+    assert!(status(&session).contains("4 conflicts prevented"));
+    session.set_live(refreshed(&released, 4, 0));
+    assert_eq!(session.app.summary().collisions_avoided_today, 4);
+    assert!(status(&session).contains("4 conflicts prevented"));
+    let codex = (session.app.data().workers.iter())
+        .find(|w| w.session == SESSIONS[1])
+        .expect("codex");
+    assert_eq!(codex.wait, None);
 }
 
 #[test]
@@ -754,7 +939,7 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
     }]);
     let held = occupied(&[(SESSIONS[0], "core/clock.rs")], refused);
     let released = occupied(&[(SESSIONS[0], "core/clock.rs")], serde_json::json!([]));
-    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 1)));
+    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 0, 1)));
     let codex = |session: &Session| {
         let workers = &session.app.data().workers;
         let at = workers
@@ -782,7 +967,7 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
             "{columns}\n{screen:#?}"
         );
     }
-    session.set_live(refreshed(&released, 0));
+    session.set_live(refreshed(&released, 0, 0));
     assert_eq!(codex(&session).1, None);
     assert_ne!(codex(&session).0, State::Waiting);
     for columns in [60, 80, 100] {
