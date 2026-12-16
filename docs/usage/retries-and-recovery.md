@@ -331,7 +331,9 @@ batches, stops and shell commands included. The daemon records one
 `langspan status` prints each session's last hook run and process
 observation. Its `--json` form and `langspan_status` give them as
 `summary.last_hook_age_ms` and `state.session_liveness`. Process observations
-are made on Linux and macOS for Claude Code and Codex hosts; a probe that
+are made on Linux and macOS for Claude Code, Codex, Antigravity and Grok Build.
+When a host witnessed alive exits, the daemon ends its session and completes its
+active leases. Peers can then adopt its uncommitted lines. A probe that
 fails, or of another user's process, records `unknown`, which does not drop a
 session.
 
