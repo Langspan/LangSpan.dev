@@ -323,7 +323,7 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
     }
 }
 
-fn toml_string(value: &str) -> String {
+pub(super) fn toml_string(value: &str) -> String {
     let mut out = String::from("\"");
     for c in value.chars() {
         match c {

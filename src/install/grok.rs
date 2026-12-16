@@ -66,6 +66,88 @@ pub(crate) fn plan(
     .map_err(Into::into)
 }
 
+const STATUS_HEADER: &str = "[ui.status_line]";
+const STATUS_TYPE: &str = "type = \"command\"";
+
+fn status_block(command: &str) -> String {
+    format!(
+        "{STATUS_HEADER}\n{STATUS_TYPE}\ncommand = {}\n",
+        super::user_install::toml_string(command)
+    )
+}
+
+fn ours_at(lines: &[&str]) -> Option<(usize, String)> {
+    let start = lines.windows(3).position(|w| {
+        w[0].trim_end() == STATUS_HEADER
+            && w[1].trim_end() == STATUS_TYPE
+            && status_command(w[2]).is_some()
+    })?;
+    let alone = lines[start + 3..]
+        .iter()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .is_none_or(|line| line.starts_with('['));
+    alone.then(|| (start, status_command(lines[start + 2]).unwrap_or_default()))
+}
+
+fn status_command(line: &str) -> Option<String> {
+    let value = line.trim_end().strip_prefix("command = ")?;
+    let table: toml::Table = toml::from_str(&format!("command = {value}")).ok()?;
+    let command = table.get("command")?.as_str()?.to_owned();
+    super::user_install::is_langspan_status_line(&json!({"type": "command", "command": command}))
+        .then_some(command)
+}
+
+pub(crate) fn plan_status_line(
+    existing: Option<&str>,
+    choice: &super::user_install::StatusLineChoice,
+) -> Result<(String, Option<String>), String> {
+    use super::user_install::StatusLineChoice;
+    let text = existing.unwrap_or_default();
+    if *choice == StatusLineChoice::Unchanged {
+        return Ok((text.to_owned(), None));
+    }
+    let table: toml::Table = toml::from_str(text)
+        .map_err(|_| "config.toml is not valid TOML; nothing was changed".to_owned())?;
+    let present = table
+        .get("ui")
+        .and_then(|ui| ui.get("status_line"))
+        .is_some();
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let ours = ours_at(&lines);
+    if let Some((start, _)) = &ours {
+        let start = *start;
+        let blank = start > 0 && lines[start - 1].trim().is_empty();
+        lines.drain(start - usize::from(blank)..start + 3);
+    }
+    let without: String = lines.concat();
+    match choice {
+        StatusLineChoice::Unchanged | StatusLineChoice::Off => Ok((without, None)),
+        StatusLineChoice::On { .. } if present && ours.is_none() => Ok((
+            text.to_owned(),
+            Some("Grok Build already has a status line (`[ui.status_line]` in its config.toml); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command.".to_owned()),
+        )),
+        StatusLineChoice::On {
+            executable,
+            state_dir,
+        } => {
+            let command = super::user_install::status_line_command(executable, state_dir);
+            if ours.as_ref().is_some_and(|(_, current)| *current == command) {
+                return Ok((text.to_owned(), None));
+            }
+            let mut out = without;
+            if !out.is_empty() {
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push('\n');
+            }
+            out.push_str(&status_block(&command));
+            Ok((out, None))
+        }
+    }
+}
+
 fn imports(config: &str, env: Option<&str>) -> bool {
     if let Some(value) = env.filter(|value| !value.is_empty()) {
         return !matches!(value, "0" | "false");
