@@ -75,6 +75,9 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         };
         if Instant::now() >= next_refresh {
             session.tick();
+            if session.quit_ready() {
+                return Ok(0);
+            }
             match read_workspace(state, Duration::from_millis(200)) {
                 Some(live) => {
                     freshness.record(true, Instant::now());
@@ -102,9 +105,10 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         }
         let (width, height) = crate::tui::shell::MIN_SIZE;
         if area.width < width || area.height < height {
-            if key.code == KeyCode::Char('q')
-                || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-            {
+            let quit = key.code == KeyCode::Char('q')
+                || (key.code == KeyCode::Char('c')
+                    && key.modifiers.contains(KeyModifiers::CONTROL));
+            if quit && session.quit() {
                 return Ok(0);
             }
             continue;

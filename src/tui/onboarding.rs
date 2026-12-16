@@ -331,7 +331,7 @@ pub(crate) fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
         0,
         Span::styled(" ◆ LangSpan", palette.accent().bold()),
     );
-    if setup.phase != Phase::Done {
+    if setup.phase == Phase::Approve || (setup.phase == Phase::Connecting && setup.settled) {
         put(
             frame,
             area,

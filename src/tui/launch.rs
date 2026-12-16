@@ -10,6 +10,16 @@ pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
     install: Option<mpsc::Receiver<Progress>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    quitting: bool,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 pub(crate) enum Effect {
@@ -34,6 +44,8 @@ impl Session {
             app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
             install: None,
+            worker: None,
+            quitting: false,
         }
     }
 
@@ -46,7 +58,10 @@ impl Session {
             .name("langspan-tui-connect".into())
             .spawn(move || work(tx))
         {
-            Ok(_) => self.install = Some(rx),
+            Ok(worker) => {
+                self.install = Some(rx);
+                self.worker = Some(worker);
+            }
             Err(error) => self.install_failed(error.to_string()),
         }
     }
@@ -115,7 +130,14 @@ impl Session {
         if key.code == KeyCode::Char('q')
             || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
         {
-            return Effect::Quit;
+            return if self.quit() {
+                Effect::Quit
+            } else {
+                Effect::Stay
+            };
+        }
+        if self.install.is_some() && key.code == KeyCode::Esc {
+            return Effect::Stay;
         }
         let Some(card) = self.card.as_mut() else {
             return if self.app.handle_key(key.code) {
@@ -137,8 +159,13 @@ impl Session {
         Effect::Stay
     }
 
+    pub(crate) fn quit(&mut self) -> bool {
+        self.quitting = true;
+        self.install.is_none()
+    }
+
     pub(crate) fn quit_ready(&self) -> bool {
-        false
+        self.quitting && self.install.is_none()
     }
 
     pub(crate) fn installed(&mut self, steps: &[(usize, u8)], note: Option<String>) {
