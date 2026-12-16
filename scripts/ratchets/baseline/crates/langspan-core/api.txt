@@ -72,6 +72,8 @@ Command
 CompactionReport
 Composition
 Conflict
+ConflictHistory
+ConflictReceipt
 ConflictTable
 ContestedPath
 ContextUse
@@ -654,6 +656,7 @@ shrink_status
 since
 standing_questions
 state_summary
+state_summary_with_receipts
 status_line
 status_message_id
 status_records
