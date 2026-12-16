@@ -37,7 +37,7 @@ fn find(name: &str, workers: &[Worker]) -> Option<usize> {
         .position(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
 }
 
-pub(crate) type Waiting = Vec<(String, String, String)>;
+pub(crate) type Waiting = Vec<(String, String, String, Option<(String, String)>)>;
 
 pub(crate) fn parse(
     input: &str,
@@ -77,11 +77,22 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
     let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
         return Item::new(Tone::Hint, "That agent has left");
     };
-    let refused = (waiting.iter()).find_map(|(s, _, head)| (*s == worker.session).then_some(head));
+    let pending = (waiting.iter()).find(|(s, ..)| *s == worker.session);
+    let refused = pending.map(|(_, _, head, _)| head);
     let refused_paths: Vec<&str> = (waiting.iter())
-        .filter(|(s, _, head)| *s == worker.session && Some(head) == refused)
-        .map(|(_, path, _)| path.as_str())
+        .filter(|(s, _, head, _)| *s == worker.session && Some(head) == refused)
+        .map(|(_, path, ..)| path.as_str())
         .collect();
+    let released = pending
+        .and_then(|(.., holder)| holder.as_ref())
+        .filter(|(peer, _)| {
+            (workers.iter()).any(|w| {
+                w.session == *peer
+                    && w.live.live
+                    && !(refused_paths.iter()).any(|path| w.live.leases.iter().any(|l| l == path))
+            })
+        })
+        .map(|(peer, files)| (who(peer, workers), files));
     let file = worker.display_file();
     let owner = worker.wait.and_then(|wait| names.get(wait.owner));
     let semantic = match &worker.live.refusal {
@@ -131,6 +142,14 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
                 format!("{name} is waiting for its turn to land."),
                 "It lands when the landings ahead of it finish.",
             ),
+            _ if let Some((peer, files)) = &released => (
+                format!(
+                    "{name} is not waiting any more: {} finished editing {}.",
+                    truncate_end(peer, keep),
+                    truncate_start(files, keep)
+                ),
+                "It resumes on its next try.",
+            ),
             _ if let Some(head) = refused => {
                 let mut head = match head.strip_prefix(label) {
                     Some(rest) => format!("{name}{rest}"),
@@ -155,6 +174,9 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
     };
     let mut parts = vec![name.as_str(), file, owner.map_or("", String::as_str)];
     parts.extend(&refused_paths);
+    if let Some((peer, files)) = &released {
+        parts.extend([peer.as_str(), files.as_str()]);
+    }
     if let Some((holder, symbol, scope)) = &semantic {
         parts.extend([holder.as_str(), symbol.as_str(), scope.as_str()]);
     }
@@ -243,16 +265,36 @@ fn who(session: &str, workers: &[Worker]) -> String {
         .map_or_else(|| host.to_owned(), |(label, _)| label)
 }
 
-fn paths(event: &DashboardEvent) -> String {
+fn unique(event: &DashboardEvent) -> Vec<&str> {
     let mut shown: Vec<&str> = Vec::new();
     for path in &event.paths {
         if !shown.contains(&path.as_str()) {
             shown.push(path);
         }
     }
+    shown
+}
+
+fn paths(event: &DashboardEvent) -> String {
+    let shown = unique(event);
     match event.more_paths {
         0 => shown.join(", "),
         n => format!("{} +{n} more", shown.join(", ")),
+    }
+}
+
+fn editing(event: &DashboardEvent, peer: &str, workers: &[Worker]) -> String {
+    let leases = (workers.iter())
+        .find(|w| w.session == peer && w.live.live)
+        .map(|w| &w.live.leases);
+    let asked = unique(event);
+    let held: Vec<&str> = (asked.iter().copied())
+        .filter(|path| leases.is_some_and(|l| l.iter().any(|held| held == path)))
+        .collect();
+    match (held.is_empty(), asked.len() + event.more_paths as usize) {
+        (false, _) => held.join(", "),
+        (true, 1) => paths(event),
+        (true, _) => format!("one of {}", paths(event)),
     }
 }
 
@@ -294,8 +336,9 @@ pub(crate) fn story_item(
             .then(|| Item::new(Tone::Plain, format!("{} joined", who(session, workers))));
     }
     let name = who(session, workers);
-    let held =
-        |(who, path, _): &(String, String, String)| who == session && event.paths.contains(path);
+    let held = |(who, path, ..): &(String, String, String, _)| {
+        who == session && event.paths.contains(path)
+    };
     let waited = waiting.iter().position(held);
     match event.kind.as_str() {
         "session_registered" => Some(Item::new(Tone::Plain, format!("{name} joined"))),
@@ -303,6 +346,7 @@ pub(crate) fn story_item(
             let files = paths(event);
             let peer = event.peer_session_id.as_deref().map(|p| who(p, workers));
             let other = peer.as_deref().unwrap_or("another agent");
+            let mut holder = None;
             let (tone, head, resumes) = match (event.refusal, &peer) {
                 (Some(RefusalKind::StaleBase), _) => (
                     Tone::Plain,
@@ -329,11 +373,13 @@ pub(crate) fn story_item(
                     format!("{name}'s commit is held: it would take {other}'s changes"),
                     false,
                 ),
-                (_, Some(peer)) => (
-                    Tone::Warn,
-                    format!("{name} is waiting: {peer} is editing {files}"),
-                    true,
-                ),
+                (_, Some(peer)) => {
+                    let sid = event.peer_session_id.clone().unwrap_or_default();
+                    let files = editing(event, &sid, workers);
+                    let head = format!("{name} is waiting: {peer} is editing {files}");
+                    holder = Some((sid, files));
+                    (Tone::Warn, head, true)
+                }
                 _ => (
                     Tone::Warn,
                     format!("{name} is waiting: another agent is editing {files}"),
@@ -344,14 +390,15 @@ pub(crate) fn story_item(
                 let same = |path: &String| {
                     waiting
                         .iter()
-                        .any(|(s, p, h)| s == session && p == path && *h == head)
+                        .any(|(s, p, h, _)| s == session && p == path && *h == head)
                 };
                 if event.paths.iter().all(same) && !event.paths.is_empty() {
                     return None;
                 }
                 waiting.retain(|entry| !held(entry));
                 waiting.extend(
-                    (event.paths.iter()).map(|p| (session.to_owned(), p.clone(), head.clone())),
+                    (event.paths.iter())
+                        .map(|p| (session.to_owned(), p.clone(), head.clone(), holder.clone())),
                 );
             }
             Some(Item::new(tone, head))
