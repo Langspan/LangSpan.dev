@@ -23,13 +23,12 @@ fn the_committed_recording_drives_the_real_binary_through_the_story() {
         "Type \"1\"",
         "Wait+Screen@30s /Connected Claude Code/",
         "Type \"/swarm add dark mode\"",
-        "Wait+Screen@60s /write refused/",
+        "Wait+Screen@60s /is waiting: /",
         "Up",
         "Right",
         "Enter",
-        "Wait+Screen@20s /editing now: .?src.theme\\.css/",
-        "Wait+Screen@60s /check recorded/",
-        "Wait+Screen@60s /landed/",
+        "Wait+Screen@20s /It resumes when that edit finishes/",
+        "Wait+Screen@60s /Landed on main/",
     ];
     let mut at = 0;
     for beat in beats {

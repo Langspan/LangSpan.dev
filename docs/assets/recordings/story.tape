@@ -24,17 +24,16 @@ Sleep 1s
 Type "/swarm add dark mode"
 Sleep 400ms
 Enter
-Wait+Screen@60s /write refused/
+Wait+Screen@60s /is waiting: /
 Sleep 1.5s
 Up
 Sleep 400ms
 Right
 Sleep 500ms
 Enter
-Wait+Screen@20s /editing now: .?src.theme\.css/
+Wait+Screen@20s /It resumes when that edit finishes/
 Sleep 2.5s
-Wait+Screen@60s /check recorded/
-Wait+Screen@60s /landed/
+Wait+Screen@60s /Landed on main/
 Sleep 2.5s
 Hide
 Ctrl+C
