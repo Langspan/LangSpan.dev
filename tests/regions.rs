@@ -174,6 +174,30 @@ fn reason(stdout: &str) -> String {
 }
 
 #[test]
+fn an_unobserved_write_holds_the_file_until_its_lease_expires() {
+    let f = Fixture::new();
+    let alice = f.claude(ALICE, "short", "    one\n", "    one + 1\n");
+    let alice = support::hook_call(
+        &f.state_dir(), "claude-code", "demo", &f.root(), &["--ttl-ms", "800"], &alice,
+    );
+    assert!(String::from_utf8(alice.stderr).unwrap().contains("\"coverage\":\"admitted\""));
+    let (bob, _) = f.hook("claude-code", &f.claude(BOB, "after-expiry", "    2\n", "    20\n"));
+    assert_eq!(bob["coverage"], "admitted", "{bob}");
+    assert!(bob["detail"].as_str().unwrap().contains("after waiting"), "{bob}");
+}
+
+#[test]
+fn a_stalled_disjoint_edit_names_the_file_and_retry_in_plain_words() {
+    let f = Fixture::new();
+    assert_eq!(f.hook("claude-code", &f.claude(ALICE, "held", "    one\n", "    one + 1\n")).0["coverage"], "admitted");
+    let (bob, stdout) = f.hook("claude-code", &f.claude(BOB, "busy", "    2\n", "    20\n"));
+    assert_eq!(bob["coverage"], "denied", "{bob}");
+    let text = reason(&stdout);
+    assert!(text.contains("src/lib.rs") && text.contains("retry"), "{text}");
+    assert!(serde_json::from_str::<Value>(&text).is_err(), "{text}");
+}
+
+#[test]
 fn two_claude_sessions_editing_different_functions_of_one_file_are_both_admitted() {
     let f = Fixture::new();
     let (alice, stdout) = f.hook(
