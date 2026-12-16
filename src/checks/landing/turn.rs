@@ -230,6 +230,7 @@ pub(super) fn land_batched<T>(
                     attempts,
                     batch,
                 )
+                .or_else(super::retention::landing_refusal)
             };
             work(&mut run)
         },
