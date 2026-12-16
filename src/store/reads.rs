@@ -244,7 +244,7 @@ impl Store {
             today.shrink_until(|today| {
                 serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
             });
-            Outcome::Today { today }
+            Ok(Outcome::Today { today })
         })
     }
 
@@ -254,7 +254,7 @@ impl Store {
         from_ms: u64,
         wall_ms: u64,
         now_ms: u64,
-        derive: impl FnOnce(&TodayQuery) -> Outcome,
+        derive: impl FnOnce(&TodayQuery) -> StoreResult<Outcome>,
     ) -> StoreResult<Outcome> {
         if let Some(refused) = self.refused_window(workspace_id, from_ms, wall_ms) {
             return Ok(refused);
@@ -273,7 +273,7 @@ impl Store {
             retained_from_ms,
             now_ms,
         };
-        Ok(derive(&query))
+        derive(&query)
     }
 
     /// Why a window of the event log cannot be read: an unknown workspace,

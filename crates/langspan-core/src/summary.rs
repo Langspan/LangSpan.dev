@@ -2,6 +2,9 @@ use crate::{AgentState, State, SwarmMemberState, TodayQuery, WaitKind, live_leas
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod episodes;
+pub use episodes::{ConflictHistory, ConflictReceipt};
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StateSummary {
     pub active: u32,
@@ -67,6 +70,16 @@ pub fn state_summary(
     query: &TodayQuery<'_>,
     paused: &BTreeSet<String>,
 ) -> StateSummary {
+    state_summary_with_receipts(state, root, query, paused, &ConflictHistory::default())
+}
+
+pub fn state_summary_with_receipts(
+    state: &State,
+    root: Option<&str>,
+    query: &TodayQuery<'_>,
+    paused: &BTreeSet<String>,
+    history: &ConflictHistory,
+) -> StateSummary {
     let group = root.map(|dir| {
         crate::status_line::workspace_at(state, dir)
             .map(|id| crate::status_line::repository_of(state, id))
@@ -77,10 +90,9 @@ pub fn state_summary(
             .as_ref()
             .is_none_or(|g| id.is_some_and(|id| g.contains(id)))
     };
-    let (today, waits) = crate::today::today_scoped(state, query, ours);
+    let today = crate::today::today_scoped(state, query, ours);
     let mut summary = StateSummary {
-        collisions_avoided_today: waits
-            + today.refusals.get("conflict").copied().unwrap_or_default(),
+        collisions_avoided_today: episodes::count(state, query, ours, history),
         shipped_today: today.landings.landed,
         broken_builds_today: today.checks.failed,
         ..StateSummary::default()

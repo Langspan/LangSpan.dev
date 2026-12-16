@@ -78,13 +78,17 @@ fn drawer_open(app: &App) -> bool {
     app.expanded && app.visible().get(app.selection).is_some()
 }
 
-pub(super) fn hints(app: &App) -> &'static str {
-    if drawer_open(app) {
+pub(super) fn hints(app: &App) -> String {
+    let hints = if drawer_open(app) {
         "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
     } else if app.visible().get(app.selection).is_some() {
         "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
     } else {
         HINTS
+    };
+    match app.can_launch() {
+        true => hints.to_owned(),
+        false => hints.replace("  n new swarm", ""),
     }
 }
 
@@ -129,7 +133,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame,
         area,
         area.height - 1,
-        Line::from(truncate_end(hints(app), area.width.into())).dim(),
+        Line::from(truncate_end(&hints(app), area.width.into())).dim(),
     );
     let summary = app.summary();
     let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
@@ -169,11 +173,15 @@ pub fn render(frame: &mut Frame, app: &App) {
         map::render(frame, map_area, app);
     }
     drawer::render(frame, body, app, wide);
-    if let Some(swarm) = &app.new_swarm {
-        new_swarm::render(frame, body_area, swarm, app.palette);
-    }
-    if let Some(error) = app.launch_error() {
-        render_setup_error(frame, error, app.palette);
+    match &app.new_swarm {
+        Some(swarm) => {
+            new_swarm::render_with(frame, body_area, swarm, app.palette, app.launch_error());
+        }
+        None => {
+            if let Some(error) = app.launch_error() {
+                render_setup_error(frame, error, app.palette);
+            }
+        }
     }
 }
 
