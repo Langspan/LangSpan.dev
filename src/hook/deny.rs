@@ -6,14 +6,25 @@ use super::*;
 /// reported, else nothing any hook reported. A noted command of another
 /// session than the one the daemon names is not used: the daemon's is the
 /// later reported change.
+#[cfg(test)]
 pub(crate) fn deny_stale(
     stale: &[langspan_core::StaleFile],
     session_id: &str,
     shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
 ) -> Reply {
-    deny_stale_with(
+    deny_stale_unread(stale, (&[], &[]), session_id, shell)
+}
+
+pub(super) fn deny_stale_unread(
+    stale: &[langspan_core::StaleFile],
+    whole: (&[String], &[(String, Option<String>)]),
+    session_id: &str,
+    shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
+) -> Reply {
+    deny_stale_whole(
         stale,
         &[],
+        whole,
         session_id,
         shell,
         "These files changed after this session last read them.",
@@ -26,6 +37,17 @@ pub(crate) fn deny_stale(
 pub(super) fn deny_stale_with(
     stale: &[langspan_core::StaleFile],
     unreadable: &[String],
+    session_id: &str,
+    shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
+    lead: &str,
+) -> Reply {
+    deny_stale_whole(stale, unreadable, (&[], &[]), session_id, shell, lead)
+}
+
+fn deny_stale_whole(
+    stale: &[langspan_core::StaleFile],
+    unreadable: &[String],
+    (whole, started): (&[String], &[(String, Option<String>)]),
     session_id: &str,
     shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
     lead: &str,
@@ -63,15 +85,25 @@ pub(super) fn deny_stale_with(
             changed.push_str("); ");
             continue;
         }
-        if matches!(file.read, langspan_core::FileState::Missing) && file.changed_by.is_none() {
+        let unread = matches!(file.read, langspan_core::FileState::Missing);
+        let start = started
+            .iter()
+            .find(|(path, _)| unread && *path == file.path);
+        let since_start = start.is_some();
+        if unread && !since_start && (file.changed_by.is_none() || whole.contains(&file.path)) {
             changed.push_str(" (this session has no recorded version of it); ");
             continue;
         }
-        match &file.changed_by {
+        match start.map_or(&file.changed_by, |(_, peer)| peer) {
             Some(session) => changed.push_str(&format!(
                 " (last reported edit by session {})",
                 clean(session, 64)
             )),
+            None if since_start => {
+                changed.push_str(
+                    " (differs from the commit this session started from, outside any reported edit)",
+                );
+            }
             None => changed.push_str(" (changed outside any reported edit)"),
         }
         changed.push_str("; ");

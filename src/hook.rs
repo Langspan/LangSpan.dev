@@ -13,6 +13,7 @@ use std::{
 };
 mod admit;
 pub mod antigravity;
+mod baseline;
 pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
@@ -239,6 +240,7 @@ impl<'a> Session<'a> {
 
     fn attach(&self, ids: &Identities) -> Result<(), Failure> {
         let root = self.root.to_string_lossy().into_owned();
+        let registered_ms = crate::shell::now_ms();
         self.call(
             wire_id(
                 "workspace-op",
@@ -258,6 +260,13 @@ impl<'a> Session<'a> {
                 headless: self.headless,
             },
         )?;
+        baseline::record_from(
+            registered_ms,
+            &self.config.state_dir,
+            self.root,
+            (&ids.session_id, &ids.operation_id),
+            self.deadline,
+        );
         // A setting other than the default is sent before anything the
         // session looked at, so that nothing is shown while it is off. A
         // failure fails the attachment: what follows is not recorded.
