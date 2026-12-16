@@ -718,3 +718,26 @@ fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_th
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
 }
+
+#[test]
+fn setup_with_grok_build_alone_installs_its_status_line() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    let path = h.home.join(CONFIG);
+    let plan = h.cli(&["setup", "--grok", "yes"]);
+    assert!(plan.contains("[ui.status_line]"), "{plan}");
+    assert!(!path.exists(), "{plan}");
+    h.cli(&["setup", "--grok", "yes", "--yes"]);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{written}"
+    );
+    assert!(h.home.join(NATIVE).exists());
+    assert!(!h.home.join(".claude").exists());
+    h.cli(&["setup", "--grok", "yes", "--yes"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    h.cli(&["uninstall", "--hosts", "", "--grok", "yes", "--apply"]);
+    assert!(!path.exists());
+}
