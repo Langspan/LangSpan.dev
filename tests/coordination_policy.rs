@@ -605,21 +605,21 @@ fn six_waiting_editors_keep_every_disjoint_function_change() {
             })
             .collect();
         let db = rusqlite::Connection::open(f.base.join("state/state.sqlite3")).unwrap();
-        let until = Instant::now() + Duration::from_secs(4);
-        loop {
-            let count: i64 = db.query_row(
+        support::wait_for(
+            "five writers to reach the lock",
+            Duration::from_secs(5),
+            || {
+                let count: i64 = db.query_row(
                 "SELECT count(DISTINCT json_extract(command_json,'$.session_id')) FROM receipts
                  WHERE json_extract(command_json,'$.op')='admit_tool' AND json_extract(outcome_json,'$.type')='conflict'",
                 [], |row| row.get(0)).unwrap();
-            if count == 5 {
-                break;
-            }
-            assert!(
-                Instant::now() < until,
-                "only {count} writers reached the lock"
-            );
-            std::thread::yield_now();
-        }
+                if count == 5 {
+                    Ok(())
+                } else {
+                    Err(format!("only {count} writers reached the lock"))
+                }
+            },
+        );
         finish(0);
         for writer in writers {
             let pre = writer.join().unwrap();

@@ -78,6 +78,32 @@ fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
     }
 }
 
+struct WaitingWrite<'a> {
+    ids: &'a Identities,
+    operation: &'a langspan_core::ToolIdentity,
+    keys: &'a [String],
+    edits: &'a [(String, crate::regions::Edit)],
+}
+
+impl WaitingWrite<'_> {
+    fn locate(&self, session: &Session<'_>, until: Instant) -> crate::ownership::worktree::Located {
+        located_files(
+            session.root,
+            self.keys,
+            self.edits,
+            until,
+            Some((&session.config.state_dir, &self.ids.session_id)),
+        )
+    }
+}
+
+struct AdmissionAttempt {
+    request: String,
+    revalidated: Vec<langspan_core::ObservedFile>,
+    admitted: Result<Response, Failure>,
+    waited: Option<Waited>,
+}
+
 enum WaitEnd {
     /// The policy is `refuse`: refused at once, as without a policy.
     NotWaited,
@@ -102,16 +128,13 @@ impl Session<'_> {
             .checked_sub(self.config.budget / 2)
             .unwrap_or(self.deadline);
         let (git_ignored, unchecked) = super::swarm::git_ignored(self.root, &keys, half);
-        let locate = |until| {
-            located_files(
-                self.root,
-                &keys,
-                edits,
-                until,
-                Some((&self.config.state_dir, &ids.session_id)),
-            )
+        let write = WaitingWrite {
+            ids,
+            operation,
+            keys: &keys,
+            edits,
         };
-        let mut located = locate(half);
+        let mut located = write.locate(self, half);
         let calls = self.written_calls(&keys, edits, contents);
         let attached = self.attach(ids);
         let (whole_file, started) =
@@ -148,88 +171,15 @@ impl Session<'_> {
         if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
-        let (mut request, mut revalidated) =
-            super::wait::prior(&self.config.state_dir, &ids.operation_id, &ids.admit);
-        let mut admitted =
-            attached.and_then(|()| admit(request.clone(), &located, revalidated.clone()));
-        let mut waited: Option<Waited> = None;
-        let original_base = located.0.clone();
-        let original_text = std::mem::take(&mut located.3);
-        let started_wait = Instant::now();
-        while let Some(waiting) = waiting_on(&admitted) {
-            match self.wait_for_holders(
-                ids,
-                operation,
-                &keys,
-                &located.0,
-                &located.1,
-                &waiting,
-                started_wait,
-            ) {
-                WaitEnd::NotWaited => break,
-                WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
-                WaitEnd::Released(wait) => {
-                    loop {
-                        located = locate(self.deadline);
-                        let (changed, unreadable) =
-                            changed_while_waiting(&original_base, &located.0, &wait);
-                        let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
-                            waiting.semantic_summary.is_none()
-                                && original_text
-                                    .get(&file.path)
-                                    .zip(located.3.get(&file.path))
-                                    .zip(edits.iter().find(|(path, _)| path == &file.path))
-                                    .is_some_and(|((before, after), (_, edit))| {
-                                        crate::regions::survives_wait(before, after, edit)
-                                    })
-                        });
-                        if !stale.is_empty() || !unreadable.is_empty() {
-                            let reply = self
-                                .stale_after_wait(ids, operation, &keys, &wait, stale, unreadable);
-                            return self.keep_refusal(ids, reply);
-                        }
-                        revalidated = safe
-                            .into_iter()
-                            .map(|file| langspan_core::ObservedFile {
-                                path: file.path,
-                                state: file.read,
-                            })
-                            .collect();
-                        request = crate::ids::admission_id(&request);
-                        admitted = admit(request.clone(), &located, revalidated.clone());
-                        let Ok(Response {
-                            outcome: Outcome::Admitted { lease },
-                            lease_valid: Some(true),
-                            ..
-                        }) = &admitted
-                        else {
-                            break;
-                        };
-                        if observed_files(self.root, &keys) == located.0 {
-                            break;
-                        }
-                        let release = self.call(
-                            crate::ids::wire_id("release", &[&request]),
-                            Command::Complete {
-                                session_id: ids.session_id.clone(),
-                                lease_id: lease.lease_id.clone(),
-                            },
-                        );
-                        if release.is_err() || Instant::now() >= self.deadline {
-                            return self.keep_refusal(
-                                ids,
-                                deny_after_wait(
-                                    &waiting.holders,
-                                    &located.1,
-                                    started_wait.elapsed(),
-                                ),
-                            );
-                        }
-                    }
-                    waited = Some(wait);
-                }
-            }
-        }
+        let AdmissionAttempt {
+            request,
+            revalidated,
+            admitted,
+            waited,
+        } = match self.admit_with_wait(write, &mut located, attached, admit) {
+            Ok(attempt) => attempt,
+            Err(reply) => return reply,
+        };
         let (base, regions, _, _) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
@@ -347,6 +297,113 @@ impl Session<'_> {
             reply.detail.push_str(&format!("; {note}"));
         }
         reply
+    }
+
+    fn admit_with_wait(
+        &self,
+        write: WaitingWrite<'_>,
+        located: &mut crate::ownership::worktree::Located,
+        attached: Result<(), Failure>,
+        admit: impl Fn(
+            String,
+            &crate::ownership::worktree::Located,
+            Vec<langspan_core::ObservedFile>,
+        ) -> Result<Response, Failure>,
+    ) -> Result<AdmissionAttempt, Reply> {
+        let WaitingWrite {
+            ids,
+            operation,
+            keys,
+            edits,
+        } = write;
+        let (mut request, mut revalidated) =
+            super::wait::prior(&self.config.state_dir, &ids.operation_id, &ids.admit);
+        let mut admitted =
+            attached.and_then(|()| admit(request.clone(), located, revalidated.clone()));
+        let mut waited: Option<Waited> = None;
+        let original_base = located.0.clone();
+        let original_text = std::mem::take(&mut located.3);
+        let started_wait = Instant::now();
+        while let Some(waiting) = waiting_on(&admitted) {
+            match self.wait_for_holders(
+                ids,
+                operation,
+                keys,
+                &located.0,
+                &located.1,
+                &waiting,
+                started_wait,
+            ) {
+                WaitEnd::NotWaited => break,
+                WaitEnd::Decided(reply) => return Err(self.keep_refusal(ids, reply)),
+                WaitEnd::Released(wait) => {
+                    loop {
+                        *located = write.locate(self, self.deadline);
+                        let (changed, unreadable) =
+                            changed_while_waiting(&original_base, &located.0, &wait);
+                        let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
+                            waiting.semantic_summary.is_none()
+                                && original_text
+                                    .get(&file.path)
+                                    .zip(located.3.get(&file.path))
+                                    .zip(edits.iter().find(|(path, _)| path == &file.path))
+                                    .is_some_and(|((before, after), (_, edit))| {
+                                        crate::regions::survives_wait(before, after, edit)
+                                    })
+                        });
+                        if !stale.is_empty() || !unreadable.is_empty() {
+                            let reply = self
+                                .stale_after_wait(ids, operation, keys, &wait, stale, unreadable);
+                            return Err(self.keep_refusal(ids, reply));
+                        }
+                        revalidated = safe
+                            .into_iter()
+                            .map(|file| langspan_core::ObservedFile {
+                                path: file.path,
+                                state: file.read,
+                            })
+                            .collect();
+                        request = crate::ids::admission_id(&request);
+                        admitted = admit(request.clone(), located, revalidated.clone());
+                        let Ok(Response {
+                            outcome: Outcome::Admitted { lease },
+                            lease_valid: Some(true),
+                            ..
+                        }) = &admitted
+                        else {
+                            break;
+                        };
+                        if observed_files(self.root, keys) == located.0 {
+                            break;
+                        }
+                        let release = self.call(
+                            crate::ids::wire_id("release", &[&request]),
+                            Command::Complete {
+                                session_id: ids.session_id.clone(),
+                                lease_id: lease.lease_id.clone(),
+                            },
+                        );
+                        if release.is_err() || Instant::now() >= self.deadline {
+                            return Err(self.keep_refusal(
+                                ids,
+                                deny_after_wait(
+                                    &waiting.holders,
+                                    &located.1,
+                                    started_wait.elapsed(),
+                                ),
+                            ));
+                        }
+                    }
+                    waited = Some(wait);
+                }
+            }
+        }
+        Ok(AdmissionAttempt {
+            request,
+            revalidated,
+            admitted,
+            waited,
+        })
     }
 
     fn unread_whole_files(
