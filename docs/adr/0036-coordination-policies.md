@@ -102,7 +102,9 @@ retention snapshot; removing the workspace removes it.
    again gets the same refusal, not a historical conflict (review follow-up
    #244). Files a day old are removed.
 
-A wait never extends past the hook's deadline.
+If the coordinator becomes unavailable during the wait, the hook logs
+`wait_unavailable` and returns without a decision. A wait never extends
+past the hook's deadline.
 
 **What followed.** Two events record it, in `langspan events`:
 
