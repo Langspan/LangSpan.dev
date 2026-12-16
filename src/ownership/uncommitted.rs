@@ -177,25 +177,36 @@ pub(crate) fn remaining_paths<'a>(
     }
 }
 
+pub(crate) fn changed_paths(
+    root: &Path,
+    pathspec: &[&str],
+    deadline: Instant,
+) -> Option<BTreeSet<String>> {
+    const MAX_STATUS: usize = 1 << 20;
+    let mut args = vec![
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+        "--no-renames",
+        "--",
+    ];
+    args.extend_from_slice(pathspec);
+    let listing = crate::git::output(root, &args, deadline, MAX_STATUS).ok()?;
+    Some(
+        listing
+            .split(|byte| *byte == 0)
+            .filter_map(|record| record.get(3..).filter(|path| !path.is_empty()))
+            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .collect(),
+    )
+}
+
 /// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
 fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
     let pathspec = format!(":(literal){path}");
-    crate::git::output(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--no-renames",
-            "--",
-            &pathspec,
-        ],
-        deadline,
-        4096,
-    )
-    .is_ok_and(|listing| !listing.is_empty())
+    changed_paths(root, &[&pathspec], deadline).is_some_and(|paths| !paths.is_empty())
 }
 
 #[cfg(test)]
