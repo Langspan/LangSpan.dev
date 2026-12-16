@@ -471,7 +471,7 @@ impl Run {
     }
 
     fn live_holders(&self, command: &Command, decision: &Decision) -> Result<(), TestCaseError> {
-        let Outcome::Conflict { holders } = &decision.outcome else {
+        let Outcome::Conflict { holders, .. } = &decision.outcome else {
             return Ok(());
         };
         let (asker, asked) = match command {
@@ -789,6 +789,235 @@ fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {
     Ok(run)
 }
 
+#[derive(Debug, Clone)]
+enum Jump {
+    Admit {
+        session: usize,
+        paths: u8,
+        ttl_ms: u64,
+    },
+    Complete {
+        session: usize,
+        lease: usize,
+    },
+    Shift {
+        ms: i64,
+    },
+    Edge {
+        lease: usize,
+        before: bool,
+        session: usize,
+        ttl_ms: u64,
+    },
+    Boot,
+    Register {
+        session: usize,
+    },
+}
+
+fn jumps() -> impl Strategy<Value = Vec<Jump>> {
+    let session = 0..3_usize;
+    let jump = prop_oneof![
+        4 => (session.clone(), 1_u8..(1 << PATHS.len()), 1_u64..=400)
+            .prop_map(|(session, paths, ttl_ms)| Jump::Admit { session, paths, ttl_ms }),
+        2 => (session.clone(), 0_usize..8)
+            .prop_map(|(session, lease)| Jump::Complete { session, lease }),
+        4 => (-300_i64..=300).prop_map(|ms| Jump::Shift { ms }),
+        3 => (0_usize..8, any::<bool>(), session.clone(), 1_u64..=400).prop_map(
+            |(lease, before, session, ttl_ms)| Jump::Edge { lease, before, session, ttl_ms }
+        ),
+        1 => Just(Jump::Boot),
+        1 => session.prop_map(|session| Jump::Register { session }),
+    ];
+    prop::collection::vec(jump, 1..40)
+}
+
+struct Granted {
+    lease_id: String,
+    session: usize,
+    paths: Vec<String>,
+    deadline_ms: u64,
+    ended: bool,
+}
+
+struct Clock {
+    run: Run,
+    granted: Vec<Granted>,
+    registered: [u64; 3],
+}
+
+impl Clock {
+    fn decide(&mut self, command: Command) -> Result<Decision, TestCaseError> {
+        let now = self.run.now_ms;
+        for lease in &mut self.granted {
+            lease.ended |= lease.deadline_ms <= now;
+        }
+        self.run.decide(command)?;
+        match &self.run.last {
+            Some((.., decision)) => Ok(decision.clone()),
+            None => Err(TestCaseError::fail("no decision was kept")),
+        }
+    }
+
+    fn overlapping(&self, paths: &[String], own: Option<usize>) -> Vec<&str> {
+        let mut ids: Vec<&str> = self
+            .granted
+            .iter()
+            .filter(|lease| !lease.ended && own.is_none_or(|own| lease.session != own))
+            .filter(|lease| lease.paths.iter().any(|path| paths.contains(path)))
+            .map(|lease| lease.lease_id.as_str())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn admit(
+        &mut self,
+        session: usize,
+        paths: Vec<String>,
+        ttl_ms: u64,
+    ) -> Result<(), TestCaseError> {
+        let now = self.run.now_ms;
+        let decision = self.decide(Command::Admit {
+            session_id: SESSIONS[session].0.into(),
+            paths: paths.clone(),
+            ttl_ms,
+        })?;
+        let current = self.registered[session] == self.run.state.generation();
+        let others: Vec<String> = self
+            .overlapping(&paths, Some(session))
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let live: Vec<String> = self
+            .overlapping(&paths, None)
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        match &decision.outcome {
+            Outcome::Admitted { lease } => {
+                prop_assert!(
+                    current,
+                    "a session of an earlier generation was granted {lease:?}"
+                );
+                prop_assert!(
+                    others.is_empty(),
+                    "granted {lease:?} at {now} over live {others:?}"
+                );
+                prop_assert_eq!(lease.expires_at_ms, now + ttl_ms);
+                self.granted.push(Granted {
+                    lease_id: lease.lease_id.clone(),
+                    session,
+                    paths,
+                    deadline_ms: now + ttl_ms,
+                    ended: false,
+                });
+            }
+            Outcome::Conflict { holders, .. } => {
+                let mut named: Vec<String> = holders
+                    .iter()
+                    .map(|holder| holder.lease_id.clone())
+                    .collect();
+                named.sort_unstable();
+                named.dedup();
+                prop_assert!(
+                    !named.is_empty()
+                        && others.iter().all(|id| named.contains(id))
+                        && named.iter().all(|id| live.contains(id)),
+                    "the refusal at {} names {:?}; live holders {:?}, of other sessions {:?}",
+                    now,
+                    named,
+                    live,
+                    others
+                );
+            }
+            other => prop_assert!(
+                !current || live.len() > others.len(),
+                "a current session with no live holder was refused at {now}: {other:?}"
+            ),
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, jump: &Jump) -> Result<(), TestCaseError> {
+        match *jump {
+            Jump::Admit {
+                session,
+                paths,
+                ttl_ms,
+            } => self.admit(session, chosen(paths), ttl_ms)?,
+            Jump::Complete { session, lease } => {
+                if self.granted.is_empty() {
+                    return Ok(());
+                }
+                let index = lease % self.granted.len();
+                let decision = self.decide(Command::Complete {
+                    session_id: SESSIONS[session].0.into(),
+                    lease_id: self.granted[index].lease_id.clone(),
+                })?;
+                if let Outcome::Completed { lease_id } = &decision.outcome {
+                    let lease = &mut self.granted[index];
+                    prop_assert!(
+                        !lease.ended && lease.session == session,
+                        "{lease_id} was completed by {session} after it ended or by another session"
+                    );
+                    lease.ended = true;
+                }
+            }
+            Jump::Shift { ms } => self.run.now_ms = self.run.now_ms.saturating_add_signed(ms),
+            Jump::Edge {
+                lease,
+                before,
+                session,
+                ttl_ms,
+            } => {
+                if self.granted.is_empty() {
+                    return Ok(());
+                }
+                let lease = &self.granted[lease % self.granted.len()];
+                let paths = lease.paths.clone();
+                self.run.now_ms = lease.deadline_ms - u64::from(before);
+                self.admit(session, paths, ttl_ms)?;
+            }
+            Jump::Boot => {
+                self.run.step(&Step::Boot)?;
+                for lease in &mut self.granted {
+                    lease.ended = true;
+                }
+            }
+            Jump::Register { session } => {
+                self.decide(register(session))?;
+                self.registered[session] = self.run.state.generation();
+            }
+        }
+        self.run.one_holder()?;
+        let generation = self.run.state.generation();
+        let mut active: Vec<(&str, u64)> = self
+            .run
+            .state
+            .leases()
+            .values()
+            .filter(|lease| lease.status == LeaseStatus::Active && lease.generation == generation)
+            .map(|lease| (lease.lease_id.as_str(), lease.expires_at_ms))
+            .collect();
+        active.sort_unstable();
+        let mut live: Vec<(&str, u64)> = self
+            .granted
+            .iter()
+            .filter(|lease| !lease.ended)
+            .map(|lease| (lease.lease_id.as_str(), lease.deadline_ms))
+            .collect();
+        live.sort_unstable();
+        prop_assert_eq!(
+            active,
+            live,
+            "active leases differ from their deadlines at {}",
+            self.run.now_ms
+        );
+        Ok(())
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 256,
@@ -827,6 +1056,18 @@ proptest! {
     #[test]
     fn every_refusal_names_a_live_holder_of_an_asked_path(steps in steps()) {
         run(Check::RefusalNamesLiveHolder, &steps)?;
+    }
+
+    #[test]
+    fn leases_follow_their_deadlines_when_the_clock_jumps_either_way(jumps in jumps()) {
+        let mut clock = Clock {
+            run: Run::new(Check::OneHolder)?,
+            granted: Vec::new(),
+            registered: [1; 3],
+        };
+        for jump in &jumps {
+            clock.step(jump)?;
+        }
     }
 
     #[test]

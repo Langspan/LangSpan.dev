@@ -1,10 +1,15 @@
 //! Properties of same-named exported methods (issue #118).
 
+use langspan::graph::{Index, ScanView};
 use langspan_graph::{Change, FileGraph, Language, diff, extract};
 use proptest::prelude::*;
+use sha2::{Digest, Sha256};
 use std::fmt::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 const TYPES: [&str; 3] = ["i16", "i32", "i64"];
+static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
 fn config() -> ProptestConfig {
     crate::generators::config(
@@ -109,6 +114,63 @@ proptest! {
                 reported
             );
         }
+    }
+
+    #[test]
+    fn a_breaking_edit_to_a_called_function_names_its_caller(
+        functions in edits(),
+        used in any::<prop::sample::Index>(),
+    ) {
+        let used = used.index(functions.len());
+        let caller = format!("mod api;\nfn main() {{ api::api{used}(0); }}\n");
+        let dir = std::env::temp_dir().join(format!(
+            "ls-prop-interfaces-{}-{}",
+            std::process::id(),
+            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let mut index = Index::open(&dir.join("graph.sqlite3")).unwrap();
+        let mut pass = |api: String| {
+            let files = [("src/api.rs", api), ("src/main.rs", caller.clone())];
+            for (path, text) in &files {
+                std::fs::write(dir.join(path), text).unwrap();
+            }
+            let scan = ScanView {
+                files: files
+                    .iter()
+                    .map(|(path, text)| {
+                        let hex = Sha256::digest(text.as_bytes())
+                            .iter()
+                            .fold(String::new(), |mut hex, byte| {
+                                write!(hex, "{byte:02x}").unwrap();
+                                hex
+                            });
+                        ((*path).to_owned(), hex)
+                    })
+                    .collect(),
+                ..ScanView::default()
+            };
+            index
+                .update("w", &dir, 0, &scan, 1_700_000_000_000, Instant::now() + Duration::from_secs(10))
+                .unwrap()
+        };
+        pass(api(&functions, false));
+        let notices = pass(api(&functions, true));
+        let _ = std::fs::remove_dir_all(&dir);
+        let name = format!("api{used}");
+        let edit = functions[used].1;
+        let named = notices.iter().any(|notice| {
+            notice.changes.iter().any(|change| change.name == name)
+                && notice.dependents.iter().any(|path| path == "src/main.rs")
+        });
+        prop_assert!(
+            named || matches!(edit, Edit::Keep | Edit::Body),
+            "{} after {:?} does not name src/main.rs: {:?}",
+            name,
+            edit,
+            notices
+        );
     }
 
     #[test]
