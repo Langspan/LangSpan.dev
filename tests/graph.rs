@@ -4517,12 +4517,12 @@ fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a
 
     let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
     let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b1", caller.clone()));
-    assert_ne!(coverage, "denied_stale", "{detail}: {reply}");
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
     told.push_str(&reply);
-    if coverage == "admitted" {
-        fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
-        told.push_str(&hook(&tool("bob", "PostToolUse", "b1", caller)).1);
-    }
+    fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
+    let (coverage, reply, detail) = hook(&tool("bob", "PostToolUse", "b1", caller));
+    assert_eq!(coverage, "observed", "{detail}: {reply}");
+    told.push_str(&reply);
     told.push_str(
         &hook(
             &json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
@@ -4542,7 +4542,6 @@ fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a
 /// Issue #194, first acceptance criterion: Bob's write that calls the old
 /// name gets the break alert naming the rename at that write, before any
 /// later prompt.
-
 #[test]
 fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
     let (w, tree) = parse_config_renamed_in_another_worktree();

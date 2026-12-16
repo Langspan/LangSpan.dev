@@ -666,6 +666,11 @@ fn committed_and_started(f: &Fixture, sessions: &[&str]) {
     support::git(&work, &["init", "--quiet"]);
     support::git(&work, &["add", "."]);
     support::git(&work, &["commit", "--quiet", "-m", "init"]);
+    started(f, sessions);
+}
+
+fn started(f: &Fixture, sessions: &[&str]) {
+    let work = f.base.join("work");
     for session in sessions {
         let start = f.run(
             "claude-code",
@@ -775,6 +780,71 @@ fn a_cursor_session_writes_a_file_it_never_read_and_nobody_changed() {
     );
     let write = f.run("cursor", event("preToolUse"));
     assert_eq!(write.coverage, "admitted", "{}", write.detail);
+}
+
+#[test]
+fn a_peers_line_ending_change_to_a_byte_preserving_file_is_refused_naming_the_peer() {
+    let f = Fixture::new();
+    fs::write(f.base.join("work/.gitattributes"), "a.txt -text\n").unwrap();
+    committed_and_started(&f, &[ALICE]);
+    assert_eq!(
+        f.codex_writes(BOB, "bob-1", "hello\r\n").coverage,
+        "admitted"
+    );
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hello\r\n");
+}
+
+#[test]
+fn a_file_a_peer_created_since_the_session_started_is_refused_naming_the_peer() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE]);
+    let pre = f.tool(BOB, None, "PreToolUse", "Write", "bob-1", "c.txt");
+    assert_eq!(pre.coverage, "admitted", "{}", pre.detail);
+    fs::write(f.base.join("work/c.txt"), "x\n").unwrap();
+    let post = f.tool(BOB, None, "PostToolUse", "Write", "bob-1", "c.txt");
+    assert_eq!(post.coverage, "observed", "{}", post.detail);
+
+    let denied = f.tool(ALICE, None, "PreToolUse", "Write", "alice-1", "c.txt");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
+    assert!(!reason.contains("no recorded version"), "{reason}");
+}
+
+#[test]
+fn a_file_created_outside_any_hook_since_the_session_started_is_refused_as_such() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE]);
+    fs::write(f.base.join("work/c.txt"), "made behind everyone's back\n").unwrap();
+    let denied = f.tool(ALICE, None, "PreToolUse", "Write", "alice-1", "c.txt");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(
+        reason.contains(
+            "\"c.txt\" (differs from the commit this session started from, outside any reported edit)"
+        ),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_peer_edit_undone_before_the_session_started_is_not_named_for_a_later_outside_change() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
+    fs::write(f.file(), "hello\n").unwrap();
+    started(&f, &[ALICE]);
+    fs::write(f.file(), "hi\n").unwrap();
+
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(!reason.contains(BOB), "{reason}");
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
 }
 
 #[test]
