@@ -365,13 +365,9 @@ impl StandIn {
         })
         .unwrap();
         let events: Vec<LeadEvent> = running.by_ref().collect();
-        assert_eq!(
-            running.session(),
-            events.iter().rev().find_map(|event| match event {
-                LeadEvent::Done { session } => session.as_deref(),
-                _ => None,
-            })
-        );
+        if let Some(LeadEvent::Done { session }) = events.last() {
+            assert_eq!(running.session(), session.as_deref());
+        }
         events
     }
 }

@@ -371,6 +371,18 @@
           "verify": "langspan wake enable WORKSPACE --host claude-code --request-id ID; workspace list shows wake on"
         },
         {
+          "id": "lead-session",
+          "name": "Run the lead on a connected tool",
+          "status": "on trunk",
+          "summary": "Run a lead session headless on the first connected tool with a stable headless mode (Claude Code, then Codex), on the user's own sign-in with API keys removed, resumed turn to turn, with `/lead TOOL` to switch; its stream becomes one event type. Not yet wired to the terminal prompt.",
+          "where": ["not reachable yet: the runner the terminal prompt's free text will call"],
+          "commands": [],
+          "modules": ["src/swarm/lead.rs", "src/swarm/lead"],
+          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
+          "tests": ["src/swarm/lead/tests.rs", "tests/fixtures/lead"],
+          "verify": "cargo test -p langspan --lib swarm::lead"
+        },
+        {
           "id": "swarm-lifecycle",
           "name": "Add agents, leave and reattach",
           "status": "proposed",
