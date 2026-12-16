@@ -20,8 +20,7 @@ pub fn open_workspace(home_option: Option<&String>) -> Result<u8, crate::Error> 
             .collect();
         match inline::choice("This workspace", &choices)? {
             Some(i) if let Some(id) = runs.get(i) => {
-                if let Some(command) =
-                    crate::swarm::return_to_swarm(&state, &workspace.workspace_id, Some(id))?
+                if let Some(command) = crate::swarm::return_to_swarm(&state, &workspace, Some(id))?
                 {
                     println!("{command}");
                 }
@@ -34,10 +33,19 @@ pub fn open_workspace(home_option: Option<&String>) -> Result<u8, crate::Error> 
     crate::cli::setup::front::open(&home, &state)
 }
 
-fn swarms_to_return_to(state: &std::path::Path) -> Option<(crate::hook::Config, Vec<String>)> {
+fn swarms_to_return_to(state: &std::path::Path) -> Option<(String, Vec<String>)> {
+    returns(state, |state| {
+        Some(crate::cli::swarm_workspace(state).ok()?.workspace_id)
+    })
+}
+
+fn returns(
+    state: &std::path::Path,
+    workspace: impl FnOnce(&std::path::Path) -> Option<String> + Send + 'static,
+) -> Option<(String, Vec<String>)> {
     within(state, |state| {
-        let workspace = crate::cli::swarm_workspace(state).ok()?;
-        let runs = crate::swarm::review_runs(state, &workspace.workspace_id).ok()?;
+        let workspace = workspace(state)?;
+        let runs = crate::swarm::review_runs(state, &workspace).ok()?;
         Some((workspace, runs))
     })
 }
@@ -78,13 +86,20 @@ mod tests {
             std::fs::Permissions::from_mode(0o600),
         )
         .unwrap();
+        let heard: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let ops = std::sync::Arc::clone(&heard);
         std::thread::spawn(move || {
             let mut held = Vec::new();
             for (n, stream) in listener.incoming().flatten().enumerate() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let op = line
+                    .split("\"op\":\"")
+                    .nth(1)
+                    .and_then(|s| s.split('"').next());
+                ops.lock().unwrap().push(op.unwrap_or_default().to_owned());
                 if n == 0 {
-                    let mut line = String::new();
-                    BufReader::new(&stream).read_line(&mut line).unwrap();
-                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                     let reply = serde_json::json!({"version": crate::protocol::PROTOCOL_VERSION,
                         "request_id": request["request_id"], "replayed": false,
                         "generation": 1, "lease_valid": null,
@@ -95,12 +110,12 @@ mod tests {
             }
         });
         let started = Instant::now();
-        let runs = super::within(&dir, |state| {
-            crate::swarm::review_runs(state, "workspace").ok()
-        });
+        let runs = super::returns(&dir, |_| Some("workspace".to_owned()));
         let took = started.elapsed();
+        std::thread::sleep(Duration::from_millis(50));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(runs, None);
         assert!(took < Duration::from_secs(1), "took {took:?}");
+        assert_eq!(*heard.lock().unwrap(), ["version", "dashboard"]);
     }
 }

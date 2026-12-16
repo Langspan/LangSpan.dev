@@ -708,6 +708,93 @@ fn a_refresh_before_the_first_key_keeps_the_needs_you_keys_on_the_waiting_agent(
 }
 
 #[test]
+fn two_waiting_agents_each_keep_the_keys_their_needs_you_line_names() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Moving),
+        ("Grok Build", "grok.three", State::Hold),
+    ]);
+    for (at, pane) in ["%1", "%2", "%3"].into_iter().enumerate() {
+        app.fixtures[0].workers[at].live.pane = Some(("s1".into(), pane.into()));
+    }
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&opened);
+    let (session, calls) = recording_with(app);
+    let mut session = session.with_opener(Arc::new(move |_: &str, pane: &str| {
+        seen.lock().expect("opened").push(pane.into());
+        Item::new(Tone::Good, "Opened its pane")
+    }));
+    let shown = printed(&mut session);
+    let keys = shown
+        .iter()
+        .find_map(|row| {
+            let row = row.trim_start().trim_start_matches('⎿').trim_start();
+            row.split_once(" then Enter opens Grok Build")
+                .map(|(keys, _)| keys.to_owned())
+        })
+        .unwrap_or_else(|| panic!("{shown:#?}"));
+    let mut workers = session.app.data().workers.clone();
+    workers[1].state = State::Hold;
+    session.set_live(Some((langspan_core::StateSummary::default(), workers)));
+    let shown = printed(&mut session);
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.contains("↑ then ← → to Codex, Enter opens it")),
+        "{shown:#?}"
+    );
+    assert!(
+        !shown.iter().any(|row| row.contains("Enter opens Codex")),
+        "{shown:#?}"
+    );
+    let refreshed = without(&session, "claude-code.one");
+    session.set_live(refreshed);
+    for key in keys.split_whitespace() {
+        assert_eq!(key, "↑", "{keys}");
+        press(&mut session, KeyCode::Up);
+    }
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(*opened.lock().expect("opened"), ["%3"]);
+    for key in [KeyCode::Up, KeyCode::Left, KeyCode::Enter] {
+        press(&mut session, key);
+    }
+    session.settle();
+    assert_eq!(*opened.lock().expect("opened"), ["%3", "%2"]);
+    assert!(calls.lock().expect("calls").is_empty());
+}
+
+#[test]
+fn a_picked_agent_with_a_long_path_keeps_its_highlighted_name_at_sixty_columns() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Moving),
+        ("Grok Build", "grok.three", State::Moving),
+        ("Antigravity", "antigravity.four", State::Moving),
+        ("Cursor", "cursor.five", State::Moving),
+    ]);
+    app.fixtures[0].workers[2].live.file = Some(format!("src/{}/edit.rs", "deep".repeat(13)));
+    let (mut session, calls) = recording_with(app);
+    for key in [KeyCode::Up, KeyCode::Right, KeyCode::Right] {
+        press(&mut session, key);
+    }
+    let highlighted: Vec<String> = (session.live_lines(60).iter())
+        .flat_map(|line| line.spans.iter())
+        .filter(|span| (span.style.add_modifier).contains(ratatui::style::Modifier::REVERSED))
+        .map(|span| span.content.trim().to_owned())
+        .collect();
+    assert_eq!(highlighted, ["Grok Build"], "{:#?}", live(&session, 60));
+    assert!(
+        live(&session, 60).iter().all(|row| super::width(row) <= 60),
+        "{:#?}",
+        live(&session, 60)
+    );
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "grok.three"]);
+}
+
+#[test]
 fn a_refresh_keeps_the_highlighted_why_choice_on_its_agent() {
     let (mut session, calls) = recording_with(named(&[
         ("Claude Code", "claude-code.one", State::Moving),

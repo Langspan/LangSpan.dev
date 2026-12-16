@@ -117,7 +117,11 @@ fn every_fixture_status_line_is_the_editor_status_text() {
         for (width, height) in TEST_SIZES {
             let text = render_text(&app, width, height);
             let room = usize::from(width).saturating_sub(4 + "? for shortcuts".len() + 2);
-            let want = crate::person::status_line::summary_text(&app.summary(), Some(room));
+            let want = crate::person::status_line::summary_text(
+                &app.summary(),
+                app.checks_passed,
+                Some(room),
+            );
             assert_eq!(
                 status_row(&text)
                     .trim_start()
@@ -128,6 +132,36 @@ fn every_fixture_status_line_is_the_editor_status_text() {
             );
         }
     }
+}
+
+#[test]
+fn the_status_line_shows_checks_passed_only_with_a_passing_count() {
+    let quiet = App::workspace(Some(StateSummary::default()));
+    let text = render_text(&quiet, 80, 24);
+    assert!(
+        status_row(&text).contains("0 working · all clear"),
+        "{text}"
+    );
+    assert!(!status_row(&text).contains("checks ✓"), "{text}");
+    let passed = App {
+        checks_passed: 2,
+        ..App::workspace(Some(StateSummary::default()))
+    };
+    let text = render_text(&passed, 80, 24);
+    assert!(
+        status_row(&text).contains("0 working · all clear · checks ✓"),
+        "{text}"
+    );
+    let broken = App {
+        checks_passed: 2,
+        ..App::workspace(Some(StateSummary {
+            broken_builds_today: 1,
+            ..StateSummary::default()
+        }))
+    };
+    let text = render_text(&broken, 80, 24);
+    assert!(status_row(&text).contains("· 1 broken build"), "{text}");
+    assert!(!status_row(&text).contains("checks ✓"), "{text}");
 }
 
 #[test]
@@ -199,7 +233,10 @@ fn app_renders_canonical_state_summary_directly_from_core() {
     assert_eq!(core_summary.shipped_today, 0);
     assert_eq!(core_summary.total, 0);
 
-    let app = App::default().with_summary(core_summary.clone());
+    let app = App {
+        checks_passed: 3,
+        ..App::default().with_summary(core_summary.clone())
+    };
     assert_eq!(app.data().name, "steady-swarm");
     assert_eq!(app.summary(), core_summary);
     for (width, height) in TEST_SIZES {
