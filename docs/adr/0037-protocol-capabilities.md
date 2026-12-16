@@ -77,7 +77,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |
 | `same_task` | a briefing peer's `same_task` (issue #537) | none |
-| `semantic_status` | the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict (ADR 0067) | none |
+| `semantic_status` | the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict, and the dashboard's `semantic_conflicts` refusals (ADR 0067) | none |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) | none |
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness | none |
@@ -86,6 +86,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
 | `swarm_add` | the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views report `more_members` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `swarm_end` | end a swarm for review, look it up by ID, and show ended runs and pending notice counts in the dashboard | none |
+| `swarm_headless` | `swarm_headless` starts or joins a pane-free swarm, recording `headless_member_joined` and the optional roster field `headless` | none |
 | `swarm_observations` | a swarm attach’s optional `join_event`, the `swarm_join_observed` event, a member’s `joined` hook and time, and its wait’s `wait_source` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `swarm_pane_watcher` | the `pane_closed` observation and exit reason, the `swarm_pane_closed` confirmation after a session end, and pending notices in the lead's briefing ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `swarm_wait_source` | the optional `wait_source` on `observe_session_waiting` and its `session_waiting_observed` event ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |

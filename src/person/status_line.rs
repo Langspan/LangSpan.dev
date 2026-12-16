@@ -37,7 +37,7 @@ pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
         1 => "1 needs you".into(),
         n => format!("{n} need you"),
     };
-    let base = format!("◆ langspan  {} working · {attention}", summary.total);
+    let base = format!("◆ langspan  {} working · {attention}", summary.active);
     let conflicts = match summary.collisions_avoided_today {
         0 => String::new(),
         1 => " · 1 conflict prevented".into(),
@@ -142,10 +142,10 @@ fn ask_for_output(
         root: Some(root.clone()),
         from_ms,
     }) {
-        Ok(Outcome::StateSummary { summary }) if !legacy_counts => {
+        Ok(Outcome::StateSummary { summary, .. }) if !legacy_counts => {
             return Answer::Summary(summary, None);
         }
-        Ok(Outcome::StateSummary { summary }) => Some(summary),
+        Ok(Outcome::StateSummary { summary, .. }) => Some(summary),
         Err(crate::ipc::client::ClientError::Refused(_)) => None,
         Ok(Outcome::Error { code, .. })
             if code == "invalid_request" || code == "unsupported_version" =>

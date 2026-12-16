@@ -167,3 +167,5 @@
 {"type":"swarm_member_exited","reason":"session_ended","swarm_id":"s3","member":"claude-1"}
 {"type":"swarm_ended","swarm_id":"s3","end":{"reason":"all_left","at":{"at_ms":60418,"generation":2}}}
 {"type":"swarm_pane_closed","swarm_id":"s3","member":"claude-1"}
+{"type":"session_registered","session":{"session_id":"codex.worker","workspace_id":"work","generation":2,"headless":true}}
+{"type":"headless_member_joined","swarm_id":"h1","session_id":"codex.worker","lead":true,"at":{"at_ms":60421,"generation":2}}

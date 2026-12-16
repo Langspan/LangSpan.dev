@@ -69,6 +69,7 @@ vectors! {
         TaskAdd => "task-add-command-v10.json",
         TaskList => "task-list-command-v10.json",
         TaskUpdate => "task-update-command-v10.json",
+        SwarmHeadless => "swarm-headless-command-v10.json",
         SwarmStart => "swarm-start-command-v10.json",
         SwarmEnd => "swarm-end-command-v10.json",
         SwarmAdd => "swarm-add-command-v10.json",

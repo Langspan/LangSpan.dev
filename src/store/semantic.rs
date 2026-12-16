@@ -29,7 +29,8 @@ impl Store {
         let session = match cmd {
             Command::Admit { session_id, .. }
             | Command::AdmitExpected { session_id, .. }
-            | Command::AdmitTool { session_id, .. } => session_id,
+            | Command::AdmitTool { session_id, .. }
+            | Command::Holders { session_id, .. } => session_id,
             _ => return (langspan_core::decide(&self.state, cmd, id, now), None),
         };
         let workspace = self

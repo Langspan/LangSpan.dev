@@ -206,4 +206,5 @@ export interface UsageRecordedOutcome {
 export interface StateSummaryOutcome {
   type: "state_summary";
   summary: StateSummary;
+  head_seq?: number;
 }

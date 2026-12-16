@@ -1,4 +1,4 @@
-# Workspace Coordination Protocol 0.1
+# Workspace coordination protocol 0.1
 
 This package specifies local coordinator discovery. The keywords MUST, MUST NOT
 and SHOULD have the meanings given in RFC 2119. The package is distributed

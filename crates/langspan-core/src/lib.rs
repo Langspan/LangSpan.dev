@@ -103,7 +103,7 @@ pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
     DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
-    PublishRow, RecentFile, ScanRow, WorkspaceRow, dashboard_denials,
+    PublishRow, RecentFile, ScanRow, SemanticDenial, WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -537,6 +537,7 @@ fn decide_checked(
         }
         Command::SwarmEnd { .. }
         | Command::SwarmAdd { .. }
+        | Command::SwarmHeadless { .. }
         | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
@@ -1081,6 +1082,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
         Event::SwarmMemberRequested { .. }
         | Event::SwarmMemberUnstarted { .. }
+        | Event::HeadlessMemberJoined { .. }
         | Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
         | Event::SwarmJoinObserved { .. }

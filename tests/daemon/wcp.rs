@@ -6,7 +6,7 @@ use std::{io::Write, os::unix::net::UnixStream, time::Duration};
 fn stdio_negotiates_each_line_with_the_running_daemon() {
     use std::process::{Command, Stdio};
     let mut fixture = Fixture::new();
-    fixture.start_with(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1")]);
+    fixture.start();
     let mut child = super::support::Owned::spawn(
         Command::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["wcp", "--state-dir"])
@@ -53,10 +53,11 @@ fn request(fixture: &Fixture, frame: Value) -> Vec<u8> {
 fn initialize_reports_the_running_daemons_capabilities() {
     for enabled in [false, true] {
         let mut fixture = Fixture::new();
-        fixture.start_with(&[(
-            "LANGSPAN_TEST_SEMANTIC_BLOCKING",
-            if enabled { "1" } else { "0" },
-        )]);
+        if enabled {
+            fixture.start();
+        } else {
+            fixture.start_with(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF", "1")]);
+        }
         let frame = json!({"jsonrpc":"2.0","method":"wcp/initialize","id":"client-1",
             "params":{"protocolVersion":"0.1"}});
         let reply: Value = serde_json::from_slice(&request(&fixture, frame)).unwrap();
@@ -85,7 +86,7 @@ fn initialize_reports_the_running_daemons_capabilities() {
 }
 
 #[test]
-fn oversized_reply_returns_a_bounded_invalid_request_frame() {
+fn oversized_reply_returns_a_bounded_budget_refusal() {
     let mut fixture = Fixture::new();
     fixture.start();
     let mut frame = json!({"jsonrpc":"2.0","method":"wcp/initialize","id":"",
@@ -98,8 +99,8 @@ fn oversized_reply_returns_a_bounded_invalid_request_frame() {
     let reply: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(reply["jsonrpc"], "2.0");
     assert_eq!(reply.get("id"), Some(&Value::Null));
-    assert_eq!(reply["error"]["code"], -32600);
-    assert_eq!(reply["error"]["message"], "INVALID_REQUEST");
+    assert_eq!(reply["error"]["code"], -32002);
+    assert_eq!(reply["error"]["message"], "BUDGET_EXCEEDED");
 }
 
 #[test]

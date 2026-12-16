@@ -77,6 +77,41 @@ fn fixture_headers_and_daily_totals_match_at_three_sizes() {
 }
 
 #[test]
+fn story_conflict_beats_show_their_banner_on_the_map() {
+    let temp = scratch::scratch_dir("story-banner");
+    demo::dump(&temp).unwrap();
+    let beats = [
+        (
+            "05-map-same-file",
+            "Conflict prevented: Grok Build waited for Claude Code to finish editing core/clock.rs",
+            "same file",
+        ),
+        (
+            "06-map-breaking-change",
+            "Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core",
+            "uses UnixMs",
+        ),
+    ];
+    for (name, banner, edge) in beats {
+        for (w, h) in [(80, 24), (120, 36)] {
+            let text = fs::read_to_string(temp.join(format!("{name}-{w}x{h}.txt"))).unwrap();
+            let screen: Vec<&str> = text.lines().take(h - 1).collect();
+            let shown = screen
+                .iter()
+                .filter_map(|l| l.trim_start().strip_prefix("▌ "))
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert_eq!(shown, banner, "{name} {w}x{h}: {text}");
+            assert!(screen.iter().any(|l| l.contains(edge)), "{name} {w}x{h}");
+            assert!(screen.iter().any(|l| l.contains("2 Map")), "{name} {w}x{h}");
+        }
+    }
+    let progress = fs::read_to_string(temp.join("08-progress-resumed-80x24.txt")).unwrap();
+    assert!(!progress.contains("▌ "), "{progress}");
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
 fn record_demo() {
     let temp = scratch::scratch_dir("story");
     let dir = std::env::var_os("LANGSPAN_DEMO_DIR")

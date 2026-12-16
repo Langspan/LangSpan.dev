@@ -2,11 +2,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use langspan_core::{
-    AgentState, CheckResult, CollisionKind, CollisionState, Dashboard, StateSummary,
+    AgentState, CheckResult, CollisionKind, CollisionState, Dashboard, Outcome, StateSummary,
     SwarmMemberState, WaitKind,
 };
 
-use super::model::{LiveText, Relation, State, Wait, Worker};
+use super::{
+    model::{App, Bucket, LiveText, Relation, State, Wait, Worker},
+    progress::host,
+};
 
 pub(crate) struct Freshness {
     last_ok: Option<Instant>,
@@ -131,6 +134,7 @@ pub(crate) fn snapshot(
         index_by_session.insert(sid, idx);
         workers.push(Worker {
             name: "",
+            session: sid.to_owned(),
             harness: harness_of(&agent.host),
             branch,
             worktree: worktree.to_owned(),
@@ -141,6 +145,7 @@ pub(crate) fn snapshot(
             file: "",
             symbol: None,
             wait: None,
+            retry_after_ms: 1200,
             switching_owner: false,
             door: if state == State::Hold {
                 "ONE-WAY"
@@ -162,10 +167,13 @@ pub(crate) fn snapshot(
                 proofs,
                 receipt,
                 live: true,
+                refusal: None,
+                leases: leased.iter().map(|path| (*path).to_owned()).collect(),
             },
         });
     }
 
+    attach_semantic_refusals(dashboard, &active_leases, &index_by_session, &mut workers);
     attach_conflict_waits(
         dashboard,
         &ours,
@@ -232,7 +240,7 @@ fn attach_conflict_waits(
 ) {
     let mut candidates: Vec<(&str, &str, &str)> = Vec::new();
     if let Some(denials) = &dashboard.denials {
-        for conflict in &denials.conflicts {
+        for conflict in denials.conflicts.iter().filter(|c| c.semantic.is_none()) {
             for holder in &conflict.holders {
                 for path in &conflict.paths {
                     candidates.push((conflict.session_id.as_str(), holder.as_str(), path.as_str()));
@@ -273,6 +281,7 @@ fn attach_conflict_waits(
             continue;
         };
         if waiter.wait.is_some()
+            || waiter.live.refusal.is_some()
             || waiter.state == State::Settled
             || active_leases.contains_key(waiter_sid)
             || owner.wait.is_some()
@@ -367,6 +376,150 @@ fn short_oid(oid: &str) -> String {
         format!("oid {short}")
     }
 }
+
+fn area(path: &str) -> &str {
+    let mut parts = path.split('/');
+    match (parts.next(), parts.next()) {
+        (Some("crates"), Some(name)) => name,
+        (Some(first), Some(_)) => first,
+        _ => path,
+    }
+}
+
+fn free(worker: &Worker, file: &str) -> bool {
+    worker.wait.is_none()
+        && !worker.state.hidden()
+        && (worker.display_file() == file || worker.live.leases.iter().any(|held| held == file))
+}
+
+fn attach_semantic_refusals(
+    dashboard: &Dashboard,
+    active_leases: &HashMap<&str, Vec<&str>>,
+    index_by_session: &HashMap<&str, usize>,
+    workers: &mut [Worker],
+) {
+    let mut placed = BTreeSet::new();
+    let rows = dashboard.denials.iter().flat_map(|d| &d.semantic_conflicts);
+    for row in rows {
+        let (Some(semantic), Some(holder)) = (&row.semantic, row.holders.first()) else {
+            continue;
+        };
+        let path = &semantic.requested_scope;
+        let (Some(&waiter), Some(&owner_idx)) = (
+            index_by_session.get(row.session_id.as_str()),
+            index_by_session.get(holder.as_str()),
+        ) else {
+            continue;
+        };
+        let Ok([waiter, owner]) = workers.get_disjoint_mut([waiter, owner_idx]) else {
+            continue;
+        };
+        if waiter.live.refusal.is_some()
+            || !holds_path(active_leases, holder, &semantic.holder_scope)
+        {
+            continue;
+        }
+        if placed.insert(owner_idx) {
+            owner.live.file = Some(semantic.holder_scope.clone());
+        }
+        waiter.live.file = Some(path.clone());
+        waiter.live.refusal = Some(Outcome::SemanticConflict {
+            semantic_status: None,
+            holder_session_id: holder.clone(),
+            symbol: semantic.symbol.clone(),
+            edge: semantic.edge.clone(),
+            requested_scope: path.clone(),
+            holder_scope: semantic.holder_scope.clone(),
+            retry_after_ms: semantic.retry_after_ms,
+            summary: String::new(),
+        });
+    }
+}
+
+pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcome) -> bool {
+    let Outcome::SemanticConflict {
+        holder_session_id,
+        symbol,
+        edge,
+        requested_scope,
+        holder_scope,
+        retry_after_ms,
+        ..
+    } = outcome
+    else {
+        return false;
+    };
+    if edge.relation != "uses" || edge.hops != 1 || edge.symbol != *symbol {
+        return false;
+    }
+    let Some(data) = app.fixtures.get_mut(app.fixture) else {
+        return false;
+    };
+    let workers = &data.workers;
+    let owner = workers.iter().position(|w| {
+        w.session == *holder_session_id
+            && free(w, holder_scope)
+            && (w.live.live || w.symbol == Some(symbol.as_str()))
+    });
+    let requester = workers
+        .iter()
+        .position(|w| w.session == requester && free(w, requested_scope))
+        .filter(|&id| {
+            !workers
+                .iter()
+                .any(|w| w.wait.is_some_and(|e| e.owner == id))
+        });
+    let (Some(owner), Some(requester)) = (owner, requester) else {
+        return false;
+    };
+    let (Some(held), Some(paused)) = (workers.get(owner), workers.get(requester)) else {
+        return false;
+    };
+    if owner == requester {
+        return false;
+    }
+    let relation = held.symbol.map_or(Relation::SameFile, Relation::Uses);
+    let notice = format!(
+        "Breaking change prevented: {} paused on {} while {} updates {symbol} in {}",
+        host(paused, false),
+        paused.display_file(),
+        host(held, false),
+        area(holder_scope)
+    );
+    let active = paused.state.bucket() == Bucket::Active;
+    if active {
+        data.summary.active = data.summary.active.saturating_sub(1);
+        data.summary.waiting += 1;
+    }
+    data.summary.collisions_avoided_today += 1;
+    data.notice = Some(notice);
+    if let Some(paused) = data.workers.get_mut(requester) {
+        paused.wait = Some(Wait { owner, relation });
+        if relation == Relation::SameFile {
+            paused.live.wait_symbol = Some(symbol.clone());
+        }
+        if active {
+            paused.state = State::Waiting;
+        }
+        paused.tokens_per_min = 0;
+        paused.retry_after_ms = *retry_after_ms;
+    }
+    if let Some(held) = data.workers.get_mut(owner)
+        && held.display_symbol().is_none()
+    {
+        held.live.symbol = Some(symbol.clone());
+    }
+    data.tokens_per_min = data
+        .workers
+        .iter()
+        .map(|worker| worker.tokens_per_min)
+        .sum();
+    true
+}
+
+#[cfg(test)]
+#[path = "live/tests.rs"]
+mod semantic_conflict_tests;
 
 #[cfg(test)]
 mod tests {
@@ -478,11 +631,13 @@ mod tests {
                 more_paths: 0,
                 holders: vec!["claude-code.aaaaaaaa".into()],
                 age_ms: None,
+                semantic: None,
             }],
             more_conflicts: false,
             stale_refusals: Vec::new(),
             more_stale_refusals: false,
             window: 5000,
+            semantic_conflicts: Vec::new(),
         });
 
         let (_, workers) = snapshot("/tmp/repo", StateSummary::default(), &dash);

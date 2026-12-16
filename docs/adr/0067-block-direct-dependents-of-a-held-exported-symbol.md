@@ -5,8 +5,7 @@
 never refused for a break, for the one case below. ADR 0029's write-time
 alerts, argument counts and every other clause stand. Extends the interface
 hold of [ADR 0008](0008-derived-source-index.md) (issue #881) and works
-beside the rename hold (issue #213). Not built yet: this record fixes the
-rule that the implementation slices follow.
+beside the rename hold (issue #213).
 
 ## Context
 
@@ -128,8 +127,16 @@ The indexer signals a separate graph reader after a pass or an applied import.
 The reader coalesces updates per registration, shares immutable snapshots
 with admission and discards a completed refresh if its registration has
 retired. Status reports the temperature for each workspace. A conflict
-receipt carries the temperature at the original decision. Clients request
-these fields with the `semantic_status` capability.
+receipt carries the temperature at the original decision. The dashboard
+lists recent semantic refusals in `semantic_conflicts`, apart from literal
+conflicts, each with its symbol, edge, holder scope, requested scope and
+retry delay, only while a live lease granted before the refusal still
+claims that symbol. A later lease on the same symbol does not revive it.
+The daemon filters the whole denial window before it fills the page and
+keeps the newest live refusal per requester. The state summary counts those
+requesters as waiting, so the status line, the terminal header and the
+daemon agree. The terminal Map draws each one as its own edge. Clients request these
+fields with the `semantic_status` capability.
 
 A successful keyed symbol admission supplies holder evidence. The daemon
 matches the file's base digest to the locally parsed symbol row. A named
@@ -137,8 +144,10 @@ symbol replacement claims the symbol. Signature changes, renames and
 removals qualify, and body edits do not. Imported and older symbol rows
 have unknown narrow visibility until a local parse. A daemon restart
 invalidates leases and reads the graph for the recovered registrations.
-E04b leaves enforcement behind `LANGSPAN_TEST_SEMANTIC_BLOCKING=1`
-for daemon tests. E07 owns its production default.
+The production daemon enforces this rule by default and advertises
+`conflicts.semantic` at initialization. The `Holders` poll uses the same facts as
+the refusal, so the hook's wait sees the semantic holder and resumes on
+release or handoff.
 
 The reader shares unchanged per-file evidence between snapshots. Its budget
 for retained names and import targets is 16 MiB per root and 128 MiB across

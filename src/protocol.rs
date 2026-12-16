@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
 
 mod subscribe;
+pub(crate) mod wcp;
 pub(crate) use subscribe::{
     Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest, encode_frame,
 };
@@ -96,19 +97,7 @@ pub(crate) fn encode_chained(
     }
     let mut earlier = response.clone();
     if !granted.has("semantic_status") {
-        match &mut earlier.outcome {
-            Outcome::Status {
-                summary: Some(summary),
-                ..
-            } => summary.semantic_status.clear(),
-            Outcome::Conflict {
-                semantic_status, ..
-            }
-            | Outcome::SemanticConflict {
-                semantic_status, ..
-            } => *semantic_status = None,
-            _ => {}
-        }
+        without_semantic_status(&mut earlier.outcome);
     }
     if !granted.has("observed_unadmitted") {
         if let Outcome::Report { report } = &mut earlier.outcome {
@@ -232,6 +221,30 @@ pub(crate) fn encode_chained(
         with_links(&mut value, links);
     }
     encode(&value)
+}
+
+fn without_semantic_status(outcome: &mut Outcome) {
+    match outcome {
+        Outcome::Status {
+            summary: Some(summary),
+            ..
+        } => summary.semantic_status.clear(),
+        Outcome::Conflict {
+            semantic_status, ..
+        }
+        | Outcome::SemanticConflict {
+            semantic_status, ..
+        } => *semantic_status = None,
+        Outcome::Dashboard { dashboard } => {
+            if let Some(denials) = &mut dashboard.denials {
+                denials.semantic_conflicts.clear();
+                for row in &mut denials.conflicts {
+                    row.semantic = None;
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn without_swarm_end(outcome: &mut Outcome) {
@@ -363,6 +376,13 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
             value,
             |f| f.get("type").and_then(Value::as_str) == Some("session_waiting_observed"),
             &["wait_source"],
+        );
+    }
+    if !granted.has("swarm_headless") {
+        strip(
+            value,
+            |f| has_all(f, &["swarm_id", "members"]),
+            &["headless"],
         );
     }
     if !granted.has("swarm_observations") {
@@ -563,6 +583,7 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmEnded { end, .. } if end.reason != langspan_core::SwarmExitReason::ServerGone => {
             Needs::Capability("swarm_end")
         }
+        E::HeadlessMemberJoined { .. } => Needs::Capability("swarm_headless"),
         E::SwarmJoinObserved { .. } => Needs::Capability("swarm_observations"),
         E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
         E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
@@ -866,6 +887,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             step: langspan_core::SwarmStep::Unstarted { .. },
             ..
         } => granted.has("swarms") && granted.has("swarm_add"),
+        Command::SwarmHeadless { .. } => granted.has("swarms") && granted.has("swarm_headless"),
         Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
