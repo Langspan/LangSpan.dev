@@ -1,7 +1,15 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 #[path = "support/scratch.rs"]
 mod scratch;
+
+#[path = "support/waits.rs"]
+mod waits;
 
 use langspan::tui::{App, fixtures, frame};
 
@@ -43,6 +51,14 @@ fn the_committed_recording_drives_the_real_binary_through_the_story() {
     assert!(demo.contains("command langspan --home \"$HOME\""), "{demo}");
     let stand_in = read("stand-in.sh");
     assert!(stand_in.contains(".hooks[$e]"), "{stand_in}");
+    assert!(
+        !stand_in.contains("sed -i"),
+        "the stand-in edit is not portable\n{stand_in}"
+    );
+    assert!(
+        stand_in.contains("report resumed"),
+        "the refused worker never records a later admission\n{stand_in}"
+    );
     let names: Vec<String> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -59,6 +75,108 @@ fn the_committed_recording_drives_the_real_binary_through_the_story() {
 
 fn recordings() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/assets/recordings")
+}
+
+fn light_theme() -> &'static str {
+    ":root {\n  --bg: #ffffff;\n}\n"
+}
+
+#[cfg(unix)]
+struct Stop(Option<std::process::Child>);
+
+#[cfg(unix)]
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.done();
+    }
+}
+
+#[cfg(unix)]
+impl Stop {
+    fn done(&mut self) {
+        let Some(mut child) = self.0.take() else {
+            return;
+        };
+        let _ = Command::new("kill")
+            .args(["-TERM", "--", &format!("-{}", child.id())])
+            .status();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(unix)]
+fn spawn_stand_in(
+    label: &str,
+    member: &str,
+    pre: &str,
+    post: Option<&str>,
+    sed_fails: bool,
+) -> (PathBuf, std::process::Child) {
+    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+    let base = scratch::scratch_dir(&format!("stand-in-{label}"));
+    fs::create_dir_all(base.join("work/src")).unwrap();
+    fs::create_dir_all(base.join(".claude")).unwrap();
+    fs::create_dir_all(base.join("bin")).unwrap();
+    fs::write(base.join("work/src/theme.css"), light_theme()).unwrap();
+    let mut hooks = serde_json::Map::new();
+    hooks.insert(
+        "PreToolUse".into(),
+        serde_json::json!([{ "hooks": [{ "type": "command", "command": pre }] }]),
+    );
+    if let Some(post) = post {
+        hooks.insert(
+            "PostToolUse".into(),
+            serde_json::json!([{ "hooks": [{ "type": "command", "command": post }] }]),
+        );
+    }
+    fs::write(
+        base.join(".claude/settings.json"),
+        serde_json::Value::Object(hooks).to_string(),
+    )
+    .unwrap();
+    let executable = |path: &Path, text: &str| {
+        fs::write(path, text).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    executable(&base.join("bin/langspan"), "#!/bin/sh\nexit 1\n");
+    if sed_fails {
+        executable(&base.join("bin/sed"), "#!/bin/sh\nexit 1\n");
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut search = vec![base.join("bin")];
+    search.extend(std::env::split_paths(&path));
+    let child = Command::new("sh")
+        .arg(recordings().join("stand-in.sh"))
+        .args(["--session-id", label])
+        .current_dir(base.join("work"))
+        .env("HOME", &base)
+        .env("STORY_BASE", &base)
+        .env("LANGSPAN_STATE_DIR", base.join("state"))
+        .env("LANGSPAN_SWARM_MEMBER", member)
+        .env("PATH", std::env::join_paths(search).unwrap())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    (base, child)
+}
+
+#[cfg(unix)]
+fn run_member(
+    label: &str,
+    member: &str,
+    pre: &str,
+    post: Option<&str>,
+    sed_fails: bool,
+    limit: Duration,
+) -> PathBuf {
+    let (base, child) = spawn_stand_in(label, member, pre, post, sed_fails);
+    let mut stop = Stop(Some(child));
+    let attempt = base.join(format!("attempt-{member}"));
+    waits::wait_until(&format!("{label} finished the edit"), limit, || {
+        attempt.exists()
+    });
+    stop.done();
+    base
 }
 
 #[cfg(unix)]
@@ -92,85 +210,117 @@ fn the_recordings_gate_passes_only_once_the_theme_is_dark() {
         stand_in.contains("s/--bg: #ffffff;/--bg: #0d1117;/"),
         "{stand_in}"
     );
-    let dark = light.replace("--bg: #ffffff;", "--bg: #0d1117;");
-    assert!(passes(&dark), "{gate:?} failed the dark theme");
+    let base = run_member(
+        "grant",
+        "claude-2",
+        "exit 0",
+        Some("touch $STORY_BASE/posted"),
+        false,
+        Duration::from_secs(30),
+    );
+    let theme = fs::read_to_string(base.join("work/src/theme.css")).unwrap();
+    assert!(
+        passes(&theme),
+        "{gate:?} failed the stand-in's theme\n{theme}"
+    );
+    assert_eq!(
+        fs::read_to_string(base.join("attempt-claude-2")).unwrap(),
+        "edited\n"
+    );
+    assert!(
+        base.join("posted").is_file(),
+        "the granted edit skipped PostToolUse"
+    );
 }
 
 #[cfg(unix)]
 #[test]
 fn a_stand_in_writer_that_is_not_admitted_leaves_the_theme_alone() {
-    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
-    let light = ":root {\n  --bg: #ffffff;\n}\n";
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut runs: Vec<_> = [
+    let cases = [
         (
             "deny",
             r#"printf '{"hookSpecificOutput":{"permissionDecision":"deny"}}'"#,
+            "claude-2 0 ",
         ),
-        ("fail", "exit 1"),
-    ]
-    .into_iter()
-    .map(|(name, hook)| {
-        let base = scratch::scratch_dir(&format!("stand-in-{name}"));
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        fs::create_dir_all(base.join(".claude")).unwrap();
-        fs::create_dir_all(base.join("bin")).unwrap();
-        fs::write(base.join("work/src/theme.css"), light).unwrap();
-        let settings = serde_json::json!({
-            "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": hook}]}]}
-        });
-        fs::write(base.join(".claude/settings.json"), settings.to_string()).unwrap();
-        let stub = base.join("bin/langspan");
-        fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut search = vec![base.join("bin")];
-        search.extend(std::env::split_paths(&path));
-        let child = Command::new("sh")
-            .arg(recordings().join("stand-in.sh"))
-            .args(["--session-id", name])
-            .current_dir(base.join("work"))
-            .env("HOME", &base)
-            .env("STORY_BASE", &base)
-            .env("LANGSPAN_STATE_DIR", base.join("state"))
-            .env("LANGSPAN_SWARM_MEMBER", "claude-2")
-            .env("PATH", std::env::join_paths(search).unwrap())
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        (name, base, child)
-    })
-    .collect();
-    let started = std::time::Instant::now();
-    let logged = |base: &PathBuf| {
-        fs::read_to_string(base.join("stand-in.log"))
-            .unwrap_or_default()
-            .lines()
-            .find(|l| l.starts_with("claude-2 "))
-            .map(str::to_owned)
-    };
-    while runs.iter().any(|(_, base, _)| logged(base).is_none()) {
-        assert!(started.elapsed().as_secs() < 30, "no stand-in asked");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(7500));
-    for (_, _, child) in &mut runs {
-        Command::new("kill")
-            .args(["-TERM", "--", &format!("-{}", child.id())])
-            .status()
-            .unwrap();
-        child.wait().unwrap();
-    }
-    for (name, base, _) in runs {
+        ("fail", "exit 1", "claude-2 1 "),
+    ];
+    for (name, hook, prefix) in cases {
+        let base = run_member(name, "claude-2", hook, None, false, Duration::from_secs(15));
         let theme = fs::read_to_string(base.join("work/src/theme.css")).unwrap();
-        assert_eq!(theme, light, "{name}: the stand-in wrote without admission");
-        let asked = logged(&base).unwrap();
-        let ran = if name == "deny" {
-            "claude-2 0 "
-        } else {
-            "claude-2 1 "
-        };
-        assert!(asked.starts_with(ran), "{name}: {asked}");
+        assert_eq!(
+            theme,
+            light_theme(),
+            "{name}: the stand-in wrote without admission"
+        );
+        assert_eq!(
+            fs::read_to_string(base.join("attempt-claude-2")).unwrap(),
+            "refused\n",
+            "{name}"
+        );
+        let asked = fs::read_to_string(base.join("stand-in.log"))
+            .unwrap()
+            .lines()
+            .find(|line| line.starts_with("claude-2 "))
+            .unwrap()
+            .to_owned();
+        assert!(asked.starts_with(prefix), "{name}: {asked}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_edit_does_not_report_success() {
+    let base = run_member(
+        "sed-fails",
+        "claude-2",
+        "exit 0",
+        Some("touch $STORY_BASE/posted"),
+        true,
+        Duration::from_secs(30),
+    );
+    assert_eq!(
+        fs::read_to_string(base.join("work/src/theme.css")).unwrap(),
+        light_theme()
+    );
+    assert_eq!(
+        fs::read_to_string(base.join("attempt-claude-2")).unwrap(),
+        "failed\n"
+    );
+    assert!(
+        !base.join("posted").exists(),
+        "PostToolUse ran after the edit failed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_refused_stand_in_is_admitted_again() {
+    let pre = r#"payload=$(cat); case "$payload" in *toolu_b1*) printf '%s' '{"hookSpecificOutput":{"permissionDecision":"deny"}}';; esac; exit 0"#;
+    let base = run_member(
+        "resume",
+        "claude-3",
+        pre,
+        None,
+        false,
+        Duration::from_secs(30),
+    );
+    assert_eq!(
+        fs::read_to_string(base.join("attempt-claude-3")).unwrap(),
+        "resumed\n"
+    );
+    let log = fs::read_to_string(base.join("stand-in.log")).unwrap();
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|line| line.starts_with("claude-3 "))
+        .collect();
+    assert!(lines.len() >= 2, "{log}");
+    assert!(lines[0].contains("deny"), "{log}");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("claude-3 0 ") && !line.contains("deny")),
+        "{log}"
+    );
 }
 
 fn shown(name: &str, mut app: App) -> App {
