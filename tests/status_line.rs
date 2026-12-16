@@ -472,6 +472,18 @@ fn cursor_alone_gets_the_status_line_and_uninstall_removes_only_it() {
 }
 
 #[test]
+fn cursor_status_line_plan_shows_only_the_status_line() {
+    let home = Home::new();
+    let before = json!({"version": 1, "example": {"env": {"EXAMPLE_VALUE": "PUBLIC_REVIEW_CANARY"}}});
+    let path = home.cursor_config(Some(&before));
+    let dry = home.on_hosts("cursor", &["install", "--statusline", "on"]);
+    assert!(dry.contains("\"statusLine\""), "{dry}");
+    assert!(!dry.contains("PUBLIC_REVIEW_CANARY"), "{dry}");
+    home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
+    assert_eq!(json_at(&path)["example"], before["example"]);
+}
+
+#[test]
 fn cursor_keeps_a_status_line_of_the_persons_own_and_says_so() {
     let home = Home::new();
     let mine =

@@ -690,3 +690,31 @@ fn statusline_on_reaches_grok_build_selected_alone() {
     alone("off");
     assert!(!path.exists());
 }
+
+#[test]
+fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_the_rest() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    let path = h.home.join(CONFIG);
+    let mine = "[mcp_servers.example.env]\nEXAMPLE_VALUE = \"PUBLIC_REVIEW_CANARY\"\n";
+    fs::write(&path, mine).unwrap();
+    let alone = ["--hosts", "", "--grok", "yes"];
+    let install = [&["install"][..], &alone, &["--statusline", "on"]].concat();
+    let dry = h.cli(&install);
+    assert!(dry.contains("[ui.status_line]"), "{dry}");
+    assert!(!dry.contains("PUBLIC_REVIEW_CANARY"), "{dry}");
+    let apply = [&install[..], &["--apply"]].concat();
+    h.cli(&apply);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with(mine), "{written}");
+    assert!(written.contains("[ui.status_line]"), "{written}");
+    assert!(h.home.join(NATIVE).exists());
+
+    h.cli(&[&["uninstall"][..], &alone, &["--apply"]].concat());
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    assert!(!h.home.join(NATIVE).exists());
+
+    h.cli(&apply);
+    h.cli(&["uninstall", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+}
