@@ -180,6 +180,34 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn retries_count_once_until_the_holder_releases() {
+    let fixture = Fixture::new();
+    for session in [ALICE, BOB, CAROL] {
+        fixture.prompt(session);
+    }
+    let (mut held, coverage) = fixture.edit(BOB);
+    assert_eq!(coverage, "admitted");
+    for _ in 0..3 {
+        assert_eq!(fixture.edit(ALICE).1, "denied");
+    }
+    let count = || {
+        let (out, _) = status_line(&fixture.state(), &["--json"], Some(&fixture.input()));
+        let status: Value = serde_json::from_str(&text(&out)).unwrap();
+        status["summary"]["collisions_avoided_today"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(count(), 1);
+    assert_eq!(fixture.edit(CAROL).1, "denied");
+    assert_eq!(count(), 2);
+    held["hook_event_name"] = json!("PostToolUse");
+    fixture.hook(&held);
+    assert_eq!(fixture.edit(BOB).1, "admitted");
+    assert_eq!(fixture.edit(ALICE).1, "denied");
+    assert_eq!(count(), 3);
+}
+
+#[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
     assert_eq!(
@@ -221,8 +249,15 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "◆ langspan  3 working · all clear · 1 conflict prevented · checks ✓"
+        "◆ langspan  2 working · all clear · 1 conflict prevented · checks ✓"
     );
+    let (output, _) = status_line(
+        &fixture.state(),
+        &["--json", "--root", &fixture.work().to_string_lossy()],
+        None,
+    );
+    let blocked: Value = serde_json::from_str(&text(&output)).unwrap();
+    assert_eq!(blocked["summary"]["waiting"], 1);
     assert_eq!(fixture.hook(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
     let mut bob_post = bob_event.clone();

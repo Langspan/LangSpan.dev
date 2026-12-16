@@ -1,5 +1,94 @@
 use super::*;
 
+#[test]
+fn symbol_and_path_refusals_have_independent_episodes() {
+    let f = indexed_fixture(OPTIONS);
+    let count = || match f
+        .call(
+            "summary",
+            Command::StateSummary {
+                root: None,
+                from_ms: 0,
+            },
+        )
+        .outcome
+    {
+        Outcome::StateSummary { summary, .. } => summary.collisions_avoided_today,
+        other => panic!("expected summary, got {other:?}"),
+    };
+    assert!(matches!(
+        f.call("other-symbol", holder("Local", ChangeKind::BodyEdit))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    for (lease, after_symbol, after_path) in [("first", 1, 2), ("second", 3, 3)] {
+        assert!(matches!(
+            f.call(lease, held_in("api.rs", lease)).outcome,
+            Outcome::Admitted { .. }
+        ));
+        for attempt in 0..3 {
+            let request = format!("symbol-{lease}-{attempt}");
+            assert!(matches!(
+                admit(&f, &request, "bob", "caller.rs"),
+                Outcome::SemanticConflict { .. }
+            ));
+            assert_eq!(count(), after_symbol);
+        }
+        for attempt in 0..2 {
+            let request = format!("path-{lease}-{attempt}");
+            assert!(matches!(
+                admit(&f, &request, "bob", "api.rs"),
+                Outcome::Conflict { .. }
+            ));
+            assert_eq!(count(), after_path);
+        }
+        release(&f, "alice", lease);
+        assert_eq!(count(), after_path);
+    }
+}
+
+#[test]
+fn same_file_and_semantic_refusals_partition_each_session_once() {
+    let f = indexed_fixture(OPTIONS);
+    let summary = |working, waiting| {
+        let Outcome::StateSummary { summary, .. } = f
+            .call(
+                "read",
+                Command::StateSummary {
+                    root: None,
+                    from_ms: 0,
+                },
+            )
+            .outcome
+        else {
+            panic!("expected summary")
+        };
+        assert_eq!(summary.total, 2);
+        assert_eq!(
+            summary.active + summary.waiting + summary.needs_human,
+            summary.total
+        );
+        assert_eq!((summary.active, summary.waiting), (working, waiting));
+    };
+    assert!(matches!(
+        f.call("held", held_in("api.rs", "edit")).outcome,
+        Outcome::Admitted { .. }
+    ));
+    summary(2, 0);
+    assert!(matches!(
+        admit(&f, "same-file", "bob", "api.rs"),
+        Outcome::Conflict { .. }
+    ));
+    summary(1, 1);
+    assert!(matches!(
+        admit(&f, "uses", "bob", "caller.rs"),
+        Outcome::SemanticConflict { .. }
+    ));
+    summary(1, 1);
+    release(&f, "alice", "held");
+    summary(2, 0);
+}
+
 fn held_in(module: &str, operation: &str) -> Command {
     let mut grant = holder("Clock", ChangeKind::SignatureChange);
     if let Command::AdmitTool {

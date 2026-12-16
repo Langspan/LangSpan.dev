@@ -114,6 +114,42 @@ fn workspace(
     squeezed(&shown)
 }
 
+#[test]
+fn waiting_count_matches_live_map_rows_at_three_sizes() {
+    let (f, root, home) = occupied();
+    let edit = |sid: &str| Command::Admit {
+        session_id: sid.into(),
+        paths: vec!["api.rs".into()],
+        ttl_ms: 60_000,
+    };
+    assert!(matches!(
+        f.call("held", edit(HOLDER)).outcome,
+        Outcome::Admitted { .. }
+    ));
+    assert!(matches!(
+        f.call("refused", edit(CALLER)).outcome,
+        Outcome::Conflict { .. }
+    ));
+    for size in SIZES {
+        let shown = workspace(
+            &f,
+            &root,
+            &home,
+            size,
+            &[("⏎ details", "2"), ("same file ──✗ [◐ Codex]", "q")],
+        );
+        let rows = shown.matches("[◐").count();
+        assert_eq!(rows, 1, "{size:?} {shown}");
+        assert!(
+            shown.contains(&format!("1working·{rows}waiting")),
+            "{size:?} {shown}"
+        );
+    }
+    assert!(status_bar(&f, &root, &home).starts_with("◆ langspan  1 working"));
+    release(&f, HOLDER, "held");
+    assert!(status_bar(&f, &root, &home).starts_with("◆ langspan  2 working"));
+}
+
 fn status_bar(f: &Fixture, root: &Path, home: &Path) -> String {
     let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     let output = support::in_home(&mut command, home)

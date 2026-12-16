@@ -7,6 +7,7 @@ use ratatui::{
     widgets::{Block, BorderType, Clear, Padding},
 };
 
+use super::model::SetupUpdate;
 use super::motion::Palette;
 
 pub(super) const TOOLS: [(&str, &str); 5] = [
@@ -86,6 +87,8 @@ impl Onboarding {
             (Phase::Approve, KeyCode::Enter) if self.tools.is_empty() => return Outcome::Open,
             (Phase::Approve, KeyCode::Enter) if !self.chosen().is_empty() => {
                 self.phase = Phase::Connecting;
+                self.reached = [0; 5];
+                self.fault = None;
             }
             (Phase::Approve, KeyCode::Up | KeyCode::Char('k')) => {
                 self.selected = self.selected.saturating_sub(1);
@@ -139,6 +142,24 @@ impl Onboarding {
             .all(|i| self.reached.get(*i).is_some_and(|s| *s == 2))
         {
             self.phase = Phase::Done;
+        }
+    }
+
+    pub(crate) fn apply(&mut self, update: SetupUpdate) {
+        match update {
+            SetupUpdate::Installed(tool) | SetupUpdate::Verified(tool) => self.confirm(tool),
+            SetupUpdate::Saved(tools) => {
+                let chosen = self.chosen_ids();
+                for tool in tools.into_iter().filter(|tool| chosen.contains(tool)) {
+                    if self.phase == Phase::Connecting
+                        && let Some(step) = self.reached.get_mut(tool)
+                    {
+                        *step = 1;
+                    }
+                }
+            }
+            SetupUpdate::Finished(steps, note) => self.finish(&steps, note),
+            SetupUpdate::Failed(message) => self.fail(message),
         }
     }
 
@@ -331,7 +352,7 @@ pub(crate) fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
         0,
         Span::styled(" ◆ LangSpan", palette.accent().bold()),
     );
-    if setup.phase != Phase::Done {
+    if setup.phase == Phase::Approve || (setup.phase == Phase::Connecting && setup.settled) {
         put(
             frame,
             area,

@@ -1,5 +1,6 @@
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -16,7 +17,7 @@ use ratatui::backend::CrosstermBackend;
 use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
 use crate::tui::Worker;
-use crate::tui::launch::{Effect, Session};
+use crate::tui::launch::{Effect, Progress, Session};
 use crate::tui::live::{Freshness, snapshot};
 
 use super::{Mode, user_install};
@@ -58,7 +59,8 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     let initial = first_workspace(state);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
-    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
+    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
+        .with_home(home, state);
     let (_screen, mut terminal) = open_screen()?;
     let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
     let mut next_refresh = Instant::now() + interval;
@@ -74,6 +76,9 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         };
         if Instant::now() >= next_refresh {
             session.tick();
+            if session.quit_ready() {
+                return Ok(0);
+            }
             match read_workspace(state, Duration::from_millis(200)) {
                 Some(live) => {
                     freshness.record(true, Instant::now());
@@ -101,41 +106,39 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         }
         let (width, height) = crate::tui::shell::MIN_SIZE;
         if area.width < width || area.height < height {
-            if key.code == KeyCode::Char('q')
-                || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-            {
+            let quit = key.code == KeyCode::Char('q')
+                || (key.code == KeyCode::Char('c')
+                    && key.modifiers.contains(KeyModifiers::CONTROL));
+            if quit && session.quit() {
                 return Ok(0);
             }
             continue;
         }
-        if drive(&mut terminal, home, state, &mut session, key)? {
+        if drive(home, state, &mut session, key) {
             return Ok(0);
         }
     }
 }
 
-fn drive(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    home: &UserHome,
-    state: &Path,
-    session: &mut Session,
-    key: KeyEvent,
-) -> Result<bool, crate::Error> {
+fn drive(home: &UserHome, state: &Path, session: &mut Session, key: KeyEvent) -> bool {
     match session.key(key) {
-        Effect::Quit => Ok(true),
-        Effect::Stay => Ok(false),
+        Effect::Quit => true,
+        Effect::Stay => false,
         Effect::Install => {
             let chosen = session.chosen_tools();
-            suspend()?;
-            let result = apply_install(home, state, &chosen);
-            resume(terminal)?;
-            match result {
-                Ok(report) => session.installed(&report.steps, report.note),
-                Err(error) => session.install_failed(error.to_string()),
-            }
-            Ok(false)
+            let (home, state) = (home.clone(), state.to_path_buf());
+            session.begin_install(move |progress| connect(&home, &state, &chosen, &progress));
+            false
         }
     }
+}
+
+fn connect(home: &UserHome, state: &Path, chosen: &[usize], progress: &Sender<Progress>) {
+    let (result, _output) = super::say::captured(|| apply_install(home, state, chosen, progress));
+    let _ = progress.send(match result {
+        Ok(report) => Progress::Finished(report.steps, report.note),
+        Err(error) => Progress::Failed(error.to_string()),
+    });
 }
 
 fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
@@ -150,27 +153,6 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
         Clear(ClearType::All)
     )?;
     Ok((screen, Terminal::new(CrosstermBackend::new(io::stdout()))?))
-}
-
-fn suspend() -> Result<(), crate::Error> {
-    disable_raw_mode()?;
-    execute!(io::stdout(), Show, LeaveAlternateScreen)?;
-    io::stdout().flush()?;
-    Ok(())
-}
-
-fn resume(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), crate::Error> {
-    enable_raw_mode()?;
-    #[cfg(unix)]
-    crate::cli::allow_partial_terminal_input()?;
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        Hide,
-        Clear(ClearType::All)
-    )?;
-    terminal.clear()?;
-    Ok(())
 }
 
 fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
@@ -226,15 +208,7 @@ fn read_workspace(
 }
 
 fn claude_plugin(home: &UserHome) -> bool {
-    crate::install::read(&home.files(Vendor::ClaudeCode).hooks)
-        .ok()
-        .flatten()
-        .and_then(|settings| {
-            settings
-                .pointer("/enabledPlugins/langspan@langspan")
-                .and_then(serde_json::Value::as_bool)
-        })
-        == Some(true)
+    crate::tui::model::claude_plugin_enabled(home)
 }
 
 fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
@@ -271,6 +245,7 @@ fn apply_install(
     home: &UserHome,
     state: &Path,
     chosen: &[usize],
+    progress: &Sender<Progress>,
 ) -> Result<InstallReport, crate::Error> {
     let hosts = host_list(chosen);
     let grok_on = chosen.contains(&2);
@@ -288,8 +263,16 @@ fn apply_install(
         if grok_on { "yes" } else { "no" }.to_owned(),
     );
     user_install(true, &mut options, Mode::Apply)?;
-    let sync = super::background_sync(home, state)?;
     let root = std::env::current_dir().ok();
+    let saved = evidence(home, state, chosen, false, root.as_deref());
+    let _ = progress.send(Progress::Saved(
+        saved
+            .iter()
+            .filter(|(_, step)| *step > 0)
+            .map(|(tool, _)| *tool)
+            .collect(),
+    ));
+    let sync = super::background_sync(home, state)?;
     let steps = evidence(home, state, chosen, sync.ready, root.as_deref());
     let note = note_for(
         &steps,
@@ -489,6 +472,147 @@ mod tests {
             "{\"enabledPlugins\":{\"langspan@langspan\":true}}\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn connect_runs_inside_the_tui_and_its_steps_tick_over() {
+        use crate::tui::launch::Progress;
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let started = Instant::now();
+        session.begin_install(move |progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Finished(vec![(1, 2)], None));
+        });
+        let blocked = started.elapsed();
+        assert!(
+            blocked < Duration::from_secs(1),
+            "Connect blocked the terminal for {blocked:?}"
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(&session).contains(&status("Codex", true, false)) && Instant::now() < deadline {
+            session.tick();
+        }
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        assert!(shown.contains(&status("Codex", true, false)), "{shown}");
+        gate.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(&session).contains("Setup complete") && Instant::now() < deadline {
+            session.tick();
+        }
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
+        assert!(shown.contains("✓ 1 tool connected"), "{shown}");
+    }
+
+    fn press(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::empty())
+    }
+
+    fn gated_install(session: &mut Session) -> std::sync::mpsc::Sender<()> {
+        use crate::tui::launch::Progress;
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        session.begin_install(move |progress| {
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Finished(vec![(1, 2)], None));
+        });
+        gate
+    }
+
+    fn tick_until(session: &mut Session, text: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !card(session).contains(text) && Instant::now() < deadline {
+            session.tick();
+        }
+        card(session)
+    }
+
+    #[test]
+    fn esc_during_connect_keeps_the_install_on_screen_until_it_finishes() {
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let gate = gated_install(&mut session);
+        let shown = card(&session);
+        assert!(!shown.contains("Esc skip setup"), "{shown}");
+        assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
+        session.tick();
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        gate.send(()).unwrap();
+        let shown = tick_until(&mut session, "Setup complete");
+        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
+    }
+
+    #[test]
+    fn quit_during_connect_waits_for_the_install_to_finish() {
+        for quit in [
+            press(KeyCode::Char('q')),
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        ] {
+            let mut session = Session::open(None, [false, true, false, false, false], false);
+            let gate = gated_install(&mut session);
+            assert!(matches!(session.key(quit), Effect::Stay));
+            session.tick();
+            assert!(!session.quit_ready());
+            gate.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !session.quit_ready() && Instant::now() < deadline {
+                session.tick();
+            }
+            assert!(session.quit_ready());
+        }
+    }
+
+    #[test]
+    fn retry_after_a_sync_error_stays_connecting_until_the_retry_finishes() {
+        use crate::tui::launch::Progress;
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        session.begin_install(|progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = progress.send(Progress::Failed("Background sync did not start.".into()));
+        });
+        let shown = tick_until(&mut session, "Background sync did not start.");
+        assert!(shown.contains("Found your AI tools"), "{shown}");
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let (sent, saved) = std::sync::mpsc::channel::<()>();
+        session.begin_install(move |progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = sent.send(());
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Failed("Background sync stopped.".into()));
+        });
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", false, false)), "{shown}");
+        saved.recv_timeout(Duration::from_secs(2)).unwrap();
+        session.tick();
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", true, false)), "{shown}");
+        assert!(!shown.contains("Setup complete"), "{shown}");
+        assert!(matches!(session.key(press_enter()), Effect::Stay));
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        gate.send(()).unwrap();
+        let shown = tick_until(&mut session, "Background sync stopped.");
+        assert!(shown.contains("Background sync stopped."), "{shown}");
+    }
+
+    #[test]
+    fn closing_the_session_waits_for_the_install_worker() {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let flag = done.clone();
+        session.begin_install(move |_| {
+            std::thread::sleep(Duration::from_millis(300));
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        drop(session);
+        assert!(done.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]
