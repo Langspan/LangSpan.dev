@@ -209,6 +209,24 @@ fn slash_why_names_the_symbol_and_scope_of_a_live_semantic_wait() {
 }
 
 #[test]
+fn slash_why_keeps_a_long_semantic_holder_path_within_three_rows_at_60_columns() {
+    let holder = format!("crates/{}/clock.rs", ["deep/module"; 13].join("/"));
+    assert!(holder.len() >= 150, "{}", holder.len());
+    let held = occupied(
+        &[(SESSIONS[0], &holder)],
+        serde_json::json!([refused(SESSIONS[1], "cli/status.rs", "UnixMs", &holder)]),
+    );
+    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 0, 1)));
+    session.scrollback(60);
+    submit(&mut session, "/why Codex");
+    let rows = text(&session.scrollback(60), 60);
+    let answer = &rows[2..];
+    assert!(answer.len() <= 3, "{rows:#?}");
+    assert!(answer.concat().contains("clock.rs"), "{rows:#?}");
+    assert!(answer.concat().contains("It resumes"), "{rows:#?}");
+}
+
+#[test]
 fn slash_why_says_an_agent_queued_to_land_is_waiting_its_turn() {
     let mut dash = occupied(&[], serde_json::json!([]));
     dash.push_turns = serde_json::from_value(serde_json::json!([{
@@ -558,6 +576,78 @@ fn a_stale_read_says_reread_and_a_held_file_says_who_holds_it() {
             "⏺ Codex resumed on src/theme.css",
             "⏺ Codex is waiting: Claude Code 1 is editing src/app.css",
         ]
+    );
+}
+
+#[test]
+fn unread_lines_say_reread_even_after_their_author_released_the_file() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let released = DashboardEvent::new(
+        1,
+        "lease_completed",
+        Some("claude-code.one"),
+        Some("w"),
+        Some(5),
+        vec!["src/theme.css".into()],
+    );
+    session.feed(&[
+        released,
+        refusal_event(
+            2,
+            "src/theme.css",
+            Some("claude-code.one"),
+            langspan_core::RefusalKind::UnreadLines,
+        ),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        ["⏺ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read"]
+    );
+}
+
+#[test]
+fn a_swarm_member_registering_and_joining_reads_as_one_arrival() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let event = |seq, kind: &str, who: &str| {
+        DashboardEvent::new(seq, kind, Some(who), Some("w"), Some(5), Vec::new())
+    };
+    session.feed(&[
+        event(1, "session_registered", "claude-code.one"),
+        event(2, "swarm_member_joined", "claude-code.one"),
+        event(3, "session_registered", "codex.two"),
+        event(4, "headless_member_joined", "codex.two"),
+        event(5, "session_registered", "claude-code.three"),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Claude Code 1 joined",
+            "⏺ Codex joined",
+            "⏺ Claude Code 2 joined",
+        ]
+    );
+}
+
+#[test]
+fn a_session_liveness_row_stays_in_the_log_and_off_the_feed() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    session.feed(&[DashboardEvent::new(
+        1,
+        "session_liveness_observed",
+        Some("claude-code.one"),
+        Some("w"),
+        Some(5),
+        Vec::new(),
+    )]);
+    assert!(printed(&mut session).is_empty());
+    submit(&mut session, "/log");
+    let log = printed(&mut session);
+    assert!(
+        log.contains(&"⏺ Claude Code 1 session liveness observed".to_owned()),
+        "{log:#?}"
     );
 }
 
