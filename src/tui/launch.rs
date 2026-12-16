@@ -315,8 +315,26 @@ impl Session {
     }
 
     pub(crate) fn render(&self, frame: &mut Frame) {
-        let area = frame.area();
-        frame.render_widget(Paragraph::new(self.live_lines(area.width)), area);
+        let mut area = frame.area();
+        let mut lines = self.live_lines(area.width);
+        let available = usize::from(area.height);
+        if lines.len() > available {
+            let start = if self.card.is_some() {
+                available.saturating_sub(1)
+            } else {
+                0
+            };
+            let overflow = lines.len() - available;
+            lines.drain(start..start + overflow);
+        }
+        let height = lines.len() as u16;
+        area.y = area.bottom() - height;
+        area.height = height;
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+
+    pub(crate) fn onboarding(&self) -> bool {
+        self.card.is_some()
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {

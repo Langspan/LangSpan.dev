@@ -5,9 +5,12 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use crossterm::{cursor::Show, execute};
+use crossterm::{
+    cursor::{MoveTo, Show},
+    execute,
+};
 use langspan_core::DashboardEvent;
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
@@ -27,6 +30,9 @@ impl Drop for Screen {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
         let mut out = io::stdout();
+        if let Ok((_, rows)) = crossterm::terminal::size() {
+            let _ = execute!(out, MoveTo(0, rows.saturating_sub(1)));
+        }
         let _ = execute!(out, Show);
         let _ = writeln!(out);
         let _ = out.flush();
@@ -72,12 +78,14 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
+    let mut onboarding = session.onboarding();
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
             return Ok(0);
         }
-        let columns = terminal.size()?.width;
+        let size = terminal.size()?;
+        let columns = size.width;
         let lines = session.scrollback(columns);
         if !lines.is_empty() {
             let height = u16::try_from(lines.len()).unwrap_or(u16::MAX);
@@ -85,7 +93,13 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
                 Paragraph::new(lines).render(buffer.area, buffer);
             })?;
         }
-        match terminal.draw(|frame| session.render(frame)) {
+        if onboarding && !session.onboarding() {
+            terminal.clear()?;
+            onboarding = false;
+        }
+        let drawn = resize_inline(&mut terminal, size)
+            .and_then(|()| terminal.draw(|frame| session.render(frame)));
+        match drawn {
             Ok(_) => misdrawn = 0,
             Err(error) if misdrawn >= 3 => return Err(error.into()),
             Err(_) => misdrawn += 1,
@@ -189,13 +203,40 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    let terminal = Terminal::with_options(
-        CrosstermBackend::new(io::stdout()),
+    Ok((
+        screen,
+        inline_terminal(CrosstermBackend::new(io::stdout()))?,
+    ))
+}
+
+fn inline_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>, B::Error> {
+    let last_row = backend.size()?.height.saturating_sub(1);
+    let cursor = backend.get_cursor_position()?;
+    backend.append_lines(last_row.saturating_sub(cursor.y))?;
+    Terminal::with_options(
+        backend,
         TerminalOptions {
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
-    )?;
-    Ok((screen, terminal))
+    )
+}
+
+fn resize_inline<B: Backend>(
+    terminal: &mut Terminal<B>,
+    size: ratatui::layout::Size,
+) -> Result<(), B::Error> {
+    let area = terminal.get_frame().area();
+    if area.width == size.width && area.bottom() == size.height {
+        return Ok(());
+    }
+    terminal.autoresize()?;
+    let gap = size
+        .height
+        .saturating_sub(terminal.get_frame().area().bottom());
+    if gap > 0 {
+        terminal.insert_before(gap, |_| {})?;
+    }
+    Ok(())
 }
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
@@ -491,6 +532,77 @@ fn note_for(
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::backend::TestBackend;
+
+    fn assert_bottom_prompt(terminal: &Terminal<TestBackend>) {
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        };
+        let last = buffer.area.height - 1;
+        assert!(row(last).contains("? for shortcuts"), "{buffer:?}");
+        assert!(row(last - 1).starts_with('╰'));
+        assert!(row(last - 2).contains("> Start an agent"));
+    }
+
+    #[test]
+    fn inline_prompt_starts_at_the_bottom() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        assert_bottom_prompt(&terminal);
+    }
+
+    #[test]
+    fn inline_onboarding_keeps_the_shortcut_hint_on_the_last_row() {
+        let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
+        let session = Session::open(None, [true, false, false, false, false], false);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let status: String = (0..96).map(|x| buffer[(x, 31)].symbol()).collect();
+        assert!(status.contains("? for shortcuts"), "{status}");
+    }
+
+    #[test]
+    fn inline_prompt_stays_at_the_bottom_as_events_arrive() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        for _ in 0..45 {
+            terminal
+                .insert_before(1, |buffer| {
+                    Paragraph::new("event").render(buffer.area, buffer)
+                })
+                .unwrap();
+            terminal.draw(|frame| session.render(frame)).unwrap();
+            assert_bottom_prompt(&terminal);
+            assert_eq!(terminal.backend().buffer()[(0, 27)].symbol(), "e");
+        }
+    }
+
+    #[test]
+    fn inline_prompt_tracks_a_taller_or_narrower_terminal() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 24)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        for (cols, rows) in [(100, 30), (80, 24)] {
+            terminal.backend_mut().resize(cols, rows);
+            resize_inline(&mut terminal, (cols, rows).into()).unwrap();
+            terminal.draw(|frame| session.render(frame)).unwrap();
+            assert_bottom_prompt(&terminal);
+        }
+    }
+
+    #[test]
+    fn inline_help_keeps_the_prompt_visible_on_a_short_screen() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 4)).unwrap();
+        let mut session = Session::open(None, [false; 5], true);
+        session.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::empty()));
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        assert_bottom_prompt(&terminal);
+    }
 
     #[test]
     fn native_windows_paths_under_home_take_a_tilde() {

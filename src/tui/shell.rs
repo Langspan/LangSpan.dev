@@ -412,10 +412,10 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
         lines.extend(setup_lines(setup, choosing, palette));
         lines.push(Line::default());
     }
+    lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
     lines.push(status_line(view.app, columns));
-    lines.extend(menu_lines(view, columns));
     lines
 }
 
