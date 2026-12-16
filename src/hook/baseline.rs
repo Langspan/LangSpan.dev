@@ -162,8 +162,8 @@ pub(super) fn since_start(
     if let Some(at_start) = start.dirty.get(&file.path) {
         return match at_start {
             Some(version) if *version != file.state => Since::Changed(None),
-            Some(_) if peer.is_none() => Since::Unchanged,
-            _ => Since::Unknown,
+            Some(_) => Since::Unchanged,
+            None => Since::Unknown,
         };
     }
     let path = format!("./{}", file.path);
