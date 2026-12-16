@@ -400,7 +400,19 @@ impl Home {
         self.base.join("home/.claude/settings.json")
     }
     fn langspan(&self, args: &[&str]) -> String {
-        self.on_hosts("claude-code", args)
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .args(["--hosts", "claude-code", "--home"])
+            .arg(self.base.join("home"))
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
     }
     fn on_hosts(&self, hosts: &str, args: &[&str]) -> String {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -414,7 +426,7 @@ impl Home {
             .env_remove("CLAUDE_PROJECT_DIR")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(output.status.success(), "{hosts} {args:?}: {output:?}");
         String::from_utf8(output.stdout).unwrap()
     }
     fn read(&self) -> Value {
