@@ -17,3 +17,5 @@ mod pane {
     #[cfg(test)]
     mod progress {}
 }
+
+include!("tui/banner.rs");

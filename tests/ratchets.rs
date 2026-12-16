@@ -1174,6 +1174,7 @@ fn a_seeded_placeholder_stub_tree_reports_each_shipped_stub() {
             format!("src/git.rs:19 ships 'todo!()' {wire}"),
             format!("src/store.rs:2 ships 'coming soon' {wire}"),
             format!("src/swarm.rs:2 ships 'coming soon' {wire}"),
+            format!("src/tui/banner.rs:2 ships 'coming soon' {wire}"),
             format!("src/tui/brace.rs:11 ships 'todo!()' {wire}"),
             format!("src/tui/draw.rs:7 ships 'todo!()' {wire}"),
             format!("src/tui/inline.rs:3 ships 'unimplemented!()' {wire}"),
