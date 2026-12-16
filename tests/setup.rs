@@ -241,6 +241,22 @@ fn setup_verbose_shows_each_file_once_in_full() {
 }
 
 #[test]
+fn setup_plans_the_status_line_without_being_asked() {
+    let base = Base::new();
+    let home = base.home().to_string_lossy().into_owned();
+    let before = base.snapshot();
+    let output = base.run(&["setup", "--home", &home, "--verbose"], None);
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    assert!(shown.contains("\"statusLine\""), "{shown}");
+    assert!(
+        shown.contains(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{shown}"
+    );
+    assert_eq!(base.snapshot(), before, "{shown}");
+}
+
+#[test]
 fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
     let base = Base::new();
     fs::remove_dir_all(base.home().join(".claude")).unwrap();

@@ -93,16 +93,33 @@ impl Store {
 
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
         let semantic = self.refused_receipts("semantic_conflict", i64::from(DENIAL_WINDOW), -1)?;
-        Ok(dashboard_denials(
+        let mut conflicts = self.refused_receipts("conflict", i64::from(DENIAL_WINDOW), -1)?;
+        for collision in self.all_collisions(true)?.items {
+            if collision.kind == langspan_core::CollisionKind::Conflict
+                && collision.state == langspan_core::CollisionState::Open
+                && let Some((requester, holders)) = collision.sessions.split_first()
+            {
+                conflicts.push(DenialRecord {
+                    session_id: requester.clone(),
+                    holders: holders.to_vec(),
+                    paths: collision.paths,
+                    at_ms: None,
+                    generation: None,
+                    semantic: None,
+                    receipt: None,
+                });
+            }
+        }
+        let (_, paused) = dashboard_denials(
             &self.state,
             &self.semantic_claims,
             now_ms,
-            Vec::new(),
+            conflicts,
             Vec::new(),
             semantic,
             &self.lease_grants()?,
-        )
-        .1)
+        );
+        Ok(paused)
     }
 
     fn lease_grants(&self) -> StoreResult<BTreeMap<String, u64>> {
@@ -227,7 +244,7 @@ impl Store {
             today.shrink_until(|today| {
                 serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
             });
-            Outcome::Today { today }
+            Ok(Outcome::Today { today })
         })
     }
 
@@ -237,7 +254,7 @@ impl Store {
         from_ms: u64,
         wall_ms: u64,
         now_ms: u64,
-        derive: impl FnOnce(&TodayQuery) -> Outcome,
+        derive: impl FnOnce(&TodayQuery) -> StoreResult<Outcome>,
     ) -> StoreResult<Outcome> {
         if let Some(refused) = self.refused_window(workspace_id, from_ms, wall_ms) {
             return Ok(refused);
@@ -256,7 +273,7 @@ impl Store {
             retained_from_ms,
             now_ms,
         };
-        Ok(derive(&query))
+        derive(&query)
     }
 
     /// Why a window of the event log cannot be read: an unknown workspace,

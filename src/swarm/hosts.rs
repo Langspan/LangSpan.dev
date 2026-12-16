@@ -552,6 +552,18 @@ mod tests {
     }
 
     #[test]
+    fn every_swarm_host_id_appears_once_and_resolves_in_the_host_table() {
+        let ids: Vec<&str> = HOSTS.iter().map(|host| host.id).chain([GROK.id]).collect();
+        let mut once = ids.clone();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(once.len(), ids.len(), "{ids:?}");
+        for id in ids {
+            assert!(crate::hosts::vendor::display_name(id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
     fn grok_starts_plain_grok_and_is_recorded_as_claude_code() {
         let grok = get("grok").unwrap();
         assert_eq!(

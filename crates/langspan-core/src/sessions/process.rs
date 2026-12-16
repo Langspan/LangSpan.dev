@@ -1,5 +1,4 @@
-//! A process observation keeps its binding. Only an explicit, verified
-//! resume starts a new incarnation and retires that session's leases.
+//! Process observations and verified resumes of hooked sessions.
 use crate::{
     Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
     SessionLiveness, State, error, validate_session_liveness,
@@ -48,7 +47,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
         generation: state.generation,
     };
     validate_session_liveness(state, &liveness, exited)?;
-    let events = if let Some(exited) = exited {
+    let mut events = if let Some(exited) = exited {
         vec![Event::SessionResumed {
             exited: exited.clone(),
             liveness: liveness.clone(),
@@ -60,10 +59,34 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             liveness: liveness.clone(),
         }]
     };
+    if status == LivenessStatus::Exited && was_alive(state, &liveness) {
+        events.extend(
+            state
+                .leases
+                .values()
+                .filter(|lease| {
+                    lease.session_id == *session_id
+                        && lease.status == LeaseStatus::Active
+                        && lease.generation == state.generation
+                })
+                .map(|lease| Event::LeaseCompleted {
+                    lease_id: lease.lease_id.clone(),
+                }),
+        );
+        events.extend(super::decide_session_end(state, session_id, &None, now_ms)?.events);
+    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionLiveness { liveness },
     })
+}
+
+fn was_alive(state: &State, observation: &SessionLiveness) -> bool {
+    let id = &observation.session_id;
+    state.witnessed_hosts.get(id) == Some(&observation.process)
+        || state.session_liveness.get(id).is_some_and(|old| {
+            old.status == LivenessStatus::Alive && old.process == observation.process
+        })
 }
 
 pub(crate) fn apply(
@@ -76,6 +99,13 @@ pub(crate) fn apply(
         _ => None,
     };
     validate_session_liveness(state, liveness, exited)?;
+    if liveness.status == LivenessStatus::Unknown && was_alive(state, liveness) {
+        state
+            .witnessed_hosts
+            .insert(liveness.session_id.clone(), liveness.process.clone());
+    } else {
+        state.witnessed_hosts.remove(&liveness.session_id);
+    }
     if exited.is_some() {
         state.invalidate_session_leases(&liveness.session_id.as_str().into());
         if let Some(activity) = state.activity.get_mut(&liveness.session_id) {

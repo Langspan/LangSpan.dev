@@ -1,6 +1,6 @@
 use super::*;
 #[test]
-fn process_exit_is_recorded_without_releasing_admission_authority() {
+fn verified_process_exit_completes_the_session_admission() {
     let directory =
         std::env::temp_dir().join(format!("langspan-liveness-owner-{}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
@@ -77,7 +77,7 @@ fn process_exit_is_recorded_without_releasing_admission_authority() {
     assert_eq!(actual, langspan_core::LivenessStatus::Exited);
     assert_eq!(
         lease,
-        langspan_core::LeaseStatus::Active,
-        "liveness evidence must not revoke an admission"
+        langspan_core::LeaseStatus::Completed,
+        "the verified host exited"
     );
 }

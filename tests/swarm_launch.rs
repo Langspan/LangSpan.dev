@@ -677,6 +677,35 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
     fixture.start(&[], &fixture.env()).unwrap();
 }
 
+#[test]
+fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_off() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let user = fixture.home().join(".claude/settings.json");
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    fs::write(&user, r#"{"enabledPlugins":{"langspan@langspan":true}}"#).unwrap();
+    let project = fixture.root().join(".claude");
+    fs::create_dir_all(&project).unwrap();
+    let local = project.join("settings.local.json");
+
+    fs::write(&local, r#"{"enabledPlugins":{"langspan@langspan":false}}"#).unwrap();
+    let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
+    assert!(
+        error.contains("hooks don't cover this workspace"),
+        "{error}"
+    );
+    fs::write(&local, r#"{"disableAllHooks":true}"#).unwrap();
+    let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
+    assert!(error.contains("disableAllHooks"), "{error}");
+    assert!(fixture.live().is_none());
+
+    fs::remove_file(&local).unwrap();
+    fixture.start(&[], &fixture.env()).unwrap();
+    assert!(fixture.live().is_some());
+}
+
 /// `swarm start --json` is for scripts: it prints the launch as JSON and
 /// leaves the panes running instead of attaching the caller's terminal.
 #[test]

@@ -1,12 +1,25 @@
+use std::sync::mpsc;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 
-use super::model::App;
+pub(crate) use super::model::SetupUpdate as Progress;
+use super::model::{App, SetupRunner};
 use super::onboarding::{Onboarding, Outcome, Phase};
 
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
+    install: Option<SetupRunner>,
+    quitting: bool,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(runner) = self.install.take() {
+            runner.join();
+        }
+    }
 }
 
 pub(crate) enum Effect {
@@ -24,10 +37,60 @@ impl Session {
         Self {
             app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
+            install: None,
+            quitting: false,
         }
     }
 
+    pub(crate) fn begin_install(
+        &mut self,
+        work: impl FnOnce(mpsc::Sender<Progress>) + Send + 'static,
+    ) {
+        match SetupRunner::run(move |tx, _| work(tx)) {
+            Ok(runner) => self.install = Some(runner),
+            Err(error) => self.install_failed(error.to_string()),
+        }
+    }
+
+    fn poll_install(&mut self) {
+        let Some(runner) = self.install.clone() else {
+            return;
+        };
+        let (updates, disconnected) = runner.drain();
+        let mut ended = false;
+        for update in updates {
+            ended = matches!(update, Progress::Finished(..) | Progress::Failed(_));
+            if matches!(update, Progress::Finished(..)) {
+                self.app.refresh_hosts();
+            }
+            if let Some(card) = self.card.as_mut() {
+                card.apply(update);
+            }
+            if ended {
+                break;
+            }
+        }
+        if ended || disconnected {
+            self.install = None;
+            runner.join();
+            if !ended {
+                self.install_failed("Setup stopped before it finished.".to_owned());
+            }
+        }
+    }
+
+    pub(crate) fn with_home(
+        mut self,
+        home: &crate::install::user_install::detect::UserHome,
+        state_dir: &std::path::Path,
+    ) -> Self {
+        self.app.connected = super::model::detect_hosts(home, state_dir).connected;
+        self.app.wiring.setup_target = Some(super::model::SetupTarget::for_home(home, state_dir));
+        self
+    }
+
     pub(crate) fn tick(&mut self) {
+        self.poll_install();
         self.app.on_tick();
         if self.app.motion.animate
             && let Some(setup) = self.card.as_mut()
@@ -62,10 +125,17 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        if key.code == KeyCode::Char('q')
+        if (key.code == KeyCode::Char('q') && self.app.new_swarm.is_none())
             || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
         {
-            return Effect::Quit;
+            return if self.quit() {
+                Effect::Quit
+            } else {
+                Effect::Stay
+            };
+        }
+        if self.install.is_some() && key.code == KeyCode::Esc {
+            return Effect::Stay;
         }
         let Some(card) = self.card.as_mut() else {
             return if self.app.handle_key(key.code) {
@@ -87,6 +157,16 @@ impl Session {
         Effect::Stay
     }
 
+    pub(crate) fn quit(&mut self) -> bool {
+        self.quitting = true;
+        self.install.is_none()
+    }
+
+    pub(crate) fn quit_ready(&self) -> bool {
+        self.quitting && self.install.is_none()
+    }
+
+    #[cfg(test)]
     pub(crate) fn installed(&mut self, steps: &[(usize, u8)], note: Option<String>) {
         if let Some(card) = self.card.as_mut() {
             card.finish(steps, note);
