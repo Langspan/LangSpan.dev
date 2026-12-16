@@ -707,7 +707,11 @@ fn a_write_to_an_unread_file_a_peer_changed_since_the_session_started_is_refused
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
 
     let uncommitted = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
-    assert_eq!(uncommitted.coverage, "denied_stale", "{}", uncommitted.detail);
+    assert_eq!(
+        uncommitted.coverage, "denied_stale",
+        "{}",
+        uncommitted.detail
+    );
     let reason = uncommitted.reason.unwrap();
     assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
     assert!(!reason.contains("no recorded version"), "{reason}");

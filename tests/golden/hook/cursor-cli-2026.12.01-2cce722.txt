@@ -19,7 +19,7 @@ exit: Some(0)
 === pre-write
 exit: Some(0)
 --- stdout
-{"permission":"deny","user_message":"LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it); Read the file again and merge. This change is reported once: a retry is not refused for it again.","agent_message":"LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it); Read the file again and merge. This change is reported once: a retry is not refused for it again."}
+{"permission":"deny","user_message":"LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (last reported edit by session claude-code.00000000-0000-4000-8000-0000000000ee); Read the file again and merge. This change is reported once: a retry is not refused for it again.","agent_message":"LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (last reported edit by session claude-code.00000000-0000-4000-8000-0000000000ee); Read the file again and merge. This change is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_stale","detail":"file changed since this session read it (N ms)"}
 === session-end
