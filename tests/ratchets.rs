@@ -769,6 +769,441 @@ fn swarm_uses_the_process_adapter() {
     }
 }
 
+const PLACEHOLDER_PHRASES: [&str; 2] = ["coming soon", "not implemented"];
+const PLACEHOLDER_MACROS: [(&str, &str); 2] =
+    [("todo", "todo!()"), ("unimplemented", "unimplemented!()")];
+
+#[derive(Debug, PartialEq)]
+enum RustToken {
+    Ident(String),
+    Str(String, Vec<usize>),
+    Punct(char),
+}
+
+fn rust_tokens(source: &str) -> Vec<(usize, RustToken)> {
+    let chars: Vec<char> = source.chars().collect();
+    let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
+    let line_at: Vec<usize> = chars
+        .iter()
+        .scan(1, |line, c| {
+            let this = *line;
+            *line += usize::from(*c == '\n');
+            Some(this)
+        })
+        .collect();
+    let mut tokens = Vec::new();
+    let mut line = 1;
+    let mut i = 0;
+    while i < chars.len() {
+        let from = i;
+        let c = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c == '/' && at(i + 1) == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && at(i + 1) == '*' {
+            let mut depth = 0usize;
+            while i < chars.len() {
+                if chars[i] == '/' && at(i + 1) == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if chars[i] == '*' && at(i + 1) == '/' {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        } else if c == '"' {
+            i += 1;
+            let mut text = String::new();
+            let mut lines = Vec::new();
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' && at(i + 1) == '\n' {
+                    i += 2;
+                    while i < chars.len() && chars[i].is_whitespace() {
+                        i += 1;
+                    }
+                } else if chars[i] == '\\' {
+                    text.push(at(i + 1));
+                    lines.push(line_at[i]);
+                    i += 2;
+                } else {
+                    text.push(chars[i]);
+                    lines.push(line_at[i]);
+                    i += 1;
+                }
+            }
+            i += 1;
+            tokens.push((line, RustToken::Str(text, lines)));
+        } else if c == '\'' {
+            if at(i + 1) == '\\' {
+                i += 3;
+                while i < chars.len() && chars[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+            } else if at(i + 2) == '\'' {
+                i += 3;
+            } else {
+                i += 1;
+            }
+        } else if c.is_alphanumeric() || c == '_' {
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[from..i].iter().collect();
+            let hashes = chars[i..].iter().take_while(|c| **c == '#').count();
+            if ["r", "br", "cr"].contains(&word.as_str()) && at(i + hashes) == '"' {
+                i += hashes + 1;
+                let start = i;
+                let closes = |j: usize| chars[j] == '"' && (1..=hashes).all(|k| at(j + k) == '#');
+                while i < chars.len() && !closes(i) {
+                    i += 1;
+                }
+                let end = i.min(chars.len());
+                tokens.push((
+                    line,
+                    RustToken::Str(
+                        chars[start..end].iter().collect(),
+                        line_at[start..end].to_vec(),
+                    ),
+                ));
+                i += hashes + 1;
+            } else {
+                tokens.push((line, RustToken::Ident(word)));
+            }
+        } else {
+            tokens.push((line, RustToken::Punct(c)));
+            i += 1;
+        }
+        line += chars[from..i.min(chars.len())]
+            .iter()
+            .filter(|c| **c == '\n')
+            .count();
+    }
+    tokens
+}
+
+fn is_punct(token: Option<&(usize, RustToken)>, want: char) -> bool {
+    matches!(token, Some((_, RustToken::Punct(c))) if *c == want)
+}
+
+fn attribute_end(tokens: &[(usize, RustToken)], open: usize) -> usize {
+    let mut depth = 0usize;
+    for (index, (_, token)) in tokens.iter().enumerate().skip(open) {
+        match token {
+            RustToken::Punct('[') => depth += 1,
+            RustToken::Punct(']') => {
+                depth -= 1;
+                if depth == 0 {
+                    return index + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+fn item_end(tokens: &[(usize, RustToken)], start: usize) -> usize {
+    let mut depth = 0usize;
+    for (index, (_, token)) in tokens.iter().enumerate().skip(start) {
+        match token {
+            RustToken::Punct('{' | '(' | '[') => depth += 1,
+            RustToken::Punct('}') if depth == 1 => return index + 1,
+            RustToken::Punct('}' | ')' | ']') => depth = depth.saturating_sub(1),
+            RustToken::Punct(';') if depth == 0 => return index + 1,
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+fn is_test_cfg(body: &[&RustToken]) -> bool {
+    let ident =
+        |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
+    let test = RustToken::Ident("test".into());
+    match body {
+        [cfg, RustToken::Punct('('), inner, RustToken::Punct(')')] => {
+            ident(cfg, "cfg") && **inner == test
+        }
+        [
+            cfg,
+            RustToken::Punct('('),
+            all,
+            RustToken::Punct('('),
+            args @ ..,
+            RustToken::Punct(')'),
+            RustToken::Punct(')'),
+        ] if ident(cfg, "cfg") && ident(all, "all") => {
+            let mut depth = 0usize;
+            args.iter().any(|token| match token {
+                RustToken::Punct('(') => {
+                    depth += 1;
+                    false
+                }
+                RustToken::Punct(')') => {
+                    depth = depth.saturating_sub(1);
+                    false
+                }
+                _ => depth == 0 && **token == test,
+            })
+        }
+        _ => false,
+    }
+}
+
+fn text_hits(text: &str, line_of: impl Fn(usize) -> usize, hits: &mut Vec<(usize, &'static str)>) {
+    let lower: Vec<char> = text.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let mut found = Vec::new();
+    for phrase in PLACEHOLDER_PHRASES {
+        let want: Vec<char> = phrase.chars().collect();
+        for (start, window) in lower.windows(want.len()).enumerate() {
+            if window == want.as_slice() {
+                found.push((line_of(start), start, phrase));
+            }
+        }
+    }
+    found.sort();
+    hits.extend(found.into_iter().map(|(line, _, phrase)| (line, phrase)));
+}
+
+struct StubScan {
+    hits: Vec<(usize, &'static str)>,
+    modules: Vec<(Vec<String>, String, Option<String>)>,
+    includes: Vec<String>,
+    sources: Vec<String>,
+}
+
+fn scan_stubs(source: &str) -> StubScan {
+    let tokens = rust_tokens(source);
+    let mut scan = StubScan {
+        hits: Vec::new(),
+        modules: Vec::new(),
+        includes: Vec::new(),
+        sources: Vec::new(),
+    };
+    let ident =
+        |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
+    let mut inline: Vec<(String, usize)> = Vec::new();
+    let mut depth = 0usize;
+    let mut redirect: Option<(usize, String)> = None;
+    let mut index = 0;
+    while index < tokens.len() {
+        let (line, token) = &tokens[index];
+        if is_punct(Some(&tokens[index]), '#') && is_punct(tokens.get(index + 1), '[') {
+            let mut cursor = index;
+            let mut is_test = false;
+            let mut path = None;
+            while is_punct(tokens.get(cursor), '#') && is_punct(tokens.get(cursor + 1), '[') {
+                let end = attribute_end(&tokens, cursor + 1);
+                let body: Vec<&RustToken> =
+                    tokens[cursor + 2..end - 1].iter().map(|(_, t)| t).collect();
+                is_test |= is_test_cfg(&body);
+                if let [
+                    RustToken::Ident(key),
+                    RustToken::Punct('='),
+                    RustToken::Str(value, _),
+                ] = body.as_slice()
+                    && key == "path"
+                {
+                    path = Some(value.clone());
+                }
+                cursor = end;
+            }
+            if is_test {
+                index = item_end(&tokens, cursor);
+                continue;
+            }
+            if let Some(path) = path {
+                let mut next = cursor;
+                while matches!(tokens.get(next), Some((_, RustToken::Ident(word)))
+                        if ["pub", "crate", "super", "in"].contains(&word.as_str()))
+                    || is_punct(tokens.get(next), '(')
+                    || is_punct(tokens.get(next), ')')
+                {
+                    next += 1;
+                }
+                redirect = Some((next, path));
+            }
+        }
+        match token {
+            RustToken::Punct('{') => depth += 1,
+            RustToken::Punct('}') => {
+                depth = depth.saturating_sub(1);
+                if inline.last().is_some_and(|(_, open)| *open == depth) {
+                    inline.pop();
+                }
+            }
+            _ => {}
+        }
+        if ident(token, "mod")
+            && let Some((_, RustToken::Ident(name))) = tokens.get(index + 1)
+        {
+            if is_punct(tokens.get(index + 2), '{') {
+                inline.push((name.clone(), depth));
+            } else if is_punct(tokens.get(index + 2), ';') {
+                let path = redirect.take().filter(|(at, _)| *at == index);
+                scan.modules.push((
+                    inline.iter().map(|(outer, _)| outer.clone()).collect(),
+                    name.clone(),
+                    path.map(|(_, path)| path),
+                ));
+            }
+        }
+        if let RustToken::Str(text, lines) = token {
+            text_hits(text, |start| lines[start], &mut scan.hits);
+        }
+        if is_punct(tokens.get(index + 1), '!')
+            && is_punct(tokens.get(index + 2), '(')
+            && let Some((_, RustToken::Str(included, _))) = tokens.get(index + 3)
+        {
+            if ident(token, "include_str") {
+                scan.includes.push(included.clone());
+            } else if ident(token, "include") {
+                scan.sources.push(included.clone());
+            }
+        }
+        for (name, stub) in PLACEHOLDER_MACROS {
+            if ident(token, name) && is_punct(tokens.get(index + 1), '!') {
+                scan.hits.push((*line, stub));
+            }
+        }
+        index += 1;
+    }
+    scan
+}
+
+fn placeholder_stubs(root: &Path) -> Vec<String> {
+    let mut pending: Vec<(std::path::PathBuf, bool)> = ["main.rs", "lib.rs"]
+        .into_iter()
+        .map(|crate_root| (root.join("src").join(crate_root), true))
+        .filter(|(path, _)| path.exists())
+        .collect();
+    let mut scans = std::collections::BTreeMap::new();
+    while let Some((path, owns_dir)) = pending.pop() {
+        if scans.contains_key(&path) {
+            continue;
+        }
+        let shown = path.strip_prefix(root).unwrap().display().to_string();
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read shipped module {shown}: {error}"));
+        let scan = scan_stubs(&source);
+        let dir = if owns_dir {
+            path.parent().unwrap().to_path_buf()
+        } else {
+            path.with_extension("")
+        };
+        for (inline, name, redirect) in &scan.modules {
+            let base = inline
+                .iter()
+                .fold(dir.clone(), |base, outer| base.join(outer));
+            let file = base.join(format!("{name}.rs"));
+            pending.push(match redirect {
+                Some(redirect) if inline.is_empty() => {
+                    (path.parent().unwrap().join(redirect), true)
+                }
+                Some(redirect) => (base.join(redirect), true),
+                None if file.exists() => (file, false),
+                None => (base.join(name).join("mod.rs"), true),
+            });
+        }
+        for included in &scan.sources {
+            pending.push((path.parent().unwrap().join(included), true));
+        }
+        scans.insert(path, scan);
+    }
+    let mut hits = Vec::new();
+    for (path, scan) in &scans {
+        let relative = path.strip_prefix(root).unwrap();
+        let parts: Vec<String> = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let fixture = parts.iter().any(|part| part == "fixtures")
+            || relative.file_stem().is_some_and(|stem| stem == "fixtures");
+        if fixture {
+            continue;
+        }
+        let mut shipped = vec![(parts.join("/"), scan.hits.clone())];
+        for included in &scan.includes {
+            let file = path.parent().unwrap().join(included);
+            let text = fs::read_to_string(&file).expect("read an included text");
+            let mut found = Vec::new();
+            for (number, text_line) in text.lines().enumerate() {
+                text_hits(text_line, |_| number + 1, &mut found);
+            }
+            let mut shown: Vec<String> = Vec::new();
+            for part in file.strip_prefix(root).unwrap().components() {
+                match part {
+                    std::path::Component::ParentDir => {
+                        shown.pop();
+                    }
+                    std::path::Component::CurDir => {}
+                    _ => shown.push(part.as_os_str().to_string_lossy().into_owned()),
+                }
+            }
+            shipped.push((shown.join("/"), found));
+        }
+        for (shown, found) in shipped {
+            for (number, stub) in found {
+                hits.push(format!(
+                    "{shown}:{number} ships '{stub}' in a user path; \
+                     wire the real action or remove the hint/key"
+                ));
+            }
+        }
+    }
+    hits
+}
+
+#[test]
+fn a_seeded_placeholder_stub_tree_reports_each_shipped_stub() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/placeholder-stubs");
+    let hits = placeholder_stubs(&root);
+    eprintln!("{}", hits.join("\n"));
+    let wire = "in a user path; wire the real action or remove the hint/key";
+    assert_eq!(
+        hits,
+        [
+            format!("src/cli/help.rs:2 ships 'coming soon' {wire}"),
+            format!("src/cli/help.rs:3 ships 'coming soon' {wire}"),
+            format!("src/cli/report.rs:2 ships 'not implemented' {wire}"),
+            format!("src/cli/report.rs:6 ships 'unimplemented!()' {wire}"),
+            format!("src/cli/skills/land.md:3 ships 'coming soon' {wire}"),
+            format!("src/cli/slash.rs:4 ships 'not implemented' {wire}"),
+            format!("src/git.rs:14 ships 'coming soon' {wire}"),
+            format!("src/git.rs:19 ships 'todo!()' {wire}"),
+            format!("src/store.rs:2 ships 'coming soon' {wire}"),
+            format!("src/swarm.rs:2 ships 'coming soon' {wire}"),
+            format!("src/tui/banner.rs:2 ships 'coming soon' {wire}"),
+            format!("src/tui/brace.rs:11 ships 'todo!()' {wire}"),
+            format!("src/tui/draw.rs:7 ships 'todo!()' {wire}"),
+            format!("src/tui/inline.rs:3 ships 'unimplemented!()' {wire}"),
+            format!("src/tui/keys.rs:3 ships 'todo!()' {wire}"),
+            format!("src/tui/progress.rs:2 ships 'coming soon' {wire}"),
+            format!("src/tui.rs:6 ships 'coming soon' {wire}"),
+            format!("src/view.rs:7 ships 'not implemented' {wire}"),
+        ]
+    );
+}
+
+#[test]
+fn no_placeholder_stub_ships_in_a_user_facing_tui_or_cli_path() {
+    let hits = placeholder_stubs(Path::new(env!("CARGO_MANIFEST_DIR")));
+    assert!(
+        hits.is_empty(),
+        "placeholder stubs ship to users:\n{}",
+        hits.join("\n")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn write_executable_replaces_symlink_without_touching_target() {
