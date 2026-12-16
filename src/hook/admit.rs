@@ -288,7 +288,7 @@ impl Session<'_> {
         base: &[langspan_core::ObservedFile],
         deadline: Instant,
         (edits, contents): Writes,
-    ) -> (Vec<String>, Vec<String>) {
+    ) -> (Vec<String>, Vec<(String, Option<String>)>) {
         use super::baseline::Since;
         let sessions: Vec<&str> = [Some(session_id), self.parent]
             .into_iter()
@@ -303,8 +303,8 @@ impl Session<'_> {
             let dirs = (self.config.state_dir.as_path(), self.root);
             match super::baseline::since_start(dirs, &sessions, file, deadline) {
                 Since::Unchanged => false,
-                Since::Changed => {
-                    started.push(path.clone());
+                Since::Changed(peer) => {
+                    started.push((path.clone(), peer));
                     true
                 }
                 Since::Unknown => true,

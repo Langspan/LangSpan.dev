@@ -325,32 +325,23 @@ fn stale_files(
                 path: file.path.clone(),
                 read: read.clone(),
                 current: file.state.clone(),
-                changed_by: peer_change(state, session, file, at_ms),
+                changed_by: last_peer_edit(
+                    state,
+                    &SessionId::from(session.session_id.as_str()),
+                    &WorkspaceId::from(session.workspace_id.as_str()),
+                    &file.path,
+                    at_ms,
+                )
+                .filter(|(peer, _)| {
+                    known_versions(state, peer)
+                        .iter()
+                        .find(|known| known.path == file.path)
+                        .is_none_or(|known| known.state == file.state)
+                })
+                .map(|(id, _)| id.to_owned()),
             })
         })
         .collect()
-}
-
-fn peer_change(
-    state: &State,
-    session: &Session,
-    file: &ObservedFile,
-    at_ms: u64,
-) -> Option<String> {
-    last_peer_edit(
-        state,
-        &SessionId::from(session.session_id.as_str()),
-        &WorkspaceId::from(session.workspace_id.as_str()),
-        &file.path,
-        at_ms,
-    )
-    .filter(|(peer, _)| {
-        known_versions(state, peer)
-            .iter()
-            .find(|known| known.path == file.path)
-            .is_none_or(|known| known.state == file.state)
-    })
-    .map(|(id, _)| id.to_owned())
 }
 
 pub(crate) struct ObservationInput<'a> {
@@ -1041,11 +1032,7 @@ fn unseen_whole_files(
                 path: path.clone(),
                 read: FileState::Missing,
                 current: file.state.clone(),
-                changed_by: peer_change(state, session, file, 0).filter(|peer| {
-                    known_versions(state, peer)
-                        .iter()
-                        .any(|known| known.path == file.path && known.state == file.state)
-                }),
+                changed_by: None,
             })
         })
         .collect()
