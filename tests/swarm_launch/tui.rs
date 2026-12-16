@@ -143,19 +143,8 @@ read -r line
     });
     let holder = swarm.members.iter().find(|m| m.reservation.lead).unwrap();
     let waiter = swarm.members.iter().find(|m| !m.reservation.lead).unwrap();
-    let label = |member: &langspan_core::SwarmMember| {
-        member
-            .reservation
-            .session_id
-            .split_once('.')
-            .unwrap()
-            .1
-            .chars()
-            .take(8)
-            .collect::<String>()
-    };
-    let holder_label = label(holder);
-    let waiter_label = label(waiter);
+    let holder_label = holder.reservation.name.as_str();
+    let waiter_label = waiter.reservation.name.as_str();
     let admit = |member: &langspan_core::SwarmMember, request: &str| {
         let pane = &member.pane.as_ref().unwrap().pane_id;
         client(&f, request, &["send-keys", "-t", pane, request, "Enter"]);
@@ -171,7 +160,7 @@ read -r line
         );
         if shown
             .lines()
-            .any(|line| line.contains(&holder_label) && line.contains(&waiter_label))
+            .any(|line| line.contains(holder_label) && line.contains(waiter_label))
         {
             Ok(())
         } else {
@@ -225,13 +214,14 @@ read -r line
         String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("brief: {error}"));
     let err = String::from_utf8(output.stderr).unwrap_or_else(|error| panic!("brief: {error}"));
     assert_eq!(output.status.code(), Some(0), "{err}");
-    let peer = reference
-        .lines()
-        .find(|line| line.contains("README.md"))
-        .expect("the waiting agent's brief names the held file");
+    assert!(reference.contains("README.md"), "{reference}");
     let why = format!("/why {waiter_label}");
     send(&[&why, "Enter"]);
-    screen(&[&format!("> {why}"), peer.trim()]);
+    screen(&[
+        &format!("> {why}"),
+        &format!("{waiter_label} is waiting: {holder_label} is editing README.md."),
+        "It resumes when that edit finishes.",
+    ]);
     send(&["q"]);
     screen(&["TUI exited 0", "Terminal modes restored"]);
     assert_eq!(

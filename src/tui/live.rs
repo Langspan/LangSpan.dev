@@ -126,10 +126,9 @@ pub(crate) fn snapshot(
             .cloned()
             .unwrap_or_default();
         let receipt = ws_receipt.get(agent.workspace_id.as_str()).cloned();
-        let name = match member_name(dashboard, sid) {
-            Some(member) => format!("{} · {member}", host_name(&agent.host)),
-            None => host_name(&agent.host).to_owned(),
-        };
+        let name = member_name(dashboard, sid)
+            .unwrap_or_else(|| host_name(&agent.host))
+            .to_owned();
         let idx = workers.len();
         index_by_session.insert(sid, idx);
         workers.push(Worker {
@@ -663,6 +662,21 @@ mod tests {
             adopted_by: None,
             adopted: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_grok_swarm_member_uses_its_roster_name_with_claude_compatible_hooks() {
+        let mut dash = empty_dashboard();
+        dash.agents
+            .push(agent("claude-code", "abc12345", AgentState::Active, vec![]));
+        dash.swarms.push(serde_json::from_value(serde_json::json!({
+            "swarm_id": "crew", "workspace_id": "w1", "stopped": false,
+            "started": {"generation": 1, "at_ms": 0},
+            "members": [{"name": "grok-2", "host": "claude-code",
+                         "session_id": "claude-code.abc12345", "lead": false, "state": "joined"}]
+        })).unwrap());
+        let (_, workers) = snapshot("/tmp/repo", StateSummary::default(), &dash);
+        assert_eq!(workers[0].display_name(), "grok-2");
     }
 
     #[test]
