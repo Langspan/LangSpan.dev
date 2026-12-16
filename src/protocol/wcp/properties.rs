@@ -1,4 +1,4 @@
-use super::format::{encode_line, parse_error};
+use super::format::{OWNER_ONLY_SUMMARY, coordinator_lost, encode_line, parse_error, unavailable};
 use super::plan::{Action, Planned, plan_bytes, planned_reply_ids};
 use crate::protocol::read_frame;
 use langspan_core::wcp::{ErrorKind, Frame, failure, success};
@@ -667,5 +667,183 @@ proptest! {
         };
         let reply = serde_json::to_value(failure(wire_id, ErrorKind::InvalidParams)).unwrap();
         assert_matches_failure(&reply, Some(-32602), Some(&id))?;
+    }
+}
+
+fn typed_keys(method: &str) -> &'static [(&'static str, char)] {
+    match method {
+        "sessions/register" => &[
+            ("session_id", 's'),
+            ("workspace_id", 's'),
+            ("parent", 'o'),
+            ("headless", 'b'),
+        ],
+        "sessions/show" | "sessions/end" => &[("session_id", 's')],
+        "leases/acquire" => &[
+            ("session_id", 's'),
+            ("paths", 'a'),
+            ("ttl_ms", 'n'),
+            ("kind", 'o'),
+            ("mode", 'o'),
+        ],
+        "leases/release" => &[("session_id", 's'), ("lease_id", 's')],
+        "leases/list" => &[("session_id", 'o')],
+        "handoffs/create" => &[("session_id", 's'), ("text", 's'), ("paths", 'a')],
+        "handoffs/list" => &[("workspace_id", 'o')],
+        "gates/verify" => &[
+            ("workspace_id", 's'),
+            ("name", 's'),
+            ("tree_oid", 's'),
+            ("door", 'o'),
+        ],
+        "gates/status" => &[("workspace_id", 's'), ("tree_oid", 'o'), ("door", 'o')],
+        "state/snapshot" => &[("root", 'o'), ("from_ms", 'n')],
+        "notifications/poll" => &[("after_seq", 'n'), ("limit", 'n')],
+        "notifications/subscribe" => &[("after_seq", 'n')],
+        _ => &[],
+    }
+}
+
+fn wrong_type(kind: char, pick: usize) -> Value {
+    let candidates: Vec<Value> = [
+        json!(7),
+        json!(true),
+        json!(["x"]),
+        json!({"x": 1}),
+        json!("x"),
+    ]
+    .into_iter()
+    .filter(|value| match kind {
+        's' | 'o' => !value.is_string(),
+        'a' => !value.is_array(),
+        'n' => !value.is_number(),
+        _ => !value.is_boolean(),
+    })
+    .collect();
+    candidates[pick % candidates.len()].clone()
+}
+
+fn fingerprint(planned: &Planned) -> Value {
+    let Planned::Work { batch, actions } = planned else {
+        return json!("parse");
+    };
+    let items: Vec<Value> = actions
+        .iter()
+        .map(|action| match action {
+            Action::Reply(reply) => json!({"reply": reply}),
+            Action::Silent => json!("silent"),
+            Action::Discover(frame) => json!({"discover": frame}),
+            Action::Call(call) => json!({
+                "call": call.id,
+                "notify": call.notify,
+                "door": call.door,
+                "command": call.command,
+                "request_id": call.explicit_request_id.then(|| call.request_id.clone()),
+            }),
+            Action::Subscribe(sub) => {
+                json!({"subscribe": sub.id, "after": sub.after, "notify": sub.notify})
+            }
+        })
+        .collect();
+    json!({"batch": batch, "actions": items})
+}
+
+fn single_action(value: &Value) -> Result<Action, TestCaseError> {
+    let Planned::Work { batch, mut actions } = plan_bytes(&serde_json::to_vec(value).unwrap())
+    else {
+        return Err(TestCaseError::fail("valid JSON returned Planned::Parse"));
+    };
+    prop_assert!(!batch);
+    prop_assert_eq!(actions.len(), 1);
+    Ok(actions.remove(0))
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    #[test]
+    fn a_frame_without_method_is_an_invalid_request_with_a_null_id(
+        id in prop::option::of(rpc_id()),
+        params in prop::option::of(Just(json!({"session_id": "s1"}))),
+    ) {
+        let mut map = Map::new();
+        map.insert("jsonrpc".into(), json!("2.0"));
+        if let Some(id) = id {
+            map.insert("id".into(), id);
+        }
+        if let Some(params) = params {
+            map.insert("params".into(), params);
+        }
+        let Action::Reply(reply) = single_action(&Value::Object(map))? else {
+            return Err(TestCaseError::fail("a frame without method must reply"));
+        };
+        assert_matches_failure(&reply, Some(-32600), Some(&Value::Null))?;
+    }
+
+    #[test]
+    fn a_wrong_param_type_is_invalid_params_with_the_request_id(
+        id in prop::option::of(rpc_id()),
+        method_index in 0_usize..14,
+        key_pick in any::<usize>(),
+        value_pick in any::<usize>(),
+    ) {
+        let (method, mut params, _) = method_params(method_index, "r1");
+        let mut keys = typed_keys(method).to_vec();
+        if method != "notifications/subscribe" {
+            keys.push(("request_id", 's'));
+        }
+        let (key, kind) = keys[key_pick % keys.len()];
+        params[key] = wrong_type(kind, value_pick);
+        let mut map = Map::new();
+        map.insert("jsonrpc".into(), json!("2.0"));
+        if let Some(ref id) = id {
+            map.insert("id".into(), id.clone());
+        }
+        map.insert("method".into(), json!(method));
+        map.insert("params".into(), params.clone());
+        let action = single_action(&Value::Object(map))?;
+        match id {
+            None => prop_assert!(matches!(action, Action::Silent), "{method} {params}"),
+            Some(expected) => {
+                let Action::Reply(reply) = action else {
+                    return Err(TestCaseError::fail(format!("{method} {params} did not reply")));
+                };
+                assert_matches_failure(&reply, Some(-32602), Some(&expected))?;
+            }
+        }
+    }
+
+    #[test]
+    fn a_planned_call_keeps_its_id_and_its_transport_replies_meet_the_schema(
+        id in rpc_id(),
+        method_index in 0_usize..14,
+        req_id in valid_request_id(),
+    ) {
+        let (method, params, _) = method_params(method_index, &req_id);
+        let value = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let action = single_action(&value)?;
+        let planned_id = match &action {
+            Action::Call(call) => &call.id,
+            Action::Subscribe(sub) => &sub.id,
+            _ => return Err(TestCaseError::fail(format!("{method} did not plan a call"))),
+        };
+        prop_assert_eq!(planned_id, &id);
+        prop_assert_eq!(planned_reply_ids(std::slice::from_ref(&action)), vec![id.clone()]);
+        for reply in [coordinator_lost(&id), unavailable(&id, OWNER_ONLY_SUMMARY)] {
+            assert_matches_failure(&reply, Some(-32603), Some(&id))?;
+        }
+    }
+
+    #[test]
+    fn the_same_bytes_give_the_same_plan(
+        bytes in prop_oneof![
+            prop::collection::vec(any::<u8>(), 0..256),
+            prop::collection::vec(case_strategy(), 0..6).prop_map(|cases| {
+                serde_json::to_vec(&Value::Array(cases.iter().map(build_case).collect())).unwrap()
+            }),
+            case_strategy().prop_map(|case| serde_json::to_vec(&build_case(&case)).unwrap()),
+        ],
+    ) {
+        prop_assert_eq!(fingerprint(&plan_bytes(&bytes)), fingerprint(&plan_bytes(&bytes)));
     }
 }
