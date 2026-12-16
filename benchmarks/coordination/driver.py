@@ -2829,6 +2829,10 @@ def run(args):
     coordinators, states, events, final, error, run_dir = {}, {}, None, None, None, None
     remote = plan["arm"] in REMOTE_ARMS
     if langspan:
+        if langspan.name != "langspan":
+            bin_dir = work / "bin"
+            bin_dir.mkdir(exist_ok=True)
+            langspan = Path(shutil.copy2(langspan, bin_dir / "langspan"))
         plan.update(langspan=str(langspan), langspan_sha256=sha256_file(langspan))
         # One coordinator for the repository whose worktrees the sessions
         # use; in the cross-machine arm, one per participant. A Unix socket

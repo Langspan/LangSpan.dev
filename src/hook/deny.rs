@@ -325,7 +325,7 @@ fn overlap(
         })
         .collect();
     let mut text = format!("{path} {}", described.join(", "));
-    if let (Some(ours), Region::Lines { .. }) = (ours, &theirs.regions[0])
+    if let (Some(ours), Some(Region::Lines { .. })) = (ours, theirs.regions.first())
         && ours.digest != theirs.digest
     {
         text.push_str(" of another version of the file");
@@ -406,5 +406,184 @@ mod tests {
             "{other}"
         );
         assert!(stale_reason(None, None, me).contains("(changed outside any reported edit)"));
+    }
+
+    #[test]
+    fn a_holder_located_with_no_regions_is_refused_without_a_panic() {
+        let holder = Conflict {
+            lease_id: "l1".into(),
+            session_id: "codex.peer".into(),
+            paths: vec!["a.rs".into()],
+            regions: vec![langspan_core::PathRegions {
+                path: "a.rs".into(),
+                digest: "a".repeat(64),
+                regions: Vec::new(),
+            }],
+        };
+        let reply = deny(&[holder], &[]);
+        assert_eq!(reply.coverage, "denied");
+        assert!(
+            reply.stdout.contains("\"permissionDecision\":\"deny\""),
+            "{}",
+            reply.stdout
+        );
+    }
+
+    use proptest::prelude::*;
+
+    #[derive(Debug, Clone)]
+    enum Refusal {
+        Held(Vec<Conflict>, Vec<langspan_core::PathRegions>),
+        Unread(Vec<langspan_core::WrittenLines>),
+        Interface(Vec<langspan_core::InterfaceImpact>),
+        Stale(Vec<langspan_core::StaleFile>),
+    }
+
+    impl Refusal {
+        fn reply(&self) -> Reply {
+            match self {
+                Self::Held(holders, ours) => deny(holders, ours),
+                Self::Unread(unread) => deny_unread(unread),
+                Self::Interface(changes) => deny_interface(changes),
+                Self::Stale(stale) => deny_stale(stale, "claude-code.me", |_| None),
+            }
+        }
+
+        fn coverage(&self) -> &'static str {
+            match self {
+                Self::Held(..) => "denied",
+                Self::Unread(_) => "denied_unread",
+                Self::Interface(_) => "denied_interface",
+                Self::Stale(_) => "denied_stale",
+            }
+        }
+    }
+
+    fn text() -> impl Strategy<Value = String> {
+        "\\PC{0,12}"
+    }
+
+    fn path() -> impl Strategy<Value = String> {
+        prop::sample::select(vec!["a.rs", "b.rs"]).prop_map(String::from)
+    }
+
+    fn located() -> impl Strategy<Value = langspan_core::PathRegions> {
+        let region = prop_oneof![
+            (1_u32..50, 0_u32..5).prop_map(|(start_line, more)| langspan_core::Region::Lines {
+                start_line,
+                end_line: start_line + more,
+            }),
+            prop::collection::vec(text(), 1..3).prop_map(|key| langspan_core::Region::Symbol {
+                key,
+                digest: "d".repeat(64),
+                start_line: 1,
+                end_line: 2,
+            }),
+        ];
+        (path(), "[ab]", prop::collection::vec(region, 0..3)).prop_map(|(path, digest, regions)| {
+            langspan_core::PathRegions {
+                path,
+                digest: digest.repeat(64),
+                regions,
+            }
+        })
+    }
+
+    fn refusal() -> impl Strategy<Value = Refusal> {
+        let holder = (
+            text(),
+            text(),
+            prop::collection::vec(path(), 0..3),
+            prop::collection::vec(located(), 0..3),
+        )
+            .prop_map(|(lease_id, session_id, paths, regions)| Conflict {
+                lease_id,
+                session_id,
+                paths,
+                regions,
+            });
+        let written = (
+            text(),
+            text(),
+            prop::collection::vec((1_u32..50, 0_u32..5), 0..3),
+            any::<u64>(),
+        )
+            .prop_map(
+                |(path, session_id, lines, age_ms)| langspan_core::WrittenLines {
+                    path,
+                    session_id,
+                    lines: lines
+                        .into_iter()
+                        .map(|(start_line, more)| langspan_core::LineRange {
+                            start_line,
+                            end_line: start_line + more,
+                        })
+                        .collect(),
+                    age_ms,
+                },
+            );
+        let impact = (
+            text(),
+            prop::option::of(text()),
+            prop::collection::vec(text(), 0..3),
+            any::<u64>(),
+        )
+            .prop_map(|(path, by_session, affected, age_ms)| {
+                langspan_core::InterfaceImpact {
+                    path,
+                    by_session,
+                    changes: Vec::new(),
+                    affected,
+                    age_ms,
+                }
+            });
+        let file = prop_oneof![
+            Just(langspan_core::FileState::Missing),
+            "[a-c]".prop_map(|digest| version(&digest)),
+        ];
+        let stale = (text(), file.clone(), file, prop::option::of(text())).prop_map(
+            |(path, read, current, changed_by)| langspan_core::StaleFile {
+                path,
+                read,
+                current,
+                changed_by,
+            },
+        );
+        prop_oneof![
+            (
+                prop::collection::vec(holder, 0..3),
+                prop::collection::vec(located(), 0..3)
+            )
+                .prop_map(|(holders, ours)| Refusal::Held(holders, ours)),
+            prop::collection::vec(written, 0..3).prop_map(Refusal::Unread),
+            prop::collection::vec(impact, 0..3).prop_map(Refusal::Interface),
+            prop::collection::vec(stale, 0..3).prop_map(Refusal::Stale),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 128, failure_persistence: None, ..ProptestConfig::default() })]
+
+        #[test]
+        fn every_refusal_is_a_deny_for_each_host_and_the_same_one_again(refusal in refusal()) {
+            let reply = refusal.reply();
+            prop_assert_eq!(reply.coverage, refusal.coverage());
+            let stdout: Value = serde_json::from_str(&reply.stdout)
+                .map_err(|error| TestCaseError::fail(format!("{error}: {}", reply.stdout)))?;
+            let output = &stdout["hookSpecificOutput"];
+            prop_assert_eq!(&output["hookEventName"], "PreToolUse");
+            prop_assert_eq!(&output["permissionDecision"], "deny");
+            let reason = output["permissionDecisionReason"].as_str().unwrap_or_default();
+            prop_assert!(reason.starts_with("LangSpan "), "{}", reason);
+            let again = refusal.reply();
+            prop_assert_eq!(&again.stdout, &reply.stdout);
+            prop_assert_eq!(again.coverage, reply.coverage);
+            let cursor: Value = serde_json::from_str(&super::super::cursor::translate(reply).stdout)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            prop_assert_eq!(
+                cursor,
+                json!({"permission": "deny", "user_message": reason, "agent_message": reason})
+            );
+        }
     }
 }

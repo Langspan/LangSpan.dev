@@ -610,7 +610,7 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
         .unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim_end(),
-        "langspan · coordinator not running"
+        "◆ langspan  paused · run langspan to restart"
     );
 
     for again in [
