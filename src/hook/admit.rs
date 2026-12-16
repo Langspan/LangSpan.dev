@@ -110,8 +110,7 @@ impl Session<'_> {
         );
         let calls = self.written_calls(&keys, edits, contents);
         let attached = self.attach(ids);
-        let (whole_file, started) =
-            self.unread_whole_files(&ids.session_id, &base, half, (edits, contents));
+        let (whole_file, started) = self.unread_whole_files(ids, &base, half, (edits, contents));
         let called = called_names(&calls);
         let admit = |request_id: String| {
             self.call(
@@ -284,13 +283,13 @@ impl Session<'_> {
 
     fn unread_whole_files(
         &self,
-        session_id: &str,
+        ids: &Identities,
         base: &[langspan_core::ObservedFile],
         deadline: Instant,
         (edits, contents): Writes,
     ) -> (Vec<String>, Vec<(String, Option<String>)>) {
         use super::baseline::Since;
-        let sessions: Vec<&str> = [Some(session_id), self.parent]
+        let sessions: Vec<&str> = [Some(ids.session_id.as_str()), self.parent]
             .into_iter()
             .flatten()
             .collect();
@@ -301,7 +300,8 @@ impl Session<'_> {
                 return true;
             };
             let dirs = (self.config.state_dir.as_path(), self.root);
-            match super::baseline::since_start(dirs, &sessions, file, deadline) {
+            let by = ids.operation_id.as_str();
+            match super::baseline::since_start(dirs, (&sessions, by), file, deadline) {
                 Since::Unchanged => false,
                 Since::Changed(peer) => {
                     started.push((path.clone(), peer));

@@ -262,7 +262,7 @@ impl<'a> Session<'a> {
         baseline::record(
             &self.config.state_dir,
             self.root,
-            &ids.session_id,
+            (&ids.session_id, &ids.operation_id),
             self.deadline,
         );
         // A setting other than the default is sent before anything the

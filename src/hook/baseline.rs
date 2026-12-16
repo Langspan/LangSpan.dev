@@ -26,7 +26,12 @@ fn git_out(root: &Path, args: &[&str], deadline: Instant, limit: usize) -> Optio
     status.success().then_some(out)
 }
 
-pub(super) fn record(state_dir: &Path, root: &Path, session_id: &str, deadline: Instant) {
+pub(super) fn record(
+    state_dir: &Path,
+    root: &Path,
+    (session_id, by): (&str, &str),
+    deadline: Instant,
+) {
     let file = path(state_dir, session_id);
     let dir = state_dir.join(DIR);
     if std::fs::symlink_metadata(&file).is_ok()
@@ -44,7 +49,8 @@ pub(super) fn record(state_dir: &Path, root: &Path, session_id: &str, deadline: 
     .filter(|head| Oid::is_valid(head));
     let start = head.and_then(|oid| {
         let dirty = dirty_files(root, &oid, deadline)?;
-        serde_json::to_vec(&Start { oid, dirty }).ok()
+        let by = by.to_owned();
+        serde_json::to_vec(&Start { oid, dirty, by }).ok()
     });
     if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
         use std::io::Write;
@@ -96,6 +102,7 @@ type Dirty = std::collections::BTreeMap<String, Option<langspan_core::FileState>
 struct Start {
     oid: String,
     dirty: Dirty,
+    by: String,
 }
 
 fn recorded(state_dir: &Path, session_id: &str) -> Option<(Start, u64)> {
@@ -117,12 +124,12 @@ fn unchanged(
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> bool {
-    since_start(dirs, sessions, file, deadline) == Since::Unchanged
+    since_start(dirs, (sessions, "now"), file, deadline) == Since::Unchanged
 }
 
 pub(super) fn since_start(
     (state_dir, root): (&Path, &Path),
-    sessions: &[&str],
+    (sessions, now): (&[&str], &str),
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> Since {
@@ -130,7 +137,7 @@ pub(super) fn since_start(
         sessions.first(),
         sessions
             .iter()
-            .find_map(|session| recorded(state_dir, session)),
+            .find_map(|session| recorded(state_dir, session).filter(|(s, _)| s.by != now)),
     ) else {
         return Since::Unknown;
     };
@@ -252,7 +259,7 @@ mod tests {
         for setting in ["filter.mark.smudge", "filter.mark.clean"] {
             crate::git::output(&dir, &["config", setting, &program], deadline, 1024).unwrap();
         }
-        record(&state, &dir, "s", deadline);
+        record(&state, &dir, ("s", "start"), deadline);
         let _ = unchanged((&state, &dir), &["s"], &present("a.txt", b"x\n"), deadline);
         assert!(!marker.exists(), "a filter program ran");
         let _ = std::fs::remove_dir_all(&dir);
@@ -267,11 +274,11 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         std::fs::write(dir.join("b.txt"), "x\r\n").unwrap();
         committed(&dir, deadline);
-        record(&state, &dir, "s", deadline);
+        record(&state, &dir, ("s", "start"), deadline);
         std::fs::write(dir.join("a.txt"), "x\r\n").unwrap();
         let file = present("a.txt", b"x\r\n");
         assert!(matches!(
-            since_start((&state, &dir), &["s"], &file, deadline),
+            since_start((&state, &dir), (&["s"], "now"), &file, deadline),
             Since::Changed { .. }
         ));
         assert!(unchanged(
@@ -290,11 +297,11 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         committed(&dir, deadline);
-        record(&state, &dir, "s", deadline);
+        record(&state, &dir, ("s", "start"), deadline);
         std::fs::write(dir.join("c.txt"), "new\n").unwrap();
         let file = present("c.txt", b"new\n");
         assert!(matches!(
-            since_start((&state, &dir), &["s"], &file, deadline),
+            since_start((&state, &dir), (&["s"], "now"), &file, deadline),
             Since::Changed { .. }
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -307,7 +314,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         committed(&dir, deadline);
-        record(&state, &dir, "old", deadline);
+        record(&state, &dir, ("old", "start"), deadline);
         let aged = std::time::SystemTime::now() - Duration::from_secs(90 * 24 * 3600);
         std::fs::File::options()
             .write(true)
@@ -332,8 +339,8 @@ mod tests {
             1 << 16,
         )
         .unwrap();
-        record(&state, &dir, "new", deadline);
-        record(&state, &dir, "old", deadline);
+        record(&state, &dir, ("new", "start"), deadline);
+        record(&state, &dir, ("old", "start"), deadline);
         let dirs = (state.as_path(), dir.as_path());
         assert!(!unchanged(
             dirs,
@@ -358,13 +365,13 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         committed(&dir, deadline);
         std::fs::write(dir.join("a.txt"), "dirty\n").unwrap();
-        record(&state, &dir, "alice", deadline);
+        record(&state, &dir, ("alice", "start"), deadline);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         crate::ownership::worktree::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
         assert_eq!(
             since_start(
                 (&state, &dir),
-                &["alice"],
+                (&["alice"], "now"),
                 &present("a.txt", b"x\n"),
                 deadline
             ),
@@ -381,12 +388,12 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         committed(&dir, deadline);
         std::fs::write(dir.join("a.txt"), "dirty\n").unwrap();
-        record(&state, &dir, "alice", deadline);
+        record(&state, &dir, ("alice", "start"), deadline);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         assert_eq!(
             since_start(
                 (&state, &dir),
-                &["alice"],
+                (&["alice"], "now"),
                 &present("a.txt", b"x\n"),
                 deadline
             ),
@@ -401,15 +408,35 @@ mod tests {
         let (dir, state) = (scratch("absent"), scratch("absent-state"));
         let deadline = Instant::now() + Duration::from_secs(20);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
-        record(&state, &dir, "s", deadline);
+        record(&state, &dir, ("s", "start"), deadline);
         committed(&dir, deadline);
-        record(&state, &dir, "s", deadline);
+        record(&state, &dir, ("s", "start"), deadline);
         assert!(!unchanged(
             (&state, &dir),
             &["s"],
             &present("a.txt", b"x\n"),
             deadline
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn a_start_kept_by_the_same_call_does_not_count_but_a_parents_earlier_one_does() {
+        let (dir, state) = (scratch("same-call"), scratch("same-call-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        record(&state, &dir, ("lead", "start"), deadline);
+        record(&state, &dir, ("sub", "now"), deadline);
+        let dirs = (state.as_path(), dir.as_path());
+        let file = present("a.txt", b"x\n");
+        assert_eq!(
+            since_start(dirs, (&["sub"], "now"), &file, deadline),
+            Since::Unknown
+        );
+        assert!(unchanged(dirs, &["sub", "lead"], &file, deadline));
+        assert!(unchanged(dirs, &["lead"], &file, deadline));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&state);
     }
