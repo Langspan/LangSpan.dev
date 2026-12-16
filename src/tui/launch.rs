@@ -30,7 +30,8 @@ pub(crate) struct Session {
     promised: Option<String>,
     noticed: Option<String>,
     log: Vec<Item>,
-    waiting: Vec<String>,
+    waiting: Vec<(String, String)>,
+    columns: u16,
 }
 
 const LOGGED: usize = 200;
@@ -92,6 +93,7 @@ impl Session {
             noticed: None,
             log: Vec::new(),
             waiting: Vec::new(),
+            columns: 80,
         };
         session.observe();
         session
@@ -284,6 +286,7 @@ impl Session {
     }
 
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
+        self.columns = columns;
         let palette = self.app.palette;
         std::mem::take(&mut self.items)
             .iter()
@@ -452,7 +455,7 @@ impl Session {
             _ => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("/why {label}")));
-                self.items.push(slash::why(at, workers));
+                self.items.push(slash::why(at, workers, self.columns));
             }
         }
     }
@@ -465,7 +468,7 @@ impl Session {
             self.items.extend(self.log.iter().cloned());
             return;
         }
-        let Some(slash) = slash::parse(&input, &self.app.data().workers) else {
+        let Some(slash) = slash::parse(&input, &self.app.data().workers, self.columns) else {
             return;
         };
         if input.trim().starts_with('/') {

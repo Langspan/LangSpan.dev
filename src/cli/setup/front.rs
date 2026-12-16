@@ -166,11 +166,21 @@ fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
     homes.extend(std::fs::canonicalize(home).ok());
     homes.sort_by_key(|home| std::cmp::Reverse(home.as_os_str().len()));
     let homes: Vec<String> = (homes.iter())
-        .map(|home| format!("{}/", home.display().to_string().trim_end_matches('/')))
-        .filter(|home| home.len() > 2)
+        .map(|home| {
+            home.display()
+                .to_string()
+                .trim_end_matches(['/', '\\'])
+                .to_owned()
+        })
+        .filter(|home| home.len() > 1)
         .collect();
+    let under = |line: String, home: &String| {
+        ['/', '\\'].into_iter().fold(line, |line, sep| {
+            line.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+        })
+    };
     (lines.into_iter())
-        .map(|line| (homes.iter()).fold(line, |line, home| line.replace(home, "~/")))
+        .map(|line| homes.iter().fold(line, under))
         .collect()
 }
 
@@ -492,7 +502,10 @@ mod tests {
                 r"Wrote C:\Users\me2\x".into(),
             ],
         );
-        assert_eq!(shown, [r"Wrote ~\.claude\settings.json", r"Wrote C:\Users\me2\x"]);
+        assert_eq!(
+            shown,
+            [r"Wrote ~\.claude\settings.json", r"Wrote C:\Users\me2\x"]
+        );
     }
 
     fn press_enter() -> KeyEvent {

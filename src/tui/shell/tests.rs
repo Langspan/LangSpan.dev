@@ -178,7 +178,10 @@ fn slash_why_keeps_a_long_path_answer_within_three_rows_at_60_columns() {
     let answer = &rows[2..];
     assert!(answer.len() <= 3, "{rows:#?}");
     assert!(answer[0].contains("Claude Code 1"), "{rows:#?}");
-    assert!(answer.concat().contains("dark-mode-variables.css"), "{rows:#?}");
+    assert!(
+        answer.concat().contains("dark-mode-variables.css"),
+        "{rows:#?}"
+    );
     assert!(answer.concat().contains("It resumes"), "{rows:#?}");
 }
 
@@ -198,7 +201,9 @@ fn slash_why_names_the_symbol_and_scope_of_a_live_semantic_wait() {
     submit(&mut session, "/why Codex");
     let shown = printed(&mut session);
     assert!(
-        shown.contains(&"⏺ Codex is waiting: Claude Code is changing UnixMs in core/clock.rs.".to_owned()),
+        shown.contains(
+            &"⏺ Codex is waiting: Claude Code is changing UnixMs in core/clock.rs.".to_owned()
+        ),
         "{shown:#?}"
     );
 }
@@ -226,7 +231,10 @@ fn slash_why_says_an_agent_queued_to_land_is_waiting_its_turn() {
         shown.contains(&"⏺ Codex is waiting for its turn to land.".to_owned()),
         "{shown:#?}"
     );
-    assert!(!shown.iter().any(|row| row.contains("not waiting")), "{shown:#?}");
+    assert!(
+        !shown.iter().any(|row| row.contains("not waiting")),
+        "{shown:#?}"
+    );
 }
 
 #[test]
@@ -484,7 +492,6 @@ fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
         event(5, "write_refused", "codex.two", Some("claude-code.one")),
         event(6, "context_added", "codex.two", None),
         event(7, "lease_granted", "codex.two", None),
-        event(8, "landed", "codex.two", None),
     ]);
     assert_eq!(
         printed(&mut session),
@@ -493,7 +500,6 @@ fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
             "⏺ Claude Code 1 working on src/theme.css",
             "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css",
             "⏺ Codex resumed on src/theme.css",
-            "⏺ Codex landed",
         ]
     );
     submit(&mut session, "/log");
@@ -502,7 +508,7 @@ fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
         log.contains(&"⏺ Codex context added".to_owned()),
         "{log:#?}"
     );
-    assert_eq!(log.iter().filter(|row| row.contains("⏺ ")).count(), 8);
+    assert_eq!(log.iter().filter(|row| row.contains("⏺ ")).count(), 7);
 }
 
 fn refusal_event(

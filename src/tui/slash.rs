@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use langspan_core::{DashboardEvent, Outcome};
+use langspan_core::{DashboardEvent, Outcome, RefusalKind};
 
 use super::live::host_name;
 use super::model::{Relation, State, Worker};
-use super::shell::{FREE_TEXT, Item, Tone, labels};
+use super::motion::Palette;
+use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_start, width};
 use crate::process::bounded::{BoundedOutput, Capture, run_configured};
 
 const SHOWN: usize = 12;
@@ -34,7 +35,7 @@ fn find(name: &str, workers: &[Worker]) -> Option<usize> {
         .position(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
 }
 
-pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
+pub(crate) fn parse(input: &str, workers: &[Worker], columns: u16) -> Option<Slash> {
     let input = input.trim();
     if input.is_empty() {
         return None;
@@ -55,65 +56,79 @@ pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
         "why" => match find(rest, workers) {
-            Some(at) => Slash::Say(why(at, workers)),
+            Some(at) => Slash::Say(why(at, workers, columns)),
             None => usage(&format!("No agent named {rest}")),
         },
         _ => usage(&format!("Unknown command /{name} · {FREE_TEXT}")),
     })
 }
 
-pub(crate) fn why(at: usize, workers: &[Worker]) -> Item {
+pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
     let names = labels(workers);
     let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
         return Item::new(Tone::Hint, "That agent has left");
     };
-    let file = worker.display_file();
-    let (head, then) = match (worker.wait, &worker.live.refusal) {
-        (Some(wait), _) => {
-            let owner = names
-                .get(wait.owner)
-                .map_or("another agent", String::as_str);
-            match wait.relation {
-                Relation::SameFile => (
-                    format!("{name} is waiting: {owner} is editing {file}."),
-                    "It resumes when that edit finishes.",
+    let answer = |file: &str| {
+        let (head, then) = match (&worker.live.refusal, worker.wait) {
+            (
+                Some(Outcome::SemanticConflict {
+                    holder_session_id,
+                    symbol,
+                    holder_scope,
+                    ..
+                }),
+                _,
+            ) => (
+                format!(
+                    "{name} is waiting: {} is changing {symbol} in {holder_scope}.",
+                    who(holder_session_id, workers)
                 ),
-                Relation::Uses(symbol) => (
-                    format!("{name} is waiting: {owner} is changing {symbol}, which {file} uses."),
-                    "It resumes when that change finishes.",
-                ),
-            }
-        }
-        (
-            None,
-            Some(Outcome::SemanticConflict {
-                holder_session_id,
-                symbol,
-                holder_scope,
-                ..
-            }),
-        ) => (
-            format!(
-                "{name} is waiting: {} is changing {symbol} in {holder_scope}.",
-                who(holder_session_id, workers)
+                "It resumes when that change finishes.",
             ),
-            "It resumes when that change finishes.",
-        ),
-        _ if worker.state == State::Hold => (
-            format!("{name} is waiting for your OK."),
-            "Answer it in its own window.",
-        ),
-        _ if !file.is_empty() => (
-            format!("{name} is not waiting; it is working on {file}."),
-            "",
-        ),
-        _ => (format!("{name} is not waiting."), ""),
+            (_, Some(wait)) => {
+                let owner = names
+                    .get(wait.owner)
+                    .map_or("another agent", String::as_str);
+                match wait.relation {
+                    Relation::SameFile => (
+                        format!("{name} is waiting: {owner} is editing {file}."),
+                        "It resumes when that edit finishes.",
+                    ),
+                    Relation::Uses(symbol) => (
+                        format!(
+                            "{name} is waiting: {owner} is changing {symbol}, which {file} uses."
+                        ),
+                        "It resumes when that change finishes.",
+                    ),
+                }
+            }
+            _ if worker.state == State::Hold => (
+                format!("{name} is waiting for your OK."),
+                "Answer it in its own window.",
+            ),
+            _ if worker.state == State::Waiting => (
+                format!("{name} is waiting for its turn to land."),
+                "It lands when the landings ahead of it finish.",
+            ),
+            _ if !file.is_empty() => (
+                format!("{name} is not waiting; it is working on {file}."),
+                "",
+            ),
+            _ => (format!("{name} is not waiting."), ""),
+        };
+        let item = Item::new(Tone::Plain, head);
+        match then.is_empty() {
+            true => item,
+            false => item.detail(then),
+        }
     };
-    let item = Item::new(Tone::Plain, head);
-    match then.is_empty() {
-        true => item,
-        false => item.detail(then),
-    }
+    let file = worker.display_file();
+    let rows = |item: &Item| item_lines(item, columns, Palette::no_color()).len();
+    (1..=width(file))
+        .rev()
+        .map(|keep| answer(&truncate_start(file, keep)))
+        .find(|item| rows(item) <= 3)
+        .unwrap_or_else(|| answer(file))
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
@@ -229,34 +244,43 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
 pub(crate) fn story_item(
     event: &DashboardEvent,
     workers: &[Worker],
-    waiting: &mut Vec<String>,
+    waiting: &mut Vec<(String, String)>,
 ) -> Option<Item> {
+    if let Some(landing) = &event.landing {
+        return Some(Item::new(Tone::Good, format!("Landed on {}", landing.onto)));
+    }
     let session = event.session_id.as_deref()?;
     let name = who(session, workers);
-    let waited = waiting.iter().position(|held| held == session);
+    let held = |(who, path): &(String, String)| who == session && event.paths.contains(path);
+    let waited = waiting.iter().position(held);
     match event.kind.as_str() {
         "session_registered" | "swarm_member_joined" | "headless_member_joined" => {
             Some(Item::new(Tone::Plain, format!("{name} joined")))
         }
         "write_refused" if waited.is_none() => {
-            waiting.push(session.to_owned());
-            let reason = match event.peer_session_id.as_deref() {
-                Some(peer) => format!("{} is editing {}", who(peer, workers), paths(event)),
-                None => format!("{} is in use", paths(event)),
+            let files = paths(event);
+            waiting.extend(event.paths.iter().map(|p| (session.to_owned(), p.clone())));
+            let peer = event.peer_session_id.as_deref().map(|p| who(p, workers));
+            let (tone, head) = match (event.refusal, peer) {
+                (Some(RefusalKind::StaleBase), _) => (
+                    Tone::Plain,
+                    format!("{name} must reread {files}: it changed since its last read"),
+                ),
+                (_, Some(peer)) => (
+                    Tone::Warn,
+                    format!("{name} is waiting: {peer} is editing {files}"),
+                ),
+                _ => (Tone::Warn, format!("{name} is waiting: {files} is held")),
             };
-            Some(Item::new(
-                Tone::Warn,
-                format!("{name} is waiting: {reason}"),
-            ))
+            Some(Item::new(tone, head))
         }
         "lease_granted" => Some(match waited {
-            Some(at) => {
-                waiting.swap_remove(at);
+            Some(_) => {
+                waiting.retain(|entry| !held(entry));
                 Item::new(Tone::Good, format!("{name} resumed on {}", paths(event)))
             }
             None => Item::new(Tone::Plain, format!("{name} working on {}", paths(event))),
         }),
-        "landed" => Some(Item::new(Tone::Good, format!("{name} landed"))),
         _ => None,
     }
 }
