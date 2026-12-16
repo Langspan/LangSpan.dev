@@ -265,3 +265,73 @@ fn workspace_renders_at_58x14_and_rejects_smaller_sizes() {
         assert!(!text.contains("1 Progress"), "{width}x{height}:\n{text}");
     }
 }
+
+#[test]
+fn question_mark_shows_keys_and_any_key_closes_them() {
+    use crossterm::event::KeyCode;
+    for (width, height) in [(58, 14), (80, 24), (120, 36)] {
+        let mut app = fixture("steady-swarm");
+        app.handle_key(KeyCode::Char('2'));
+        assert!(!app.handle_key(KeyCode::Char('?')));
+        let text = screen(&app, width, height).join("\n");
+        for key in [
+            "Keys",
+            "↑↓  select",
+            "⏎   details",
+            "Esc close",
+            "1   Progress",
+            "2   Map",
+            "n   new swarm",
+            "s   show finished",
+            "q   quit",
+        ] {
+            assert!(text.contains(key), "{width}x{height} missing {key:?}:\n{text}");
+        }
+        assert!(!app.handle_key(KeyCode::Char('1')));
+        assert_eq!(app.layout, 0, "1 after ? opens Progress");
+        let closed = screen(&app, width, height).join("\n");
+        assert!(!closed.contains("s   show finished"), "{closed}");
+    }
+}
+
+#[test]
+fn keys_close_on_esc_and_q_still_quits() {
+    use crossterm::event::KeyCode;
+    let mut app = fixture("steady-swarm");
+    let before = screen(&app, 80, 24);
+    app.handle_key(KeyCode::Char('?'));
+    assert_ne!(screen(&app, 80, 24), before);
+    assert!(!app.handle_key(KeyCode::Esc));
+    assert_eq!(screen(&app, 80, 24), before);
+    app.handle_key(KeyCode::Char('?'));
+    assert!(app.handle_key(KeyCode::Char('q')));
+}
+
+#[test]
+fn b_is_not_a_hidden_mode() {
+    use crossterm::event::KeyCode;
+    let mut app = fixture("steady-swarm");
+    let before = screen(&app, 80, 24);
+    assert!(!app.handle_key(KeyCode::Char('b')));
+    assert_eq!(screen(&app, 80, 24), before);
+    app.handle_key(KeyCode::Char('2'));
+    assert_eq!(app.layout, 1, "2 after b opens the Map");
+}
+
+#[test]
+fn hint_row_offers_keys_and_drops_them_first_when_narrow() {
+    let rows = screen(&fixture("steady-swarm"), 80, 24);
+    assert_eq!(
+        rows.last().expect("footer"),
+        " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
+    );
+    let rows = screen(&fixture("empty"), 80, 24);
+    assert_eq!(
+        rows.last().expect("footer"),
+        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
+    );
+    let narrow = screen(&fixture("steady-swarm"), 60, 24);
+    let footer = narrow.last().expect("footer");
+    assert!(!footer.contains('?'), "{footer}");
+    assert!(footer.starts_with(" ↑↓ select  ⏎ details  1 Progress"), "{footer}");
+}
