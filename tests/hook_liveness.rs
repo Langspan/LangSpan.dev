@@ -41,12 +41,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_periodic_probes(true)
+    }
+    fn with_periodic_probes(poll: bool) -> Self {
         let base = support::scratch_dir("ls-seen");
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         let mut fixture = Self { base, child: None };
-        fixture.start();
+        fixture.start(poll);
         fixture
     }
     fn state_dir(&self) -> PathBuf {
@@ -55,10 +58,14 @@ impl Fixture {
     fn root(&self) -> PathBuf {
         self.base.join("work")
     }
-    fn start(&mut self) {
+    fn start(&mut self, poll: bool) {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .env(
+                    "LANGSPAN_TEST_MANUAL_LIVENESS",
+                    if poll { "0" } else { "1" },
+                )
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
@@ -66,11 +73,10 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + START_HANG;
-        while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::wait_for("daemon readiness", START_HANG, || {
+            client::call(&self.state_dir(), &request("ready", Command::Status))
+                .map_err(|error| error.to_string())
+        });
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
@@ -221,20 +227,17 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let state = support::wait_for("observed exit", Duration::from_secs(20), || {
         let (state, _) = f.status();
-        if state.session_liveness()[&alice].status == LivenessStatus::Exited {
-            assert_eq!(
-                *state.leases(),
-                leases_before,
-                "liveness changes no admission"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "the exit was not observed");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        (state.session_liveness()[&alice].status == LivenessStatus::Exited)
+            .then_some(state)
+            .ok_or_else(|| "host exit has not been observed".into())
+    });
+    assert_eq!(
+        *state.leases(),
+        leases_before,
+        "unrelated admissions changed"
+    );
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
     f.read(ALICE, "after-exit");
@@ -245,7 +248,19 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
-    let f = Fixture::new();
+    resume_after_exit(false);
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_resumed_claude_session_keeps_a_polled_lease_completed() {
+    resume_after_exit(true);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn resume_after_exit(poll_first: bool) {
+    use langspan_core::LeaseStatus::{Active, Completed, Invalidated};
+    let f = Fixture::with_periodic_probes(poll_first);
     let mut resume: Value =
         serde_json::from_str(include_str!("../fixtures/claude-code-2.1.336-resume.json")).unwrap();
     resume["cwd"] = json!(f.root());
@@ -277,16 +292,31 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     admit("old-lease", &lead, "a.txt");
     admit("peer-lease", &format!("claude-code.{BOB}"), "b.txt");
     f.hook_with_pid(&resume, &new_pid);
-    assert_eq!(f.status().0.session_liveness()[&lead].process.pid, old.id());
+    assert_eq!(
+        f.status()
+            .0
+            .session_liveness()
+            .get(&lead)
+            .map(|liveness| liveness.process.pid),
+        Some(old.id()),
+        "startup should bind the old host"
+    );
     old.kill().unwrap();
     old.wait().unwrap();
     f.hook_with_pid(&startup, &new_pid);
-    let before = f.status().0;
+    let before = support::wait_for("old lease disposition", Duration::from_secs(20), || {
+        let state = client::full_state(&f.state_dir()).unwrap();
+        let expected = if poll_first { Completed } else { Active };
+        let lease = state.leases().get("old-lease").map(|lease| &lease.status);
+        if lease == Some(&expected) {
+            Ok(state)
+        } else {
+            Err(format!("old lease: {lease:?}"))
+        }
+    });
     assert_eq!(before.session_liveness()[&lead].process.pid, old.id());
-    assert_eq!(
-        before.leases()["old-lease"].status,
-        langspan_core::LeaseStatus::Active
-    );
+    let peer = before.leases().get("peer-lease").expect("peer admission");
+    assert_eq!(peer.status, Active);
 
     f.hook_with_pid(&resume, &new_pid);
     let after = client::full_state(&f.state_dir()).unwrap();
@@ -298,10 +328,10 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     );
     assert_eq!(binding.status, LivenessStatus::Alive);
     assert_eq!(
-        after.leases()["old-lease"].status,
-        langspan_core::LeaseStatus::Invalidated
+        after.leases().get("old-lease").map(|lease| &lease.status),
+        Some(if poll_first { &Completed } else { &Invalidated })
     );
-    assert_eq!(after.leases()["peer-lease"], before.leases()["peer-lease"]);
+    assert_eq!(after.leases().get("peer-lease"), Some(peer));
     let retry = admit("old-lease", &lead, "a.txt");
     assert!(retry.replayed);
     assert_eq!(retry.lease_valid, Some(false));
