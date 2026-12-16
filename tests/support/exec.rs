@@ -194,6 +194,117 @@ pub fn gate_checks_cache() -> std::path::PathBuf {
         )
 }
 
+#[cfg(unix)]
+struct StepChild {
+    child: Option<std::process::Child>,
+    stdout: Option<std::thread::JoinHandle<Vec<u8>>>,
+    stderr: Option<std::thread::JoinHandle<Vec<u8>>>,
+}
+
+#[cfg(unix)]
+fn read_pipe(mut pipe: impl std::io::Read) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut pipe, &mut bytes);
+    bytes
+}
+
+#[cfg(unix)]
+fn take_pipe(handle: &mut Option<std::thread::JoinHandle<Vec<u8>>>) -> Vec<u8> {
+    handle
+        .take()
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn output_closed(running: &StepChild) -> bool {
+    closed(&running.stdout) && closed(&running.stderr)
+}
+
+#[cfg(unix)]
+fn closed(handle: &Option<std::thread::JoinHandle<Vec<u8>>>) -> bool {
+    handle.as_ref().is_none_or(|reader| reader.is_finished())
+}
+
+#[cfg(unix)]
+fn reap_group(child: &mut std::process::Child) {
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(unix)]
+impl Drop for StepChild {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            reap_group(&mut child);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[track_caller]
+pub fn run_step(
+    step: &str,
+    limit: std::time::Duration,
+    mut command: std::process::Command,
+) -> std::process::Output {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    let child = command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{step}: {error}"));
+    let mut running = StepChild {
+        stdout: None,
+        stderr: None,
+        child: Some(child),
+    };
+    running.stdout = running
+        .child
+        .as_mut()
+        .unwrap()
+        .stdout
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_pipe(pipe)));
+    running.stderr = running
+        .child
+        .as_mut()
+        .unwrap()
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_pipe(pipe)));
+    let started = std::time::Instant::now();
+    let status = super::wait_for(
+        &format!("{step} stalled past {limit:?}"),
+        limit,
+        || match running.child.as_mut().unwrap().try_wait() {
+            Ok(Some(status)) => Ok(status),
+            Ok(None) => Err("running".to_owned()),
+            Err(error) => panic!("{step}: {error}"),
+        },
+    );
+    super::wait_until(
+        &format!("{step} stalled past {limit:?}"),
+        limit.saturating_sub(started.elapsed()),
+        || output_closed(&running),
+    );
+    running.child.take();
+    std::process::Output {
+        status,
+        stdout: take_pipe(&mut running.stdout),
+        stderr: take_pipe(&mut running.stderr),
+    }
+}
+
 pub fn gate_checks_command(subcommand: &str) -> std::process::Command {
     let mut command = std::process::Command::new(gate_checks());
     command
