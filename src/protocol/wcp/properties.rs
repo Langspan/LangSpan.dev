@@ -748,6 +748,28 @@ fn fingerprint(planned: &Planned) -> Value {
     json!({"batch": batch, "actions": items})
 }
 
+#[test]
+fn a_plan_that_differs_only_in_call_shape_has_a_different_fingerprint() {
+    let bytes = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "sessions/register",
+        "params": {"session_id": "s1", "workspace_id": "w1", "request_id": "r1"},
+    }))
+    .unwrap();
+    let same = plan_bytes(&bytes);
+    let mut changed = plan_bytes(&bytes);
+    let Planned::Work { actions, .. } = &mut changed else {
+        panic!("valid JSON returned Planned::Parse");
+    };
+    let [Action::Call(call)] = actions.as_mut_slice() else {
+        panic!("sessions/register must plan one call");
+    };
+    call.shape = super::plan::Shape::SessionList;
+    assert_eq!(fingerprint(&same), fingerprint(&plan_bytes(&bytes)));
+    assert_ne!(fingerprint(&same), fingerprint(&changed));
+}
+
 fn single_action(value: &Value) -> Result<Action, TestCaseError> {
     let Planned::Work { batch, mut actions } = plan_bytes(&serde_json::to_vec(value).unwrap())
     else {
