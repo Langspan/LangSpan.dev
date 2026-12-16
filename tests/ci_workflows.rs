@@ -2082,6 +2082,134 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
 }
 
 #[test]
+fn a_tui_diff_selects_the_live_tui_binaries_and_a_docs_diff_does_not() {
+    let default_filter = ci_fast_default_filter();
+    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
+    for name in names {
+        assert!(
+            !default_filter.contains(&format!("binary_id(langspan::{name})")),
+            "{default_filter}"
+        );
+    }
+    let fast_targets_out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
+    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
+        .unwrap()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    for name in names {
+        assert!(!fast_targets.iter().any(|arg| arg == name), "{name}");
+    }
+
+    let fragment = " | binary_id(langspan::daemon) & test(/semantic::live::/) | binary_id(langspan::live_terminal) | binary_id(langspan::swarm_launch) & test(/(^|::)menu::/) | binary_id(langspan::tui_matrix)";
+    let expected_filter = default_filter.replacen(") - test(", &format!("{fragment}) - test("), 1);
+    let extra_targets = [
+        "--test",
+        "daemon",
+        "--test",
+        "live_terminal",
+        "--test",
+        "swarm_launch",
+        "--test",
+        "tui_matrix",
+    ];
+    let expected_targets: Vec<String> = fast_targets
+        .iter()
+        .cloned()
+        .chain(extra_targets.iter().map(|arg| (*arg).to_owned()))
+        .collect();
+
+    for path in [
+        "src/tui/x.rs",
+        "src/tui.rs",
+        "src/dashboard.rs",
+        "src/person/watch.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let written = pull_request_output(&repo);
+        assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
+        assert_eq!(
+            changes_value(&written, "select_mode"),
+            "selected",
+            "{path}: {written}"
+        );
+        let filter = changes_value(&written, "select_filter");
+        let targets = changes_value(&written, "select_targets");
+        let normalized = filter.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(normalized, expected_filter, "{path}");
+        let actual: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
+        assert_eq!(actual, expected_targets, "{path}");
+        if path == "src/tui/x.rs" {
+            let widened = check_sh_fast_args(
+                "check-fast-tui",
+                &[
+                    ("LANGSPAN_SELECT_MODE", "selected"),
+                    ("LANGSPAN_SELECT_TARGETS", &targets),
+                    ("LANGSPAN_SELECT_FILTER", &filter),
+                ],
+            );
+            let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+            expected_widened.extend(expected_targets.iter().cloned());
+            expected_widened.extend([
+                "--ignore-default-filter".to_owned(),
+                "-E".to_owned(),
+                filter.clone(),
+            ]);
+            assert_eq!(widened, expected_widened);
+        }
+    }
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("docs/only.md");
+    let written = pull_request_output(&repo);
+    assert_eq!(changes_value(&written, "code"), "false", "{written}");
+    let filter = changes_value(&written, "select_filter");
+    for name in names {
+        assert!(!filter.contains(&format!("langspan::{name}")), "{written}");
+    }
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
+    let written = pull_request_output(&repo);
+    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
+    let filter = changes_value(&written, "select_filter");
+    for name in names {
+        assert!(!filter.contains(&format!("langspan::{name}")), "{written}");
+    }
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    let skills = repo.0.join("src/cli/task_skills.rs");
+    fs::create_dir_all(skills.parent().unwrap()).unwrap();
+    fs::write(&skills, "src/cli/task_skills.rs").unwrap();
+    repo.commit("src/tui/x.rs");
+    let written = pull_request_output(&repo);
+    let filter = changes_value(&written, "select_filter");
+    let normalized = filter.split_whitespace().collect::<Vec<_>>().join(" ");
+    let both = default_filter.replacen(
+        ") - test(",
+        &format!(" | binary_id(langspan::setup){fragment}) - test("),
+        1,
+    );
+    assert_eq!(normalized, both, "{written}");
+    let targets = changes_value(&written, "select_targets");
+    let actual: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
+    let mut with_setup = fast_targets.clone();
+    with_setup.extend(["--test".to_owned(), "setup".to_owned()]);
+    with_setup.extend(extra_targets.iter().map(|arg| (*arg).to_owned()));
+    assert_eq!(actual, with_setup, "{written}");
+}
+
+#[test]
 fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
