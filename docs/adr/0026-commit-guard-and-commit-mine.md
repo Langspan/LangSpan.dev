@@ -41,7 +41,9 @@ against the file as it was just before the write:
   If replay succeeds and the observed file also includes other
   changes, the session receives partial credit for its replacement only when
   the observed delta contains every added and removed line at its stated
-  multiplicity. Otherwise its lines remain unknown.
+  multiplicity. If a required line is missing, the journal uses the observed
+  delta and version, so a formatter can rewrite the replacement before the
+  post-tool hook reads it.
 - a `Bash` command: the version its pre-tool snapshot recorded (its content
   kept at that moment when it was not kept already, at most 4 MiB per
   command), or, for a file Git did not list, its `HEAD` content. Contested
