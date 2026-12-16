@@ -33,7 +33,7 @@ fn screen(setup: &Onboarding, choosing: bool) -> String {
 }
 
 const APPROVE: [&str; 6] = [
-    "⏺ Found Claude Code, Codex, Grok Build, Antigravity, and the legacy tool",
+    "⏺ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
     "",
     "  Connect them?",
     "  ❯ 1. Yes, connect them",
@@ -54,7 +54,7 @@ fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     assert!(text.contains("❯ [✓] Claude Code"), "{text}");
     assert!(text.contains("  [✓] Grok Build"), "{text}");
     assert!(
-        !text.contains("Codex") && !text.contains("the legacy tool"),
+        !text.contains("Codex") && !text.contains("Legacy CLI"),
         "{text}"
     );
     setup.key(KeyCode::Down);

@@ -59,7 +59,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             _ => None,
         }
         .ok_or(
-            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--caller grok] [--workspace ID --root DIR]",
+            "usage: langspan hook claude-code|codex|antigravity [--event NAME] [--caller grok] [--workspace ID --root DIR]",
         )?;
         let native_grok = match options.remove("--caller").as_deref() {
             None => false,
