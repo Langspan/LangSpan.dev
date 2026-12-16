@@ -68,6 +68,20 @@ pub(crate) fn journal_delta(
     else {
         return (diff_lines(before, after), false);
     };
+    let has_bare_lf = |bytes: &[u8]| {
+        bytes
+            .split_inclusive(|byte| *byte == b'\n')
+            .any(|line| line.ends_with(b"\n") && !line.ends_with(b"\r\n"))
+    };
+    let expected = if expected.as_bytes() != after
+        && has_bare_lf(expected.as_bytes())
+        && !has_bare_lf(before)
+        && !has_bare_lf(after)
+    {
+        expected.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        expected
+    };
     if expected.as_bytes() == after {
         return (diff_lines(before, after), false);
     }
@@ -88,6 +102,20 @@ pub(crate) fn journal_delta(
 mod tests {
     use super::*;
     use crate::regions::{Edit, Replacement};
+
+    #[test]
+    fn crlf_replay_attributes_only_the_replacement_in_a_combined_delta() {
+        let edit = Edit::Replace(vec![Replacement {
+            old: "first".into(),
+            new: "a\nb".into(),
+            replace_all: false,
+        }]);
+        let before = b"first\r\nsecond\r\n";
+        assert_eq!(
+            journal_delta(before, b"a\r\nb\r\npeer\r\n", Some(&edit)),
+            (diff_lines(before, b"a\r\nb\r\nsecond\r\n"), true)
+        );
+    }
 
     #[test]
     fn an_overlapping_replacement_needs_every_observed_copy() {

@@ -1392,6 +1392,29 @@ fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
 }
 
 #[test]
+fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "first\r\nsecond\r\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "first", "new_string": "a\nb"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    let after = "a\r\nb\r\nsecond\r\n";
+    fs::write(&path, after).unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "multiline insertion");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
+    assert_eq!(f.status(), "");
+}
+
+#[test]
 fn overlapping_admitted_edits_each_commit_only_their_replacement() {
     let f = Fixture::new();
     let path = f.work().join("shared.txt");
