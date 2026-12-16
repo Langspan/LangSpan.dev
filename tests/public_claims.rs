@@ -274,7 +274,13 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
     );
 }
 
-const HEADLESS_COMMANDS: &[&str] = &["`langspan watch --ndjson`", "`langspan status --json`"];
+const HEADLESS_SENTENCES: &[&str] = &[
+    "`langspan watch --ndjson` prints one JSON line per event.",
+    "`langspan status --json` adds `summary` counts.",
+    "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
+    "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
+    "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
+];
 
 #[test]
 fn readme_headless_sentences_have_claim_entries() {
@@ -291,10 +297,10 @@ fn readme_headless_sentences_have_claim_entries() {
         .split_once("\n## ")
         .unwrap()
         .0;
-    let events = table
-        .lines()
-        .find(|row| row.starts_with("| Events for scripts and CI |"))
-        .unwrap();
+    assert!(
+        table.contains("langspan watch --ndjson --max-lines 1"),
+        "missing watch example"
+    );
     let bar = table
         .lines()
         .find(|row| row.contains("status bar"))
@@ -306,8 +312,8 @@ fn readme_headless_sentences_have_claim_entries() {
     for name in ["Codex", "Antigravity", "Cursor", "Grok", "Hermes"] {
         assert!(!bar.contains(name), "status bar names {name}");
     }
-    for &sentence in HEADLESS_COMMANDS {
-        assert!(events.contains(sentence), "README lacks {sentence}");
+    for &sentence in HEADLESS_SENTENCES {
+        assert!(table.contains(sentence), "README lacks {sentence}");
         assert!(
             refusals("README.md", sentence).is_empty(),
             "public claims refuse {sentence}: {:?}",
@@ -315,10 +321,7 @@ fn readme_headless_sentences_have_claim_entries() {
         );
         assert!(
             entries.iter().any(|entry| {
-                entry
-                    .get("sentence")
-                    .and_then(|value| value.as_str())
-                    .is_some_and(|claim| claim.contains(sentence))
+                entry.get("sentence").and_then(|value| value.as_str()) == Some(sentence)
                     && entry.get("id").and_then(|value| value.as_str()).is_some()
                     && entry
                         .get("evidence")

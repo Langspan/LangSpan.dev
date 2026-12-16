@@ -605,4 +605,5 @@ fn the_readme_lists_each_headless_command_in_the_events_row() {
     for command in ["`langspan watch --ndjson`", "`langspan status --json`"] {
         assert_eq!(events.matches(command).count(), 1);
     }
+    assert!(events.contains("`langspan status --json` adds `summary` counts."));
 }
