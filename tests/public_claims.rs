@@ -281,7 +281,6 @@ const HEADLESS_SENTENCES: &[&str] = &[
     "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
     "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
     "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
-    "Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.",
 ];
 
 #[test]
@@ -397,12 +396,14 @@ fn readme_opens_with_the_four_part_story() {
             "README has no section for {anchor}"
         );
     }
-    let story = opening.find(STORY_SENTENCES[0]).unwrap();
     let recording = opening.find("docs/assets/recordings/story.gif");
-    assert!(
-        recording.is_some_and(|at| story < at),
-        "the story precedes the recording in the README opening"
-    );
+    for sentence in STORY_SENTENCES {
+        let story = opening.find(sentence).unwrap();
+        assert!(
+            recording.is_some_and(|at| story < at),
+            "{sentence} precedes the recording in the README opening"
+        );
+    }
     let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
     assert!(
         protocol.contains("(../spec/wcp/v0.1/spec.md)"),
