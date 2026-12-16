@@ -76,18 +76,37 @@ fn status_block(command: &str) -> String {
     )
 }
 
-fn ours_at(lines: &[&str]) -> Option<(usize, String)> {
-    let start = lines.windows(3).position(|w| {
-        w[0].trim_end() == STATUS_HEADER
-            && w[1].trim_end() == STATUS_TYPE
-            && status_command(w[2]).is_some()
-    })?;
-    let alone = lines[start + 3..]
-        .iter()
-        .map(|line| line.trim())
-        .find(|line| !line.is_empty() && !line.starts_with('#'))
-        .is_none_or(|line| line.starts_with('['));
-    alone.then(|| (start, status_command(lines[start + 2]).unwrap_or_default()))
+fn with_status(mut table: toml::Table, command: &str) -> Option<toml::Table> {
+    let ui = table
+        .entry("ui")
+        .or_insert_with(|| toml::Table::new().into())
+        .as_table_mut()?;
+    let mut line = toml::Table::new();
+    line.insert("type".into(), "command".into());
+    line.insert("command".into(), command.into());
+    ui.insert("status_line".into(), line.into());
+    Some(table)
+}
+
+fn adds(before: &str, after: &str, command: &str) -> bool {
+    let after = toml::from_str::<toml::Table>(after).ok();
+    after.is_some()
+        && toml::from_str(before)
+            .ok()
+            .and_then(|table| with_status(table, command))
+            == after
+}
+
+fn ours(text: &str) -> Option<(String, String)> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    (0..lines.len().saturating_sub(2)).find_map(|start| {
+        let command = (lines[start].trim_end() == STATUS_HEADER
+            && lines[start + 1].trim_end() == STATUS_TYPE)
+            .then(|| status_command(lines[start + 2]))??;
+        let blank = start > 0 && lines[start - 1].trim().is_empty();
+        let without = lines[..start - usize::from(blank)].concat() + &lines[start + 3..].concat();
+        adds(&without, text, &command).then_some((without, command))
+    })
 }
 
 fn status_command(line: &str) -> Option<String> {
@@ -113,16 +132,10 @@ pub(crate) fn plan_status_line(
         .get("ui")
         .and_then(|ui| ui.get("status_line"))
         .is_some();
-    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let ours = ours_at(&lines);
-    if let Some((start, _)) = &ours {
-        let start = *start;
-        let blank = start > 0 && lines[start - 1].trim().is_empty();
-        lines.drain(start - usize::from(blank)..start + 3);
-    }
-    let without: String = lines.concat();
+    let ours = ours(text);
+    let without = ours.as_ref().map_or(text, |(without, _)| without.as_str());
     match choice {
-        StatusLineChoice::Unchanged | StatusLineChoice::Off => Ok((without, None)),
+        StatusLineChoice::Unchanged | StatusLineChoice::Off => Ok((without.to_owned(), None)),
         StatusLineChoice::On { .. } if present && ours.is_none() => Ok((
             text.to_owned(),
             Some("Grok Build already has a status line (`[ui.status_line]` in its config.toml); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command.".to_owned()),
@@ -135,7 +148,7 @@ pub(crate) fn plan_status_line(
             if ours.as_ref().is_some_and(|(_, current)| *current == command) {
                 return Ok((text.to_owned(), None));
             }
-            let mut out = without;
+            let mut out = without.to_owned();
             if !out.is_empty() {
                 if !out.ends_with('\n') {
                     out.push('\n');
@@ -143,6 +156,9 @@ pub(crate) fn plan_status_line(
                 out.push('\n');
             }
             out.push_str(&status_block(&command));
+            if !adds(without, &out, &command) {
+                return Ok((text.to_owned(), Some("Grok Build's config.toml sets `ui` in a form LangSpan cannot add a `[ui.status_line]` table to; it was left as it is. To show LangSpan's counts, set `ui.status_line` to a command that runs `langspan statusline`.".to_owned())));
+            }
             Ok((out, None))
         }
     }
