@@ -316,7 +316,14 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        let quit_prompt = key.code == KeyCode::Char('q')
+            && key.modifiers.is_empty()
+            && self.card.is_none()
+            && self.install.is_none()
+            && self.input.is_empty();
+        if quit_prompt
+            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+        {
             return if self.quit() {
                 Effect::Quit
             } else {
