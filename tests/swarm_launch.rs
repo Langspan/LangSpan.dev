@@ -315,7 +315,15 @@ done
     }
 
     fn tmux(&self, args: &[&str]) -> std::process::Output {
-        Process::new(self.base.join("tools/tmux"))
+        self.tmux_command(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn tmux_command(&self, args: &[&str]) -> Process {
+        let mut command = Process::new(self.base.join("tools/tmux"));
+        command
             .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-L", &self.socket()])
@@ -323,10 +331,8 @@ done
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .env("TMUX_TMPDIR", self.base.join("t"))
-            .env("HOME", self.home())
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .env("HOME", self.home());
+        command
     }
 
     fn pane_exists(&self, pane: &str) -> bool {
@@ -357,10 +363,16 @@ done
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = self.tmux(&["kill-server"]);
+        let mut servers = vec![self.tmux_command(&["kill-server"])];
         let auxiliary = self.base.join("recorder");
         if auxiliary.exists() {
-            let _ = self.tmux(&["-S", auxiliary.to_str().unwrap(), "kill-server"]);
+            servers.push(self.tmux_command(&["-S", auxiliary.to_str().unwrap(), "kill-server"]));
+        }
+        for command in servers {
+            let _ = std::thread::spawn(move || {
+                support::run_step("kill-server", Duration::from_secs(5), command)
+            })
+            .join();
         }
         if let Some(mut daemon) = self.daemon.take() {
             daemon.stop();

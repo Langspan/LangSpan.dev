@@ -163,6 +163,21 @@ read -r line
             fs::read_to_string(f.base.join(request)).map_err(|e| e.to_string())
         })
     };
+    support::wait_for("both joined agents on one agents row", LIMIT, || {
+        let shown = client(
+            &f,
+            "capture-pane",
+            &["-S", sock, "capture-pane", "-p", "-J"],
+        );
+        if shown
+            .lines()
+            .any(|line| line.contains(&holder_label) && line.contains(&waiter_label))
+        {
+            Ok(())
+        } else {
+            Err(shown)
+        }
+    });
     let held = admit(holder, "hold");
     assert!(
         held.starts_with("Admission ") && held.ends_with("0\n"),
