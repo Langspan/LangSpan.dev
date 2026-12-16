@@ -93,7 +93,7 @@ impl Store {
 
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
         let semantic = self.refused_receipts("semantic_conflict", i64::from(DENIAL_WINDOW), -1)?;
-        Ok(dashboard_denials(
+        let (_, mut paused) = dashboard_denials(
             &self.state,
             &self.semantic_claims,
             now_ms,
@@ -101,8 +101,15 @@ impl Store {
             Vec::new(),
             semantic,
             &self.lease_grants()?,
-        )
-        .1)
+        );
+        let conflicts = self.refused_receipts("conflict", i64::from(DENIAL_WINDOW), -1)?;
+        paused.extend(langspan_core::conflict_waiters(
+            &self.state,
+            now_ms,
+            &conflicts,
+            &self.all_collisions(true)?,
+        ));
+        Ok(paused)
     }
 
     fn lease_grants(&self) -> StoreResult<BTreeMap<String, u64>> {

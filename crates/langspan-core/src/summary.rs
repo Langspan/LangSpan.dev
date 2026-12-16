@@ -17,6 +17,59 @@ pub struct StateSummary {
     pub usage_pct: Option<u8>,
 }
 
+pub fn conflict_waiters(
+    state: &State,
+    now_ms: u64,
+    conflicts: &[crate::DenialRecord],
+    collisions: &crate::CollisionList,
+) -> BTreeSet<String> {
+    let mut held = BTreeSet::new();
+    for lease in state
+        .leases
+        .values()
+        .filter(|lease| live_lease(state, lease, now_ms))
+    {
+        let Some(owner) = state.sessions.get(lease.session_id.as_str()) else {
+            continue;
+        };
+        if crate::dashboard::local_agent_state(state, owner, now_ms, true) == AgentState::Editing {
+            for path in &lease.paths {
+                held.insert((
+                    lease.workspace_id.as_str(),
+                    lease.session_id.as_str(),
+                    path.as_str(),
+                ));
+            }
+        }
+    }
+    let mut waiting = BTreeSet::new();
+    let mut check = |requester: &str, holders: &[String], paths: &[String]| {
+        let Some(session) = state.sessions.get(requester) else {
+            return;
+        };
+        if holders.iter().any(|owner| {
+            owner != requester
+                && paths.iter().any(|path| {
+                    held.contains(&(session.workspace_id.as_str(), owner.as_str(), path.as_str()))
+                })
+        }) {
+            waiting.insert(requester.to_owned());
+        }
+    };
+    for denial in conflicts {
+        check(&denial.session_id, &denial.holders, &denial.paths);
+    }
+    for collision in &collisions.items {
+        if collision.kind == crate::CollisionKind::Conflict
+            && collision.state == crate::CollisionState::Open
+            && let Some((requester, holders)) = collision.sessions.split_first()
+        {
+            check(requester, holders, &collision.paths);
+        }
+    }
+    waiting
+}
+
 pub fn state_summary(
     state: &State,
     root: Option<&str>,
