@@ -116,12 +116,22 @@ impl From<crate::Error> for Failure {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn goal_request(goal: &str, started: &Started) -> Option<crate::protocol::Request> {
+    goal_attempt(goal, started, 0)
+}
+
+fn goal_attempt(goal: &str, started: &Started, attempt: u64) -> Option<crate::protocol::Request> {
     let goal = goal.trim();
     if goal.is_empty() {
         return None;
     }
-    let id = crate::ids::wire_id("swarm-goal", &[&started.swarm_id, &started.lead, goal]);
+    let attempt = attempt.to_string();
+    let mut parts = vec![started.swarm_id.as_str(), started.lead.as_str(), goal];
+    if attempt != "0" {
+        parts.push(&attempt);
+    }
+    let id = crate::ids::wire_id("swarm-goal", &parts);
     let command = langspan_core::Command::SendMessage {
         workspace_id: started.workspace_id.clone(),
         from: None,
@@ -143,27 +153,41 @@ pub(crate) fn send_goal(
     goal: &str,
     deadline: Instant,
 ) -> Result<(), crate::Error> {
-    let Some(request) = goal_request(goal, started) else {
-        return Ok(());
-    };
+    deliver_goal(started, goal, deadline, |request| {
+        let response = crate::ipc::client::call(state_dir, request)?;
+        Ok((response.outcome, response.replayed))
+    })
+}
+
+pub(crate) fn deliver_goal(
+    started: &Started,
+    goal: &str,
+    deadline: Instant,
+    mut call: impl FnMut(
+        &crate::protocol::Request,
+    ) -> Result<(langspan_core::Outcome, bool), crate::Error>,
+) -> Result<(), crate::Error> {
     let not_joined = langspan_core::ErrorCode::RecipientNotFound.as_str();
-    loop {
-        let response = crate::ipc::client::call(state_dir, &request)?;
-        match response.outcome {
-            langspan_core::Outcome::Error { code, .. }
+    let mut attempt = 0;
+    while let Some(request) = goal_attempt(goal, started, attempt) {
+        attempt += 1;
+        match call(&request)? {
+            (langspan_core::Outcome::Error { code, .. }, true) if code == not_joined => {}
+            (langspan_core::Outcome::Error { code, .. }, false)
                 if code == not_joined && Instant::now() < deadline =>
             {
                 crate::process::bounded::wait_for_deadline(
                     (Instant::now() + JOIN_POLL).min(deadline),
                 );
             }
-            langspan_core::Outcome::Error { code, .. } if code == not_joined => {
+            (langspan_core::Outcome::Error { code, .. }, _) if code == not_joined => {
                 return Err("its lead has not joined yet. Press Enter to send it again.".into());
             }
-            langspan_core::Outcome::Error { message, .. } => return Err(message.into()),
+            (langspan_core::Outcome::Error { message, .. }, _) => return Err(message.into()),
             _ => return Ok(()),
         }
     }
+    Ok(())
 }
 
 pub(crate) fn start(launch: &Launch) -> Result<Launched, Failure> {

@@ -1174,7 +1174,11 @@ impl App {
     }
 
     pub(crate) fn can_launch(&self) -> bool {
-        launchable_connected(self.connected).contains(&true)
+        self.can_launch_on(cfg!(unix))
+    }
+
+    pub(crate) fn can_launch_on(&self, swarms_run: bool) -> bool {
+        swarms_run && launchable_connected(self.connected).contains(&true)
     }
 
     pub(crate) fn launch_error(&self) -> Option<&str> {
