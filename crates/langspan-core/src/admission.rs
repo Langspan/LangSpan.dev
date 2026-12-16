@@ -545,12 +545,23 @@ fn conflicts(
         .collect()
 }
 
+pub fn disjoint_holders(holders: &[Conflict], regions: &[PathRegions]) -> bool {
+    holders.iter().all(|holder| {
+        holder.paths.iter().all(|path| {
+            separate(
+                regions.iter().find(|r| &r.path == path),
+                holder.regions.iter().find(|r| &r.path == path),
+            )
+        })
+    })
+}
+
 /// True only when two edits of one path cannot touch the same code: both were
 /// located, and either they name different symbols, neither inside the other,
 /// or they name disjoint line ranges of the same version of the file. Every
 /// other case, including a whole-file edit on either side and a mix of
 /// symbols and lines, is a conflict as before regions existed.
-pub fn separate(ours: Option<&PathRegions>, theirs: Option<&PathRegions>) -> bool {
+fn separate(ours: Option<&PathRegions>, theirs: Option<&PathRegions>) -> bool {
     let (Some(ours), Some(theirs)) = (ours, theirs) else {
         return false;
     };
@@ -960,7 +971,7 @@ pub(crate) fn decide_admit(
     };
     if !holders.is_empty() {
         let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0
-            || (args.exclusive_files && holders.iter().all(|holder| holder.exclusive_files));
+            || (args.exclusive_files && disjoint_holders(&holders, &regions));
         return Ok(Decision {
             events: (tool_call && !waits)
                 .then(|| {

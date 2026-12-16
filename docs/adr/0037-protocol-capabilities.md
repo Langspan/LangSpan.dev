@@ -48,13 +48,13 @@ capability, in name order. The table below is generated: each row's fields are
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) | none |
+| `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write | none |
 | `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |
 | `inflight_output` | hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) | none |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
-| `exclusive_files` | Native hooks request whole-file exclusion for an in-flight write. An older daemon receives the admission without regions and holds each whole file. | none |
 | `interface_calls` | `admit_tool`'s `called`: the names a tool write calls, so a write calling a name another session's interface notice changed is held once, as a write to a listed file is, before any scan lists the file (issue #917) | none |
 | `interface_held` | the `interface_held` outcome of `admit_tool` and the `admission` delivery of an `interface_notices_told` event: a tool write held once because it is to a file another session's interface notice lists, and its session was not yet told (issue #881) | none |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |

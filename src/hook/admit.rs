@@ -44,20 +44,6 @@ struct Waiting {
     semantic_summary: Option<String>,
 }
 
-impl Waiting {
-    fn disjoint(&self, regions: &[langspan_core::PathRegions]) -> bool {
-        self.semantic_summary.is_none()
-            && self.holders.iter().all(|holder| {
-                holder.paths.iter().all(|path| {
-                    langspan_core::separate(
-                        regions.iter().find(|r| &r.path == path),
-                        holder.regions.iter().find(|r| &r.path == path),
-                    )
-                })
-            })
-    }
-}
-
 fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
     match admitted {
         Ok(Response {
@@ -362,8 +348,7 @@ impl Session<'_> {
 
     /// Wait for the holders of `keys` to end their admissions, within the
     /// workspace's wait and half of what is left of this run's budget, then
-    /// compare each file's version on disk with `base`. Nothing waits where
-    /// the policy is `refuse` (the default).
+    /// compare each file's version on disk with `base`.
     fn wait_for_holders(
         &self,
         ids: &Identities,
@@ -375,9 +360,10 @@ impl Session<'_> {
     ) -> WaitEnd {
         let started = Instant::now();
         let wait_ms = self.policy_wait_ms();
-        let disjoint = waiting.disjoint(regions);
+        let disjoint = waiting.semantic_summary.is_none()
+            && langspan_core::disjoint_holders(&waiting.holders, regions);
         let native_write = waiting.holders.iter().all(|holder| holder.exclusive_files);
-        let wait_ms = if (disjoint || native_write) && wait_ms == 0 {
+        let wait_ms = if disjoint && wait_ms == 0 {
             langspan_core::DEFAULT_WAIT_MS
         } else {
             wait_ms
