@@ -53,6 +53,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 pub mod chain;
 mod collisions;
+mod conflict_receipts;
 mod event_reader;
 pub(crate) mod faults;
 #[cfg(unix)]
@@ -527,6 +528,7 @@ impl Store {
         let (state, snapshot_seq) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
         replay::add_settlement_columns(&connection)?;
+        conflict_receipts::index(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -796,15 +798,17 @@ impl Store {
             let head_seq = head.map_or(0, |seq| u64::try_from(seq).unwrap_or(0));
             let paused = self.paused(now_ms)?;
             return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
-                Outcome::StateSummary {
-                    summary: langspan_core::state_summary(
+                let history = self.conflict_receipts(query.events)?;
+                Ok(Outcome::StateSummary {
+                    summary: langspan_core::state_summary_with_receipts(
                         &self.state,
                         root.as_deref(),
                         query,
                         &paused,
+                        &history,
                     ),
                     head_seq,
-                }
+                })
             });
         }
         Ok(match command {

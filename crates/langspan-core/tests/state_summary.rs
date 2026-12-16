@@ -26,6 +26,21 @@ fn query(events: &[RecordedEvent], from_ms: u64) -> TodayQuery<'_> {
 
 proptest! {
     #[test]
+    fn retries_belong_to_the_window_of_the_first_refusal(retries in 1..20usize) {
+        let mut refusal: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/write-refused-event-v10.json"
+        )).unwrap();
+        refusal["peer_session_id"] = json!("holder");
+        let events: Vec<_> = (0..=retries).map(|i| {
+            refusal["at_ms"] = json!(5000 + i);
+            RecordedEvent { seq: i as u64 + 1, event: serde_json::from_value(refusal.clone()).unwrap() }
+        }).collect();
+        let count = |from| state_summary(&State::default(), None, &query(&events, from), &Default::default()).collisions_avoided_today;
+        prop_assert_eq!(count(5000), 1);
+        prop_assert_eq!(count(5001), 0);
+    }
+
+    #[test]
     fn summary_partitions_local_dashboard_sessions(cases in prop::collection::vec((0u8..6,0u8..5,any::<bool>()), 1..12)) {
         let mut data = serde_json::to_value(State::default()).unwrap();
         data["generation"] = json!(2);

@@ -193,7 +193,9 @@ fn retries_count_once_until_the_holder_releases() {
     let count = || {
         let (out, _) = status_line(&fixture.state(), &["--json"], Some(&fixture.input()));
         let status: Value = serde_json::from_str(&text(&out)).unwrap();
-        status["summary"]["collisions_avoided_today"].as_u64().unwrap()
+        status["summary"]["collisions_avoided_today"]
+            .as_u64()
+            .unwrap()
     };
     assert_eq!(count(), 1);
     assert_eq!(fixture.edit(CAROL).1, "denied");
