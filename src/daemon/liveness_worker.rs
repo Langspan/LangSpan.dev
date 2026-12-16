@@ -132,7 +132,9 @@ impl Worker {
     }
 
     pub(super) fn poll_periodic(&mut self, state: &State, after: &mut Option<String>) {
-        if self.periodic_pending {
+        if self.periodic_pending
+            || std::env::var("LANGSPAN_TEST_MANUAL_LIVENESS").as_deref() == Ok("1")
+        {
             return;
         }
         let observations = select_batch(state, after.as_deref());

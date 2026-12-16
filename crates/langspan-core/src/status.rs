@@ -65,6 +65,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         intents,
         leases,
         session_liveness,
+        witnessed_hosts: _,
         workspace_git,
         activity,
         remote_links,
