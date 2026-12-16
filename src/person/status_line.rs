@@ -160,11 +160,18 @@ fn ask_for_output(
         let Some(workspace_id) = workspace_id else {
             return 0;
         };
-        match call(Command::Today {
+        let passed = match call(Command::Today {
             workspace_id: Some(workspace_id),
             from_ms,
         }) {
-            Ok(Outcome::Today { today }) if today.checks.failed == 0 => today.checks.passed,
+            Ok(Outcome::Today { today }) if today.checks.passed > 0 => today.checks.passed,
+            _ => return 0,
+        };
+        match call(Command::StateSummary {
+            root: Some(root.clone()),
+            from_ms,
+        }) {
+            Ok(Outcome::StateSummary { summary, .. }) if summary.broken_builds_today == 0 => passed,
             _ => 0,
         }
     };
