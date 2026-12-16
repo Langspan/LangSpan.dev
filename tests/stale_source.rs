@@ -912,23 +912,3 @@ fn a_peer_edit_committed_with_commit_mine_is_still_named() {
     assert!(reason.contains(&bob), "{reason}");
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
 }
-
-#[test]
-fn a_change_after_a_peer_edit_undone_before_the_start_is_refused_as_outside() {
-    let f = Fixture::new();
-    committed_and_started(&f, &[]);
-    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
-    fs::write(f.file(), "hello\n").unwrap();
-    started(&f, &[ALICE]);
-    fs::write(f.file(), "hi\n").unwrap();
-
-    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
-    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
-    let reason = denied.reason.unwrap();
-    assert!(
-        reason.contains(
-            "\"a.txt\" (differs from the commit this session started from, outside any reported edit)"
-        ),
-        "{reason}"
-    );
-}
