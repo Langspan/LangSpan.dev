@@ -162,7 +162,15 @@ read -r line
     };
     assert_eq!((summary.waiting, summary.collisions_avoided_today), (1, 1));
 
-    let (code, brief, err) = support::cli(&f.state(), &["brief", &waiter.reservation.session_id]);
+    let (code, brief, err) = support::cli(
+        &f.state(),
+        &[
+            "brief",
+            &waiter.reservation.session_id,
+            "--request-id",
+            "reference-brief",
+        ],
+    );
     assert_eq!(code, 0, "{err}");
     let peer = brief
         .lines()
