@@ -144,10 +144,10 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             },
         )
         .outcome;
-    assert!(
-        matches!(&summary, Outcome::StateSummary { summary, .. } if (summary.active, summary.waiting) == (1, 1)),
-        "{summary:?}"
-    );
+    let Outcome::StateSummary { summary, .. } = &summary else {
+        panic!("{summary:?}")
+    };
+    assert_eq!((summary.active, summary.waiting), (1, 1), "{summary:?}");
     for size in SIZES {
         let shown = workspace(
             &f,
@@ -155,6 +155,13 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             &home,
             size,
             &[("◐ bbbbbbbb waiting", ""), ("◆ langspan 1 working", QUIT)],
+        );
+        let rows = waiters_per_agents_row(&shown);
+        assert!(!rows.is_empty(), "{size:?} no agents row\n{shown}");
+        assert!(
+            rows.iter().all(|n| *n == summary.waiting as usize),
+            "{size:?} {rows:?} != {}\n{shown}",
+            summary.waiting
         );
         for (text, seen) in [
             ("◆ langspan 1 working", true),
@@ -191,6 +198,32 @@ fn status_bar(f: &Fixture, root: &Path, home: &Path) -> String {
 
 fn squeezed(text: &str) -> String {
     text.split_whitespace().collect()
+}
+
+fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
+    shown
+        .split(&squeezed("● aaaaaaaa api.rs"))
+        .skip(1)
+        .map(|row| {
+            let end = row.find(['╭', '◆', '⏺', '│']).unwrap_or(row.len());
+            row[..end].matches('◐').count()
+        })
+        .collect()
+}
+
+#[test]
+fn a_duplicated_waiter_in_one_agents_row_is_counted_twice() {
+    let row = |text: &str| squeezed(&format!("{text}\n╭──╮\n◆ langspan 1 working"));
+    assert_eq!(
+        waiters_per_agents_row(&row("● aaaaaaaa api.rs  ◐ bbbbbbbb waiting")),
+        [1]
+    );
+    assert_eq!(
+        waiters_per_agents_row(&row(
+            "● aaaaaaaa api.rs  ◐ bbbbbbbb waiting  ◐ bbbbbbbb waiting"
+        )),
+        [2]
+    );
 }
 
 #[test]
