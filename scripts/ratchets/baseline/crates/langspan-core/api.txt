@@ -650,6 +650,7 @@ renamed_to
 report
 restore_status
 reversals
+separate
 session_seen_due
 session_workspaces
 shrink_status

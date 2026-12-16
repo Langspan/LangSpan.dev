@@ -44,6 +44,20 @@ struct Waiting {
     semantic_summary: Option<String>,
 }
 
+impl Waiting {
+    fn disjoint(&self, regions: &[langspan_core::PathRegions]) -> bool {
+        self.semantic_summary.is_none()
+            && self.holders.iter().all(|holder| {
+                holder.paths.iter().all(|path| {
+                    langspan_core::separate(
+                        regions.iter().find(|r| &r.path == path),
+                        holder.regions.iter().find(|r| &r.path == path),
+                    )
+                })
+            })
+    }
+}
+
 fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
     match admitted {
         Ok(Response {
@@ -66,6 +80,7 @@ fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
             ..
         }) => Some(Waiting {
             holders: vec![Conflict {
+                exclusive_files: false,
                 lease_id: holder_session_id.clone(),
                 session_id: holder_session_id.clone(),
                 paths: vec![holder_scope.clone()],
@@ -101,36 +116,43 @@ impl Session<'_> {
             .checked_sub(self.config.budget / 2)
             .unwrap_or(self.deadline);
         let (git_ignored, unchecked) = super::swarm::git_ignored(self.root, &keys, half);
-        let (base, regions, overwrites) = located_files(
-            self.root,
-            &keys,
-            edits,
-            half,
-            Some((&self.config.state_dir, &ids.session_id)),
-        );
-        let calls = self.written_calls(&keys, edits, contents);
-        let attached = self.attach(ids);
-        let (whole_file, started) = self.unread_whole_files(ids, &base, half, (edits, contents));
-        let called = called_names(&calls);
-        let admit = |request_id: String| {
-            self.call(
-                request_id,
-                Command::AdmitTool {
-                    session_id: ids.session_id.clone(),
-                    paths: keys.clone(),
-                    ttl_ms: self.config.ttl_ms,
-                    operation: operation.clone(),
-                    base: base.clone(),
-                    regions: regions.clone(),
-                    overwrites: overwrites.clone(),
-                    whole_file: whole_file.clone(),
-                    keys: Vec::new(),
-                    called: called.clone(),
-                    git_ignored: git_ignored.clone(),
-                },
+        let locate = |until| {
+            located_files(
+                self.root,
+                &keys,
+                edits,
+                until,
+                Some((&self.config.state_dir, &ids.session_id)),
             )
         };
-        let attached_base = attached.is_ok().then_some(base.as_slice());
+        let mut located = locate(half);
+        let calls = self.written_calls(&keys, edits, contents);
+        let attached = self.attach(ids);
+        let (whole_file, started) =
+            self.unread_whole_files(ids, &located.0, half, (edits, contents));
+        let called = called_names(&calls);
+        let admit =
+            |request_id: String,
+             (base, regions, overwrites): &crate::ownership::worktree::Located| {
+                self.call(
+                    request_id,
+                    Command::AdmitTool {
+                        session_id: ids.session_id.clone(),
+                        paths: keys.clone(),
+                        ttl_ms: self.config.ttl_ms,
+                        operation: operation.clone(),
+                        base: base.clone(),
+                        regions: regions.clone(),
+                        exclusive_files: true,
+                        overwrites: overwrites.clone(),
+                        whole_file: whole_file.clone(),
+                        keys: Vec::new(),
+                        called: called.clone(),
+                        git_ignored: git_ignored.clone(),
+                    },
+                )
+            };
+        let attached_base = attached.is_ok().then_some(located.0.as_slice());
         let proposal = (operation.input_digest.as_str(), attached_base);
         let hold_notes = match self.holds(ids, &keys, (edits, contents), break_check, proposal) {
             Ok(held) => return held,
@@ -139,33 +161,22 @@ impl Session<'_> {
         if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
-        let mut admitted = attached.and_then(|()| admit(ids.admit.clone()));
-        // The same call delivered again after a wait that admitted it: its
-        // first request replays the conflict that started the wait, so ask
-        // again under the request the wait ended with (issue #244).
-        if let Ok(Response {
-            outcome: Outcome::Conflict { .. } | Outcome::SemanticConflict { .. },
-            replayed: true,
-            ..
-        }) = &admitted
-        {
-            let after =
-                super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
-            if after != ids.admit {
-                admitted = admit(after);
-            }
-        }
+        let prior =
+            super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
+        let mut admitted = attached.and_then(|()| admit(prior, &located));
         let mut waited: Option<Waited> = None;
         if let Some(waiting) = waiting_on(&admitted) {
-            match self.wait_for_holders(ids, operation, &keys, &base, &regions, &waiting) {
+            match self.wait_for_holders(ids, operation, &keys, &located.0, &located.1, &waiting) {
                 WaitEnd::NotWaited => {}
                 WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
-                    admitted = admit(crate::ids::admission_id(&ids.admit));
+                    located = locate(self.deadline);
+                    admitted = admit(crate::ids::admission_id(&ids.admit), &located);
                     waited = Some(wait);
                 }
             }
         }
+        let (base, regions, _) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
@@ -363,20 +374,13 @@ impl Session<'_> {
         waiting: &Waiting,
     ) -> WaitEnd {
         let started = Instant::now();
-        let wait_ms = match self.call(
-            "read".into(),
-            Command::Policy {
-                workspace_id: self.config.workspace_id.clone(),
-            },
-        ) {
-            Ok(Response {
-                outcome: Outcome::Policy { rows, .. },
-                ..
-            }) => rows
-                .iter()
-                .find(|row| row.case == langspan_core::PolicyCase::Conflict)
-                .map_or(0, |row| row.wait_ms),
-            _ => 0,
+        let wait_ms = self.policy_wait_ms();
+        let disjoint = waiting.disjoint(regions);
+        let native_write = waiting.holders.iter().all(|holder| holder.exclusive_files);
+        let wait_ms = if (disjoint || native_write) && wait_ms == 0 {
+            langspan_core::DEFAULT_WAIT_MS
+        } else {
+            wait_ms
         };
         if wait_ms == 0 {
             return WaitEnd::NotWaited;
@@ -397,7 +401,7 @@ impl Session<'_> {
                     session_id: ids.session_id.clone(),
                     paths: keys.to_vec(),
                     base: base.to_vec(),
-                    regions: regions.to_vec(),
+                    regions: Vec::new(),
                 },
             ) {
                 Ok(Response {
@@ -424,6 +428,8 @@ impl Session<'_> {
                 {
                     holders.clear();
                 }
+                // A failed poll cannot establish that a known writer finished.
+                Err(_) if native_write => break,
                 Err(failure) => {
                     let mut reply =
                         replaced_write(&failure).unwrap_or_else(|| failure_reply(failure));
@@ -460,7 +466,15 @@ impl Session<'_> {
             );
             return WaitEnd::Decided(reply);
         }
-        let (changed, unreadable) = changed_while_waiting(self.root, base, &wait);
+        let (mut changed, unreadable) = changed_while_waiting(self.root, base, &wait);
+        if disjoint {
+            changed.retain(|file| {
+                !waiting
+                    .holders
+                    .iter()
+                    .any(|holder| holder.paths.contains(&file.path))
+            });
+        }
         let wait = Waited {
             holder: wait.holder,
             waited: started.elapsed(),
@@ -497,6 +511,24 @@ impl Session<'_> {
             .collect();
         self.record_wait(ids, operation, keys, &wait, result, now);
         WaitEnd::Decided(reply)
+    }
+
+    fn policy_wait_ms(&self) -> u32 {
+        match self.call(
+            "read".into(),
+            Command::Policy {
+                workspace_id: self.config.workspace_id.clone(),
+            },
+        ) {
+            Ok(Response {
+                outcome: Outcome::Policy { rows, .. },
+                ..
+            }) => rows
+                .iter()
+                .find(|row| row.case == langspan_core::PolicyCase::Conflict)
+                .map_or(0, |row| row.wait_ms),
+            _ => 0,
+        }
     }
 
     /// Record how a wait ended. A failure leaves the wait unrecorded and is

@@ -141,6 +141,7 @@ fn all_or_none_admission_does_not_reserve_nonconflicting_subset() {
         Outcome::Conflict {
             semantic_status: None,
             holders: vec![Conflict {
+                exclusive_files: false,
                 lease_id: "lease-a".into(),
                 session_id: "alice".into(),
                 paths: paths(&["a.rs"]),
@@ -566,12 +567,14 @@ fn conflict_details_and_expiration_order_are_deterministic() {
             semantic_status: None,
             holders: vec![
                 Conflict {
+                    exclusive_files: false,
                     lease_id: "a-lease".into(),
                     session_id: "alice".into(),
                     paths: paths(&["c.rs"]),
                     regions: Vec::new(),
                 },
                 Conflict {
+                    exclusive_files: false,
                     lease_id: "z-lease".into(),
                     session_id: "alice".into(),
                     paths: paths(&["a.rs", "b.rs"]),
@@ -839,6 +842,7 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
+                exclusive_files: false,
                 git_ignored: None,
             },
             id,

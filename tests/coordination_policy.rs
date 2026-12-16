@@ -589,7 +589,17 @@ fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
 #[test]
 fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() {
     let f = Fixture::new();
-    f.alice_holds("alice-1");
+    f.read(ALICE, "a.txt");
+    let (code, text) = f.cli(&[
+        "admit",
+        &format!("claude-code.{ALICE}"),
+        "a.txt",
+        "--ttl-ms",
+        "30000",
+        "--request-id",
+        "alice-1",
+    ]);
+    assert_eq!(code, 0, "{text}");
     let (code, text) = f.cli(&["policy", "work"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("conflict           refuse\n"), "{text}");

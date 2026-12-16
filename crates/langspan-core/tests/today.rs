@@ -190,6 +190,7 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         keys: Vec::new(),
         ttl_ms: 30_000,
         called: Vec::new(),
+        exclusive_files: false,
         git_ignored: None,
     };
     log.run("hold-1", hold.clone(), at(MIDNIGHT - 2 * 60_000));
