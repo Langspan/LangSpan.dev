@@ -214,6 +214,88 @@ mod tests {
     }
 
     #[test]
+    fn line_endings_are_equal_only_where_git_converts_them() {
+        let (dir, state) = (scratch("eol"), scratch("eol-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join(".gitattributes"), "a.txt -text\nb.txt eol=crlf\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "x\r\n").unwrap();
+        committed(&dir, deadline);
+        record(&state, &dir, "s", deadline);
+        std::fs::write(dir.join("a.txt"), "x\r\n").unwrap();
+        let file = present("a.txt", b"x\r\n");
+        assert!(matches!(
+            since_start((&state, &dir), &["s"], &file, deadline),
+            Since::Changed { .. }
+        ));
+        assert!(unchanged(
+            (&state, &dir),
+            &["s"],
+            &present("b.txt", b"x\r\n"),
+            deadline
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn a_path_absent_from_the_start_commit_is_a_change_since_the_start() {
+        let (dir, state) = (scratch("new"), scratch("new-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        record(&state, &dir, "s", deadline);
+        std::fs::write(dir.join("c.txt"), "new\n").unwrap();
+        let file = present("c.txt", b"new\n");
+        assert!(matches!(
+            since_start((&state, &dir), &["s"], &file, deadline),
+            Since::Changed { .. }
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn an_aged_start_outlives_other_sessions_and_a_resumed_hook() {
+        let (dir, state) = (scratch("aged"), scratch("aged-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        record(&state, &dir, "old", deadline);
+        let aged = std::time::SystemTime::now() - Duration::from_secs(90 * 24 * 3600);
+        std::fs::File::options()
+            .write(true)
+            .open(path(&state, "old"))
+            .unwrap()
+            .set_modified(aged)
+            .unwrap();
+        std::fs::write(dir.join("a.txt"), "y\n").unwrap();
+        crate::git::output(
+            &dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "--quiet",
+                "-am",
+                "peer",
+            ],
+            deadline,
+            1 << 16,
+        )
+        .unwrap();
+        record(&state, &dir, "new", deadline);
+        record(&state, &dir, "old", deadline);
+        let dirs = (state.as_path(), dir.as_path());
+        assert!(!unchanged(dirs, &["old"], &present("a.txt", b"y\n"), deadline));
+        assert!(unchanged(dirs, &["new"], &present("a.txt", b"y\n"), deadline));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
     fn a_start_that_could_not_be_read_is_not_replaced_by_a_later_one() {
         let (dir, state) = (scratch("absent"), scratch("absent-state"));
         let deadline = Instant::now() + Duration::from_secs(20);
