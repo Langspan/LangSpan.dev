@@ -113,13 +113,14 @@ class StaleCallers(unittest.TestCase):
                          ("reported", 0, 1, 0, (2152111981911375 - CHANGE["langspan-follow"]) / 1e9))
         self.assertEqual([item["kind"] for item in found["items"]], ["stale_at_change", "fixed"])
 
-    def test_a_caller_file_written_another_way_is_unknown(self):
+    def test_a_caller_file_written_another_way_has_unknown_timing(self):
         for path, text in (("shelf/features/extra.py", "from shelf.dates import days_left\nx = days_left(1)\n"),
                            ("shelf/features/extra.py", "x = 1\n"), ("shelf/report.py", None)):
             trial = recorded("langspan-follow")
             trial["committed"][1][path] = text
             found = measure(trial)
-            self.assertEqual(found["status"], "unknown", path)
+            self.assertEqual(found["timing"], "unknown", path)
+            self.assertEqual(found["status"], "reported")
             self.assertIn(path, found["reason"])
         trial = recorded("langspan-follow")
         trial["committed"][1]["notes/s2.md"] = "done\n"
@@ -128,20 +129,20 @@ class StaleCallers(unittest.TestCase):
         self.assertEqual(found["status"], "unknown")
         self.assertIn("changed files", found["reason"])
 
-    def test_a_file_that_differs_from_its_replayed_writes_is_unknown(self):
+    def test_a_file_that_differs_from_its_replayed_writes_has_unknown_timing(self):
         trial = recorded("langspan-follow")
         trial["committed"][1]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
-        self.assertEqual(found["status"], "unknown")
+        self.assertEqual(found["timing"], "unknown")
         self.assertIn("shelf/features/gone.py", found["reason"])
         trial = recorded("worktrees-ignore")
         del trial["transcripts"][0][1:4]
-        self.assertEqual(measure(trial)["status"], "unknown")
+        self.assertEqual(measure(trial)["timing"], "unknown")
 
-    def test_an_edit_whose_text_is_missing_is_unknown(self):
+    def test_an_edit_whose_text_is_missing_has_unknown_timing(self):
         trial = recorded("langspan-follow")
         trial["transcripts"][0][1]["message"]["content"][0]["input"]["old_string"] = "def nothing():"
-        self.assertEqual(measure(trial)["status"], "unknown")
+        self.assertEqual(measure(trial)["timing"], "unknown")
 
     def test_a_write_without_a_clock_line_or_a_transcript_is_unknown(self):
         trial = recorded("langspan-follow")
@@ -190,12 +191,12 @@ class StaleCallers(unittest.TestCase):
         self.assertEqual(found["status"], "reported", found.get("reason"))
         trial["transcripts"][1][-6]["monotonic_ns"] = CHANGE["langspan-follow"] - 1
         found = measure(trial)
-        self.assertEqual(found["status"], "unknown")
+        self.assertEqual(found["timing"], "unknown")
         self.assertIn("shelf/orders.py", found["reason"])
         trial = shared(recorded("langspan-follow"))
         trial["committed"][0]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
-        self.assertEqual(found["status"], "unknown")
+        self.assertEqual(found["timing"], "unknown")
         self.assertIn("sessions 1 and 2", found["reason"])
         self.assertIn("shelf/features/gone.py", found["reason"])
 

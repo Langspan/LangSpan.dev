@@ -2070,23 +2070,24 @@ def stale_section(plan, commands, runner_dir, work):
         roots = seq_roots if sequential else (str(root), str(root.resolve()))
         return (transcript_events(raw) if raw is not None else None), roots
 
+    def checkout(index):
+        return seq_final if sequential else checkout_of(plan.get("arm"), work, index)
+
     def changed(index):
-        """The paths session INDEX's checkout added, changed or removed
-        since the base, committed or not; None when Git cannot list them."""
+        """Paths changed between the fixture and the session's final commit."""
         if not isinstance(plan.get("base"), str):
             return None
-        clone = seq_final if sequential else checkout_of(plan.get("arm"), work, index)
         try:
-            listed = [git("diff", "--name-only", "-z", "--no-renames", plan["base"], "--", cwd=clone),
-                      git("ls-files", "-z", "--others", "--exclude-standard", cwd=clone)]
+            listed = git("diff", "--name-only", "-z", "--no-renames", plan["base"], "HEAD", "--", cwd=checkout(index))
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             return None
-        return [path for done in listed for path in done.stdout.split("\0") if path]
+        return [path for path in listed.stdout.split("\0") if path]
     transcripts = (transcript(index) for index in range(1, len(plan["tasks"]) + 1))
-    committed = (lambda _index, path: text(seq_final / path)) if sequential else (
-        lambda index, path: text(checkout_of(plan.get("arm"), work, index) / path))
-    return stale.stale_callers(plan, transcripts, lambda path: text(HERE / "fixture" / path),
-                               committed, changed)
+    try:
+        return stale.stale_callers(plan, transcripts, lambda path: text(HERE / "fixture" / path),
+                                   lambda index, path: show(checkout(index), "HEAD", path), changed)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return stale.unknown("a committed file could not be read")
 
 
 def session_outcome(command, runner_dir, output, root, work, index):
@@ -2648,6 +2649,7 @@ def summarize(records):
         # Read with .get: records built by hand for other measures lack it.
         stale_found = [r.get("stale_callers") or {} for r in compared]
         stale_reported = [s for s in stale_found if s.get("status") == "reported"]
+        stale_timed = [s for s in stale_reported if s.get("timing") != "unknown"]
         # A version 8 record has no pushes: not applicable, like an arm that does not push.
         pushes = [r.get("pushes") or {} for r in compared]
         pushed = bool(pushes) and all(p.get("status") == "reported" for p in pushes)
@@ -2670,9 +2672,9 @@ def summarize(records):
             "cost_per_accepted_task": per_task((figures["total"] or {}).get("cost_usd"), accepted),
             "unreported": sum(r["cost"]["total"]["cost_usd"] is None for r in compared),
             "context_added": context,
-            "stale_writes_admitted": sum(s["writes_admitted"] for s in stale_reported)
-            if stale_found and len(stale_reported) == len(stale_found) else None,
-            "stale_fixed_after_s": [s["fixed_after_s"] for s in stale_reported],
+            "stale_writes_admitted": sum(s["writes_admitted"] for s in stale_timed)
+            if stale_found and len(stale_timed) == len(stale_found) else None,
+            "stale_fixed_after_s": [s.get("fixed_after_s", "unknown") for s in stale_reported],
             "stale_unfixed_trials": sum(s["unfixed"] > 0 for s in stale_reported),
             "push_attempts": sum(p["attempts"] for p in pushes) if pushed else None,
             "push_rejections": sum(p["rejections"] for p in pushes) if pushed else None,

@@ -123,6 +123,8 @@ class DriverUnitTests(Temporary):
             for path, text in committed.items():
                 (clone / path).parent.mkdir(parents=True, exist_ok=True)
                 (clone / path).write_text(text, encoding="utf-8")
+            driver.git("add", "-A", cwd=clone)
+            driver.git("commit", "-qm", "Session files", cwd=clone)
             (runner_dir / ("s%d.out" % index)).write_text(self.transcript(events), encoding="utf-8")
             commands[("agent", "s%d" % index)] = {"stdout_path": "s%d.out" % index}
         return dict(trial["plan"], base=base), commands, runner_dir, work
@@ -135,13 +137,16 @@ class DriverUnitTests(Temporary):
                 extra = work / "s2" / "shelf" / "features" / "extra.py"
                 extra.write_text("from shelf.dates import days_left\nx = days_left(1)\n", encoding="utf-8")
                 found = driver.stale_section(plan, commands, runner_dir, work)
-                self.assertEqual(found["status"], "unknown")
-                self.assertIn("shelf/features/extra.py", found["reason"])
+                self.assertEqual((found["status"], found["writes_admitted"]), ("reported", 1))
                 driver.git("add", "-A", cwd=work / "s2")
                 driver.git("commit", "-q", "-m", "extra", cwd=work / "s2")
-                self.assertIn("extra.py", driver.stale_section(plan, commands, runner_dir, work)["reason"])
+                found = driver.stale_section(plan, commands, runner_dir, work)
+                self.assertEqual((found["status"], found["unfixed"], found["timing"]), ("reported", 1, "unknown"))
+                self.assertIn("shelf/features/extra.py", found["reason"])
                 extra.unlink()
+                self.assertEqual(driver.stale_section(plan, commands, runner_dir, work), found)
                 (work / "s2" / "shelf" / "report.py").unlink()
+                driver.git("commit", "-qam", "Remove files", cwd=work / "s2")
                 found = driver.stale_section(plan, commands, runner_dir, work)
                 self.assertIn("shelf/report.py", found["reason"])
                 self.assertIn("changed files", driver.stale_section(dict(plan, base="0" * 40), commands, runner_dir,
