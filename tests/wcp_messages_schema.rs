@@ -35,7 +35,9 @@ fn messaging_examples_meet_or_break_the_published_schemas() {
     let cases = read_json("examples/messages.json");
     let mut met = BTreeSet::new();
     for (verdict, must_meet) in [("valid", true), ("invalid", false)] {
-        let list = cases[verdict].as_array().unwrap_or_else(|| panic!("no {verdict} list"));
+        let list = cases[verdict]
+            .as_array()
+            .unwrap_or_else(|| panic!("no {verdict} list"));
         assert!(!list.is_empty(), "no {verdict} examples");
         for case in list {
             let reference = case["schema"].as_str().unwrap();
@@ -60,7 +62,10 @@ fn messaging_examples_meet_or_break_the_published_schemas() {
         "messages.schema.json#/$defs/delivery",
         "messages.schema.json#/$defs/failure",
     ] {
-        assert!(met.contains(reference), "no valid example meets {reference}");
+        assert!(
+            met.contains(reference),
+            "no valid example meets {reference}"
+        );
     }
 }
 
@@ -77,7 +82,8 @@ fn messaging_errors_are_new_standard_errors_listed_in_the_spec() {
     assert_eq!(codes.len(), messaging.len(), "duplicate messaging codes");
     for (code, name) in &messaging {
         assert!(
-            core.iter().all(|(taken, other)| taken != code && other != name),
+            core.iter()
+                .all(|(taken, other)| taken != code && other != name),
             "{code} {name} collides with a core error"
         );
         assert!(
