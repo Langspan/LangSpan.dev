@@ -8,7 +8,6 @@
 
 
 
-
 prior shell output
 
 <ESC>[36m  /why     <ESC>[mwhy<ESC>[Can<ESC>[Cagent<ESC>[Cis<ESC>[Cwaiting,<ESC>[Cwith<ESC>[Cthe<ESC>[Cevidence
@@ -17,6 +16,7 @@ prior shell output
 <ESC>[36m  /stop    <ESC>[mstop<ESC>[Cthe<ESC>[Crunning<ESC>[Cswarm
 <ESC>[36m  /connect <ESC>[mconnect<ESC>[Canother<ESC>[CAI<ESC>[Ctool<ESC>[Cin<ESC>[Cthis<ESC>[Cfolder
 <ESC>[36m  /doctor  <ESC>[mcheck<ESC>[Chooks<ESC>[Cand<ESC>[Cthe<ESC>[Cbackground<ESC>[Cservice
+<ESC>[36m  /quit    <ESC>[mexit<ESC>[CLangSpan
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[m/                                              <ESC>[28C<ESC>[2m│

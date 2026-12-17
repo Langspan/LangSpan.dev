@@ -542,7 +542,7 @@ mod story {
         }
 
         fn quit(mut self) -> String {
-            self.session.send(b"\x03");
+            self.session.send(b"\x03\x03");
             let deadline = Instant::now() + Duration::from_secs(5);
             while !self.session.exited() && Instant::now() < deadline {
                 self.session.pump(Duration::from_millis(100));

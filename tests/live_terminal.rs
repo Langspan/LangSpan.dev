@@ -301,7 +301,72 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
 }
 
 const READY: &str = "? for shortcuts";
-const QUIT: &str = "\x03";
+const QUIT: &str = "\x03\x03";
+
+fn quit_prompt(steps: &[(&str, &str)]) {
+    quit_prompt_size(30, 100, steps);
+}
+
+fn quit_prompt_size(rows: u16, cols: u16, steps: &[(&str, &str)]) {
+    let home = support::scratch_dir("ls-prompt-quit");
+    configure_agent(&home);
+    let mut shell = Command::new("sh");
+    support::in_home(&mut shell, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("TERM", "xterm-256color")
+        .args([
+            "-c",
+            r#"
+            before=$(stty -g) || exit 1
+            "$1" --home "$2" || { echo "exit status $?" >&2; exit 1; }
+            echo shell-ready >&2
+            read -r word || exit 1
+            after=$(stty -g) || exit 1
+            test "$after" = "$before" || { echo "before $before after $after" >&2; exit 1; }
+            echo "received-$word" >&2
+        "#,
+            "shell",
+            env!("CARGO_BIN_EXE_langspan"),
+        ])
+        .arg(&home);
+    let mut steps = steps.to_vec();
+    steps.extend([("shell-ready", "usable\r"), ("received-usable", "")]);
+    scripted_size(&shell, rows, cols, &steps);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn prompt_quit_command_restores_shell() {
+    quit_prompt(&[(READY, "/quit\r")]);
+}
+
+#[test]
+fn prompt_quit_exit_alias_restores_shell() {
+    quit_prompt(&[(READY, "/exit\r")]);
+}
+
+#[test]
+fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
+    quit_prompt(&[(READY, "a\x04"), ("ad", "\x7f\x7f\x04")]);
+}
+
+#[test]
+fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        quit_prompt_size(rows, cols, &[(READY, "\x03"), ("Press Ctrl-C", "\x03")]);
+    }
+}
+
+#[test]
+fn prompt_quit_listed_in_help() {
+    quit_prompt(&[(READY, "/help"), ("/help", "\r"), ("/quit", QUIT)]);
+}
+
+#[test]
+fn prompt_quit_listed_in_slash_menu() {
+    quit_prompt(&[(READY, "/"), ("/quit", QUIT)]);
+}
 
 fn has(shown: &str, text: &str) -> bool {
     let squash = |s: &str| s.split_whitespace().collect::<String>();
