@@ -62,7 +62,6 @@ pub(crate) fn choice(hosts: &[(String, u8)]) -> Result<Choice, crate::Error> {
     })
 }
 
-const JOIN_WAIT: Duration = Duration::from_secs(60);
 const JOIN_POLL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,20 +69,6 @@ pub(crate) struct Started {
     pub(crate) swarm_id: String,
     pub(crate) workspace_id: String,
     pub(crate) lead: String,
-}
-
-impl Started {
-    pub(crate) fn of(launched: &Launched) -> Self {
-        Self {
-            swarm_id: launched.swarm_id.clone(),
-            workspace_id: launched.workspace_id.clone(),
-            lead: launched
-                .members
-                .iter()
-                .find(|member| member.lead)
-                .map_or_else(String::new, |member| member.session_id.clone()),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -192,7 +177,7 @@ pub(crate) fn deliver_goal(
 
 pub(crate) fn start(launch: &Launch) -> Result<Launched, Failure> {
     let choice = choice(launch.hosts)?;
-    let mut launched = super::start(&StartRequest {
+    let request = StartRequest {
         state_dir: launch.state_dir,
         workspace_id: launch.workspace_id,
         root: launch.root,
@@ -200,23 +185,16 @@ pub(crate) fn start(launch: &Launch) -> Result<Launched, Failure> {
         lead: &choice.lead,
         with: &choice.with,
         size: launch.size,
-    })?;
+    };
+    #[cfg(unix)]
+    let mut launched = super::start_with_goal(&request, &super::Env::current(), launch.goal)?;
+    #[cfg(not(unix))]
+    let mut launched = super::start(&request)?;
     if let Err(error) = super::save_choice(launch.state_dir, &choice) {
         launched
             .notices
             .push(format!("Could not remember the swarm size: {error}"));
     }
-    let started = Started::of(&launched);
-    send_goal(
-        launch.state_dir,
-        &started,
-        launch.goal,
-        Instant::now() + JOIN_WAIT,
-    )
-    .map_err(|error| Failure {
-        started: Some(started),
-        error,
-    })?;
     Ok(launched)
 }
 
