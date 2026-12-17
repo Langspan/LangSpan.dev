@@ -352,6 +352,22 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
 }
 
 #[test]
+fn shortcuts_help_names_every_exit_and_not_a_single_ctrl_c() {
+    let (mut session, _) = recording();
+    press(&mut session, KeyCode::Char('?'));
+    let help = live(&session, 80);
+    let keys = help
+        .iter()
+        .find(|row| row.contains("Enter run"))
+        .unwrap_or_else(|| panic!("{help:#?}"));
+    assert!(!keys.contains("Ctrl+C quit"), "{keys}");
+    assert!(
+        keys.contains("Ctrl-C twice or Ctrl-D on empty exit"),
+        "{keys}"
+    );
+}
+
+#[test]
 fn no_color_draws_no_colored_cell() {
     let mut app = App {
         fixture: 3,
@@ -1514,6 +1530,17 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
         assert!(matches!(session.key(ctrl_c), Effect::Stay));
         assert!(matches!(session.key(ctrl_c), Effect::Quit));
     }
+}
+
+#[test]
+fn ctrl_d_with_a_draft_keeps_the_draft_and_stays_open() {
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let (mut session, _) = recording_with(App::default());
+    press(&mut session, KeyCode::Char('a'));
+    assert!(matches!(session.key(ctrl_d), Effect::Stay));
+    assert_eq!(session.input, "a");
+    press(&mut session, KeyCode::Backspace);
+    assert!(matches!(session.key(ctrl_d), Effect::Quit));
 }
 
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {

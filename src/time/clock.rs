@@ -22,10 +22,52 @@
 //! So `Instant` stops during a laptop's sleep on Linux and macOS, and this clock does
 //! not: ages shown to people, the activity, teammate and briefing horizons,
 //! and lease expiry all count a night with the lid closed.
-//!
-//! The value is time since boot. It is only ever compared with other values
-//! from this clock on this machine, never with another machine's clock and
-//! never with wall time. A reboot starts it again from zero.
+
+use langspan_core::ClockAnchor;
+use std::ops::Sub;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Unix-epoch wall time in milliseconds, zero before the epoch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct UnixMs(u64);
+
+/// Milliseconds since boot, restarting at zero on reboot. Never compare with
+/// wall time or another machine's clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct BootMs(u64);
+
+macro_rules! same_clock_only {
+    ($clock:ty) => {
+        impl $clock {
+            pub(crate) const fn as_millis(self) -> u64 {
+                self.0
+            }
+        }
+
+        impl Sub for $clock {
+            type Output = Duration;
+
+            fn sub(self, earlier: Self) -> Duration {
+                Duration::from_millis(self.0.saturating_sub(earlier.0))
+            }
+        }
+    };
+}
+
+same_clock_only!(UnixMs);
+same_clock_only!(BootMs);
+
+impl UnixMs {
+    pub(crate) fn from_system_time(time: SystemTime) -> Self {
+        time.duration_since(UNIX_EPOCH)
+            .map(|elapsed| Self(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn from_anchor(anchor: ClockAnchor, boot: BootMs) -> Self {
+        Self(anchor.wall(boot.0))
+    }
+}
 
 #[cfg(unix)]
 use rustix::time::{ClockId, clock_gettime};
@@ -43,19 +85,25 @@ pub(crate) const SOURCE: ClockId = ClockId::Monotonic;
 )))]
 compile_error!("no sleep-inclusive monotonic clock is known for this platform");
 
-/// Milliseconds since boot on the interrupt-time clock, sleep included.
-#[cfg(windows)]
-pub(crate) fn now_ms() -> u64 {
-    langspan_windows::interrupt_time_ms()
+impl BootMs {
+    /// Milliseconds since boot on the interrupt-time clock, sleep included.
+    #[cfg(windows)]
+    pub(crate) fn now() -> Self {
+        Self(langspan_windows::interrupt_time_ms())
+    }
+
+    /// Milliseconds since boot on `SOURCE`, sleep included.
+    #[cfg(unix)]
+    pub(crate) fn now() -> Self {
+        let now = clock_gettime(SOURCE);
+        let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
+        let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;
+        Self(seconds.saturating_mul(1000).saturating_add(millis))
+    }
 }
 
-/// Milliseconds since boot on `SOURCE`, sleep included.
-#[cfg(unix)]
 pub(crate) fn now_ms() -> u64 {
-    let now = clock_gettime(SOURCE);
-    let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
-    let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;
-    seconds.saturating_mul(1000).saturating_add(millis)
+    BootMs::now().as_millis()
 }
 
 pub(crate) trait Clock {
@@ -163,6 +211,55 @@ mod tests {
             let awake = clock_gettime(ClockId::Monotonic);
             let awake_ms = u64::try_from(awake.tv_sec).unwrap() * 1000;
             assert!(now_ms() + 1 >= awake_ms);
+        }
+    }
+
+    macro_rules! assert_no_mixing {
+        ($left:ty, $right:ty) => {
+            const _: fn() = || {
+                trait AmbiguousIfMixes<Marker> {
+                    fn check() {}
+                }
+                impl<T: ?Sized> AmbiguousIfMixes<()> for T {}
+                struct Subtracts;
+                impl<T: ?Sized + std::ops::Sub<$right>> AmbiguousIfMixes<Subtracts> for T {}
+                struct Compares;
+                impl<T: ?Sized + PartialOrd<$right>> AmbiguousIfMixes<Compares> for T {}
+                let _ = <$left as AmbiguousIfMixes<_>>::check;
+            };
+        };
+    }
+
+    assert_no_mixing!(UnixMs, BootMs);
+    assert_no_mixing!(BootMs, UnixMs);
+    assert_no_mixing!(UnixMs, u64);
+    assert_no_mixing!(BootMs, u64);
+
+    #[test]
+    fn readings_subtract_only_within_one_clock() {
+        let later = BootMs(5_000);
+        assert_eq!(later - BootMs(2_000), Duration::from_secs(3));
+        assert_eq!(BootMs(2_000) - later, Duration::ZERO);
+        assert_eq!(UnixMs(9) - UnixMs(4), Duration::from_millis(5));
+        assert_eq!(BootMs::now().as_millis().min(1), 1);
+    }
+
+    #[test]
+    fn wall_readings_keep_the_old_millisecond_values() {
+        let before_epoch = UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(UnixMs::from_system_time(before_epoch).as_millis(), 0);
+        let later = UNIX_EPOCH + Duration::from_millis(1_234_567);
+        assert_eq!(UnixMs::from_system_time(later).as_millis(), 1_234_567);
+        let anchor = ClockAnchor {
+            generation: 1,
+            clock_ms: 10_000,
+            wall_ms: 50_000,
+        };
+        for boot in [0, 9_000, 10_000, 12_345] {
+            assert_eq!(
+                UnixMs::from_anchor(anchor, BootMs(boot)).as_millis(),
+                anchor.wall(boot)
+            );
         }
     }
 

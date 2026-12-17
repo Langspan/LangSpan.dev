@@ -50,9 +50,10 @@ With the default host configuration locations, installation updates:
 On macOS, setup also writes `$CODEX_HOME/langspan.config.toml` (normally
 `~/.codex/langspan.config.toml`). Start Codex with `codex -p langspan`
 to use it. The profile selects `default_permissions = "langspan"`,
-extends `:read-only`, enables the network proxy and lists the resolved
-`<state-dir>/daemon.sock` as `"allow"` under
-`[permissions.langspan.network.unix_sockets]`. It adds no network domains.
+extends `:read-only`, enables the network proxy and allows the resolved
+`<state-dir>/daemon.sock` under `[permissions.langspan.network.unix_sockets]`.
+If the client uses a different spelling for that socket, the profile allows
+both paths. It adds no network domains.
 Legacy `sandbox_mode` settings and the `--sandbox` flag take precedence.
 To use this profile, remove the legacy setting from the loaded configuration
 and start without the flag. Run `langspan status --json` from the Codex shell

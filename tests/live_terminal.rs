@@ -348,7 +348,12 @@ fn prompt_quit_exit_alias_restores_shell() {
 
 #[test]
 fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
-    quit_prompt(&[(READY, "a\x04"), ("ad", "\x7f\x7f\x04")]);
+    quit_prompt(&[(READY, "a\x04"), ("a", "\x7f\x04")]);
+}
+
+#[test]
+fn prompt_quit_ctrl_d_preserves_the_draft_for_the_next_keystroke() {
+    quit_prompt(&[(READY, "abc\x04x"), ("abcx", "\x7f\x7f\x7f\x7f\x04")]);
 }
 
 #[test]
@@ -375,6 +380,51 @@ fn has(shown: &str, text: &str) -> bool {
 
 fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
     scripted_size(command, 24, 80, steps)
+}
+
+#[test]
+fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
+    let home = support::socket_fits(support::scratch_dir("ls-nav"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let mut daemon = spawn_daemon(&home, &home.join(".local/state/langspan"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    let wait_for = |session: &mut support::terminal::Session, expected: &str, navigate: bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !session.flat().contains(expected) {
+            assert!(Instant::now() < deadline, "missing {expected}");
+            let offset = session.out.len().saturating_sub(3);
+            assert!(session.pump(Duration::from_millis(25)));
+            if session.out[offset..].windows(4).any(|w| w == b"\x1b[6n") {
+                session.send(b"\x1b[1;1R");
+            }
+            if navigate {
+                session.send(b"\x1b[B");
+            }
+        }
+        session.out.clear();
+    };
+    wait_for(&mut session, "all clear", false);
+    session.send(b"/");
+    wait_for(&mut session, "/quit", false);
+    wait_for(&mut session, "❯", true);
+    daemon.stop();
+    wait_for(&mut session, "coordinator is not running", true);
+    session.send(QUIT.as_bytes());
+    drop(session);
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]) -> String {

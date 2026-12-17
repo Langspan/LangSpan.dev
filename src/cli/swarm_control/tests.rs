@@ -202,6 +202,42 @@ mod control_pane {
     }
 
     #[test]
+    fn joined_antigravity_activity_counts_toward_working() {
+        let mut joined = lane(1, "agy-1".into(), None);
+        joined.session_id = "antigravity.agent1".into();
+        joined.activity = Some("last activity 5s ago".into());
+        let mut idle = lane(2, "agy-2".into(), Some(WaitKind::Idle));
+        idle.session_id = "antigravity.agent2".into();
+        idle.activity = Some("last activity 1m ago".into());
+        let live = Live {
+            swarms: vec![SwarmLive {
+                swarm_id: "s1".into(),
+                members: vec![joined, idle],
+                waiting: Some(1),
+                ..SwarmLive::default()
+            }],
+            ..Live::default()
+        };
+        assert_eq!(live.working(), 1);
+        let mut view = control(live);
+        let text = screen(&mut view, 100, 16);
+        assert!(text.contains("● last activity 5s ago"), "{text}");
+        assert!(text.contains("◇ idle at its input"), "{text}");
+        assert!(!text.contains("last activity 1m ago"), "{text}");
+        assert_eq!(
+            view.title(),
+            "LangSpan · ⚑ agy-2 waiting: idle at its input · 1 working"
+        );
+        assert!(
+            text.chars()
+                .take(100)
+                .collect::<String>()
+                .contains("1 working"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn pause_holds_updates_and_space_resumes_at_the_latest_snapshot() {
         let mut view = control(Core::swarm(1, 1).live(5));
         press(&mut view, KeyCode::Char('p'));
@@ -526,6 +562,9 @@ mod control_pane {
         let activity = screen(&mut view, 100, 16);
         assert!(activity.contains("last activity 5s ago"), "{activity}");
         assert!(view.waiting_title().is_none(), "{activity}");
+        assert_eq!(view.title(), "LangSpan · 2 working");
+        let header: String = activity.chars().take(100).collect();
+        assert!(header.contains("2 working"), "{header}");
         core.send(
             json!({"op":"observe_session_waiting","session_id":session,
             "waiting":"permission","wait_source":"inferred"}),
