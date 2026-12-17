@@ -1,6 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
+mod codex_trust;
 mod front;
 pub(crate) use front::open_live;
 mod grok_flag;
@@ -1247,17 +1248,36 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
-    let codex_trust = codex_to_trust(&home, codex_hooks);
-    if codex_trust.is_some() {
-        plan::show_codex_trust(&home.files(crate::install::Vendor::Codex).mcp);
+    if files == 0 && !service_changes && running {
+        if yes {
+            match codex_trust::apply_if_pending(&home, &state_dir) {
+                codex_trust::AlreadySetUpApply::NothingToChange(note) => {
+                    if let Some(note) = note {
+                        codex_trust::show(&codex_trust::Plan::Note(note));
+                    }
+                    show_grok_import(&home);
+                    println!("Already set up; nothing to change.");
+                    next_steps();
+                    return Ok(0);
+                }
+                codex_trust::AlreadySetUpApply::Attempted => {
+                    println!("langspan doctor:");
+                    doctor(&state_dir, None, &home, false)?;
+                    next_steps();
+                    return Ok(0);
+                }
+            }
+        }
+        let codex_plan = codex_trust::plan(&home, &state_dir);
+        codex_trust::show(&codex_plan);
+        if !matches!(codex_plan, codex_trust::Plan::Apply(_)) {
+            show_grok_import(&home);
+            println!("Already set up; nothing to change.");
+            next_steps();
+            return Ok(0);
+        }
     }
-    if files == 0 && !service_changes && running && codex_trust.is_none() {
-        show_grok_import(&home);
-        println!("Already set up; nothing to change.");
-        next_steps();
-        return Ok(0);
-    }
-    if !verbose {
+    if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if !yes {
@@ -1277,10 +1297,8 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     if files > 0 {
         user_install(true, options, Mode::ApplyInSetup)?;
     }
-    if let Some(codex) = codex_trust.filter(|_| codex_to_trust(&home, false).is_some()) {
-        trust_codex_hooks(&codex, &home);
-    }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    codex_trust::apply(&home, &state_dir);
     match service {
         ServicePlan::Install {
             manager,
@@ -1314,36 +1332,6 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     next_steps();
     Ok(0)
 }
-
-fn codex_to_trust(home: &UserHome, hooks_change: bool) -> Option<PathBuf> {
-    if !hooks_change {
-        crate::cli::doctor::codex_trust_problem(home, None)?;
-    }
-    #[cfg(unix)]
-    return crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref());
-    #[cfg(not(unix))]
-    None
-}
-
-#[cfg(unix)]
-fn trust_codex_hooks(codex: &std::path::Path, home: &UserHome) {
-    let files = home.files(crate::install::Vendor::Codex);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    match crate::swarm::trust_langspan_hooks(
-        codex,
-        &files.config_dir,
-        &files.hooks,
-        &home.home,
-        deadline,
-    ) {
-        Ok(0) => {}
-        Ok(count) => println!("Codex now trusts LangSpan's hooks ({count})."),
-        Err(error) => println!("Codex did not trust LangSpan's hooks: {error}"),
-    }
-}
-
-#[cfg(not(unix))]
-fn trust_codex_hooks(_: &std::path::Path, _: &UserHome) {}
 
 fn confirmed() -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
