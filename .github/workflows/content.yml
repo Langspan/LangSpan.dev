@@ -7,7 +7,7 @@ on:
   # this check before it was queued, so here only the tree is checked.
   merge_group:
   push:
-    branches: [main, "land/**"]
+    branches: [main]
   # release.yml starts it on the release branch: the release bot's pull
   # request gets no pull_request run that can pass without approval. Like a
   # push, a dispatched run checks only the tree.
