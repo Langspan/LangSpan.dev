@@ -11,30 +11,3 @@
 │ > Start an agent in this folder, or /swarm a goal                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   LangSpan's coordinator is not running · /doctor checks it                                            ? for shortcuts
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

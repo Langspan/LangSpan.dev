@@ -2,9 +2,7 @@ use std::sync::mpsc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use langspan_core::DashboardEvent;
-use ratatui::Frame;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
 
 pub(crate) use super::model::SetupUpdate as Progress;
 use super::model::{App, SetupRunner, State};
@@ -314,10 +312,9 @@ impl Session {
         shell::live_lines(&view, columns)
     }
 
-    pub(crate) fn render(&self, frame: &mut Frame) {
-        let mut area = frame.area();
-        let mut lines = self.live_lines(area.width);
-        let available = usize::from(area.height);
+    pub(crate) fn visible_lines(&self, width: u16, height: u16) -> Vec<Line<'static>> {
+        let mut lines = self.live_lines(width);
+        let available = usize::from(height);
         if lines.len() > available {
             let start = if self.card.is_some() {
                 available.saturating_sub(1)
@@ -327,14 +324,7 @@ impl Session {
             let overflow = lines.len() - available;
             lines.drain(start..start + overflow);
         }
-        let height = lines.len() as u16;
-        area.y = area.bottom() - height;
-        area.height = height;
-        frame.render_widget(Paragraph::new(lines), area);
-    }
-
-    pub(crate) fn onboarding(&self) -> bool {
-        self.card.is_some()
+        lines
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
