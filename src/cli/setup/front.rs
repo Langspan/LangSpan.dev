@@ -11,6 +11,7 @@ use crossterm::{
 };
 use langspan_core::DashboardEvent;
 use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::buffer::CellWidth;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
@@ -264,27 +265,36 @@ pub(crate) fn draw_inline<B: Backend>(
 }
 
 fn fit(line: Line<'static>, columns: usize) -> Vec<Line<'static>> {
-    if columns == 0 || line.width() <= columns {
+    if columns == 0 || rendered_cells(&line) <= columns {
         return vec![line];
     }
     let blank = Line::default().style(line.style);
     let (mut rows, mut row, mut used) = (Vec::new(), blank.clone(), 0);
     for span in line.spans {
+        let style = span.style;
         let mut text = String::new();
-        for c in span.content.chars() {
-            let width = Span::raw(c.to_string()).width();
+        for grapheme in span.styled_graphemes(line.style) {
+            let width = usize::from(grapheme.symbol.cell_width());
             if used > 0 && used + width > columns {
-                row.push_span(Span::styled(std::mem::take(&mut text), span.style));
+                row.push_span(Span::styled(std::mem::take(&mut text), style));
                 rows.push(std::mem::replace(&mut row, blank.clone()));
                 used = 0;
             }
             used += width;
-            text.push(c);
+            text.push_str(grapheme.symbol);
         }
-        row.push_span(Span::styled(text, span.style));
+        row.push_span(Span::styled(text, style));
     }
     rows.push(row);
     rows
+}
+
+fn rendered_cells(line: &Line<'_>) -> usize {
+    line.spans
+        .iter()
+        .flat_map(|span| span.styled_graphemes(line.style))
+        .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+        .sum()
 }
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
@@ -703,6 +713,28 @@ mod tests {
             .map(|y| (0..30).map(|x| scrollback[(x, y)].symbol()).collect())
             .collect();
         assert!(rows.iter().any(|row| row.contains("TAIL")), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_kept_halfwidth_dakuten_row_keeps_its_tail() {
+        let line = Line::from(format!(
+            "{}{}{}TAIL",
+            "\u{FF76}\u{FF9E}".repeat(2),
+            "\u{FF8A}\u{FF9F}".repeat(2),
+            "a".repeat(18),
+        ));
+        let rows = fit(line, 30);
+        let height = u16::try_from(rows.len()).unwrap();
+        let area = ratatui::layout::Rect::new(0, 0, 30, height);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        Paragraph::new(rows).render(area, &mut buffer);
+        let rendered: Vec<String> = (0..height)
+            .map(|y| (0..30).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect();
+        assert!(
+            rendered.iter().any(|row| row.contains("TAIL")),
+            "{rendered:#?}"
+        );
     }
 
     #[test]
