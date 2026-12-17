@@ -352,6 +352,11 @@ fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
 }
 
 #[test]
+fn prompt_quit_ctrl_d_preserves_the_draft_for_the_next_keystroke() {
+    quit_prompt(&[(READY, "abc\x04x"), ("abcx", "\x7f\x7f\x7f\x7f\x04")]);
+}
+
+#[test]
 fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         quit_prompt_size(rows, cols, &[(READY, "\x03"), ("Press Ctrl-C", "\x03")]);
