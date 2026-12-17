@@ -27,6 +27,8 @@ pub struct State {
     pub(crate) intents: BTreeMap<String, Intent>,
     pub(crate) leases: BTreeMap<String, Lease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) permission_holds: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) session_liveness: BTreeMap<String, SessionLiveness>,
     #[serde(skip)]
     pub(crate) witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,

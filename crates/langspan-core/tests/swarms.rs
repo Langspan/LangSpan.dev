@@ -236,9 +236,13 @@ fn a_pending_permission_keeps_the_edit_held_after_sixty_seconds() {
     r.ok(wait(1, Some("permission")), 3, 1);
     let peer = serde_json::from_value(json!({
         "op":"admit", "session_id":id(2), "paths":["a.rs"], "ttl_ms":30_000
-    })).unwrap();
+    }))
+    .unwrap();
     let competing = decide(&r.state, &peer, "peer", 60_003).outcome;
-    assert!(matches!(competing, langspan_core::Outcome::Conflict { .. }), "{competing:?}");
+    assert!(
+        matches!(competing, langspan_core::Outcome::Conflict { .. }),
+        "{competing:?}"
+    );
     assert!(langspan_core::expiry_events(&r.state, 60_003).is_empty());
     r.ok(wait(1, None), 60_004, 1);
     assert!(matches!(
