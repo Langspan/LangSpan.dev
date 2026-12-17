@@ -50,6 +50,11 @@ mod platform {
         crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref())
     }
 
+    pub(super) fn trust_needed(home: &UserHome, hooks_change: bool) -> bool {
+        (hooks_change || crate::cli::doctor::codex_trust_problem(home, None).is_some())
+            && crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref()).is_some()
+    }
+
     fn binary_fingerprint(program: &Path) -> Option<String> {
         let resolved = program.canonicalize().ok()?;
         let meta = std::fs::metadata(&resolved).ok()?;
@@ -216,6 +221,10 @@ mod platform {
     use crate::install::user_install::detect::UserHome;
     use std::path::Path;
 
+    pub(super) fn trust_needed(_: &UserHome, _: bool) -> bool {
+        false
+    }
+
     pub(super) fn plan(_: &UserHome, _: &Path) -> Plan {
         Plan::None
     }
@@ -225,6 +234,18 @@ mod platform {
     }
 
     pub(super) fn apply(_: &UserHome, _: &Path) {}
+}
+
+pub(super) fn show_planned(home: &UserHome, hooks_change: bool) -> bool {
+    let named = platform::trust_needed(home, hooks_change);
+    if named {
+        println!("Codex hooks:");
+        println!(
+            "  Ask Codex (`codex app-server`) to trust LangSpan's hooks under hooks.state in {}.",
+            super::brand::literal(home.files(crate::install::Vendor::Codex).mcp.display())
+        );
+    }
+    named
 }
 
 pub(super) fn plan(home: &UserHome, state_dir: &Path) -> Plan {
