@@ -405,4 +405,59 @@ mod tests {
         assert_eq!(live.held_recent(), 2);
         assert_eq!(live.problems, 3);
     }
+
+    #[test]
+    fn held_count_clears_once_the_holder_releases() {
+        let mut state = State::default();
+        let mut send = |command: serde_json::Value, now| {
+            let command: Command = serde_json::from_value(command).unwrap();
+            let decision = decide(&state, &command, &format!("req{now}"), now);
+            for event in &decision.events {
+                langspan_core::apply(&mut state, event).unwrap();
+            }
+            decision.outcome
+        };
+        send(
+            json!({"op":"workspace_register","workspace_id":"w","root":"/work/w"}),
+            0,
+        );
+        for session in ["holder", "peer"] {
+            send(
+                json!({"op":"session_register","workspace_id":"w","session_id":session}),
+                1,
+            );
+        }
+        let admit =
+            |session| json!({"op":"admit","session_id":session,"paths":["a.rs"],"ttl_ms":60_000});
+        let Outcome::Admitted { lease } = send(admit("holder"), 2) else {
+            panic!("expected the holder's lease");
+        };
+        let refused = send(admit("peer"), 3);
+        assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
+        let refusal = [DashboardEvent::new(
+            1,
+            "write_refused",
+            Some("peer"),
+            Some("w"),
+            Some(3),
+            vec!["a.rs".into()],
+        )];
+        let header = |send: &mut dyn FnMut(serde_json::Value, u64) -> Outcome| {
+            let Outcome::Dashboard { mut dashboard } = send(json!({"op":"dashboard"}), 4) else {
+                panic!("expected dashboard");
+            };
+            dashboard.clock_anchor = Some(ClockAnchor {
+                generation: 1,
+                wall_ms: 0,
+                clock_ms: 0,
+            });
+            project(&dashboard, &refusal, |_| false, 5, None).held_recent()
+        };
+        assert_eq!(header(&mut send), 1);
+        send(
+            json!({"op":"complete","session_id":"holder","lease_id":lease.lease_id}),
+            4,
+        );
+        assert_eq!(header(&mut send), 0);
+    }
 }
