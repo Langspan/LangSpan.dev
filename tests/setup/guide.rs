@@ -160,10 +160,10 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
     )
     .unwrap();
     let initial = terminal_settings(&slave);
-    let mut steps = steps.to_vec();
-    let mut stdout = Vec::new();
-    let mut tail = Vec::new();
-    let mut queries = Vec::new();
+    let mut steps = steps;
+    let mut parser = vt100::Parser::new(rows, 96, 0);
+    let mut query = [0; 4];
+    let mut frames = Vec::new();
     let mut buffer = vec![0; 65536];
     let mut child = spawn_on(&mut command, &slave);
     drop(command);
@@ -182,28 +182,35 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
         if read == 0 {
             break false;
         }
-        let chunk = &buffer[..read];
-        stdout.extend_from_slice(chunk);
-        queries.extend_from_slice(chunk);
-        while let Some(at) = find(&queries, b"\x1b[6n") {
-            queries.drain(..at + 4);
-            master.write_all(b"\x1b[15;1R").unwrap();
+        for &byte in &buffer[..read] {
+            parser.process(&[byte]);
+            query.rotate_left(1);
+            query[3] = byte;
+            if &query == b"\x1b[6n" {
+                let (row, col) = parser.screen().cursor_position();
+                write!(master, "\x1b[{};{}R", row + 1, col + 1).unwrap();
+            }
         }
-        queries.drain(..queries.len().saturating_sub(3));
-        tail.extend_from_slice(chunk);
-        if let Some(&(needle, keys)) = steps.first()
-            && let Some(at) = find(&tail, needle.as_bytes())
-        {
-            steps.remove(0);
-            tail.drain(..at + needle.len());
+        let frame = parser.screen().contents();
+        while let Some((&(needle, keys), rest)) = steps.split_first() {
+            if !frame.contains(needle) {
+                break;
+            }
+            steps = rest;
             master.write_all(keys.as_bytes()).unwrap();
+            if !keys.is_empty() {
+                break;
+            }
+        }
+        if frames.last() != Some(&frame) {
+            frames.push(frame);
         }
     };
     if child.try_wait().unwrap().is_none() {
         child.kill().unwrap();
     }
     let status = child.wait().unwrap();
-    let shown = String::from_utf8_lossy(&stdout).into_owned();
+    let shown = frames.join("\n");
     assert!(
         !timed_out,
         "guide did not finish; waiting for {:?}\n{shown}",
