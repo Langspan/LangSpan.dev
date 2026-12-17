@@ -96,6 +96,12 @@ mod platform {
         let _ = std::fs::remove_file(state_dir.join(FAILURE_RECORD));
     }
 
+    pub(super) fn clear_if_resolved(home: &UserHome, state_dir: &Path) {
+        if candidate(home).is_none() {
+            clear_write_failure(state_dir);
+        }
+    }
+
     fn already_trusted_note(count: usize) -> String {
         format!(
             "Codex already trusts LangSpan's hooks ({count}), though doctor's local trust check still differs; review them in Codex with /hooks if needed."
@@ -234,6 +240,8 @@ mod platform {
     }
 
     pub(super) fn apply(_: &UserHome, _: &Path) {}
+
+    pub(super) fn clear_if_resolved(_: &UserHome, _: &Path) {}
 }
 
 pub(super) fn show_planned(home: &UserHome, hooks_change: bool) -> bool {
@@ -258,4 +266,8 @@ pub(super) fn apply_if_pending(home: &UserHome, state_dir: &Path) -> AlreadySetU
 
 pub(super) fn apply(home: &UserHome, state_dir: &Path) {
     platform::apply(home, state_dir)
+}
+
+pub(super) fn clear_if_resolved(home: &UserHome, state_dir: &Path) {
+    platform::clear_if_resolved(home, state_dir)
 }
