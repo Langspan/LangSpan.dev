@@ -770,6 +770,7 @@ mod tests {
             let mut session = Session::open(None, [false, true, false, false, false], false);
             let gate = gated_install(&mut session);
             assert!(matches!(session.key(quit), Effect::Stay));
+            assert!(matches!(session.key(quit), Effect::Stay));
             session.tick();
             assert!(!session.quit_ready());
             gate.send(()).unwrap();

@@ -58,6 +58,7 @@ pub(crate) struct View<'a> {
     pub(crate) app: &'a App,
     pub(crate) input: &'a str,
     pub(crate) help: bool,
+    pub(crate) armed: bool,
     pub(crate) setup: Option<(&'a Onboarding, bool)>,
     pub(crate) menu: Option<usize>,
     pub(crate) agent: Option<usize>,
@@ -273,9 +274,11 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     ]
 }
 
-fn status_line(app: &App, columns: u16) -> Line<'static> {
+fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
     let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
-    let left = if app.unavailable {
+    let left = if armed {
+        truncate_end("Press Ctrl-C again to exit", room)
+    } else if app.unavailable {
         truncate_end(
             "LangSpan's coordinator is not running · /doctor checks it",
             room,
@@ -291,7 +294,7 @@ fn status_line(app: &App, columns: u16) -> Line<'static> {
         )
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = match app.unavailable || app.summary().needs_human > 0 {
+    let tone = match armed || app.unavailable || app.summary().needs_human > 0 {
         true => app.palette.ink(Some(Color::Magenta)),
         false => Style::default().dim(),
     };
@@ -416,7 +419,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    lines.push(status_line(view.app, columns));
+    lines.push(status_line(view.app, view.armed, columns));
     lines
 }
 

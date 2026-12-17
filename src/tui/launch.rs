@@ -19,6 +19,7 @@ pub(crate) struct Session {
     install: Option<SetupRunner>,
     output: Vec<String>,
     quitting: bool,
+    armed: bool,
     pub(crate) input: String,
     help: bool,
     items: Vec<Item>,
@@ -81,6 +82,7 @@ impl Session {
             install: None,
             output: Vec::new(),
             quitting: false,
+            armed: false,
             input: String::new(),
             help: false,
             items: Vec::new(),
@@ -299,6 +301,7 @@ impl Session {
             app: &self.app,
             input: &self.input,
             help: self.help,
+            armed: self.armed,
             setup: self.card.as_ref().map(|card| (card, self.choosing)),
             menu: match self.pick {
                 Some(Pick::Menu(at)) => Some(at),
@@ -353,9 +356,14 @@ impl Session {
                 (KeyCode::Char('q'), KeyModifiers::NONE)
                     | (KeyCode::Char('d'), KeyModifiers::CONTROL)
             );
-        if quit_prompt
-            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
+        let ctrl_c =
+            key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+        let armed = std::mem::take(&mut self.armed);
+        if ctrl_c && !armed {
+            self.armed = true;
+            return Effect::Stay;
+        }
+        if quit_prompt || ctrl_c {
             return if self.quit() {
                 Effect::Quit
             } else {

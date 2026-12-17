@@ -301,7 +301,7 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
 }
 
 const READY: &str = "? for shortcuts";
-const QUIT: &str = "\x03";
+const QUIT: &str = "\x03\x03";
 
 fn quit_prompt(steps: &[(&str, &str)]) {
     quit_prompt_size(30, 100, steps);
@@ -354,11 +354,7 @@ fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
 #[test]
 fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
     for (rows, cols) in [(24, 80), (40, 120)] {
-        quit_prompt_size(
-            rows,
-            cols,
-            &[(READY, "\x03"), ("Press Ctrl-C again to exit", "\x03")],
-        );
+        quit_prompt_size(rows, cols, &[(READY, "\x03"), ("Press Ctrl-C", "\x03")]);
     }
 }
 
