@@ -239,13 +239,14 @@ fn draw_inline<B: Backend>(
     while transcript.len() > retain {
         let count = (transcript.len() - retain).min(usize::from(u16::MAX));
         terminal.insert_before(count as u16, |buffer| {
-            Paragraph::new(transcript[..count].to_vec()).render(buffer.area, buffer);
+            let rows: Vec<_> = transcript.iter().take(count).cloned().collect();
+            Paragraph::new(rows).render(buffer.area, buffer);
         })?;
         transcript.drain(..count);
     }
     terminal.draw(|frame| {
         let start = transcript.len().saturating_sub(room);
-        let rows: Vec<_> = transcript[start..].iter().cloned().chain(live).collect();
+        let rows: Vec<_> = transcript.iter().skip(start).cloned().chain(live).collect();
         frame.render_widget(Paragraph::new(rows), frame.area());
     })?;
     Ok(())
