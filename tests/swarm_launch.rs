@@ -441,8 +441,6 @@ fn a_started_swarm_joins_and_stops() {
                         .iter()
                         .map(|arg| format!("arg={arg}")),
                 );
-            } else {
-                log.push(format!("arg={WORKER_PROMPT}"));
             }
             log.extend([
                 format!("env=LANGSPAN_SWARM={}", launched.swarm_id),
