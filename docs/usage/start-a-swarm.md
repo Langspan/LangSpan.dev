@@ -32,10 +32,9 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-In `langspan`, press `n` for **New swarm**. Type the goal before Enter.
-Space inserts text into the goal. Up and down select a tool. Left and right
-set that tool's count. Enter starts only with a goal and one to four agents.
-Esc cancels.
+Open `langspan` in your checkout and enter `/swarm <goal>`, replacing
+`<goal>` with the task for the connected agents. From another terminal in
+the same checkout, run `langspan swarm attach` to open their panes.
 
 `langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
 switches its host, and left and right add or remove members. That screen
@@ -214,8 +213,7 @@ session's write admissions and task claims.
 
 ## Return to a swarm
 
-Close the outer terminal to detach. From the same checkout, open `langspan`
-and press Enter on **Return to swarm**, or run `langspan swarm attach`.
+Close the outer terminal to detach. From the same checkout, run `langspan swarm attach` to return.
 Add the swarm ID to check that you are returning to the run you intended.
 
 The agents keep their panes and tasks across a detach or coordinator restart.

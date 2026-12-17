@@ -344,6 +344,10 @@ pub(crate) struct Ran {
 /// Runs `program` with `args`, bounded by `COMMAND_TIMEOUT`, with no
 /// standard input. A program that cannot be started is an error.
 pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
+    run_with_limit(program, args, 400)
+}
+
+fn run_with_limit(program: &str, args: &[&str], limit: usize) -> Result<Ran, crate::Error> {
     let output = bounded::run_program(
         program,
         args,
@@ -379,7 +383,7 @@ pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
     }
     Ok(Ran {
         success: status.success(),
-        said: said.trim().chars().take(400).collect(),
+        said: said.trim().chars().take(limit).collect(),
     })
 }
 
@@ -401,25 +405,24 @@ pub(crate) struct StartStep {
 }
 
 /// The steps that start an installed service file.
-pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<StartStep> {
+pub(crate) fn start_commands(manager: Manager, path: &Path, reload: bool) -> Vec<StartStep> {
     match manager {
         Manager::Launchd => {
             let domain = launchd_domain();
-            vec![
-                // Loaded already (an earlier version of the file): unload it
-                // first, or bootstrap fails. Its failure when nothing is
-                // loaded is expected.
-                StartStep {
+            let mut steps = Vec::new();
+            if reload {
+                steps.push(StartStep {
                     program: "launchctl".into(),
                     args: vec!["bootout".into(), format!("{domain}/{LABEL}")],
                     ignore_failure: true,
-                },
-                StartStep {
-                    program: "launchctl".into(),
-                    args: vec!["bootstrap".into(), domain, path.display().to_string()],
-                    ignore_failure: false,
-                },
-            ]
+                });
+            }
+            steps.push(StartStep {
+                program: "launchctl".into(),
+                args: vec!["bootstrap".into(), domain, path.display().to_string()],
+                ignore_failure: false,
+            });
+            steps
         }
         Manager::Systemd => vec![
             StartStep {
@@ -476,20 +479,45 @@ pub(crate) fn manager_available(manager: Manager) -> Result<(), String> {
     }
 }
 
-/// Whether the service is loaded and running now.
-pub(crate) fn running(manager: Manager) -> bool {
-    match manager {
-        Manager::Launchd => run(
-            "launchctl",
-            &["print", &format!("{}/{LABEL}", launchd_domain())],
-        )
-        .is_ok_and(|ran| ran.success && ran.said.contains("state = running")),
-        Manager::Systemd => {
-            run("systemctl", &["--user", "is-active", "--quiet", UNIT]).is_ok_and(|ran| ran.success)
-                && run("systemctl", &["--user", "is-enabled", "--quiet", UNIT])
-                    .is_ok_and(|ran| ran.success)
+pub(crate) fn launch_agent_running_for(state_dir: &Path) -> Result<Option<bool>, crate::Error> {
+    let target = format!("{}/{LABEL}", launchd_domain());
+    let job = run_with_limit("launchctl", &["print", &target], 4096)?;
+    if !job.success {
+        if job
+            .said
+            .contains(&format!("Could not find service \"{LABEL}\" in domain"))
+        {
+            return Ok(None);
         }
+        return Err(format!("Cannot check the loaded LaunchAgent {target}: {}", job.said).into());
     }
+    let named = loaded_state_dir(&job.said).ok_or_else(|| {
+        format!("Cannot verify the state directory of loaded LaunchAgent {target}")
+    })?;
+    if !crate::install::same_directory(named, state_dir) {
+        return Err(format!("LaunchAgent {target} uses another state directory ({}). Run setup with that directory or use --home for a separate installation.", named.display()).into());
+    }
+    Ok(Some(
+        job.said
+            .lines()
+            .any(|line| line.trim() == "state = running"),
+    ))
+}
+
+fn loaded_state_dir(job: &str) -> Option<&Path> {
+    let mut lines = job.lines();
+    lines.find(|line| line.trim() == "arguments = {")?;
+    let indent = lines.nth(1)?.strip_suffix("daemon")?;
+    if !indent.trim().is_empty() || lines.next()?.strip_prefix(indent)? != "--state-dir" {
+        return None;
+    }
+    let path = Path::new(lines.next()?.strip_prefix(indent)?);
+    (path.is_absolute() && lines.next()?.trim() == "}").then_some(path)
+}
+
+pub(crate) fn systemd_running() -> bool {
+    run("systemctl", &["--user", "is-active", "--quiet", UNIT]).is_ok_and(|ran| ran.success)
+        && run("systemctl", &["--user", "is-enabled", "--quiet", UNIT]).is_ok_and(|ran| ran.success)
 }
 
 #[cfg(test)]
@@ -756,14 +784,14 @@ mod tests {
 
     #[test]
     fn start_commands_mark_only_launchd_bootout_as_ignore_failure() {
-        let launchd = start_commands(Manager::Launchd, Path::new("/tmp/test.plist"));
+        let launchd = start_commands(Manager::Launchd, Path::new("/tmp/test.plist"), true);
         assert_eq!(launchd.len(), 2);
         assert!(launchd[0].ignore_failure);
         assert_eq!(launchd[0].args[0], "bootout");
         assert!(!launchd[1].ignore_failure);
         assert_eq!(launchd[1].args[0], "bootstrap");
 
-        let systemd = start_commands(Manager::Systemd, Path::new("/tmp/test.service"));
+        let systemd = start_commands(Manager::Systemd, Path::new("/tmp/test.service"), false);
         assert_eq!(systemd.len(), 3);
         assert!(systemd.iter().all(|step| !step.ignore_failure));
     }

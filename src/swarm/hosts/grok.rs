@@ -176,6 +176,7 @@ mod tests {
                 Path::new("."),
                 Path::new("settings"),
                 Some(launcher),
+                "",
             )
             .unwrap()
             .1

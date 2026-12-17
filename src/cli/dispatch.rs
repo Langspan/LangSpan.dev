@@ -177,7 +177,7 @@ fn setup(
         None | Some("claude-code") => Host::ClaudeCode,
         Some("codex") => Host::Codex,
         Some("cursor") => Host::Cursor,
-        Some(_) => return Err("--host takes claude-code, codex or cursor".into()),
+        Some(_) => return Err("choose claude-code or codex for --host".into()),
     };
     let host = crate::wake::on_path(kind.program()).ok_or_else(|| {
         format!(

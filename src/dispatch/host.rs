@@ -70,7 +70,7 @@ impl Host {
             }
             Self::Cursor => {
                 let model = model.filter(|m| !m.is_empty()).ok_or(
-                    "--host cursor needs --model with the model available to the agents' sign-in",
+                    "this host needs --model with the model available to the agents' sign-in",
                 )?;
                 let strong = match strong {
                     Some(m) if m.is_empty() => {
@@ -204,7 +204,7 @@ fn cursor_ready(setup: &Setup) -> Result<(), Error> {
     if cursor_signed_in(setup)? {
         return Ok(());
     }
-    Err("Cursor needs a sign-in in CURSOR_HOME. Sign in there and retry.".into())
+    Err("This host needs a sign-in in CURSOR_HOME. Sign in there and retry.".into())
 }
 
 fn cursor_signed_in(setup: &Setup) -> Result<bool, Error> {

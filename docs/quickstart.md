@@ -38,7 +38,9 @@ your checkout:
 langspan
 ```
 
-In **Found your AI tools**, review the tool selection and approve setup. Choose **Open workspace**, then start your agent in this checkout. In Codex, enable
+LangSpan lists the tools it detects. With Claude Code and Codex installed,
+you see “Found Claude Code and Codex”. At **Connect them?**, choose
+**1. Yes, connect them**. In Codex, enable
 `features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
 
 To land work later, the repository needs a landing policy: the branch agents
@@ -67,13 +69,10 @@ explains each problem.
 A swarm is a group of agents working on one task in `tmux` panes. The lead
 plans the work and hands parts to the other members.
 
-1. In `langspan`, press `n` for **New swarm**.
-2. Type a goal you can check. For example: "Fix the failing parser test. Ask
-   the other agent to check the callers, then run the parser suite and show
-   me the result." Up and down select a tool. Left and right set that tool's
-   count. Space types into the goal. Enter opens the panes only with a goal
-   and one to four agents.
-3. **1 Progress** shows who is working. Answer an agent in its own pane.
+1. At the LangSpan prompt, enter a slash command with your goal, for example
+   `/swarm Fix the failing parser test and run the parser suite`.
+2. From another terminal in the same checkout, run `langspan swarm attach`.
+3. Answer each agent in its own pane.
 
 `langspan swarm view` is the older control pane. There, `w` jumps to an
 agent that is waiting for you. Closing the outer terminal leaves the swarm
@@ -107,8 +106,7 @@ landing prints a line that starts with `LANDED`.
 
 1. Run `langspan status`. It lists the workspace and the swarm's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. In `langspan`, **1 Progress** shows the members and what needs you, and
-   **2 Map** shows the files they are editing.
+3. Open `langspan` to see the agents and which one needs you.
 
 ## Two sessions you open yourself
 
@@ -124,8 +122,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan` to watch both sessions in the terminal. **1 Progress** shows
-which file was held and which session held it.
+Run `langspan` to watch both sessions in the terminal.
 
 ## Optional example without an agent
 

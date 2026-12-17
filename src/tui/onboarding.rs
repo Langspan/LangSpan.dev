@@ -7,7 +7,7 @@ pub(super) const TOOLS: [(&str, &str); 5] = [
     ("Codex", "codex"),
     ("Grok Build", "grok"),
     ("Antigravity", "antigravity"),
-    ("Cursor", "cursor"),
+    ("Legacy CLI", "cursor"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
