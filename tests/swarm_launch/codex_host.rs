@@ -125,7 +125,7 @@ pub fn serve(args: Vec<String>) -> i32 {
             writeln!(crate::support::stand_in::output(), "codex-cli 9.9.9").unwrap();
             0
         }
-        ["--no-daemon"] => member(&args),
+        ["--no-daemon"] | ["--no-daemon", _] => member(&args),
         _ => {
             eprintln!("Unexpected Codex argv: {args:?}");
             1
