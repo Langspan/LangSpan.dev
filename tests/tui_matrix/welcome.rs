@@ -31,6 +31,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         .env_remove("NO_COLOR")
         .env("LANGSPAN_AUTOSTART", "off")
         .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
         .args([
             "-c",
             "printf '\\033[999;1Hprior shell output\\n'; exec \"$1\" --home \"$2\"",

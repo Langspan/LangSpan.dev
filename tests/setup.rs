@@ -767,7 +767,7 @@ done
     let empty_list =
         json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
     fs::write(bin.join("list.json"), format!("{empty_list}\n")).unwrap();
-    fs::remove_file(base.home().join(".codex/hooks.json")).unwrap();
+    fs::remove_file(base.home().join(".claude/settings.json")).unwrap();
     let reinstall = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
     let reinstall_shown = text(&reinstall);
     assert!(reinstall.status.success(), "{reinstall_shown}");
