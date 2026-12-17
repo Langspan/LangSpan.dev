@@ -57,13 +57,15 @@ fn input_flow(session: &mut Session, parser: &mut vt100::Parser, prompt: u16) {
     assert!(parser.screen().cell(prompt, 4).unwrap().dim());
 }
 
-fn welcome(cols: u16, rows: u16, theme: &str) {
+fn start(cols: u16, rows: u16, theme: &str) -> (std::path::PathBuf, Session, vt100::Parser) {
     let base = support::scratch_dir("welcome");
+    support::private_dir(&base.join("state"));
     let repo = base.join("sample-repo");
     std::fs::create_dir(&repo).unwrap();
     let mut command = Command::new("sh");
     support::in_home(&mut command, &base)
         .current_dir(&repo)
+        .env("LANGSPAN_STATE_DIR", base.join("state"))
         .env("COLORFGBG", theme)
         .env_remove("NO_COLOR")
         .env("LANGSPAN_AUTOSTART", "off")
@@ -75,9 +77,19 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         ])
         .arg(env!("CARGO_BIN_EXE_langspan"))
         .arg(&base);
+    if theme == "0;15" {
+        command.env("LANGSPAN_NO_ANIMATION", "1");
+    } else {
+        command.env_remove("LANGSPAN_NO_ANIMATION");
+    }
     let mut session = Session::lead(&command, rows, cols);
     let mut parser = vt100::Parser::new(rows, cols, 512);
     wait_for(&mut session, &mut parser, "? for shortcuts");
+    (base, session, parser)
+}
+
+fn welcome(cols: u16, rows: u16, theme: &str) {
+    let (_, mut session, mut parser) = start(cols, rows, theme);
     let shown = parser
         .screen()
         .rows(0, cols)
@@ -196,4 +208,56 @@ fn welcome_dark_80x24() {
 #[test]
 fn welcome_dark_120x40() {
     welcome(120, 40, "15;0");
+}
+
+#[test]
+fn gutter_activity_interrupts_a_pending_command() {
+    for (cols, rows) in [(80, 24), (120, 40)] {
+        for theme in ["0;15", "15;0"] {
+            let (home, mut session, mut parser) = start(cols, rows, theme);
+            session.send(b"3");
+            let command = format!("/{}", "a".repeat(cols as usize));
+            session.send(format!("{command}\r").as_bytes());
+            wait_for(&mut session, &mut parser, "Type / for commands");
+            let socket = home.join("state/daemon.sock");
+            let _stalled = std::os::unix::net::UnixListener::bind(socket).unwrap();
+            session.send(b"/status\r");
+            wait_for(&mut session, &mut parser, "esc to interrupt");
+            let shown = parser
+                .screen()
+                .rows(0, cols)
+                .map(|row| row.trim_end().to_owned())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let golden = if cols == 80 {
+                include_str!("../tui_frames/activity-80x24.txt")
+            } else {
+                include_str!("../tui_frames/activity-120x40.txt")
+            };
+            assert_eq!(
+                shown.trim_end(),
+                golden.trim_end(),
+                "{cols}x{rows} theme {theme}"
+            );
+            let y = shown
+                .lines()
+                .position(|line| line.contains("esc to interrupt"))
+                .unwrap() as u16;
+            assert_eq!(
+                parser.screen().cell(y, 0).unwrap().fgcolor(),
+                vt100::Color::Rgb(216, 120, 89)
+            );
+            if theme == "15;0" {
+                wait_for(&mut session, &mut parser, "◇ Running");
+            }
+            wait_for(&mut session, &mut parser, "Running · 1s · esc to interrupt");
+            if theme == "0;15" {
+                assert_eq!(parser.screen().cell(y, 0).unwrap().contents(), "◆");
+            }
+            session.send(b"\x1b");
+            wait_for(&mut session, &mut parser, "◆ Interrupted");
+            assert!(!parser.screen().contents().contains("esc to interrupt"));
+            session.send(b"\x03");
+        }
+    }
 }

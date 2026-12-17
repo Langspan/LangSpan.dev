@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Color, Style, Stylize},
+    style::{Style, Stylize},
     text::{Line, Span},
 };
 
@@ -82,6 +82,7 @@ impl Item {
 pub(crate) struct View<'a> {
     pub(crate) app: &'a App,
     pub(crate) input: &'a str,
+    pub(crate) activity: Option<(std::time::Duration, bool)>,
     pub(crate) help: bool,
     pub(crate) setup: Option<(&'a Onboarding, bool)>,
     pub(crate) menu: Option<usize>,
@@ -141,48 +142,43 @@ pub(crate) fn labels(workers: &[Worker]) -> Vec<String> {
         .collect()
 }
 
-fn ink(tone: Tone) -> Option<Color> {
-    match tone {
-        Tone::Warn => Some(Color::Yellow),
-        Tone::Alert => Some(Color::Magenta),
-        Tone::Good => Some(Color::Green),
-        Tone::Bad => Some(Color::Red),
-        Tone::Plain | Tone::Echo | Tone::Hint => None,
-    }
-}
-
 pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Line<'static>> {
+    const SHOWN: usize = 12;
     let room = usize::from(columns);
     let mut lines = Vec::new();
-    match item.tone {
-        Tone::Echo => {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::raw("> ").dim(),
-                Span::raw(truncate_end(&item.head, room.saturating_sub(2))),
-            ]));
-        }
-        Tone::Hint => lines.push(Line::from(truncate_end(&item.head, room)).dim()),
-        tone => {
-            let color = palette.ink(ink(tone).or(Some(Color::Cyan)));
-            for (at, row) in wrap(&item.head, room.saturating_sub(2))
-                .into_iter()
-                .enumerate()
-            {
-                lines.push(Line::from(vec![
-                    Span::styled(if at == 0 { "⏺ " } else { "  " }, color),
-                    Span::styled(row, palette.ink(ink(tone))),
-                ]));
-            }
-        }
+    let (marker, style) = if item.tone == Tone::Echo {
+        lines.push(Line::default());
+        ("> ", Style::default().dim())
+    } else {
+        ("◆ ", palette.accent())
+    };
+    let body = if item.tone == Tone::Hint {
+        Style::default().dim()
+    } else {
+        Style::default()
+    };
+    for (at, row) in wrap(&item.head, room.saturating_sub(2))
+        .into_iter()
+        .enumerate()
+    {
+        lines.push(Line::from(vec![
+            Span::styled(if at == 0 { marker } else { "  " }, style),
+            Span::styled(row, body),
+        ]));
     }
-    for detail in &item.details {
+    let mut detail_rows = |detail: &str| {
         for (at, row) in wrap(detail, room.saturating_sub(5)).into_iter().enumerate() {
-            lines.push(Line::from(vec![
-                Span::raw(if at == 0 { "  ⎿  " } else { "     " }).dim(),
-                Span::raw(row).dim(),
-            ]));
+            let prefix = if at == 0 { "  ⎿  " } else { "     " };
+            lines.push(Line::from(format!("{prefix}{row}")).dim());
         }
+    };
+    let mut details = item.details.iter().flat_map(|detail| detail.split('\n'));
+    for detail in details.by_ref().take(SHOWN) {
+        detail_rows(detail);
+    }
+    let hidden = details.count();
+    if hidden > 0 {
+        detail_rows(&format!("… +{hidden} lines"));
     }
     lines
 }
@@ -361,14 +357,9 @@ fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
 pub(crate) fn setup_lines(
     setup: &Onboarding,
     choosing: bool,
+    columns: u16,
     palette: Palette,
 ) -> Vec<Line<'static>> {
-    let bullet = |text: String, color: Option<Color>| {
-        Line::from(vec![
-            Span::styled("⏺ ", palette.ink(color.or(Some(Color::Cyan)))),
-            Span::styled(text, palette.ink(color)),
-        ])
-    };
     let names = |ids: Vec<usize>| {
         joined(
             ids.into_iter()
@@ -378,20 +369,19 @@ pub(crate) fn setup_lines(
     };
     let mut lines = Vec::new();
     if setup.tools.is_empty() {
-        lines.push(bullet("No AI coding tools found".into(), None));
-        lines.push(
-            Line::from("  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.").dim(),
+        let item = Item::new(Tone::Plain, "No AI coding tools found").detail(
+            "Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.",
         );
-        return lines;
+        return item_lines(&item, columns, palette);
     }
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
     match setup.phase {
         Phase::Approve => {
-            lines.push(bullet(format!("Found {found}"), None));
+            let mut item = Item::new(Tone::Plain, format!("Found {found}"));
             if let Some(fault) = &setup.fault {
-                lines
-                    .push(Line::from(format!("  ⎿  {fault}")).style(palette.ink(Some(Color::Red))));
+                item = item.detail(fault);
             }
+            lines.extend(item_lines(&item, columns, palette));
             lines.push(Line::default());
             lines.push(Line::from("  Connect them?").bold());
             if choosing {
@@ -412,24 +402,22 @@ pub(crate) fn setup_lines(
             }
         }
         Phase::Connecting | Phase::Done => {
-            lines.push(bullet(
+            let mut item = Item::new(
+                Tone::Plain,
                 format!("Connecting {}", names(setup.chosen_ids())),
-                None,
-            ));
+            );
             for tool in setup.chosen_ids() {
                 let name = TOOLS.get(tool).map_or("", |t| t.0);
                 let reached = setup.reached.get(tool).copied().unwrap_or(0);
                 let step =
                     |done: bool, label: &str| format!("{} {label}", if done { "✓" } else { "○" });
-                lines.push(
-                    Line::from(format!(
-                        "  ⎿  {name} {} · {}",
-                        step(reached > 0, "connected"),
-                        step(reached > 1, "ready")
-                    ))
-                    .dim(),
-                );
+                item = item.detail(format!(
+                    "{name} {} · {}",
+                    step(reached > 0, "connected"),
+                    step(reached > 1, "ready")
+                ));
             }
+            lines.extend(item_lines(&item, columns, palette));
         }
     }
     lines
@@ -439,11 +427,23 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let palette = view.app.palette;
     let mut lines = Vec::new();
     if let Some((setup, choosing)) = view.setup {
-        lines.extend(setup_lines(setup, choosing, palette));
+        lines.extend(setup_lines(setup, choosing, columns, palette));
         lines.push(Line::default());
     }
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
+    if let Some((elapsed, animate)) = view.activity {
+        let glyph = if animate && elapsed.as_millis() / 400 % 2 == 1 {
+            "◇"
+        } else {
+            "◆"
+        };
+        let label = format!("Running · {}s · esc to interrupt", elapsed.as_secs());
+        lines.push(Line::from(vec![
+            Span::styled(format!("{glyph} "), palette.accent()),
+            Span::raw(truncate_end(&label, usize::from(columns.saturating_sub(2)))).dim(),
+        ]));
+    }
     lines.extend(prompt_lines(view, columns));
     lines.push(status_line(view.app, columns));
     lines

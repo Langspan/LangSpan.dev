@@ -317,6 +317,16 @@ pub(crate) fn run(
     execute(command, deadline, stdout, stderr, false, None)
 }
 
+pub(crate) fn run_cancellable(
+    command: &mut Command,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+    cancel: &AtomicBool,
+) -> Result<BoundedOutput, RunError> {
+    execute(command, deadline, stdout, stderr, false, Some(cancel))
+}
+
 /// Dispatch reads one prefix per selected pipe after the host exits. A helper
 /// may still hold the pipe open after the host has answered.
 pub(crate) fn probe(
@@ -424,7 +434,10 @@ fn execute(
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
         let status = match status {
             Some(status) => Some(status),
-            None => wait_until(&mut child, deadline)?,
+            None => poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
+                child.try_wait()
+            })
+            .map_err(RunError::Wait)?,
         };
         Ok(match status {
             Some(status) => BoundedOutput::Exited {

@@ -205,7 +205,7 @@ fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
         .split(&squeezed("● Claude Code api.rs"))
         .skip(1)
         .map(|row| {
-            let end = row.find(['╭', '◆', '⏺', '│']).unwrap_or(row.len());
+            let end = row.find(['╭', '◆', '◆', '│']).unwrap_or(row.len());
             row[..end].matches('◐').count()
         })
         .collect()
@@ -276,7 +276,7 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             &home,
             size,
             &[
-                ("⏺ Breaking change prevented", ""),
+                ("◆ Breaking change prevented", ""),
                 ("◆ langspan 1 working", QUIT),
             ],
         );

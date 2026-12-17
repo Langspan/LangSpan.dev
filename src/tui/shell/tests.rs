@@ -21,7 +21,10 @@ fn gutter_wraps_echoes_and_hints_and_counts_hidden_output() {
     for (tone, marker) in [(Tone::Echo, ">"), (Tone::Hint, "◆")] {
         let item = Item::new(tone, "alpha beta gamma");
         let lines = text(&super::item_lines(&item, 8, Palette::color()), 8);
-        let rows = lines.iter().filter(|row| !row.is_empty()).collect::<Vec<_>>();
+        let rows = lines
+            .iter()
+            .filter(|row| !row.is_empty())
+            .collect::<Vec<_>>();
         assert_eq!(rows, [&format!("{marker} alpha"), "  beta", "  gamma"]);
     }
     let mut item = Item::new(Tone::Plain, "head");
@@ -40,7 +43,7 @@ fn recording() -> (Session, Calls) {
 fn recording_with(app: App) -> (Session, Calls) {
     let calls: Calls = Arc::default();
     let seen = Arc::clone(&calls);
-    let session = Session::with_app(app).with_runner(Arc::new(move |args: &[String]| {
+    let session = Session::with_app(app).with_runner(Arc::new(move |args: &[String], _| {
         seen.lock().expect("calls").push(args.to_vec());
         Item::new(Tone::Plain, "ran").detail("its output")
     }));
@@ -66,7 +69,7 @@ fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
         assert!(rows.iter().all(|row| !row.contains('…')), "{rows:?}");
         let words = |s: &str| {
             s.split_whitespace()
-                .filter(|w| !["⏺", "⎿"].contains(w))
+                .filter(|w| !["◆", "⎿"].contains(w))
                 .collect::<Vec<_>>()
                 .join(" ")
         };
@@ -76,7 +79,7 @@ fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
             "{columns}"
         );
         assert!(
-            rows.first().is_some_and(|row| row.starts_with("⏺ ")),
+            rows.first().is_some_and(|row| row.starts_with("◆ ")),
             "{rows:?}"
         );
         let detail = rows
@@ -132,7 +135,7 @@ fn ran(typed: &str) -> (Vec<Vec<String>>, Vec<String>) {
 fn slash_status_runs_the_status_subcommand() {
     let (calls, shown) = ran("/status");
     assert_eq!(calls, [["status"]]);
-    assert_eq!(shown, ["", "> /status", "⏺ ran", "  ⎿  its output"]);
+    assert_eq!(shown, ["", "> /status", "◆ ran", "  ⎿  its output"]);
 }
 
 #[test]
@@ -154,7 +157,7 @@ fn slash_why_answers_in_words_for_that_agent() {
     }
     submit(&mut session, "/why nobody-here");
     assert!(calls.lock().expect("calls").is_empty());
-    assert!(printed(&mut session).contains(&"No agent named nobody-here".to_owned()));
+    assert!(printed(&mut session).contains(&"◆ No agent named nobody-here".to_owned()));
 }
 
 #[test]
@@ -173,7 +176,7 @@ fn slash_why_names_the_holder_and_the_file_of_a_waiting_agent() {
         [
             "",
             "> /why Codex",
-            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css.",
+            "◆ Codex is waiting: Claude Code 1 is editing src/theme.css.",
             "  ⎿  It resumes when that edit finishes.",
         ]
     );
@@ -219,7 +222,7 @@ fn slash_why_names_the_symbol_and_scope_of_a_live_semantic_wait() {
     let shown = printed(&mut session);
     assert!(
         shown.contains(
-            &"⏺ Codex is waiting: Claude Code is changing UnixMs in core/clock.rs.".to_owned()
+            &"◆ Codex is waiting: Claude Code is changing UnixMs in core/clock.rs.".to_owned()
         ),
         "{shown:#?}"
     );
@@ -263,7 +266,7 @@ fn slash_why_says_an_agent_queued_to_land_is_waiting_its_turn() {
     submit(&mut session, "/why Codex");
     let shown = printed(&mut session);
     assert!(
-        shown.contains(&"⏺ Codex is waiting for its turn to land.".to_owned()),
+        shown.contains(&"◆ Codex is waiting for its turn to land.".to_owned()),
         "{shown:#?}"
     );
     assert!(
@@ -314,13 +317,13 @@ fn slash_swarm_hands_the_goal_to_the_existing_launcher() {
     assert!(!launches[0].agents.is_empty());
     assert!(launches[0].agents.iter().all(|(_, count)| *count == 1));
     let shown = printed(&mut session);
-    assert!(shown.contains(&"⏺ Swarm started".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"◆ Swarm started".to_owned()), "{shown:?}");
     assert!(
         shown.contains(&"  ⎿  add dark mode".to_owned()),
         "{shown:?}"
     );
     submit(&mut session, "/swarm");
-    assert!(printed(&mut session).contains(&"Usage: /swarm <goal>".to_owned()));
+    assert!(printed(&mut session).contains(&"◆ Usage: /swarm <goal>".to_owned()));
     assert_eq!(launched.lock().expect("launches").len(), 1);
 }
 
@@ -328,7 +331,7 @@ fn slash_swarm_hands_the_goal_to_the_existing_launcher() {
 fn free_text_prints_type_slash_for_commands() {
     let (calls, shown) = ran("what is codex doing");
     assert!(calls.is_empty());
-    assert_eq!(shown, ["Type / for commands"]);
+    assert_eq!(shown, ["◆ Type / for commands"]);
     let (calls, shown) = ran("/frobnicate");
     assert!(calls.is_empty());
     assert_eq!(
@@ -336,7 +339,7 @@ fn free_text_prints_type_slash_for_commands() {
         [
             "",
             "> /frobnicate",
-            "Unknown command /frobnicate · Type / for commands"
+            "◆ Unknown command /frobnicate · Type / for commands"
         ]
     );
 }
@@ -430,7 +433,7 @@ fn an_agent_that_needs_you_prints_once() {
     let mut session = Session::with_app(app);
     let shown = printed(&mut session);
     assert_eq!(
-        shown.iter().filter(|row| *row == "⏺ Needs you").count(),
+        shown.iter().filter(|row| *row == "◆ Needs you").count(),
         holds
     );
     session.tick();
@@ -442,7 +445,7 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
     let mut session = Session::open(None, [true, true, false, false, false], false);
     let shown = live(&session, 80);
     for row in [
-        "⏺ Found Claude Code and Codex",
+        "◆ Found Claude Code and Codex",
         "  Connect them?",
         "  ❯ 1. Yes, connect them",
         "    2. Let me choose",
@@ -481,7 +484,7 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let shown = printed(&mut session);
-    assert_eq!(shown, ["⏺ Connected Codex", "  ⎿  Saved Codex hooks"]);
+    assert_eq!(shown, ["◆ Connected Codex", "  ⎿  Saved Codex hooks"]);
     assert!(
         !live(&session, 80)
             .iter()
@@ -527,9 +530,9 @@ fn the_event_log_prints_each_event_with_its_paths() {
         [
             "".to_owned(),
             "> /log".to_owned(),
-            format!("⏺ {name} write refused"),
+            format!("◆ {name} write refused"),
             "  ⎿  src/lib.rs +2 more".to_owned(),
-            "⏺ session liveness observed".to_owned()
+            "◆ session liveness observed".to_owned()
         ]
     );
 }
@@ -562,19 +565,19 @@ fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Codex joined",
-            "⏺ Claude Code 1 working on src/theme.css",
-            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css",
-            "⏺ Codex resumed on src/theme.css",
+            "◆ Codex joined",
+            "◆ Claude Code 1 working on src/theme.css",
+            "◆ Codex is waiting: Claude Code 1 is editing src/theme.css",
+            "◆ Codex resumed on src/theme.css",
         ]
     );
     submit(&mut session, "/log");
     let log = printed(&mut session);
     assert!(
-        log.contains(&"⏺ Codex context added".to_owned()),
+        log.contains(&"◆ Codex context added".to_owned()),
         "{log:#?}"
     );
-    assert_eq!(log.iter().filter(|row| row.contains("⏺ ")).count(), 7);
+    assert_eq!(log.iter().filter(|row| row.contains("◆ ")).count(), 7);
 }
 
 fn refusal_event(
@@ -620,9 +623,9 @@ fn a_stale_read_says_reread_and_a_held_file_says_who_holds_it() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Codex must reread src/theme.css: it changed since its last read",
-            "⏺ Codex resumed on src/theme.css",
-            "⏺ Codex is waiting: Claude Code 1 is editing src/app.css",
+            "◆ Codex must reread src/theme.css: it changed since its last read",
+            "◆ Codex resumed on src/theme.css",
+            "◆ Codex is waiting: Claude Code 1 is editing src/app.css",
         ]
     );
 }
@@ -650,7 +653,7 @@ fn unread_lines_say_reread_even_after_their_author_released_the_file() {
     ]);
     assert_eq!(
         printed(&mut session),
-        ["⏺ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read"]
+        ["◆ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read"]
     );
 }
 
@@ -671,9 +674,9 @@ fn a_swarm_member_registering_and_joining_reads_as_one_arrival() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Claude Code 1 joined",
-            "⏺ Codex joined",
-            "⏺ Claude Code 2 joined",
+            "◆ Claude Code 1 joined",
+            "◆ Codex joined",
+            "◆ Claude Code 2 joined",
         ]
     );
 }
@@ -694,7 +697,7 @@ fn a_session_liveness_row_stays_in_the_log_and_off_the_feed() {
     submit(&mut session, "/log");
     let log = printed(&mut session);
     assert!(
-        log.contains(&"⏺ Claude Code 1 session liveness observed".to_owned()),
+        log.contains(&"◆ Claude Code 1 session liveness observed".to_owned()),
         "{log:#?}"
     );
 }
@@ -716,9 +719,9 @@ fn a_grant_on_another_file_does_not_resume_the_refused_edit() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Codex is waiting: Claude Code 1 is editing src/a.css",
-            "⏺ Codex working on src/b.css",
-            "⏺ Codex resumed on src/a.css",
+            "◆ Codex is waiting: Claude Code 1 is editing src/a.css",
+            "◆ Codex working on src/b.css",
+            "◆ Codex resumed on src/a.css",
         ]
     );
 }
@@ -745,9 +748,9 @@ fn a_retry_refused_for_another_reason_says_the_new_reason() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css",
-            "⏺ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read",
-            "⏺ Codex resumed on src/theme.css",
+            "◆ Codex is waiting: Claude Code 1 is editing src/theme.css",
+            "◆ Codex must reread src/theme.css: Claude Code 1 changed lines it has not read",
+            "◆ Codex resumed on src/theme.css",
         ]
     );
 }
@@ -766,10 +769,10 @@ fn a_held_landing_or_rename_is_not_a_file_wait() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Codex's landing is held: the integration branch is red",
-            "⏺ Codex working on src/theme.css",
-            "⏺ Codex's rename in src/app.rs is held: Claude Code 1 still uses that name",
-            "⏺ Codex working on src/app.rs",
+            "◆ Codex's landing is held: the integration branch is red",
+            "◆ Codex working on src/theme.css",
+            "◆ Codex's rename in src/app.rs is held: Claude Code 1 still uses that name",
+            "◆ Codex working on src/app.rs",
         ]
     );
 }
@@ -792,7 +795,7 @@ fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
         [
             "",
             "> /why Codex",
-            "⏺ Codex must reread src/theme.css: it changed since its last read."
+            "◆ Codex must reread src/theme.css: it changed since its last read."
         ]
     );
     session.app.fixtures[0].workers[1].live.collision = None;
@@ -801,7 +804,7 @@ fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
     submit(&mut session, "/why Codex");
     assert_eq!(
         printed(&mut session),
-        ["", "> /why Codex", "⏺ Codex isn't waiting."]
+        ["", "> /why Codex", "◆ Codex isn't waiting."]
     );
     let long = format!("src/{}.css", "a".repeat(200));
     session.app.fixtures[0].workers[1].live.collision = stale(&long);
@@ -852,15 +855,15 @@ fn slash_why_stops_naming_a_holder_that_released_and_the_grant_still_resumes() {
     submit(&mut session, "/why Codex");
     assert_eq!(
         printed(&mut session)[2],
-        "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css."
+        "◆ Codex is waiting: Claude Code 1 is editing src/theme.css."
     );
     session.app.fixtures[0].workers[0].live.leases.clear();
     session.app.fixtures[0].workers[1].wait = None;
     submit(&mut session, "/why Codex");
     let shown = printed(&mut session);
-    assert_eq!(shown[2..], ["⏺ Codex isn't waiting."], "{shown:#?}");
+    assert_eq!(shown[2..], ["◆ Codex isn't waiting."], "{shown:#?}");
     session.feed(&[grant(2, "src/theme.css")]);
-    assert_eq!(printed(&mut session), ["⏺ Codex resumed on src/theme.css"]);
+    assert_eq!(printed(&mut session), ["◆ Codex resumed on src/theme.css"]);
 }
 
 #[test]
@@ -883,13 +886,13 @@ fn a_refusal_names_only_the_files_its_holder_holds() {
     session.feed(&[two()]);
     assert_eq!(
         printed(&mut session),
-        ["⏺ Codex is waiting: Claude Code 1 is editing src/theme.css"]
+        ["◆ Codex is waiting: Claude Code 1 is editing src/theme.css"]
     );
     submit(&mut session, "/why Codex");
     assert_eq!(
         printed(&mut session)[2..],
         [
-            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css.",
+            "◆ Codex is waiting: Claude Code 1 is editing src/theme.css.",
             "  ⎿  It resumes when that edit finishes."
         ]
     );
@@ -898,7 +901,7 @@ fn a_refusal_names_only_the_files_its_holder_holds() {
     unknown.feed(&[two()]);
     assert_eq!(
         printed(&mut unknown),
-        ["⏺ Codex is waiting: Claude Code 1 is editing one of src/theme.css, src/unused.css"]
+        ["◆ Codex is waiting: Claude Code 1 is editing one of src/theme.css, src/unused.css"]
     );
 }
 
@@ -925,7 +928,7 @@ fn an_agent_missing_from_the_snapshot_reads_as_an_agent_not_its_id() {
     ]);
     assert_eq!(
         printed(&mut session),
-        ["⏺ An agent joined", "⏺ An agent working on src/a.css"]
+        ["◆ An agent joined", "◆ An agent working on src/a.css"]
     );
 }
 
@@ -962,7 +965,7 @@ fn a_recorded_landing_without_a_session_reaches_the_feed() {
     let (mut session, _) = recording_with(dupes());
     printed(&mut session);
     session.feed(&page.events);
-    assert_eq!(printed(&mut session), ["⏺ Landed on main"]);
+    assert_eq!(printed(&mut session), ["◆ Landed on main"]);
 }
 
 #[test]
@@ -1034,7 +1037,7 @@ fn a_semantic_conflict_shows_the_waiter_waiting() {
     assert_eq!(
         printed(&mut session),
         [
-            "⏺ Breaking change prevented",
+            "◆ Breaking change prevented",
             "  ⎿  Codex paused on cli/status.rs while Claude Code updates UnixMs in core"
         ]
     );
@@ -1074,7 +1077,7 @@ fn asked(session: &Session, calls: &Calls, shown: &[String]) -> String {
     let workers = &session.app.data().workers;
     let head = (shown.iter())
         .find_map(|row| {
-            let head = row.strip_prefix("⏺ ")?;
+            let head = row.strip_prefix("◆ ")?;
             head.strip_suffix(" isn't waiting.")
                 .or_else(|| head.split_once(" is ").map(|(name, _)| name))
         })
@@ -1523,7 +1526,7 @@ fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
     assert!(matches!(quit, Effect::Quit));
     let _ = release.send(());
     session.settle();
-    assert!(printed(&mut session).contains(&"⏺ Opened its pane".to_owned()));
+    assert!(printed(&mut session).contains(&"◆ Opened its pane".to_owned()));
 }
 
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
@@ -1554,7 +1557,7 @@ fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
         Progress::Failed("Background sync did not start.".into()),
     )
     .join("\n");
-    assert!(failed.starts_with("⏺ Could not connect"), "{failed}");
+    assert!(failed.starts_with("◆ Could not connect"), "{failed}");
     assert!(failed.contains("first attempt wrote nothing"), "{failed}");
     assert!(
         failed.contains("Background sync did not start."),
@@ -1566,7 +1569,7 @@ fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
         Progress::Finished(vec![(1, 2)], None),
     )
     .join("\n");
-    assert!(connected.starts_with("⏺ Connected Codex"), "{connected}");
+    assert!(connected.starts_with("◆ Connected Codex"), "{connected}");
     assert!(
         connected.contains("second attempt saved Codex hooks"),
         "{connected}"
@@ -1717,7 +1720,7 @@ fn a_semantic_conflict_keeps_a_pending_approval_in_needs_you() {
     assert!(app.data().workers[1].wait.is_some());
     let mut session = Session::with_app(app);
     let shown = printed(&mut session);
-    assert!(shown.contains(&"⏺ Needs you".to_owned()), "{shown:#?}");
+    assert!(shown.contains(&"◆ Needs you".to_owned()), "{shown:#?}");
     assert!(
         shown.contains(&"  ⎿  Codex is waiting for your OK".to_owned()),
         "{shown:#?}"
@@ -1887,7 +1890,7 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
     assert_eq!(codex(&session), (State::Waiting, Some(0)));
     let shown = printed(&mut session);
     assert!(
-        shown.contains(&"⏺ Breaking change prevented".to_owned()),
+        shown.contains(&"◆ Breaking change prevented".to_owned()),
         "{shown:#?}"
     );
     assert!(

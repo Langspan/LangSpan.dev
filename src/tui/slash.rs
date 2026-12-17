@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
 use langspan_core::{DashboardEvent, Outcome, RefusalKind};
@@ -8,13 +8,12 @@ use super::live::host_name;
 use super::model::{Relation, State, Worker};
 use super::motion::Palette;
 use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start};
-use crate::process::bounded::{BoundedOutput, Capture, run_configured};
+use crate::process::bounded::{BoundedOutput, Capture, run_cancellable};
 
-const SHOWN: usize = 12;
 const DEADLINE: Duration = Duration::from_secs(60);
 const KEPT: usize = 64 * 1024;
 
-pub(crate) type Run = Arc<dyn Fn(&[String]) -> Item + Send + Sync>;
+pub(crate) type Run = Arc<dyn Fn(&[String], &AtomicBool) -> Item + Send + Sync>;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Slash {
@@ -161,20 +160,17 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
-    Arc::new(move |args| {
+    Arc::new(move |args, cancel| {
         let shown = format!("langspan {}", args.join(" "));
         let output = std::env::current_exe().and_then(|exe| {
-            run_configured(
-                exe,
+            let mut command = std::process::Command::new(exe);
+            command.args(args).env("LANGSPAN_STATE_DIR", &state_dir);
+            run_cancellable(
+                &mut command,
                 Instant::now() + DEADLINE,
                 Capture::Tail(KEPT),
                 Capture::Tail(KEPT),
-                |command| {
-                    command
-                        .args(args)
-                        .env("LANGSPAN_STATE_DIR", &state_dir)
-                        .stdin(std::process::Stdio::null());
-                },
+                cancel,
             )
             .map_err(std::io::Error::from)
         });
@@ -212,17 +208,11 @@ pub(crate) fn answer(shown: &str, ok: bool, output: &str) -> Item {
             format!("{shown} {}", if ok { "finished" } else { "failed" }),
         );
     };
-    let mut item = Item::new(tone, head.clone());
-    for row in rest.iter().take(SHOWN) {
-        item = item.detail(row.clone());
+    Item {
+        tone,
+        head: head.clone(),
+        details: rest.to_vec(),
     }
-    if rest.len() > SHOWN {
-        item = item.detail(format!(
-            "… {} more lines · run `{shown}` for all of it",
-            rest.len() - SHOWN
-        ));
-    }
-    item
 }
 
 fn who(session: &str, workers: &[Worker]) -> String {

@@ -5,7 +5,7 @@
 ╰────────────────────╯
 
 > /flow-0
-Unknown command /flow-0 · Type / for commands
+◆ Unknown command /flow-0 · Type / for commands
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ > review input                                                                                                       │

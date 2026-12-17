@@ -11,6 +11,7 @@ pub(crate) fn render_buffer(app: &App, width: u16, height: u16) -> Buffer {
     let view = View {
         app,
         input: "",
+        activity: None,
         help: false,
         setup: None,
         menu: None,

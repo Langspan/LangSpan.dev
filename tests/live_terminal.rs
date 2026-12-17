@@ -465,7 +465,7 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
             (READY, QUIT),
         ],
     );
-    assert!(has(&shown, "⏺ Connected Grok Build"), "{shown}");
+    assert!(has(&shown, "◆ Connected Grok Build"), "{shown}");
     assert!(
         home.join(".grok/hooks/langspan.json").is_file(),
         "grok hooks were not written"
@@ -540,7 +540,7 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
     );
     assert!(!home.join(".grok/hooks/langspan.json").is_file());
     assert!(
-        !has(&blocked_screen, "⏺ Connected Grok Build"),
+        !has(&blocked_screen, "◆ Connected Grok Build"),
         "{blocked_screen}"
     );
 
@@ -565,7 +565,7 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         hooks.contains("langspan-managed:grok:v1"),
         "grok hooks were not written\n{shown}"
     );
-    assert!(has(&shown, "⏺ Connected Grok Build"), "{shown}");
+    assert!(has(&shown, "◆ Connected Grok Build"), "{shown}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
