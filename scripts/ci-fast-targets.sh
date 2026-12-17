@@ -10,8 +10,7 @@
 # On a pull request (GITHUB_EVENT_NAME) whose HEAD^1..HEAD, the range
 # scripts/ci-changes.sh reads, touches TUI_SOURCES, it adds the binaries that
 # drive the live TUI and widens the filter by TUI_TESTS (--ignore-default-filter
-# -E), or the merge queue is the first to run them (#1653); LAUNCH_SOURCES, the
-# launch path, adds setup and tui_matrix. Not under ci-changes.sh
+# -E), or the merge queue is the first to run them (#1653). Not under ci-changes.sh
 # (EVENT set): its setup lane adds --ignore-default-filter too, which nextest
 # refuses twice. Left out: tests/live/claude_* and swarm_launch's tmux tests.
 set -eu
