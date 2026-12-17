@@ -1245,7 +1245,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
-    if files == 0 && !service_changes && running {
+    if files == 0 && !service_changes && running && codex_to_trust(&home).is_none() {
         show_grok_import(&home);
         println!("Already set up; nothing to change.");
         next_steps();
@@ -1270,6 +1270,9 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     }
     if files > 0 {
         user_install(true, options, Mode::ApplyInSetup)?;
+    }
+    if let Some(codex) = codex_to_trust(&home) {
+        trust_codex_hooks(&codex, &home);
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     match service {
@@ -1305,6 +1308,34 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     next_steps();
     Ok(0)
 }
+
+fn codex_to_trust(home: &UserHome) -> Option<PathBuf> {
+    crate::cli::doctor::codex_trust_problem(home, None)?;
+    #[cfg(unix)]
+    return crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref());
+    #[cfg(not(unix))]
+    None
+}
+
+#[cfg(unix)]
+fn trust_codex_hooks(codex: &std::path::Path, home: &UserHome) {
+    let files = home.files(crate::install::Vendor::Codex);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    match crate::swarm::trust_langspan_hooks(
+        codex,
+        &files.config_dir,
+        &files.hooks,
+        &home.home,
+        deadline,
+    ) {
+        Ok(0) => {}
+        Ok(count) => println!("Codex now trusts LangSpan's hooks ({count})."),
+        Err(error) => println!("Codex did not trust LangSpan's hooks: {error}"),
+    }
+}
+
+#[cfg(not(unix))]
+fn trust_codex_hooks(_: &std::path::Path, _: &UserHome) {}
 
 fn confirmed() -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
