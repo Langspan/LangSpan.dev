@@ -349,16 +349,15 @@ impl Host {
             .ok_or("A reserved session ID lost its host.")?;
         let mut argv = (self.argv)(program, uuid, settings);
         let goal = goal.trim();
-        let prompt_worker = !goal.is_empty() || matches!(self.id, CODEX_HOST | CLAUDE_CODE_HOST);
         if let Joins::AtFirstPrompt { flag } = self.joins {
             argv.extend(flag.map(OsString::from));
             argv.push(
-                if member.lead && !goal.is_empty() {
-                    goal
-                } else if !member.lead && prompt_worker {
-                    WORKER_PROMPT
-                } else {
+                if goal.is_empty() {
                     FIRST_PROMPT
+                } else if member.lead {
+                    goal
+                } else {
+                    WORKER_PROMPT
                 }
                 .into(),
             );
@@ -375,10 +374,10 @@ impl Host {
                 argv.extend(["Edit", "Write"].map(OsString::from));
             }
         }
-        if matches!(self.joins, Joins::AtLaunch) {
-            if member.lead && !goal.is_empty() {
+        if matches!(self.joins, Joins::AtLaunch) && !goal.is_empty() {
+            if member.lead {
                 argv.extend(["--".into(), goal.into()]);
-            } else if !member.lead && prompt_worker {
+            } else {
                 argv.push(WORKER_PROMPT.into());
             }
         }
@@ -541,16 +540,9 @@ mod tests {
         for (id, expected) in [
             (
                 "claude-code",
-                &[
-                    "program",
-                    "--session-id",
-                    "abc",
-                    "--settings",
-                    "settings",
-                    WORKER_PROMPT,
-                ][..],
+                &["program", "--session-id", "abc", "--settings", "settings"][..],
             ),
-            ("codex", &["program", "--no-daemon", WORKER_PROMPT][..]),
+            ("codex", &["program", "--no-daemon"][..]),
         ] {
             let host = get(id).unwrap();
             assert!(matches!(host.joins, Joins::AtLaunch));
@@ -567,7 +559,7 @@ mod tests {
             };
             let mut expected = vec!["program", "--session-id", "abc", "--settings", "settings"];
             expected.extend(flag);
-            expected.push(WORKER_PROMPT);
+            expected.push(FIRST_PROMPT);
             assert_eq!(pane_argv(&host), expected);
         }
     }
