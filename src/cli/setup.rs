@@ -1302,6 +1302,8 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     if codex_trust_named {
         codex_trust::apply(&home, &state_dir);
+    } else {
+        codex_trust::clear_if_resolved(&home, &state_dir);
     }
     match service {
         ServicePlan::Install {
