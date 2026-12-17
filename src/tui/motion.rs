@@ -26,18 +26,28 @@ impl Palette {
     }
 
     pub fn from_env_value(no_color: Option<&str>) -> Self {
-        Self::from_terminal(no_color, None, None)
+        let term = std::env::var("TERM").ok();
+        let colorterm = std::env::var("COLORTERM").ok();
+        Self::from_terminal(no_color, term.as_deref(), colorterm.as_deref())
     }
 
     fn from_terminal(
         no_color: Option<&str>,
-        _term: Option<&str>,
-        _colorterm: Option<&str>,
+        term: Option<&str>,
+        colorterm: Option<&str>,
     ) -> Self {
-        if env_enabled(no_color) {
-            Self::no_color()
-        } else {
-            Self::color()
+        let term = term.unwrap_or("");
+        if env_enabled(no_color) || term.is_empty() || term == "dumb" {
+            return Self::no_color();
+        }
+        let accent = match colorterm {
+            Some("truecolor" | "24bit") => Color::Rgb(216, 120, 89),
+            _ if term.contains("256color") => Color::Indexed(173),
+            _ => Color::Yellow,
+        };
+        Self {
+            color: true,
+            accent,
         }
     }
 
