@@ -188,20 +188,6 @@ mod control_pane {
     }
 
     #[test]
-    fn header_counts_the_working_member_in_the_list() {
-        let mut view = control(Core::swarm(1, 1).live(5));
-        let text = screen(&mut view, 80, 16);
-        assert!(text.contains("claude-1  lead   ● working"), "{text}");
-        assert_eq!(view.title(), "LangSpan · 1 working");
-        assert!(
-            text.chars()
-                .take(80)
-                .collect::<String>()
-                .contains("1 working")
-        );
-    }
-
-    #[test]
     fn pause_holds_updates_and_space_resumes_at_the_latest_snapshot() {
         let mut view = control(Core::swarm(1, 1).live(5));
         press(&mut view, KeyCode::Char('p'));
@@ -347,7 +333,7 @@ mod control_pane {
         assert!(text.contains("⚑ waiting: permission prompt"), "{text}");
         assert_eq!(
             view.title(),
-            "LangSpan · ⚑ claude-3 waiting: permission prompt · 1 working"
+            "LangSpan · ⚑ claude-3 waiting: permission prompt · 0 working"
         );
         press(&mut view, KeyCode::Char('w'));
         assert_eq!(

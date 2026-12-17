@@ -36,14 +36,11 @@ impl View {
         .areas(frame.area());
         self.page = usize::from(body.height.saturating_sub(2).max(1));
         let status = self.status(Instant::now()).to_lowercase();
-        let mut heading = if self.animate && t.blend && status == "up to date" {
+        let heading = if self.animate && t.blend && status == "up to date" {
             Line::from(sweep("Swarm control", crate::store::wall_now_ms()))
         } else {
             Line::styled("Swarm control", t.accent)
         };
-        if let Some(data) = &self.data {
-            heading.push_span(format!(" · {} working", data.working()));
-        }
         frame.render_widget(heading, header);
         frame.render_widget(Line::styled(status, t.muted).right_aligned(), header);
         let help = "↑↓ select · Enter focus · w go to who's waiting · M message · E end · X stop · n Start a swarm · ? help · q quit";
