@@ -377,7 +377,10 @@ fn status_accent_requires_a_visible_needs_you_count() {
     ] {
         app.fixtures[0].summary.needs_human = count;
         app.unavailable = unavailable;
-        assert_eq!(super::status_line(&app, false, 120).spans[1].style.fg, expected);
+        assert_eq!(
+            super::status_line(&app, false, 120).spans[1].style.fg,
+            expected
+        );
     }
 }
 

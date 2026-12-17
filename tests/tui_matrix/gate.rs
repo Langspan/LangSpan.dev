@@ -260,7 +260,6 @@ fn approve_onboarding() {
 }
 
 #[test]
-#[ignore = "QA-OPEN"]
 fn prior_shell_output_only_in_history() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
@@ -270,10 +269,10 @@ fn prior_shell_output_only_in_history() {
                 !grid
                     .parser
                     .screen()
-                    .contents()
-                    .contains("prior shell output")
+                    .rows(0, cols)
+                    .any(|row| row.contains("prior shell output"))
             );
-            grid.snapshot("welcome");
+            grid.snapshot("onboarding");
             grid.parser.screen_mut().set_scrollback(512);
             assert!(
                 grid.parser
