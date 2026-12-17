@@ -90,6 +90,30 @@ fn the_readme_stays_within_its_word_budget() {
 }
 
 #[test]
+fn the_hero_links_a_full_quality_video_hosted_outside_this_repository() {
+    let readme = read("README.md");
+    let hero = readme.split_once("\n## ").unwrap().0;
+    let target = hero
+        .split_once("[▶ watch in full quality](")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(url, _)| url);
+    assert!(
+        target.is_some_and(|url| url.starts_with("https://") && url.ends_with(".mp4")),
+        "the hero needs a \"▶ watch in full quality\" link to a hosted MP4; found {target:?}"
+    );
+    let tracked = std::process::Command::new("git")
+        .args(["ls-files", "*.mp4"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    let tracked = String::from_utf8_lossy(&tracked.stdout);
+    assert!(
+        tracked.trim().is_empty(),
+        "MP4 files belong on a release or the website, not in this repository: {tracked}"
+    );
+}
+
+#[test]
 fn the_readme_reaches_setup_within_its_first_words() {
     let readme = read("README.md");
     let position = readme
