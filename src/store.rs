@@ -5,9 +5,11 @@
 //! replay validity is calculated from the current recovered state.
 
 use faults::{FaultPoint, Faults, StoreEnv};
+#[cfg(test)]
+use langspan_core::LeaseStatus;
 use langspan_core::{
-    ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
-    expiry_events, shrink_status,
+    ClockAnchor, Command, Event, Outcome, Route, State, TODAY_EVENTS, apply, decide, expiry_events,
+    shrink_status,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types::Value};
 use std::path::Path;
@@ -369,11 +371,10 @@ pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Opti
         _ => None,
     };
     lease_id.map(|id| {
-        state.leases().get(id).is_some_and(|lease| {
-            lease.status == LeaseStatus::Active
-                && lease.generation == state.generation()
-                && lease.expires_at_ms > now_ms
-        })
+        state
+            .leases()
+            .get(id)
+            .is_some_and(|lease| langspan_core::live_lease(state, lease, now_ms))
     })
 }
 

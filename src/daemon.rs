@@ -1079,15 +1079,10 @@ mod unix {
     /// again, nor re-probed when a hook reports it.
     pub(super) const LIVENESS_COALESCE_MS: u64 = 15_000;
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
-        if let Outcome::Admitted { lease } = &execution.outcome {
+        if let Outcome::Admitted { .. } = &execution.outcome {
             let now = now_ms();
-            execution.lease_valid = Some(store.state().leases().get(&lease.lease_id).is_some_and(
-                |current| {
-                    current.status == langspan_core::LeaseStatus::Active
-                        && current.generation == store.state().generation()
-                        && current.expires_at_ms > now
-                },
-            ));
+            execution.lease_valid =
+                crate::store::lease_valid(store.state(), &execution.outcome, now);
         }
         response(id, execution)
     }

@@ -167,7 +167,11 @@ the only one: agents started by hand are coordinated exactly as before.**
     one key moves focus to that pane. The run view also shows each
     session's lane and current work, the messages between them, held edits
     and how far the run has got. The owner can message any session or the
-    whole swarm, pause or stop the run.
+    whole swarm, pause or stop the run. When the host reports a permission
+    prompt, the coordinator keeps the session's still-live tool admissions
+    through the wait. Completion, session exit and daemon restart retain
+    their usual release or invalidation behavior. Clearing the prompt
+    restores the original expiry deadline. An inferred wait leaves it alone.
 11. **A swarm outlives its terminal window.** Closing the terminal detaches
     from the swarm; the sessions keep working, and `langspan` reattaches.
     When a run ends, its panes stay open for review until the owner closes

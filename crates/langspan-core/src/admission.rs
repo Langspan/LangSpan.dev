@@ -500,11 +500,7 @@ fn conflicts(
         .leases
         .values()
         .filter_map(|lease| {
-            if lease.status != LeaseStatus::Active
-                || lease.generation != state.generation
-                || lease.expires_at_ms <= now_ms
-                || lease.workspace_id != workspace_id
-            {
+            if lease.workspace_id != workspace_id || !crate::live_lease(state, lease, now_ms) {
                 return None;
             }
             let intersection: Vec<_> = paths
@@ -677,7 +673,7 @@ pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> Lease
         LeaseStatus::Invalidated => LeaseRelation::Invalidated,
         _ if lease.generation != state.generation => LeaseRelation::Invalidated,
         LeaseStatus::Expired => LeaseRelation::Expired,
-        LeaseStatus::Active if lease.expires_at_ms <= now_ms => LeaseRelation::Expired,
+        LeaseStatus::Active if !crate::live_lease(state, lease, now_ms) => LeaseRelation::Expired,
         LeaseStatus::Active => LeaseRelation::Current,
     }
 }
@@ -1135,7 +1131,7 @@ pub(crate) fn decide_complete(
     )?;
     ensure(
         lease.status != LeaseStatus::Expired
-            && !(lease.status == LeaseStatus::Active && lease.expires_at_ms <= now_ms),
+            && (lease.status != LeaseStatus::Active || crate::live_lease(state, lease, now_ms)),
         "lease_expired",
         "The lease has expired; request a new admission before continuing work",
     )?;
@@ -1438,6 +1434,7 @@ pub(crate) fn apply_lease_ended(
         "invalid_event",
         "Only an active lease in the current generation can end",
     )?;
+    state.permission_holds.remove(lease_id);
     lease.status = if matches!(event, Event::LeaseCompleted { .. }) {
         LeaseStatus::Completed
     } else {
