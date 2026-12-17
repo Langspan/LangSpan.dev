@@ -37,10 +37,7 @@ fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
         "langspan brief failed: mutation requires --request-id ID; reuse it only for a retry";
     let item = Item::new(Tone::Bad, head).detail(reason);
     for columns in [24_u16, 40, 80] {
-        let rows = text(
-            &super::item_lines(&item, columns, Palette::no_color()),
-            columns,
-        );
+        let rows = text(&super::item_lines(&item, columns), columns);
         assert!(
             rows.iter()
                 .all(|row| super::width(row) <= usize::from(columns)),

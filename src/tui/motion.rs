@@ -54,24 +54,12 @@ impl Palette {
         Self::from_env_value(no_color.as_deref())
     }
 
-    pub fn ink(self, _color: Option<Color>) -> Style {
-        Style::default()
-    }
-
     pub fn accent(self) -> Style {
         if self.color {
             Style::default().fg(self.accent)
         } else {
             Style::default()
         }
-    }
-
-    pub fn ok(self) -> Style {
-        self.ink(Some(Color::Green)).bold()
-    }
-
-    pub fn attention(self) -> Style {
-        self.ink(Some(Color::Magenta)).bold()
     }
 }
 

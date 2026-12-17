@@ -6,7 +6,6 @@ use langspan_core::{DashboardEvent, Outcome, RefusalKind};
 
 use super::live::host_name;
 use super::model::{Relation, State, Worker};
-use super::motion::Palette;
 use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start};
 use crate::process::bounded::{BoundedOutput, Capture, run_configured};
 
@@ -152,7 +151,7 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
             false => item.detail(then),
         }
     };
-    let rows = |item: &Item| item_lines(item, columns, Palette::no_color()).len();
+    let rows = |item: &Item| item_lines(item, columns).len();
     (1..=usize::from(columns) * 3)
         .rev()
         .map(answer)
