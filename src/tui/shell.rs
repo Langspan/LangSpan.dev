@@ -10,7 +10,7 @@ use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 pub(crate) const LIVE_HEIGHT: u16 = 13;
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
 const SHORTCUTS: &str = "? for shortcuts";
-const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl+C quit";
+const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl-C twice or Ctrl-D on empty exit";
 pub(crate) const COMMANDS: [(&str, &str); 7] = [
     ("/why", "why an agent is waiting, with the evidence"),
     ("/swarm", "start agents on a goal: /swarm add dark mode"),

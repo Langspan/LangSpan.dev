@@ -301,7 +301,13 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             || !swarm.members.iter().any(|m| {
                 m.reservation.session_id == session
                     && !m.reservation.lead
-                    && m.state == SwarmMemberState::Joined
+                    && matches!(
+                        m.state,
+                        SwarmMemberState::Requested
+                            | SwarmMemberState::Reserved
+                            | SwarmMemberState::Started
+                            | SwarmMemberState::Joined
+                    )
             })
         {
             return Err("The session is no longer a joined worker of this swarm.".into());
@@ -333,6 +339,17 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             if let Outcome::MessageShown { message } = &reply.outcome
                 && !message.retracted
             {
+                let acked = ask(&crate::protocol::Request::new(
+                    format!("wait-ack-{}", message.message_id),
+                    Command::AckMessage {
+                        session_id: session.to_owned(),
+                        message_id: message.message_id.clone(),
+                        pushed: false,
+                    },
+                ))?;
+                if let Outcome::Error { message, .. } = acked.outcome {
+                    return Err(message.into());
+                }
                 if json {
                     println!("{}", serde_json::to_string(&reply)?);
                 } else {
