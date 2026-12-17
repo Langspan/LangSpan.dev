@@ -562,6 +562,9 @@ mod control_pane {
         let activity = screen(&mut view, 100, 16);
         assert!(activity.contains("last activity 5s ago"), "{activity}");
         assert!(view.waiting_title().is_none(), "{activity}");
+        assert_eq!(view.title(), "LangSpan · 2 working");
+        let header: String = activity.chars().take(100).collect();
+        assert!(header.contains("2 working"), "{header}");
         core.send(
             json!({"op":"observe_session_waiting","session_id":session,
             "waiting":"permission","wait_source":"inferred"}),

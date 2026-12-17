@@ -98,11 +98,8 @@ fn lane_status(swarm: &SwarmLive, lane: &SwarmLane) -> LaneStatus {
 fn state(swarm: &SwarmLive, lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
     let kind = match lane_status(swarm, lane) {
         LaneStatus::Working => {
-            return (
-                "●",
-                lane.activity.clone().unwrap_or_else(|| "working".into()),
-                false,
-            );
+            let label = lane.activity.as_deref().unwrap_or("working");
+            return ("●", label.into(), false);
         }
         LaneStatus::Other(mark, text) => return (mark, text.into(), false),
         LaneStatus::Waiting(kind) => kind,
