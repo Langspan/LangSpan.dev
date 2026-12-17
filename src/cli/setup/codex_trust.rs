@@ -202,6 +202,7 @@ mod platform {
                 println!("{}", already_trusted_note(count));
             }
             Ok(crate::swarm::TrustOutcome::NoneFound) => {
+                clear_write_failure(state_dir);
                 println!("{}", none_found_note());
             }
             Err(error) => {
