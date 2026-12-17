@@ -235,7 +235,7 @@ if [ "$lane" = fast ] && [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
   changed_report="${CARGO_TARGET_DIR:-target}/nextest/$NEXTEST_PROFILE/junit.xml"
   rm -f "$changed_report"
   for id in ${LANGSPAN_CHANGED_BINARIES:-}; do
-    set -- "$@" --test "${id##*::}" -E "binary_id(=$id)"
+    set -- "$@" --test "${id##*::}" -E "binary_id(=$id) - test(/(^|::)slow_/)"
   done
 fi
 sh "$policy_scripts/test-foreign-home.sh" "$@" || tests=$?
