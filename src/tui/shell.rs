@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Color, Style, Stylize},
+    style::{Style, Stylize},
     text::{Line, Span},
 };
 
@@ -143,17 +143,7 @@ pub(crate) fn labels(workers: &[Worker]) -> Vec<String> {
         .collect()
 }
 
-fn ink(tone: Tone) -> Option<Color> {
-    match tone {
-        Tone::Warn => Some(Color::Yellow),
-        Tone::Alert => Some(Color::Magenta),
-        Tone::Good => Some(Color::Green),
-        Tone::Bad => Some(Color::Red),
-        Tone::Plain | Tone::Echo | Tone::Hint => None,
-    }
-}
-
-pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Line<'static>> {
+pub(crate) fn item_lines(item: &Item, columns: u16) -> Vec<Line<'static>> {
     let room = usize::from(columns);
     let mut lines = Vec::new();
     match item.tone {
@@ -165,15 +155,14 @@ pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Lin
             ]));
         }
         Tone::Hint => lines.push(Line::from(truncate_end(&item.head, room)).dim()),
-        tone => {
-            let color = palette.ink(ink(tone).or(Some(Color::Cyan)));
+        _ => {
             for (at, row) in wrap(&item.head, room.saturating_sub(2))
                 .into_iter()
                 .enumerate()
             {
                 lines.push(Line::from(vec![
-                    Span::styled(if at == 0 { "⏺ " } else { "  " }, color),
-                    Span::styled(row, palette.ink(ink(tone))),
+                    Span::raw(if at == 0 { "⏺ " } else { "  " }),
+                    Span::raw(row),
                 ]));
             }
         }
@@ -240,7 +229,7 @@ fn agents_row(
         spans.push(Span::raw(before).dim());
     }
     for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
-        let (mark, word, color) = worker.state.mark();
+        let (mark, word) = worker.state.mark();
         let mut what = match (worker.state, worker.display_file()) {
             (State::Moving, "") => "working".to_owned(),
             (State::Moving, file) => file.to_owned(),
@@ -267,7 +256,7 @@ fn agents_row(
         }
         used += cost;
         spans.push(Span::raw("  "));
-        spans.push(Span::styled(format!("{mark} "), app.palette.ink(color)));
+        spans.push(Span::raw(format!("{mark} ")));
         let name = Span::raw(format!("{name} "));
         spans.push(match picked == Some(shown) {
             true => name.reversed(),
@@ -368,12 +357,6 @@ pub(crate) fn setup_lines(
     choosing: bool,
     palette: Palette,
 ) -> Vec<Line<'static>> {
-    let bullet = |text: String, color: Option<Color>| {
-        Line::from(vec![
-            Span::styled("⏺ ", palette.ink(color.or(Some(Color::Cyan)))),
-            Span::styled(text, palette.ink(color)),
-        ])
-    };
     let names = |ids: Vec<usize>| {
         joined(
             ids.into_iter()
@@ -383,7 +366,7 @@ pub(crate) fn setup_lines(
     };
     let mut lines = Vec::new();
     if setup.tools.is_empty() {
-        lines.push(bullet("No AI coding tools found".into(), None));
+        lines.push(Line::from("⏺ No AI coding tools found"));
         lines.push(
             Line::from("  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.").dim(),
         );
@@ -392,10 +375,9 @@ pub(crate) fn setup_lines(
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
     match setup.phase {
         Phase::Approve => {
-            lines.push(bullet(format!("Found {found}"), None));
+            lines.push(Line::from(format!("⏺ Found {found}")));
             if let Some(fault) = &setup.fault {
-                lines
-                    .push(Line::from(format!("  ⎿  {fault}")).style(palette.ink(Some(Color::Red))));
+                lines.push(Line::from(format!("  ⎿  {fault}")));
             }
             lines.push(Line::default());
             lines.push(Line::from("  Connect them?").bold());
@@ -417,10 +399,10 @@ pub(crate) fn setup_lines(
             }
         }
         Phase::Connecting | Phase::Done => {
-            lines.push(bullet(
-                format!("Connecting {}", names(setup.chosen_ids())),
-                None,
-            ));
+            lines.push(Line::from(format!(
+                "⏺ Connecting {}",
+                names(setup.chosen_ids())
+            )));
             for tool in setup.chosen_ids() {
                 let name = TOOLS.get(tool).map_or("", |t| t.0);
                 let reached = setup.reached.get(tool).copied().unwrap_or(0);

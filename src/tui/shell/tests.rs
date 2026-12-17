@@ -31,16 +31,24 @@ fn recording_with(app: App) -> (Session, Calls) {
 }
 
 #[test]
+fn status_items_inherit_the_terminal_foreground() {
+    for tone in [Tone::Plain, Tone::Warn, Tone::Alert, Tone::Good, Tone::Bad] {
+        let lines = super::item_lines(&Item::new(tone, "status"), 80);
+        assert_eq!(text(&lines, 80), ["⏺ status"]);
+        assert!(lines.iter().all(|line| {
+            line.style.fg.is_none() && line.spans.iter().all(|span| span.style.fg.is_none())
+        }));
+    }
+}
+
+#[test]
 fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
     let reason = "tmux could not open a window because the server refused the request. Install tmux 3.2 or later.";
     let head =
         "langspan brief failed: mutation requires --request-id ID; reuse it only for a retry";
     let item = Item::new(Tone::Bad, head).detail(reason);
     for columns in [24_u16, 40, 80] {
-        let rows = text(
-            &super::item_lines(&item, columns, Palette::no_color()),
-            columns,
-        );
+        let rows = text(&super::item_lines(&item, columns), columns);
         assert!(
             rows.iter()
                 .all(|row| super::width(row) <= usize::from(columns)),
