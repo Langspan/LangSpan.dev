@@ -495,14 +495,14 @@ fn interactive(
         view.notices.retain(|n| n.at.elapsed() < NOTICE);
         let now = view.title();
         if now != title {
-            execute!(io::stdout(), SetTitle(&now))?;
+            let _ = execute!(io::stdout(), SetTitle(&now));
             if let Some(swarm_id) = &control {
                 let waiting = view.waiting_title().map(|(name, _)| name);
-                jobs.send(swarm::Job::Flag {
+                let _ = jobs.send(swarm::Job::Flag {
                     swarm_id: swarm_id.clone(),
                     name: term::window_name(waiting),
                     title: now.clone(),
-                })?;
+                });
             }
             title = now;
         }
