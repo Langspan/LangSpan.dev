@@ -487,15 +487,16 @@ fn codex_socket_profile(
     install: bool,
     notes: &mut Vec<String>,
 ) -> Result<Option<FilePlan<'static>>, crate::Error> {
-    use crate::install::user_install::codex_read_only_profile;
+    use crate::install::user_install::{codex_read_only_profile, legacy_codex_read_only_profile};
     let path = dir.join("langspan.config.toml");
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = crate::install::parse_text(&path, original.as_deref())?;
     let profile = codex_read_only_profile(state)?;
     let prior = previous.map(codex_read_only_profile).transpose()?;
+    let legacy = legacy_codex_read_only_profile(previous.unwrap_or(state)).ok();
     if existing
         .as_ref()
-        .is_some_and(|s| s != &profile && Some(s) != prior.as_ref())
+        .is_some_and(|s| s != &profile && Some(s) != prior.as_ref() && Some(s) != legacy.as_ref())
     {
         notes.push(format!("Keeping custom Codex profile {}.", path.display()));
         return Ok(None);
