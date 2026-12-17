@@ -1970,6 +1970,22 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
 }
 
 #[test]
+fn narrow_prompt_preserves_the_placeholder_action_and_the_typed_suffix() {
+    let (mut session, _) = recording_with(named(&[]));
+    let prompt = |session: &Session| {
+        live(session, 24)
+            .into_iter()
+            .find(|row| row.starts_with("│ > "))
+            .unwrap()
+    };
+    assert_eq!(prompt(&session), "│ > Start an agent in …│");
+    for c in "abcdefghijklmnopqrstuvwxyz".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    assert_eq!(prompt(&session), "│ > …ijklmnopqrstuvwxyz│");
+}
+
+#[test]
 fn every_line_fits_the_terminal_width() {
     let mut app = App::default();
     for fixture in 0..app.fixtures.len() {

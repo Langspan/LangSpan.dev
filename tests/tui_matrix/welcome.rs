@@ -20,6 +20,43 @@ fn wait_for(session: &mut Session, parser: &mut vt100::Parser, needle: &str) {
     }
 }
 
+fn input_flow(session: &mut Session, parser: &mut vt100::Parser, prompt: u16) {
+    let screen = parser.screen();
+    let (rows, cols) = screen.size();
+    let before = screen.contents();
+    let hint = "? for shortcuts";
+    let hint_col = (0..cols)
+        .find(|&x| screen.cell(prompt + 2, x).unwrap().contents() == "?")
+        .unwrap();
+    for x in hint_col..hint_col + hint.len() as u16 {
+        assert!(screen.cell(prompt + 2, x).unwrap().dim());
+    }
+    assert!(screen.cell(prompt, 4).unwrap().dim());
+    session.send(b"review input");
+    wait_for(session, parser, "│ > review input");
+    let screen = parser.screen();
+    assert!(!screen.cell(prompt, 4).unwrap().dim());
+    let golden = if cols == 80 {
+        include_str!("../tui_frames/input-80x24.txt")
+    } else {
+        include_str!("../tui_frames/input-120x40.txt")
+    };
+    let shown = screen
+        .rows(0, cols)
+        .map(|row| row.trim_end().to_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        shown.trim_end_matches('\n'),
+        golden.trim_end_matches('\n'),
+        "{cols}x{rows}"
+    );
+    session.send(b"\x1b");
+    wait_for(session, parser, "│ > Start an agent");
+    assert_eq!(parser.screen().contents(), before);
+    assert!(parser.screen().cell(prompt, 4).unwrap().dim());
+}
+
 fn welcome(cols: u16, rows: u16, theme: &str) {
     let base = support::scratch_dir("welcome");
     let repo = base.join("sample-repo");
@@ -115,6 +152,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
             );
             assert!(reply + 6 < usize::from(rows));
             assert!(lines[reply + 6..].iter().all(|row| row.trim().is_empty()));
+            input_flow(&mut session, &mut parser, (reply + 3) as u16);
         }
     }
     assert!(
