@@ -479,6 +479,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn without_a_goal_no_worker_starts_on_the_wait_prompt() {
+        for host in HOSTS.iter().chain([&GROK]) {
+            let argv = pane_argv(host);
+            assert!(
+                !argv.iter().any(|arg| arg == WORKER_PROMPT),
+                "{}: {argv:?}",
+                host.id
+            );
+        }
+    }
+
     fn role_argv(host: &Host, lead: bool) -> Vec<OsString> {
         let member = SwarmReservation {
             name: "member".into(),
