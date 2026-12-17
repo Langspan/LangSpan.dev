@@ -1554,6 +1554,72 @@ fn next_waits_for_every_platform_a_clear_main_and_a_first_review() {
 }
 
 #[test]
+fn content_refuses_one_way_paths_on_land_pushes() {
+    let text = workflow("content.yml");
+    assert!(text.contains("push:\n    branches: [main, \"land/**\"]"));
+    let steps = steps(&job(&text, "content"));
+    let header = "- name: Refuse ONE-WAY paths on land pushes";
+    assert!(steps[0].contains("actions/checkout@") && steps[0].contains("fetch-depth: 0"));
+    assert!(steps[1].starts_with(header), "missing guard after checkout");
+    assert!(steps[1].contains(
+        "if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')\n"
+    ));
+    let script = step_script("content.yml", header);
+    assert!(script.contains("origin/main...HEAD"));
+    let hosted = script
+        .split_once("hosted_policy=(\n")
+        .unwrap()
+        .1
+        .split_once(')')
+        .unwrap()
+        .0
+        .split_whitespace()
+        .collect::<BTreeSet<_>>();
+    assert_eq!(hosted, hosted_policy().iter().map(String::as_str).collect());
+
+    let repo = Repo::new();
+    let run = || {
+        Command::new("bash")
+            .args(["-c", &script])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap()
+    };
+    let base = repo.commit("tools/gate-checks/original");
+    assert_eq!(run().status.code(), Some(1), "missing origin/main");
+    git_ok(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
+    repo.commit("tools/gate-checks-extra/ordinary");
+    assert!(run().status.success());
+    git_ok(&repo.0, &["mv", "tools/gate-checks/original", "moved"]);
+    for path in [
+        ".github/new",
+        ".langspan/promotion.json",
+        ".claude/settings.json",
+        "crates/langspan-core/src/authority.rs",
+        "scripts/check.sh",
+    ] {
+        repo.commit(path);
+    }
+    repo.commit("ordinary");
+    let out = run();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            ".claude/settings.json",
+            ".github/new",
+            ".langspan/promotion.json",
+            "crates/langspan-core/src/authority.rs",
+            "scripts/check.sh",
+            "tools/gate-checks/original",
+        ]
+    );
+}
+
+#[test]
 fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit() {
     let text = workflow("content.yml");
     let step = steps(&job(&text, "content"))
