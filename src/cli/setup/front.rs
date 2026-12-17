@@ -426,7 +426,7 @@ fn tool_name(tool: usize) -> Option<&'static str> {
         1 => Some("Codex"),
         2 => Some("Grok Build"),
         3 => Some("Antigravity"),
-        4 => Some("Cursor"),
+        4 => Some("Legacy CLI"),
         _ => None,
     }
 }
