@@ -333,6 +333,17 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             if let Outcome::MessageShown { message } = &reply.outcome
                 && !message.retracted
             {
+                let acked = ask(&crate::protocol::Request::new(
+                    format!("wait-ack-{}", message.message_id),
+                    Command::AckMessage {
+                        session_id: session.to_owned(),
+                        message_id: message.message_id.clone(),
+                        pushed: false,
+                    },
+                ))?;
+                if let Outcome::Error { message, .. } = acked.outcome {
+                    return Err(message.into());
+                }
                 if json {
                     println!("{}", serde_json::to_string(&reply)?);
                 } else {
