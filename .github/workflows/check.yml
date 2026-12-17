@@ -5,7 +5,7 @@ on:
   # every pull request queued ahead of it, under the same job names.
   merge_group:
   push:
-    branches: [main]
+    branches: [main, "land/**"]
   # `cold` restores no cache, to measure a build from nothing
   # (docs/evidence/ci); off main, a manual run saves nothing.
   workflow_dispatch:
@@ -113,8 +113,9 @@ env:
 # same commit, nor the nightly run a push's. A newer push to a pull request
 # cancels its older run. Pushes share one group: one runs, and only the
 # newest waits, so a burst of landings costs two full runs, not one each.
+# Pushes to land/** branches group by commit, so each candidate gets its own run.
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'push') || github.sha }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push') || github.sha }}
   cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}
 # The names of the jobs linux-result and macos-result, `Linux` and `macOS`,
 # are the check names a ruleset requires: keep them stable. The build and

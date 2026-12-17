@@ -32,10 +32,9 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-In `langspan`, press `n` for **New swarm**. Type the goal before Enter.
-Space inserts text into the goal. Up and down select a tool. Left and right
-set that tool's count. Enter starts only with a goal and one to four agents.
-Esc cancels.
+Open `langspan` in your checkout and enter `/swarm <goal>`, replacing
+`<goal>` with the task for the connected agents. From another terminal in
+the same checkout, run `langspan swarm attach` to open their panes.
 
 `langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
 switches its host, and left and right add or remove members. That screen
@@ -46,7 +45,7 @@ the task to the lead in its pane.
 From the command line, run:
 
 ```sh
-langspan swarm start --lead claude-code --with claude-code
+langspan swarm start --lead claude-code --with claude-code --goal "Fix the failing parser tests"
 langspan swarm start --lead codex --with claude-code,codex
 # Trunk only (unreleased), pending native acceptance as of 6 December 2026
 langspan swarm start --lead antigravity --with claude-code
@@ -105,9 +104,12 @@ Give the lead your task in the lead's pane.
 
 ### The lead's tools
 
-On trunk (unreleased) as of 10 December 2026, the lead starts without work
-tools where its host can remove them, so it hands work to the other agents.
-The start screen and `langspan swarm start` say what applies to your lead:
+When you supply a goal, the lead can edit tracked files and send independent
+parts to workers. Normal file admission and host permissions apply. Workers
+receive their first prompt at startup and use `langspan brief SESSION --wait`
+to wait for a directed message from the lead.
+
+When you start without a goal, the lead has the following delegation settings.
 
 - **Claude Code:** the lead starts with `--tools Bash,Glob,Grep,Read` and a
   `--disallowedTools` list that includes `Agent`, `Task`, `Edit`, `Write` and
@@ -121,7 +123,7 @@ The start screen and `langspan swarm start` say what applies to your lead:
 
 Other members keep their host's usual tools.
 
-On every host, LangSpan's hooks also refuse the lead's edit of a file the
+In this goal-free mode, LangSpan's hooks also refuse the lead's edit of a file the
 repository keeps: a tracked file, or a new file Git doesn't ignore. A shell
 command that names the file it writes is refused the same way. The refusal
 names the workers to hand the task to, an idle one first, with the
@@ -214,8 +216,7 @@ session's write admissions and task claims.
 
 ## Return to a swarm
 
-Close the outer terminal to detach. From the same checkout, open `langspan`
-and press Enter on **Return to swarm**, or run `langspan swarm attach`.
+Close the outer terminal to detach. From the same checkout, run `langspan swarm attach` to return.
 Add the swarm ID to check that you are returning to the run you intended.
 
 The agents keep their panes and tasks across a detach or coordinator restart.

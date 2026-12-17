@@ -31,7 +31,7 @@ mod touches;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
-pub use swarm::run as swarm;
+pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};
 use langspan_core::{Command, Outcome};

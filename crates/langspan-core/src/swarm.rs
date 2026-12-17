@@ -860,7 +860,12 @@ fn member_decision(
 ) -> Result<Decision, CoreError> {
     let mut after = next(state, &event)?;
     let changed = state.swarms.get(&after.swarm_id) != Some(&after);
-    let mut events: Vec<_> = changed.then_some(event).into_iter().collect();
+    let newly_held =
+        permission_leases(state, &event).any(|id| !state.permission_holds.contains_key(id));
+    let mut events: Vec<_> = (changed || newly_held)
+        .then_some(event)
+        .into_iter()
+        .collect();
     if changed
         && let Command::SwarmAttach {
             swarm_id,
@@ -890,8 +895,55 @@ fn member_decision(
     })
 }
 
+fn permission_leases<'a>(state: &'a State, event: &'a Event) -> impl Iterator<Item = &'a String> {
+    let prompt = match event {
+        Event::SessionWaitingObserved {
+            session_id,
+            waiting: Some(WaitKind::Permission),
+            wait_source: None,
+            at,
+            ..
+        } => Some((session_id, at)),
+        _ => None,
+    };
+    prompt.into_iter().flat_map(|(session_id, at)| {
+        state
+            .leases
+            .values()
+            .filter(move |lease| {
+                lease.session_id == *session_id
+                    && lease.operation.is_some()
+                    && lease.status == LeaseStatus::Active
+                    && lease.generation == at.generation
+                    && lease.expires_at_ms > at.at_ms
+            })
+            .map(|lease| &lease.lease_id)
+    })
+}
+
 pub(crate) fn apply_swarm(state: &mut State, event: &Event) -> Result<(), CoreError> {
     let after = next(state, event)?;
+    state.permission_holds.retain(|id, swarm_id| {
+        *swarm_id != after.swarm_id
+            || state.leases.get(id).is_some_and(|lease| {
+                after.running()
+                    && after.members.iter().any(|member| {
+                        member.reservation.session_id == lease.session_id
+                            && matches!(
+                                member.waiting,
+                                Some(SwarmWait {
+                                    kind: WaitKind::Permission,
+                                    wait_source: WaitSource::Hooks,
+                                    ..
+                                })
+                            )
+                    })
+            })
+    });
+    let held: Vec<_> = permission_leases(state, event).cloned().collect();
+    state
+        .permission_holds
+        .extend(held.into_iter().map(|id| (id, after.swarm_id.clone())));
     if let Event::SwarmMemberRebound { from, to, .. } = event
         && from != to
     {

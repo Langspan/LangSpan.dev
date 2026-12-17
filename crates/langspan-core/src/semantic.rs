@@ -388,7 +388,11 @@ impl SemanticAdmission<'_> {
         now_ms: u64,
     ) -> Option<Decision> {
         let hit = self.blocks(state, me, paths, now_ms).into_iter().next()?;
-        let retry_after_ms = refusal_retry_after_ms(hit.expires_at_ms, now_ms);
+        let retry_after_ms = if state.permission_holds.contains_key(&hit.lease_id) {
+            u64::from(DEFAULT_WAIT_MS)
+        } else {
+            refusal_retry_after_ms(hit.expires_at_ms, now_ms)
+        };
         let summary = format!(
             "{} holds exported symbol {} in {}, which {} uses; retry after {} ms or wait for release.",
             hit.session_id, hit.symbol, hit.module, hit.path, retry_after_ms

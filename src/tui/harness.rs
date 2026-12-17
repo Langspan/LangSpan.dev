@@ -12,6 +12,7 @@ pub(crate) fn render_buffer(app: &App, width: u16, height: u16) -> Buffer {
         app,
         input: "",
         help: false,
+        armed: false,
         setup: None,
         menu: None,
         agent: None,

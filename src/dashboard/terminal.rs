@@ -1,7 +1,7 @@
 use super::{hide_snapshot_ignored, read_events, read_snapshot};
 use crate::text::clean;
 use langspan_core::DashboardEvent;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 
 const ROWS: u32 = 400;
@@ -13,10 +13,14 @@ pub(crate) struct Live {
     /// Running swarms the snapshot left out.
     pub(crate) more_swarms: u32,
     pub(crate) problems: usize,
-    /// Sessions with a recorded step in the last 10 minutes.
-    pub(crate) working: usize,
-    /// Writes held in the last 10 minutes.
-    pub(crate) held_recent: usize,
+    /// Writes held per session with a recorded step in the last 10 minutes.
+    pub(crate) recent_sessions: HashMap<String, usize>,
+}
+
+impl Live {
+    pub(crate) fn held_recent(&self) -> usize {
+        self.recent_sessions.values().sum()
+    }
 }
 
 /// A running swarm as its control pane shows it (ADR 0063 item 10).
@@ -76,7 +80,6 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    /// `edits` says whether a host tool changes files, for the lanes.
     pub(crate) fn read(
         &mut self,
         state_dir: &Path,
@@ -192,8 +195,7 @@ fn project(
     swarm_id: Option<&str>,
 ) -> Live {
     let wall = clock(snapshot, events);
-    let mut working = HashSet::new();
-    let mut held_recent = 0;
+    let mut recent_sessions = HashMap::new();
     for event in events {
         let Some(session) = &event.session_id else {
             continue;
@@ -202,10 +204,7 @@ fn project(
             continue;
         }
         let worked = match event.kind.as_str() {
-            "write_refused" => {
-                held_recent += 1;
-                true
-            }
+            "write_refused" => true,
             "message_sent" | "message_acknowledged" => event.message_id.is_some(),
             "source_observed" => {
                 event.origin == Some(langspan_core::SourceOrigin::Read) && !event.paths.is_empty()
@@ -217,7 +216,8 @@ fn project(
             _ => false,
         };
         if worked {
-            working.insert(session);
+            *recent_sessions.entry(session.clone()).or_default() +=
+                usize::from(event.kind == "write_refused");
         }
     }
     Live {
@@ -230,8 +230,7 @@ fn project(
                 .iter()
                 .filter(|w| w.scan_failure.is_some())
                 .count(),
-        working: working.len(),
-        held_recent,
+        recent_sessions,
     }
 }
 /// The swarms to show, each member's lane with its wait and current work.
@@ -400,8 +399,10 @@ mod tests {
             event(6, "message_sent", "missing id", 106),
         ];
         let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
-        assert_eq!(live.working, 2);
-        assert_eq!(live.held_recent, 2);
+        assert_eq!(live.recent_sessions.len(), 2);
+        assert_eq!(live.recent_sessions.get("writer"), Some(&2));
+        assert_eq!(live.recent_sessions.get("reader"), Some(&0));
+        assert_eq!(live.held_recent(), 2);
         assert_eq!(live.problems, 3);
     }
 }

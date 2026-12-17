@@ -33,7 +33,7 @@ fn screen(setup: &Onboarding, choosing: bool) -> String {
 }
 
 const APPROVE: [&str; 6] = [
-    "⏺ Found Claude Code, Codex, Grok Build, Antigravity, and Cursor",
+    "⏺ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
     "",
     "  Connect them?",
     "  ❯ 1. Yes, connect them",
@@ -54,7 +54,7 @@ fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     assert!(text.contains("❯ [✓] Claude Code"), "{text}");
     assert!(text.contains("  [✓] Grok Build"), "{text}");
     assert!(
-        !text.contains("Codex") && !text.contains("Cursor"),
+        !text.contains("Codex") && !text.contains("Legacy CLI"),
         "{text}"
     );
     setup.key(KeyCode::Down);
@@ -133,7 +133,10 @@ fn no_detected_tools_explains_what_to_install() {
     let mut setup = Onboarding::new([false; 5]);
     let text = screen(&setup, false);
     assert!(text.contains("⏺ No AI coding tools found"), "{text}");
-    assert!(text.contains("Antigravity, or Cursor"), "{text}");
+    assert!(
+        text.contains("Install Claude Code, Codex, Grok Build, or Antigravity,"),
+        "{text}"
+    );
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Open);
 }
 

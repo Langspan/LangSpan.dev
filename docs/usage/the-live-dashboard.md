@@ -6,7 +6,7 @@ This page moved. LangSpan has one terminal interface. Run `langspan` or `langspa
 
 ## Watch from a terminal
 
-Open the one TUI with `langspan`. Type `/` for commands: `/swarm <goal>` starts one agent per connected tool, `/why <agent>` shows why it waits, `/status`, `/stop`, `/connect` and `/doctor` run those commands and print their output.
+Open the one TUI with `langspan`. Type `/` for commands. `/swarm <goal>` starts one agent per connected tool. `/why <agent>` shows why it waits. `/status`, `/stop`, `/connect` and `/doctor` print their output. `/quit` returns you to the shell.
 
 ## Swarm control pane
 

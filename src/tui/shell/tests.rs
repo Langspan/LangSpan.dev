@@ -352,6 +352,22 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
 }
 
 #[test]
+fn shortcuts_help_names_every_exit_and_not_a_single_ctrl_c() {
+    let (mut session, _) = recording();
+    press(&mut session, KeyCode::Char('?'));
+    let help = live(&session, 80);
+    let keys = help
+        .iter()
+        .find(|row| row.contains("Enter run"))
+        .unwrap_or_else(|| panic!("{help:#?}"));
+    assert!(!keys.contains("Ctrl+C quit"), "{keys}");
+    assert!(
+        keys.contains("Ctrl-C twice or Ctrl-D on empty exit"),
+        "{keys}"
+    );
+}
+
+#[test]
 fn no_color_draws_no_colored_cell() {
     let mut app = App {
         fixture: 3,
@@ -1472,11 +1488,48 @@ fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
     );
     press(&mut session, KeyCode::Char('/'));
     assert_eq!(session.input, "/");
-    let quit = session.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(matches!(session.key(ctrl_c), Effect::Stay));
+    let quit = session.key(ctrl_c);
     assert!(matches!(quit, Effect::Quit));
     let _ = release.send(());
     session.settle();
     assert!(printed(&mut session).contains(&"⏺ Opened its pane".to_owned()));
+}
+
+#[test]
+fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    for palette in [Palette::color(), Palette::no_color()] {
+        let (mut session, _) = recording_with(App {
+            palette,
+            ..App::default()
+        });
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        for (width, height, pad) in [(80_u16, 24_u16, 35), (120, 40, 75)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| session.render(frame)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let bottom: String = (0..width)
+                .map(|x| buffer[(x, height - 1)].symbol())
+                .collect();
+            assert_eq!(
+                bottom,
+                format!(
+                    "  Press Ctrl-C again to exit{}? for shortcuts  ",
+                    " ".repeat(pad)
+                )
+            );
+            let colored = buffer[(2, height - 1)].fg != Color::Reset;
+            assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
+        }
+        press(&mut session, KeyCode::Char('a'));
+        let rows = text(&session.live_lines(80), 80);
+        assert!(!rows.concat().contains("Press Ctrl-C again"), "{rows:#?}");
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        assert!(matches!(session.key(ctrl_c), Effect::Quit));
+    }
 }
 
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {

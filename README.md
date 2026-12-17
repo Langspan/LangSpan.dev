@@ -63,7 +63,7 @@ No agents installed yet? Run `langspan demo` to watch a held edit play out.
 
 ## Pick how you work
 
-In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help.
+In a terminal, `langspan` opens onboarding on first use and shows agent activity once tools are connected. Without a terminal, it prints help.
 
 | You want | Use |
 | --- | --- |
@@ -82,9 +82,9 @@ For a single event, run `langspan watch --ndjson --max-lines 1`.
 
 A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
 
-1. Run `langspan` and press `n`.
-2. In **New swarm**, type a goal you can check, such as "Fix the failing parser test, ask the other agent to check the callers, then run the parser suite." Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
-3. Answer each agent in its own pane. **1 Progress** shows who needs you.
+1. Run `langspan`. On first use it lists detected tools, for example “Found Claude Code and Codex”. At **Connect them?**, choose **1. Yes, connect them**.
+2. In LangSpan, type `/swarm Fix the failing parser test and run the parser suite`.
+3. From another terminal in the same checkout, run `langspan swarm attach`. Answer each agent in its pane.
 4. When it's done, ask the lead to run `langspan commit --mine` in each agent and then `langspan land`.
 
 [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding agents and recovery.

@@ -144,7 +144,7 @@ pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspac
     ));
     text.push_str("Record lessons in a check, test, type, issue or guide, with dated evidence or why none apply.\n");
     text.push_str(if brief.is_lead {
-        "Take your pane's task. Clear shared blockers. Add workers only for ready, independent work. Only you ask the owner."
+        "Split the goal. Send each joined worker its part with --to and --from YOUR_SESSION. Take your part. Only you ask the owner."
     } else {
         "Ask the lead about blockers and questions. Only the lead asks the owner."
     });
