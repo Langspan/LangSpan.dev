@@ -82,10 +82,7 @@ For a single event, run `langspan watch --ndjson --max-lines 1`.
 
 A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
 
-1. Run `langspan`. On first use it lists detected tools, for example “Found Claude Code and Codex”. At **Connect them?**, choose **1. Yes, connect them**.
-2. In LangSpan, type `/swarm Fix the failing parser test and run the parser suite`.
-3. From another terminal in the same checkout, run `langspan swarm attach`. Answer each agent in its pane.
-4. When it's done, ask the lead to run `langspan commit --mine` in each agent and then `langspan land`.
+Each agent runs `langspan commit --mine` before the lead runs `langspan land`.
 
 [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding agents and recovery.
 
