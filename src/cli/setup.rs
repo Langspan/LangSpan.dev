@@ -2,7 +2,7 @@
 
 mod brand;
 mod codex_trust;
-pub(crate) mod front;
+mod front;
 pub(crate) use front::open_live;
 mod grok_flag;
 mod native;
