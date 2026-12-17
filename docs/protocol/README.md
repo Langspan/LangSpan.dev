@@ -307,7 +307,7 @@ A coordinator MUST refuse a `base` entry for a path the admission does not
 name with `invalid_base`. The coordinator decides in this order:
 
 1. **Conflict.** A lease holds a path as for `admit`, with two differences.
-   The session's own earlier tool admissions never hold against its tool
+   The session's own earlier admissions never hold against its tool
    call. A lease that is [separate](#separate-leases) from this admission on
    a path does not hold it. When a lease holds one of the paths, the
    coordinator answers `conflict` with each blocking holder, in lease ID

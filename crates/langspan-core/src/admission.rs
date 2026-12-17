@@ -454,8 +454,7 @@ fn trusted_regions<'a>(
 }
 
 /// The current admissions an admission of `paths` by `session_id` would
-/// meet. A host's tool call is never held back by an earlier tool call of
-/// the same session.
+/// meet. A host's tool call can write under its session's existing leases.
 fn holders_of(
     state: &State,
     session_id: &SessionId,
@@ -467,14 +466,7 @@ fn holders_of(
 ) -> Vec<Conflict> {
     conflicts(state, workspace_id.as_str(), paths, held, now_ms)
         .into_iter()
-        .filter(|holder| {
-            !(tool_call
-                && holder.session_id == session_id.as_str()
-                && state
-                    .leases
-                    .get(&holder.lease_id)
-                    .is_some_and(|lease| lease.operation.is_some()))
-        })
+        .filter(|holder| !tool_call || holder.session_id != session_id.as_str())
         .collect()
 }
 
