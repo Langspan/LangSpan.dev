@@ -42,7 +42,7 @@ impl View {
             Line::styled("Swarm control", t.accent)
         };
         if let Some(data) = &self.data {
-            heading.push_span(format!(" · {} working", data.working()));
+            heading.push_span(format!(" · {} working", data.working_members()));
         }
         frame.render_widget(heading, header);
         frame.render_widget(Line::styled(status, t.muted).right_aligned(), header);
