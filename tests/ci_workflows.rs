@@ -2413,15 +2413,17 @@ fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
             .position(|arg| arg == "-E")
             .and_then(|at| args.get(at + 1))
             .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
-        for id in ["binary_id(langspan::setup)", "binary_id(langspan::tui_matrix)"] {
+        for id in [
+            "binary_id(langspan::setup)",
+            "binary_id(langspan::tui_matrix)",
+        ] {
             assert!(filter.contains(id), "{path}: {id} missing from {filter}");
         }
+        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
         assert!(
-            filter.contains(")-test(/(^|::)slow_/)"),
-            "{path}: {filter}"
-        );
-        assert!(
-            !fast_targets_for(&[], &repo).iter().any(|arg| arg == "setup"),
+            !fast_targets_for(&[], &repo)
+                .iter()
+                .any(|arg| arg == "setup"),
             "{path}, local run"
         );
     }
