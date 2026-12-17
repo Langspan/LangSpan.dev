@@ -348,7 +348,7 @@ fn prompt_quit_exit_alias_restores_shell() {
 
 #[test]
 fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
-    quit_prompt(&[(READY, "a\x04"), ("ad", "\x7f\x7f\x04")]);
+    quit_prompt(&[(READY, "a\x04"), ("a", "\x7f\x04")]);
 }
 
 #[test]
