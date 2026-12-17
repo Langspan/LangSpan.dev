@@ -1795,6 +1795,21 @@ fn pull_request_output(repo: &Repo) -> String {
 }
 
 #[test]
+fn land_selection_covers_the_candidate_since_main_on_every_push() {
+    let repo = Repo::new();
+    let main = repo.commit("README.md");
+    support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &main]);
+    let before = repo.commit("src/cli/task_skills.rs");
+    let head = repo.commit("docs/notes.md");
+    for previous in ["0000000000000000000000000000000000000000", &before] {
+        assert_eq!(repo.decide("land", previous, &head).0, "true");
+        let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+        assert_eq!(changes_value(&output, "select_mode"), "selected");
+        assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
+    }
+}
+
+#[test]
 fn a_merge_group_decides_from_its_base_not_only_head_parent() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
@@ -2206,7 +2221,12 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     }
     let ci = workflow("check.yml");
     for id in ["linux", "linux-lint", "macos"] {
-        assert!(job(&ci, id).contains("EVENT: ${{ (github.event_name == 'pull_request' && env.LANGSPAN_CHECK_LANE == 'build') && 'promotion' || github.event_name }}"));
+        let event = if id == "linux" {
+            "EVENT: &check-event ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && 'land' || (github.event_name == 'pull_request' && env.FAST_LANE != 'true') && 'promotion' || github.event_name }}"
+        } else {
+            "EVENT: *check-event"
+        };
+        assert!(job(&ci, id).contains(event));
     }
 }
 
@@ -2255,10 +2275,12 @@ fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
 #[test]
 fn linux_and_macos_start_together() {
     let text = workflow("check.yml");
+    assert!(!job(&text, "lane").contains("\n    needs:"));
     for id in ["linux", "linux-lint", "macos"] {
-        assert!(
-            !job(&text, id).contains("\n    needs:"),
-            "the {id} job waits for another job, so Linux, its lint and macOS run in series"
+        assert_eq!(
+            job(&text, id).lines().find(|l| l.starts_with("    needs:")),
+            Some("    needs: lane"),
+            "{id} must start alongside the other builds once the lane is known"
         );
     }
 }
@@ -2293,7 +2315,7 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
         for line in [
             format!("\n    needs: [{build}]\n"),
             format!(
-                "\n    if: needs.{build}.outputs.code == 'true' && !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))\n"
+                "\n    if: needs.{build}.outputs.code == 'true' && needs.{build}.outputs.fast != 'true'\n"
             ),
             format!("\n    runs-on: ${{{{ {runner} }}}}\n"),
             "\n      fail-fast: false\n".into(),
@@ -2503,6 +2525,8 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
     };
     assert!(ok("merge_group", "true", "success", "success"));
     assert!(ok("pull_request", "true", "success", "skipped"));
+    assert!(ok("land", "true", "success", "skipped"));
+    assert!(!ok("land", "true", "failure", "skipped"));
     assert!(ok("merge_group", "false", "success", "skipped"));
     for tests in ["failure", "cancelled"] {
         assert!(!ok("merge_group", "true", "success", tests), "{tests}");
@@ -2719,7 +2743,7 @@ fn each_job_takes_its_runner_from_a_repository_variable() {
         job(&text, "linux").contains("\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n")
     );
     assert!(job(&text, "macos").contains(
-        "\n    runs-on: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
+        "\n    runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
     ));
 }
 
@@ -2739,21 +2763,21 @@ fn profile(config: &str, name: &str) -> String {
 fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     let text = workflow("check.yml");
     for line in [
-        "LANGSPAN_CHECK_LANE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'fast' || 'build' }}",
-        "NEXTEST_PROFILE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ci-fast' || 'ci' }}",
+        "LANGSPAN_CHECK_LANE: ${{ needs.lane.outputs.fast == 'true' && 'fast' || 'build' }}",
+        "NEXTEST_PROFILE: ${{ needs.lane.outputs.fast == 'true' && 'ci-fast' || 'ci' }}",
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
     assert!(
         job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
         ),
         "the linux job has no time limit by lane"
     );
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
         ),
         "the macos job must not keep an unreachable merge_group timeout branch"
     );
@@ -2770,7 +2794,7 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     ] {
         assert!(
             macos.contains(&format!(
-                "- if: ${{{{ !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}}}\n        {step}"
+                "- if: ${{{{ env.FAST_LANE != 'true' }}}}\n        {step}"
             )),
             "macOS runs `{step}` on a pull request"
         );
@@ -3869,16 +3893,13 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     for line in [
         "\n    name: Linux lint\n",
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
-        "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
+        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
         "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
-    assert!(
-        !lint.contains("!(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))"),
-        "{lint}"
-    );
+    assert!(!lint.contains("env.FAST_LANE != 'true'"), "{lint}");
     assert!(job(&text, "linux").contains(
         "\n          LANGSPAN_CHECK_LINT: \"false\"\n        run: sh scripts/check.sh\n"
     ));
@@ -4109,7 +4130,7 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push') || github.sha }}\n  cancel-in-progress: *fast-lane\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release-build.yml").contains("cargo build"));
@@ -4445,7 +4466,7 @@ fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     assert!(script.contains("cargo test --doc --workspace --locked"));
     assert!(
         workflow("check.yml")
-            .contains("NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}")
+            .contains("NEXTEST_RETRIES: ${{ needs.lane.outputs.fast == 'true' && '0' || '2' }}")
     );
     let config = read(".config/nextest.toml");
     for line in [

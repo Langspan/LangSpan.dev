@@ -629,9 +629,17 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 }
 
 #[test]
-fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
+fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
     assert!(ci.contains("\n  push:\n    branches: [main, \"land/**\"]\n"));
+    let predicate = "FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}";
+    assert!(ci.contains(predicate));
+    assert_eq!(
+        ci.matches("startsWith(github.head_ref, 'promote/')")
+            .count(),
+        1
+    );
+    assert!(ci.contains("fast: ${{ env.FAST_LANE }}"));
     let linux_tests = ci
         .split("\n  linux-tests:\n")
         .nth(1)
@@ -640,7 +648,7 @@ fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
         .next()
         .unwrap();
     for required in [
-        "needs.linux.outputs.code == 'true' && !(github.event_name == 'pull_request'",
+        "needs.linux.outputs.code == 'true' && needs.linux.outputs.fast != 'true'",
         "shard: [1, 2, 3, 4, 5, 6]",
         "LANGSPAN_CHECK_LANE: shard",
         "LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}",
@@ -658,7 +666,7 @@ fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
             .unwrap();
         assert_eq!(
             job.trim(),
-            "if: github.event_name == 'merge_group' || github.event_name == 'push'"
+            "if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
         );
     }
     let red = ci
