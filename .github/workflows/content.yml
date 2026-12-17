@@ -7,7 +7,7 @@ on:
   # this check before it was queued, so here only the tree is checked.
   merge_group:
   push:
-    branches: [main]
+    branches: [main, "land/**"]
   # release.yml starts it on the release branch: the release bot's pull
   # request gets no pull_request run that can pass without approval. Like a
   # push, a dispatched run checks only the tree.
@@ -31,6 +31,76 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Refuse ONE-WAY paths on land pushes
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Full-history checkout fetches all branches, including origin/main.
+          if ! git merge-base origin/main HEAD >/dev/null; then
+            echo 'Content could not find the merge base with origin/main.' >&2
+            exit 1
+          fi
+          # Mirrors .langspan/promotion.json hosted_policy. Update both lists together.
+          hosted_policy=(
+            .github/workflows/next.yml
+            .github/workflows/release.yml
+            .github/workflows/npm-publish.yml
+            .github/workflows/release-build.yml
+            tools/release-smoke
+            packaging/npm/stage.js
+            packaging/npm/install.js
+            packaging/npm/test/package.test.js
+            packaging/npm/bin/langspan.js
+            release-please-config.json
+            scripts/install.sh
+            scripts/homebrew-formula.sh
+            tools/gate-checks
+            scripts/gate-checks.sh
+            scripts/content-blocklist.txt
+            scripts/ratchets/file-ceilings.tsv
+            .github/workflows/decision-oracle.yml
+            scripts/frozen-decision-oracle.sh
+            .langspan/decision-approvals.json
+            .langspan/decision-approvals/swarm.golden
+            .claude/settings.json
+            .claude/hooks
+            scripts/check.sh
+            scripts/test-foreign-home.sh
+            .config/nextest.toml
+            scripts/demo-two-developers.sh
+            scripts/ci-changes.sh
+            scripts/install-ci-tools.sh
+            .github/workflows/typescript-client.yml
+            .github/workflows/macos-postmerge.yml
+            scripts/ci-shard-results.sh
+            .github/workflows/test-integrity.yml
+            scripts/verify-promotion.sh
+            scripts/land-gate.sh
+            scripts/green-sha.sh
+            .github/workflows/latest-train.yml
+            .github/workflows/incident-guard.yml
+            .github/latest-train/gates.sh
+            .github/workflows/ratchet-tighten.yml
+            .github/workflows/prune-landed-branches.yml
+          )
+          # Land also requires review for repository policy, settings and security code.
+          one_way=(
+            "${hosted_policy[@]}" .github .langspan SECURITY.md src/security
+            crates/langspan-core/src/authority.rs src/daemon/websocket
+            crates/langspan-windows/src/acl.rs crates/langspan-windows/src/token.rs
+            crates/langspan-windows/src/owner_only.rs src/swarm/codex_sandbox.rs
+            src/install/settings.rs src/fs/settings_file.rs
+          )
+          if ! paths=$(git diff --name-only origin/main...HEAD --no-renames --ignore-submodules=none -- "${one_way[@]}"); then
+            echo 'Content could not check the land diff against origin/main.' >&2
+            exit 1
+          fi
+          if [[ -n "$paths" ]]; then
+            echo 'ONE-WAY paths require review:' >&2
+            printf '%s\n' "$paths"
+            exit 1
+          fi
       # The check is tools/gate-checks, which the next step builds with the
       # toolchain rust-toolchain.toml names (rustup 1.28 and later no longer
       # install it on first use).

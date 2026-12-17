@@ -199,7 +199,7 @@ fn open_screen(
     Ok((screen, terminal))
 }
 
-fn launch_terminal<B: Backend>(
+pub(crate) fn launch_terminal<B: Backend>(
     mut backend: B,
     folder: &str,
     palette: crate::tui::Palette,
@@ -224,7 +224,7 @@ fn launch_terminal<B: Backend>(
     Ok(terminal)
 }
 
-fn draw_inline<B: Backend>(
+pub(crate) fn draw_inline<B: Backend>(
     terminal: &mut Terminal<B>,
     session: &Session,
     transcript: &mut Vec<Line<'static>>,
@@ -791,6 +791,7 @@ mod tests {
         for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
             let mut session = Session::open(None, [false, true, false, false, false], false);
             let gate = gated_install(&mut session);
+            assert!(matches!(session.key(quit), Effect::Stay));
             assert!(matches!(session.key(quit), Effect::Stay));
             session.tick();
             assert!(!session.quit_ready());

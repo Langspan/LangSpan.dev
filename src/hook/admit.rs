@@ -968,6 +968,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_replaced_sessions_write_sends_the_host_a_denial() {
+        let failure = Failure::Rejected("session_replaced: worker restarted".into());
+        let reply = replaced_write(&failure).unwrap();
+        let output: Value = serde_json::from_str(&reply.stdout).expect("host decision JSON");
+        let decision = &output["hookSpecificOutput"];
+        assert_eq!(decision["hookEventName"], "PreToolUse");
+        assert_eq!(decision["permissionDecision"], "deny");
+    }
+
+    #[test]
     fn a_wait_unrecorded_record_reaches_stderr_in_one_write() {
         let mut out = crate::text::log_line::recorder::WriteRecorder::default();
         let detail = "the coordinator did not answer within its deadline; ".repeat(5);

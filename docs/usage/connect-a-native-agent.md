@@ -47,6 +47,18 @@ With the default host configuration locations, installation updates:
 
 ### Which hosts and what is kept
 
+On macOS, setup also writes `$CODEX_HOME/langspan.config.toml` (normally
+`~/.codex/langspan.config.toml`). Start Codex with `codex -p langspan`
+to use it. The profile selects `default_permissions = "langspan"`,
+extends `:read-only`, enables the network proxy and allows the resolved
+`<state-dir>/daemon.sock` under `[permissions.langspan.network.unix_sockets]`.
+If the client uses a different spelling for that socket, the profile allows
+both paths. It adds no network domains.
+Legacy `sandbox_mode` settings and the `--sandbox` flag take precedence.
+To use this profile, remove the legacy setting from the loaded configuration
+and start without the flag. Run `langspan status --json` from the Codex shell
+to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/permissions)
+
 | Rule | Detail |
 | --- | --- |
 | Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex`, `cursor-agent` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |

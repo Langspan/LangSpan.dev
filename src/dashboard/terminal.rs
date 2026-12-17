@@ -1,7 +1,6 @@
 use super::{hide_snapshot_ignored, read_events, read_snapshot};
 use crate::text::clean;
 use langspan_core::DashboardEvent;
-use std::collections::HashSet;
 use std::path::Path;
 
 const ROWS: u32 = 400;
@@ -13,9 +12,7 @@ pub(crate) struct Live {
     /// Running swarms the snapshot left out.
     pub(crate) more_swarms: u32,
     pub(crate) problems: usize,
-    /// Sessions with a recorded step in the last 10 minutes.
-    pub(crate) working: usize,
-    /// Writes held in the last 10 minutes.
+    /// Writes refused in the last 10 minutes that a live lease still holds.
     pub(crate) held_recent: usize,
 }
 
@@ -76,11 +73,9 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    /// `edits` says whether a host tool changes files, for the lanes.
     pub(crate) fn read(
         &mut self,
         state_dir: &Path,
-        edits: fn(&str) -> bool,
         swarm_id: Option<&str>,
     ) -> Result<Live, crate::Error> {
         let snapshot = read_snapshot(state_dir)?;
@@ -146,7 +141,6 @@ impl Reader {
         let mut live = project(
             &snapshot,
             &self.events,
-            edits,
             crate::store::wall_now_ms(),
             swarm_id,
         );
@@ -187,39 +181,22 @@ fn clock<'a>(
 fn project(
     snapshot: &langspan_core::Dashboard,
     events: &[DashboardEvent],
-    edits: fn(&str) -> bool,
     now_ms: u64,
     swarm_id: Option<&str>,
 ) -> Live {
     let wall = clock(snapshot, events);
-    let mut working = HashSet::new();
-    let mut held_recent = 0;
-    for event in events {
-        let Some(session) = &event.session_id else {
-            continue;
-        };
-        if wall(event).is_none_or(|at| at.saturating_add(RECENT_MS) <= now_ms) {
-            continue;
-        }
-        let worked = match event.kind.as_str() {
-            "write_refused" => {
-                held_recent += 1;
-                true
-            }
-            "message_sent" | "message_acknowledged" => event.message_id.is_some(),
-            "source_observed" => {
-                event.origin == Some(langspan_core::SourceOrigin::Read) && !event.paths.is_empty()
-            }
-            "operation_observed" => {
-                event.result == Some(langspan_core::ToolResult::Succeeded)
-                    && (!event.tool.as_deref().is_some_and(edits) || !event.paths.is_empty())
-            }
-            _ => false,
-        };
-        if worked {
-            working.insert(session);
-        }
-    }
+    let held_recent = events
+        .iter()
+        .filter(|e| e.kind == "write_refused" && e.session_id.is_some())
+        .filter(|e| wall(e).is_some_and(|at| at.saturating_add(RECENT_MS) > now_ms))
+        .filter(|e| {
+            snapshot.editing.iter().any(|lease| {
+                e.workspace_id.as_ref() == Some(&lease.workspace_id)
+                    && e.session_id.as_ref() != Some(&lease.session_id)
+                    && e.paths.contains(&lease.path)
+            })
+        })
+        .count();
     Live {
         swarms: swarms(snapshot, swarm_id),
         more_swarms: snapshot.more_swarms,
@@ -230,7 +207,6 @@ fn project(
                 .iter()
                 .filter(|w| w.scan_failure.is_some())
                 .count(),
-        working: working.len(),
         held_recent,
     }
 }
@@ -391,7 +367,7 @@ mod tests {
         let mut edit = event(5, "operation_observed", "empty edit", 105);
         edit.tool = Some("Edit".into());
         edit.result = Some(langspan_core::ToolResult::Succeeded);
-        let events = [
+        let mut events = [
             event(1, "write_refused", "expired", 100),
             event(2, "write_refused", "writer", 101),
             event(3, "write_refused", "writer", 102),
@@ -399,9 +375,69 @@ mod tests {
             edit,
             event(6, "message_sent", "missing id", 106),
         ];
-        let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
-        assert_eq!(live.working, 2);
+        for refusal in &mut events[..3] {
+            refusal.paths.push("a.rs".into());
+        }
+        dashboard.editing = serde_json::from_value(json!([{"workspace_id":"w","path":"a.rs",
+            "session_id":"holder","expires_in_ms":1,"base_unknown":false}]))
+        .unwrap();
+        let live = project(&dashboard, &events, 601_000, None);
         assert_eq!(live.held_recent, 2);
         assert_eq!(live.problems, 3);
+    }
+
+    #[test]
+    fn held_count_clears_once_the_holder_releases() {
+        let mut state = State::default();
+        let mut send = |command: serde_json::Value, now| {
+            let command: Command = serde_json::from_value(command).unwrap();
+            let decision = decide(&state, &command, &format!("req{now}"), now);
+            for event in &decision.events {
+                langspan_core::apply(&mut state, event).unwrap();
+            }
+            decision.outcome
+        };
+        send(
+            json!({"op":"workspace_register","workspace_id":"w","root":"/work/w"}),
+            0,
+        );
+        for session in ["holder", "peer"] {
+            send(
+                json!({"op":"session_register","workspace_id":"w","session_id":session}),
+                1,
+            );
+        }
+        let admit =
+            |session| json!({"op":"admit","session_id":session,"paths":["a.rs"],"ttl_ms":60_000});
+        let Outcome::Admitted { lease } = send(admit("holder"), 2) else {
+            panic!("expected the holder's lease");
+        };
+        let refused = send(admit("peer"), 3);
+        assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
+        let refusal = [DashboardEvent::new(
+            1,
+            "write_refused",
+            Some("peer"),
+            Some("w"),
+            Some(3),
+            vec!["a.rs".into()],
+        )];
+        let header = |send: &mut dyn FnMut(serde_json::Value, u64) -> Outcome| {
+            let Outcome::Dashboard { mut dashboard } = send(json!({"op":"dashboard"}), 4) else {
+                panic!("expected dashboard");
+            };
+            dashboard.clock_anchor = Some(ClockAnchor {
+                generation: 1,
+                wall_ms: 0,
+                clock_ms: 0,
+            });
+            project(&dashboard, &refusal, 5, None).held_recent
+        };
+        assert_eq!(header(&mut send), 1);
+        send(
+            json!({"op":"complete","session_id":"holder","lease_id":lease.lease_id}),
+            4,
+        );
+        assert_eq!(header(&mut send), 0);
     }
 }

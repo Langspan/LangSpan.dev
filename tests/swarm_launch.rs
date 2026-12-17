@@ -88,6 +88,7 @@ fn tmux_supported(tmux: &Path) -> bool {
 }
 
 const FAKE_HOST_HOOK_BUDGET_MS: u64 = 15_000;
+const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
 struct Fixture {
     base: PathBuf,
@@ -1606,5 +1607,8 @@ fn fake_host_hooks_run_with_the_fixture_call_budget() {
 #[test]
 #[ignore = "runs as the fake Codex host for the tests here"]
 fn stand_in() {
-    support::stand_in::serve(|_, args| codex_host::serve(args));
+    support::stand_in::serve(|role, args| match role {
+        "assign" => workspace::assign(&args),
+        _ => codex_host::serve(args),
+    });
 }

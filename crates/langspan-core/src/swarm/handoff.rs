@@ -204,4 +204,38 @@ mod tests {
         let spent = swarm(members);
         assert!(handoff(&spent, "claude-code.lead").unwrap().stuck());
     }
+
+    #[test]
+    fn a_leads_write_is_handed_off_only_for_paths_git_keeps() {
+        use crate::SwarmMemberState::*;
+        let mut state = State::default();
+        state.swarms.insert(
+            "s1".into(),
+            swarm(vec![
+                member("lead", true, Joined),
+                member("w", false, Joined),
+            ]),
+        );
+        let lead = Session {
+            session_id: "claude-code.lead".into(),
+            workspace_id: "w".into(),
+            generation: 1,
+            parent: None,
+            headless: false,
+        };
+        let ignored = vec!["notes.md".to_string()];
+        let write = |paths: &[&str], ignored: Option<&[String]>| {
+            let paths: Vec<String> = paths.iter().map(|p| (*p).into()).collect();
+            lead_write(&state, &lead, &paths, ignored)
+        };
+        match write(&["a.rs", "notes.md"], Some(&ignored)) {
+            Some(Outcome::LeadWrite { paths, workers, .. }) => {
+                assert_eq!(paths, ["a.rs"]);
+                assert_eq!(names(&workers), ["w"]);
+            }
+            other => panic!("expected a lead write, got {other:?}"),
+        }
+        assert!(write(&["notes.md"], Some(&ignored)).is_none());
+        assert!(write(&["a.rs"], None).is_none());
+    }
 }

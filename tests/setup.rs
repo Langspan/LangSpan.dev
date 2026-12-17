@@ -359,6 +359,706 @@ fn setup_refuses_apply_and_json() {
     }
 }
 
+#[test]
+fn setup_yes_asks_codex_to_trust_only_langspans_own_codex_hooks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(
+        bin.join("list.json"),
+        "{\"id\":2,\"result\":{\"data\":[]}}\n",
+    )
+    .unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"result":{"status":"ok","version":"1","filePath":"/c"}}' ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    assert!(first.status.success(), "{}", text(&first));
+    let hooks_file = base.home().join(".codex/hooks.json");
+    let installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&hooks_file).unwrap()).unwrap();
+    let source = hooks_file.canonicalize().unwrap();
+    let mut rows = Vec::new();
+    let mut ours = serde_json::Map::new();
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let command = hook["command"].as_str().unwrap();
+                let key = format!("{}:{event}:{g}:{h}", source.display());
+                let hash = format!("sha256:{event}{g}{h}");
+                ours.insert(key.clone(), json!({"trusted_hash": hash}));
+                rows.push(
+                    json!({"key": key, "currentHash": hash, "sourcePath": source,
+                    "eventName": event, "matcher": group.get("matcher"), "handlerType": "command",
+                    "command": command, "enabled": true, "trustStatus": "untrusted"}),
+                );
+                let copied = base.0.join("repo/.codex/hooks.json");
+                rows.push(
+                    json!({"key": format!("{}:{event}:{g}:{h}", copied.display()),
+                    "currentHash": "sha256:copy", "sourcePath": copied, "eventName": event,
+                    "handlerType": "command", "command": command, "enabled": true,
+                    "trustStatus": "untrusted"}),
+                );
+            }
+        }
+    }
+    assert!(!ours.is_empty(), "{installed}");
+    rows.push(json!({"key": format!("{}:stop:9:0", source.display()),
+        "currentHash": "sha256:mine", "sourcePath": source, "eventName": "stop",
+        "handlerType": "command", "command": "python3 mine.py", "enabled": true,
+        "trustStatus": "untrusted"}));
+    let cwd = base.home().canonicalize().unwrap();
+    let list = json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": rows}]}});
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    let _ = fs::remove_file(bin.join("requests"));
+    let again = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let shown = text(&again);
+    assert!(again.status.success(), "{shown}");
+    assert!(!shown.contains("Already set up"), "{shown}");
+    let requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    let write: serde_json::Value = requests
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|request| request["method"] == "config/batchWrite")
+        .unwrap_or_else(|| panic!("no config/batchWrite: {requests}\n{shown}"));
+    assert_eq!(
+        write["params"]["edits"],
+        json!([{"keyPath": "hooks.state", "value": ours, "mergeStrategy": "upsert"}]),
+        "{shown}"
+    );
+    assert_eq!(write["params"]["reloadUserConfig"], true, "{shown}");
+    assert!(
+        shown.contains("Codex now trusts LangSpan's hooks"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn setup_plan_names_the_codex_hook_trust_step_before_it_asks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/requests\"\n",
+    );
+    let output = base.run(&["setup", "--home", &home], Some(&bin));
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    let config = base.home().join(".codex/config.toml");
+    let trust = format!(
+        "Ask Codex (`codex app-server`) to trust LangSpan's hooks under hooks.state in {}.",
+        config.display()
+    );
+    let asked = shown
+        .find("Not run from a terminal and no --yes")
+        .unwrap_or_else(|| panic!("{shown}"));
+    assert!(shown.find(&trust).is_some_and(|at| at < asked), "{shown}");
+    assert!(!bin.join("requests").exists(), "{shown}");
+    assert!(!config.exists(), "{shown}");
+}
+
+#[test]
+fn setup_plan_leaves_out_codex_hook_trust_when_only_another_hosts_file_changes() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(bin.join("codex"), "#!/bin/sh\nexit 0\n");
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    assert!(first.status.success(), "{}", text(&first));
+    record_codex_hook_trust(&base.home());
+    fs::remove_file(base.home().join(".claude/settings.json")).unwrap();
+    let output = base.run(&["setup", "--home", &home], Some(&bin));
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    let codex_hooks = base.home().join(".codex/hooks.json");
+    assert!(
+        shown.contains(&format!("{} already matches", codex_hooks.display())),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Not run from a terminal and no --yes"),
+        "{shown}"
+    );
+    assert!(!shown.contains("hooks.state"), "{shown}");
+}
+
+fn record_codex_hook_trust(home: &Path) {
+    use sha2::{Digest, Sha256};
+    let path = home.join(".codex/hooks.json").canonicalize().unwrap();
+    let installed: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut config = fs::OpenOptions::new()
+        .append(true)
+        .open(home.join(".codex/config.toml"))
+        .unwrap();
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        let event = codex_event_key(event);
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let mut handler = hook.clone();
+                handler["async"] = false.into();
+                let mut identity = group.clone();
+                identity["hooks"] = json!([handler]);
+                identity["event_name"] = event.clone().into();
+                identity.sort_all_objects();
+                let hash: String = Sha256::digest(identity.to_string())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                let key = json!(format!("{}:{event}:{g}:{h}", path.display()));
+                writeln!(
+                    config,
+                    "\n[hooks.state.{key}]\ntrusted_hash = \"sha256:{hash}\""
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
+fn codex_event_key(event: &str) -> String {
+    let mut key = String::new();
+    for ch in event.chars() {
+        if ch.is_ascii_uppercase() && !key.is_empty() {
+            key.push('_');
+        }
+        key.push(ch.to_ascii_lowercase());
+    }
+    key
+}
+
+fn codex_rows_for(home: &Path, trust_status: &str, hash_prefix: &str) -> serde_json::Value {
+    let hooks_file = home.join(".codex/hooks.json");
+    let installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&hooks_file).unwrap()).unwrap();
+    let source = hooks_file.canonicalize().unwrap();
+    let mut rows = Vec::new();
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        let event_key = codex_event_key(event);
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let command = hook["command"].as_str().unwrap();
+                let key = format!("{}:{event_key}:{g}:{h}", source.display());
+                let hash = format!("sha256:{hash_prefix}{event_key}{g}{h}");
+                rows.push(json!({
+                    "key": key,
+                    "currentHash": hash,
+                    "sourcePath": source,
+                    "eventName": event,
+                    "matcher": group.get("matcher"),
+                    "handlerType": "command",
+                    "command": command,
+                    "enabled": true,
+                    "trustStatus": trust_status,
+                }));
+            }
+        }
+    }
+    let cwd = home.canonicalize().unwrap();
+    json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": rows}]}})
+}
+
+#[test]
+fn setup_skips_reprompt_when_codex_rejects_batch_write_until_codex_changes() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let list = codex_rows_for(&base.home(), "untrusted", "old-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32601,"message":"method not found"}}' ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let first_shown = text(&first);
+    assert!(first.status.success(), "{first_shown}");
+    assert!(
+        first_shown.contains("Codex did not trust LangSpan's hooks:")
+            && first_shown.contains("config/batchWrite"),
+        "{first_shown}"
+    );
+    let _ = fs::remove_file(bin.join("requests"));
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        later_shown.contains("Already set up; nothing to change."),
+        "{later_shown}"
+    );
+    assert!(
+        !later_shown.contains("Not run from a terminal and no --yes"),
+        "{later_shown}"
+    );
+    assert!(
+        later_shown.contains("Codex did not trust LangSpan's hooks")
+            && later_shown.contains("/hooks"),
+        "{later_shown}"
+    );
+    assert!(!bin.join("requests").exists(), "{later_shown}");
+    let later_yes = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let later_yes_shown = text(&later_yes);
+    assert!(later_yes.status.success(), "{later_yes_shown}");
+    assert!(
+        later_yes_shown.contains("Already set up; nothing to change."),
+        "{later_yes_shown}"
+    );
+    assert!(!bin.join("requests").exists(), "{later_yes_shown}");
+
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"result":{"status":"ok","version":"1","filePath":"/c"}}' ;;
+  esac
+done
+"#,
+    );
+    let preview = base.run(&["setup", "--home", &home], Some(&bin));
+    let preview_shown = text(&preview);
+    assert!(preview.status.success(), "{preview_shown}");
+    assert!(!preview_shown.contains("Already set up"), "{preview_shown}");
+    assert!(
+        preview_shown.contains("Ask Codex to trust LangSpan's hooks ("),
+        "{preview_shown}"
+    );
+    assert!(
+        preview_shown.contains("Not run from a terminal and no --yes"),
+        "{preview_shown}"
+    );
+    let preview_requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        !preview_requests.contains("config/batchWrite"),
+        "{preview_requests}"
+    );
+    let upgraded = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let upgraded_shown = text(&upgraded);
+    assert!(upgraded.status.success(), "{upgraded_shown}");
+    assert!(
+        !upgraded_shown.contains("Already set up"),
+        "{upgraded_shown}"
+    );
+    assert!(
+        upgraded_shown.contains("Codex now trusts LangSpan's hooks"),
+        "{upgraded_shown}"
+    );
+}
+
+#[test]
+fn setup_retries_codex_trust_after_a_resolved_failure_is_left_out_of_the_plan() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let config = base.home().join(".codex/config.toml");
+    let untrusted_config = fs::read(&config).unwrap();
+    let list = codex_rows_for(&base.home(), "untrusted", "old-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32601,"message":"method not found"}}' ;;
+  esac
+done
+"#,
+    );
+    let failed = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let failed_shown = text(&failed);
+    assert!(failed.status.success(), "{failed_shown}");
+    assert!(
+        failed_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{failed_shown}"
+    );
+    record_codex_hook_trust(&base.home());
+    fs::remove_file(base.home().join(".claude/settings.json")).unwrap();
+    let resolved = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let resolved_shown = text(&resolved);
+    assert!(resolved.status.success(), "{resolved_shown}");
+    assert!(!resolved_shown.contains("hooks.state"), "{resolved_shown}");
+    fs::write(&config, &untrusted_config).unwrap();
+    let _ = fs::remove_file(bin.join("requests"));
+    let retry = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let retry_shown = text(&retry);
+    assert!(retry.status.success(), "{retry_shown}");
+    let requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        requests.contains("config/batchWrite"),
+        "{requests}\n{retry_shown}"
+    );
+}
+
+#[test]
+fn setup_asks_codex_again_after_a_reinstall_finds_no_untrusted_hooks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let list = codex_rows_for(&base.home(), "untrusted", "old-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32601,"message":"method not found"}}' ;;
+  esac
+done
+"#,
+    );
+    let failed = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let failed_shown = text(&failed);
+    assert!(failed.status.success(), "{failed_shown}");
+    assert!(
+        failed_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{failed_shown}"
+    );
+    let cwd = base.home().canonicalize().unwrap();
+    let empty_list =
+        json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
+    fs::write(bin.join("list.json"), format!("{empty_list}\n")).unwrap();
+    fs::remove_file(base.home().join(".codex/hooks.json")).unwrap();
+    let reinstall = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let reinstall_shown = text(&reinstall);
+    assert!(reinstall.status.success(), "{reinstall_shown}");
+    assert!(
+        reinstall_shown.contains("no untrusted LangSpan hooks"),
+        "{reinstall_shown}"
+    );
+    let _ = fs::remove_file(bin.join("requests"));
+    let later = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        !later_shown.contains("Codex did not trust LangSpan's hooks"),
+        "{later_shown}"
+    );
+    let later_requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        later_requests.contains("hooks/list"),
+        "{later_shown}\n{later_requests}"
+    );
+}
+
+#[test]
+fn setup_skips_reprompt_when_codex_lists_no_untrusted_langspan_hooks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let cwd = base.home().canonicalize().unwrap();
+    let empty_list =
+        json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
+    fs::write(bin.join("list.json"), format!("{empty_list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let first_shown = text(&first);
+    assert!(first.status.success(), "{first_shown}");
+    assert!(
+        first_shown.contains("no untrusted LangSpan hooks") && first_shown.contains("/hooks"),
+        "{first_shown}"
+    );
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        later_shown.contains("Already set up; nothing to change."),
+        "{later_shown}"
+    );
+    assert!(
+        !later_shown.contains("Not run from a terminal and no --yes"),
+        "{later_shown}"
+    );
+    assert!(
+        later_shown.contains("no untrusted LangSpan hooks") && later_shown.contains("/hooks"),
+        "{later_shown}"
+    );
+}
+
+#[test]
+fn setup_skips_reprompt_when_codex_already_trusts_different_hook_hash() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let untrusted = codex_rows_for(&base.home(), "untrusted", "codex-v2-");
+    let trusted = codex_rows_for(&base.home(), "trusted", "codex-v2-");
+    fs::write(bin.join("list.json"), format!("{untrusted}\n")).unwrap();
+    fs::write(bin.join("trusted.json"), format!("{trusted}\n")).unwrap();
+    let hooks_file = base.home().join(".codex/hooks.json");
+    let installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&hooks_file).unwrap()).unwrap();
+    let source = hooks_file.canonicalize().unwrap();
+    let mut toml_trust = String::from("\n");
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        let event_key = codex_event_key(event);
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, _) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let key = json!(format!("{}:{event_key}:{g}:{h}", source.display()));
+                let hash = json!(format!("sha256:codex-v2-{event_key}{g}{h}"));
+                toml_trust.push_str(&format!("[hooks.state.{key}]\ntrusted_hash = {hash}\n"));
+            }
+        }
+    }
+    fs::write(bin.join("trust.toml"), &toml_trust).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*)
+      cat "$dir/trust.toml" >> "$CODEX_HOME/config.toml"
+      cp "$dir/trusted.json" "$dir/list.json"
+      echo '{"id":3,"result":{"status":"ok","version":"1","filePath":"/c"}}'
+      ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let first_shown = text(&first);
+    assert!(first.status.success(), "{first_shown}");
+    assert!(
+        first_shown.contains("Codex now trusts LangSpan's hooks"),
+        "{first_shown}"
+    );
+    assert!(first_shown.contains("stale"), "{first_shown}");
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        later_shown.contains("Already set up; nothing to change."),
+        "{later_shown}"
+    );
+    assert!(
+        !later_shown.contains("Not run from a terminal and no --yes"),
+        "{later_shown}"
+    );
+    assert!(
+        later_shown.contains("Codex already trusts LangSpan's hooks"),
+        "{later_shown}"
+    );
+}
+
+#[test]
+fn setup_skips_reprompt_when_codex_app_server_times_out() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+exec sleep 30
+"#,
+    );
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        later_shown.contains("Already set up; nothing to change."),
+        "{later_shown}"
+    );
+    assert!(
+        !later_shown.contains("Not run from a terminal and no --yes"),
+        "{later_shown}"
+    );
+    assert!(
+        later_shown.contains("Codex did not trust LangSpan's hooks")
+            && later_shown.contains("/hooks"),
+        "{later_shown}"
+    );
+}
+
+fn codex_trust_toml(home: &Path, hash_prefix: &str) -> String {
+    let hooks_file = home.join(".codex/hooks.json");
+    let installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&hooks_file).unwrap()).unwrap();
+    let source = hooks_file.canonicalize().unwrap();
+    let mut toml_trust = String::from("\n");
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        let event_key = codex_event_key(event);
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, _) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let key = json!(format!("{}:{event_key}:{g}:{h}", source.display()));
+                let hash = json!(format!("sha256:{hash_prefix}{event_key}{g}{h}"));
+                toml_trust.push_str(&format!("[hooks.state.{key}]\ntrusted_hash = {hash}\n"));
+            }
+        }
+    }
+    toml_trust
+}
+
+#[test]
+fn setup_retries_codex_trust_after_a_timeout_that_followed_the_write() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let untrusted = codex_rows_for(&base.home(), "untrusted", "late-");
+    let trusted = codex_rows_for(&base.home(), "trusted", "late-");
+    fs::write(bin.join("list.json"), format!("{untrusted}\n")).unwrap();
+    fs::write(bin.join("trusted.json"), format!("{trusted}\n")).unwrap();
+    fs::write(
+        bin.join("trust.toml"),
+        codex_trust_toml(&base.home(), "late-"),
+    )
+    .unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*)
+      cat "$dir/trust.toml" >> "$CODEX_HOME/config.toml"
+      cp "$dir/trusted.json" "$dir/list.json"
+      exec sleep 30
+      ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let first_shown = text(&first);
+    assert!(first.status.success(), "{first_shown}");
+    assert!(
+        first_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{first_shown}"
+    );
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        !later_shown.contains("Codex did not trust LangSpan's hooks"),
+        "{later_shown}"
+    );
+    assert!(
+        later_shown.contains("Codex already trusts LangSpan's hooks"),
+        "{later_shown}"
+    );
+}
+
+#[test]
+fn setup_retries_codex_trust_after_the_codex_config_changes() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let list = codex_rows_for(&base.home(), "untrusted", "fixed-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32603,"message":"config.toml is not writable"}}' ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let first_shown = text(&first);
+    assert!(first.status.success(), "{first_shown}");
+    assert!(
+        first_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{first_shown}"
+    );
+    let config = base.home().join(".codex/config.toml");
+    let mut fixed = fs::read_to_string(&config).unwrap_or_default();
+    fixed.push_str("\n# fixed by the user\n");
+    fs::write(&config, fixed).unwrap();
+    let later = base.run(&["setup", "--home", &home], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        later_shown.contains("Ask Codex to trust LangSpan's hooks ("),
+        "{later_shown}"
+    );
+}
+
 /// A stand-in `systemctl` in `bin` that records its arguments in `calls`
 /// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
 /// `ExecStart` in the background, as the user manager would.
