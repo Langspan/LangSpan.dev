@@ -366,7 +366,11 @@ fn setup_yes_asks_codex_to_trust_only_langspans_own_codex_hooks() {
     let home = base.home().to_string_lossy().into_owned();
     let bin = base.0.join("bin");
     fs::create_dir(&bin).unwrap();
-    fs::write(bin.join("list.json"), "{\"id\":2,\"result\":{\"data\":[]}}\n").unwrap();
+    fs::write(
+        bin.join("list.json"),
+        "{\"id\":2,\"result\":{\"data\":[]}}\n",
+    )
+    .unwrap();
     support::write_executable(
         bin.join("codex"),
         r#"#!/bin/sh
@@ -396,14 +400,18 @@ done
                 let key = format!("{}:{event}:{g}:{h}", source.display());
                 let hash = format!("sha256:{event}{g}{h}");
                 ours.insert(key.clone(), json!({"trusted_hash": hash}));
-                rows.push(json!({"key": key, "currentHash": hash, "sourcePath": source,
+                rows.push(
+                    json!({"key": key, "currentHash": hash, "sourcePath": source,
                     "eventName": event, "matcher": group.get("matcher"), "handlerType": "command",
-                    "command": command, "enabled": true, "trustStatus": "untrusted"}));
+                    "command": command, "enabled": true, "trustStatus": "untrusted"}),
+                );
                 let copied = base.0.join("repo/.codex/hooks.json");
-                rows.push(json!({"key": format!("{}:{event}:{g}:{h}", copied.display()),
+                rows.push(
+                    json!({"key": format!("{}:{event}:{g}:{h}", copied.display()),
                     "currentHash": "sha256:copy", "sourcePath": copied, "eventName": event,
                     "handlerType": "command", "command": command, "enabled": true,
-                    "trustStatus": "untrusted"}));
+                    "trustStatus": "untrusted"}),
+                );
             }
         }
     }
@@ -432,7 +440,10 @@ done
         "{shown}"
     );
     assert_eq!(write["params"]["reloadUserConfig"], true, "{shown}");
-    assert!(shown.contains("Codex now trusts LangSpan's hooks"), "{shown}");
+    assert!(
+        shown.contains("Codex now trusts LangSpan's hooks"),
+        "{shown}"
+    );
 }
 
 /// A stand-in `systemctl` in `bin` that records its arguments in `calls`
