@@ -438,7 +438,7 @@ fn a_wait_that_races_the_workers_join_waits_for_the_join() {
     f.join(&[LEAD]);
     f.send_as("session-start", MEMBER, None);
     let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    let child = support::in_home(&mut cli, &f.base.join("home"))
+    let mut child = support::in_home(&mut cli, &f.base.join("home"))
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_SWARM", SWARM)
         .arg("--state-dir")
@@ -448,7 +448,11 @@ fn a_wait_that_races_the_workers_join_waits_for_the_join() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(2));
+    support::holds_for(
+        "brief --wait still waiting before the join",
+        std::time::Duration::from_secs(2),
+        || child.try_wait().unwrap().is_none(),
+    );
     f.send_as("session-start", MEMBER, Some(SWARM));
     assert_eq!(f.joined(), 2);
     let outcome = f.call(
