@@ -301,8 +301,6 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
 }
 
 const READY: &str = "? for shortcuts";
-const HEALTHY_STATUS: &str = "all clear";
-const UNAVAILABLE_STATUS: &str = "coordinator is not running";
 const QUIT: &str = "\x03\x03";
 
 fn quit_prompt(steps: &[(&str, &str)]) {
@@ -879,19 +877,19 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
     let initial = wait_for_text(
         &mut session,
         &mut cursor,
-        HEALTHY_STATUS,
+        "all clear",
         Duration::from_secs(15),
     );
-    assert!(!has(&initial, UNAVAILABLE_STATUS), "{initial}");
+    assert!(!has(&initial, "coordinator is not running"), "{initial}");
 
     daemon.stop();
     let lost = wait_for_text(
         &mut session,
         &mut cursor,
-        UNAVAILABLE_STATUS,
+        "coordinator is not running",
         Duration::from_secs(12),
     );
-    assert!(has(&lost, UNAVAILABLE_STATUS), "{lost}");
+    assert!(has(&lost, "coordinator is not running"), "{lost}");
 
     let mut daemon2 = spawn_daemon(&home, &state);
     let recovered = wait_for_text(
