@@ -418,9 +418,9 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
         }
         session.out.clear();
     };
-    wait_for(HEALTHY_STATUS, false);
+    wait_for("all clear", false);
     daemon.stop();
-    wait_for(UNAVAILABLE_STATUS, true);
+    wait_for("coordinator is not running", true);
     session.send(b"q");
     drop(session);
     let _ = std::fs::remove_dir_all(&home);
