@@ -56,6 +56,10 @@ If setup didn't open, follow its PATH note and run:
 langspan
 ```
 
+<img alt="LangSpan's first run finds Claude Code and Codex, connects them after one approval and opens the workspace" src="docs/assets/recordings/onboarding.gif" width="640">
+
+First run: LangSpan finds your agents and connects them with one approval.
+
 In **Found your AI tools**, review the selected tools, approve setup and choose **Open workspace**.
 
 > [!IMPORTANT]
@@ -67,12 +71,15 @@ In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding 
 
 A **swarm** is a group of agents working on one task, each in its own pane.
 
+<img alt="A goal typed after /swarm opens Claude Code and Codex in tmux panes beside the swarm control pane" src="docs/assets/recordings/start-a-swarm.gif" width="640">
+
+`/swarm` with a goal starts Claude Code and Codex; `langspan swarm attach` shows their panes beside the swarm control pane.
+
 1. In `langspan`, press `n` for **New swarm**.
 2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
-3. **1 Progress** shows who is working. Answer an agent in its own pane.
-4. To land the result, each agent commits its own lines with `langspan commit --mine`, then `langspan land` pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
+3. `langspan swarm attach` shows the panes; the swarm control pane lists who is working. Answer an agent in its own pane.
 
-A swarm holds up to four agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
+To land the result, each agent commits its own lines with `langspan commit --mine`, then `langspan land` pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy. A swarm holds up to four agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
 ## Follow the work in the terminal
 
