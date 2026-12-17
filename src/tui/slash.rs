@@ -8,7 +8,7 @@ use super::live::host_name;
 use super::model::{Relation, State, Worker};
 use super::motion::Palette;
 use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start};
-use crate::process::bounded::{BoundedOutput, Capture, run_cancellable};
+use crate::process::bounded::{BoundedOutput, Capture, run_configured_cancellable};
 
 const DEADLINE: Duration = Duration::from_secs(60);
 const KEPT: usize = 64 * 1024;
@@ -163,14 +163,15 @@ pub(crate) fn child(state_dir: PathBuf) -> Run {
     Arc::new(move |args, cancel| {
         let shown = format!("langspan {}", args.join(" "));
         let output = std::env::current_exe().and_then(|exe| {
-            let mut command = std::process::Command::new(exe);
-            command.args(args).env("LANGSPAN_STATE_DIR", &state_dir);
-            run_cancellable(
-                &mut command,
+            run_configured_cancellable(
+                exe,
                 Instant::now() + DEADLINE,
                 Capture::Tail(KEPT),
                 Capture::Tail(KEPT),
                 cancel,
+                |command| {
+                    command.args(args).env("LANGSPAN_STATE_DIR", &state_dir);
+                },
             )
             .map_err(std::io::Error::from)
         });
