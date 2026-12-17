@@ -123,10 +123,21 @@ pub(super) fn preflight(
 }
 
 fn list_hooks(
-    mut writer: impl Write,
+    writer: impl Write,
     reader: impl Read,
     cwd: &Path,
 ) -> Result<Vec<ReportedHook>, crate::Error> {
+    converse(writer, reader, cwd, |_, hooks| Ok(hooks))
+}
+
+type Ask<'a> = dyn FnMut(u64, &str, Value) -> Result<Value, crate::Error> + 'a;
+
+fn converse<T>(
+    mut writer: impl Write,
+    reader: impl Read,
+    cwd: &Path,
+    then: impl FnOnce(&mut Ask<'_>, Vec<ReportedHook>) -> Result<T, crate::Error>,
+) -> Result<T, crate::Error> {
     let mut lines = BufReader::new(reader.take(1024 * 1024)).lines();
     let mut ask = |id: u64, method: &str, params: Value| -> Result<Value, crate::Error> {
         writeln!(
