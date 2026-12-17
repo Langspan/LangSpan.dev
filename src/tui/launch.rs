@@ -376,6 +376,9 @@ impl Session {
         if self.card.is_some() {
             return self.setup_key(key.code);
         }
+        if matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Effect::Stay;
+        }
         self.prompt_key(key.code);
         if self.quit_ready() {
             Effect::Quit
