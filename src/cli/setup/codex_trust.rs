@@ -50,32 +50,47 @@ mod platform {
         crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref())
     }
 
-    fn binary_fingerprint(program: &Path) -> Option<String> {
+    fn file_identity(path: &Path) -> String {
+        std::fs::metadata(path).map_or_else(
+            |_| "-".into(),
+            |meta| {
+                format!(
+                    "{}\0{}\0{}\0{}\0{}\0{}",
+                    path.to_string_lossy(),
+                    meta.len(),
+                    meta.mtime(),
+                    meta.mtime_nsec(),
+                    meta.ino(),
+                    meta.mode()
+                )
+            },
+        )
+    }
+
+    fn attempt_fingerprint(program: &Path, home: &UserHome) -> Option<String> {
         let resolved = program.canonicalize().ok()?;
-        let meta = std::fs::metadata(&resolved).ok()?;
-        let identity = format!(
-            "{}\0{}\0{}\0{}\0{}",
-            resolved.to_string_lossy(),
-            meta.len(),
-            meta.mtime(),
-            meta.mtime_nsec(),
-            meta.ino()
-        );
+        std::fs::metadata(&resolved).ok()?;
+        let files = home.files(crate::install::Vendor::Codex);
+        let identity = [resolved, files.config_dir.join("config.toml"), files.hooks]
+            .iter()
+            .map(|path| file_identity(path))
+            .collect::<Vec<_>>()
+            .join("\0");
         Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(
             identity.as_bytes(),
         )))
     }
 
-    fn recorded_write_failure(program: &Path, state_dir: &Path) -> Option<String> {
-        let current = binary_fingerprint(program)?;
+    fn recorded_write_failure(program: &Path, home: &UserHome, state_dir: &Path) -> Option<String> {
+        let current = attempt_fingerprint(program, home)?;
         let bytes =
             crate::fs::local::read_private(&state_dir.join(FAILURE_RECORD), 4096).ok()??;
         let saved: WriteFailure = serde_json::from_slice(&bytes).ok()?;
         (saved.fingerprint == current).then_some(saved.error)
     }
 
-    fn record_write_failure(program: &Path, state_dir: &Path, error: &str) {
-        let Some(fingerprint) = binary_fingerprint(program) else {
+    fn record_write_failure(fingerprint: Option<String>, state_dir: &Path, error: &str) {
+        let Some(fingerprint) = fingerprint else {
             return;
         };
         let record = WriteFailure {
@@ -109,7 +124,7 @@ mod platform {
         let Some(codex) = candidate(home) else {
             return Plan::None;
         };
-        if let Some(error) = recorded_write_failure(&codex, state_dir) {
+        if let Some(error) = recorded_write_failure(&codex, home, state_dir) {
             return Plan::Note(failed_note(&error));
         }
         let files = home.files(crate::install::Vendor::Codex);
@@ -137,9 +152,10 @@ mod platform {
             clear_write_failure(state_dir);
             return AlreadySetUpApply::NothingToChange(None);
         };
-        if let Some(error) = recorded_write_failure(&codex, state_dir) {
+        if let Some(error) = recorded_write_failure(&codex, home, state_dir) {
             return AlreadySetUpApply::NothingToChange(Some(failed_note(&error)));
         }
+        let before = attempt_fingerprint(&codex, home);
         let files = home.files(crate::install::Vendor::Codex);
         let deadline = Instant::now() + Duration::from_secs(10);
         match crate::swarm::trust_langspan_hooks(
@@ -164,7 +180,7 @@ mod platform {
             Err(error) => {
                 let message = error.detail.to_string();
                 if error.write_failed {
-                    record_write_failure(&codex, state_dir, &message);
+                    record_write_failure(before, state_dir, &message);
                     println!("Codex did not trust LangSpan's hooks: {message}");
                     AlreadySetUpApply::Attempted
                 } else {
@@ -179,6 +195,7 @@ mod platform {
             clear_write_failure(state_dir);
             return;
         };
+        let before = attempt_fingerprint(&codex, home);
         let files = home.files(crate::install::Vendor::Codex);
         let deadline = Instant::now() + Duration::from_secs(10);
         match crate::swarm::trust_langspan_hooks(
@@ -202,7 +219,7 @@ mod platform {
             Err(error) => {
                 let message = error.detail.to_string();
                 if error.write_failed {
-                    record_write_failure(&codex, state_dir, &message);
+                    record_write_failure(before, state_dir, &message);
                 }
                 println!("Codex did not trust LangSpan's hooks: {message}");
             }
