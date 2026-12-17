@@ -29,14 +29,16 @@ impl Palette {
         Self::from_env_value(no_color.as_deref())
     }
 
-    pub fn ink(self, color: Option<Color>) -> Style {
-        color
-            .filter(|_| self.color)
-            .map_or_else(Style::default, |c| Style::default().fg(c))
+    pub fn ink(self, _color: Option<Color>) -> Style {
+        Style::default()
     }
 
     pub fn accent(self) -> Style {
-        self.ink(Some(Color::Cyan))
+        if self.color {
+            Style::default().fg(Color::Rgb(216, 120, 89))
+        } else {
+            Style::default()
+        }
     }
 
     pub fn ok(self) -> Style {
