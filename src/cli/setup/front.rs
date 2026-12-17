@@ -193,8 +193,15 @@ fn open_screen(
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    let cwd = std::env::current_dir()?;
-    let folder = cwd.file_name().unwrap_or(cwd.as_os_str()).to_string_lossy();
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|cwd| {
+            cwd.file_name()
+                .unwrap_or(cwd.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default();
     let terminal = launch_terminal(CrosstermBackend::new(io::stdout()), &folder, palette)?;
     Ok((screen, terminal))
 }
@@ -214,9 +221,9 @@ pub(crate) fn launch_terminal<B: Backend>(
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
     )?;
-    let card_rows = 5;
+    let folder = super::brand::literal(folder);
+    let card_rows = if folder.is_empty() { 4 } else { 5 };
     if size.height >= crate::tui::shell::LIVE_HEIGHT + card_rows {
-        let folder = super::brand::literal(folder);
         terminal.insert_before(card_rows, |buffer| {
             crate::tui::shell::welcome(buffer, &folder, palette);
         })?;
