@@ -361,7 +361,7 @@ fn shortcuts_help_names_every_exit_and_not_a_single_ctrl_c() {
         .find(|row| row.contains("Enter run"))
         .unwrap_or_else(|| panic!("{help:#?}"));
     assert!(!keys.contains("Ctrl+C quit"), "{keys}");
-    assert!(keys.contains("Ctrl-C twice or Ctrl-D exit"), "{keys}");
+    assert!(keys.contains("Ctrl-C twice or Ctrl-D on empty exit"), "{keys}");
 }
 
 #[test]
