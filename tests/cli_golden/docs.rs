@@ -1818,14 +1818,16 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
             launched.contains("langspan swarm attach"),
             "attach after launch"
         );
-        assert!(!section.contains("Space to pick") && !section.contains("Space to switch"));
+    }
+    for page in [&readme, &quick, &guide, &common] {
+        assert!(!page.contains("Space to pick") && !page.contains("Space to switch"));
     }
     for section in [readme_start, start] {
         assert!(section.contains("/swarm Fix the failing parser test"));
     }
-    assert!(
-        readme_start.find("1. Yes, connect them").unwrap() < readme_start.find("/swarm ").unwrap()
-    );
+    for page in [readme_start, &quick] {
+        assert!(page.find("1. Yes, connect them").unwrap() < page.find("/swarm ").unwrap());
+    }
     let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
     let (_, picker) = flat
         .split_once("`langspan swarm view` still opens")
