@@ -440,6 +440,21 @@ mod tests {
         role_argv(host, false)
     }
 
+    #[test]
+    fn a_goal_starts_every_worker_with_a_prompt() {
+        for host in HOSTS.iter().chain([&GROK]) {
+            let worker = SwarmReservation {
+                name: "worker".into(),
+                host: host.records_as.into(),
+                session_id: format!("{}abc", host.session_prefix),
+                lead: false,
+            };
+            let (_, pane) = host.pane(Path::new("program"), &worker, Path::new("."),
+                Path::new("settings"), None, "split the work").unwrap();
+            assert!(pane.argv.last().unwrap().to_string_lossy().contains("langspan brief SESSION --wait"), "{}", host.id);
+        }
+    }
+
     fn role_argv(host: &Host, lead: bool) -> Vec<OsString> {
         let member = SwarmReservation {
             name: "member".into(),

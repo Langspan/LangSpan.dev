@@ -19,6 +19,52 @@ fn cli(fixture: &Fixture) -> Process {
 }
 
 #[test]
+fn a_cli_goal_starts_both_workers_on_the_leads_assignments() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    codex_host::install(&f.base.join("bin"));
+    let install = cli(&f).args(["hooks", "install", "codex", "--workspace", &f.workspace(),
+        "--root", f.root().to_str().unwrap(), "--apply"]).output().unwrap();
+    assert!(install.status.success(), "{install:?}");
+    let program = f.base.join("bin/claude");
+    let worker = f.root().join("begin-assignment");
+    let binary = env!("CARGO_BIN_EXE_langspan");
+    support::write_executable(&worker, format!(r#"#!/bin/sh
+case "$2" in *"langspan brief SESSION --wait"*) ;; *) exit 1;; esac
+printf '%s\n' "$1" > "$LANGSPAN_SWARM_MEMBER.ready"
+"{binary}" brief "$1" --wait > "$LANGSPAN_SWARM_MEMBER.brief" || exit 2
+grep -F "update $LANGSPAN_SWARM_MEMBER" "$LANGSPAN_SWARM_MEMBER.brief" || exit 3
+printf 'started %s\n' "$1" > "$LANGSPAN_SWARM_MEMBER.work"
+"#));
+    let script = fs::read_to_string(&program).unwrap().replace("session=\"\"", "for prompt in \"$@\"; do :; done\nsession=\"\"")
+        .replace("while read -r line; do", &format!(r#"
+case "$LANGSPAN_SWARM_MEMBER" in
+claude-1)
+  [ "$prompt" = 'split the work' ] || exit 1
+  for member in claude-2 codex-3; do
+    while [ ! -s "$member.ready" ]; do sleep 0.1; done
+    "{binary}" message "{workspace}" "update $member" --to "$(cat "$member.ready")" --from "claude-code.$session" --request-id "assign-$member" || exit 2
+  done;;
+*) ./begin-assignment "claude-code.$session" "$prompt";;
+esac
+while read -r line; do"#, workspace=f.workspace()));
+    support::write_executable(program, script);
+    let started = cli(&f).args(["swarm", "start", "--lead", "claude-code", "--with",
+        "claude-code,codex", "--goal", "split the work", "--json"]).output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    for member in ["claude-2", "codex-3"] {
+        support::wait_for(member, Duration::from_secs(15), || {
+            let id = fs::read_to_string(f.root().join(format!("{member}.ready"))).map_err(|e| e.to_string())?;
+            let work = fs::read_to_string(f.root().join(format!("{member}.work"))).map_err(|e| e.to_string())?;
+            (work == format!("started {id}")).then_some(()).ok_or(work)
+        });
+    }
+}
+
+#[test]
 fn workspace_resolution_uses_the_test_call_budget() {
     if !require_tmux() {
         return;

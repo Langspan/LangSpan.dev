@@ -140,6 +140,25 @@ fn refusal(reply: &Value) -> Option<&str> {
 }
 
 #[test]
+fn a_working_lead_and_its_delegate_can_edit_different_tracked_files() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let mut command = support::hook_command(&f.state(), "claude-code", WORKSPACE, &f.root(), &[]);
+    support::in_home(&mut command, &f.base.join("home"))
+        .env("LANGSPAN_SWARM", SWARM)
+        .env("LANGSPAN_SWARM_WORKING_LEAD", SWARM);
+    let body = json!({"hook_event_name":"PreToolUse","tool_name":"Edit","tool_use_id":"direct",
+        "session_id":LEAD.trim_start_matches("claude-code."),"cwd":f.root(),
+        "tool_input":{"file_path":f.root().join("a.txt"),"old_string":"hello","new_string":"bye"}});
+    let output = support::hook_output(&mut command, &body);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(f.admitted(LEAD), 1, "{output:?}");
+    assert_eq!(refusal(&f.edit(MEMBER, Some(SWARM), "README.md", "delegated")), None);
+    assert_eq!(f.admitted(MEMBER), 1);
+}
+
+#[test]
 fn a_leads_edit_of_a_kept_file_is_refused_naming_an_idle_worker_first() {
     let f = Fixture::new(&REPO);
     f.start_with(three());

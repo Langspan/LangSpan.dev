@@ -68,6 +68,12 @@ fn member(args: &[String]) -> i32 {
         }
     }
     let mut screen = crate::support::stand_in::output();
+    if root.join("begin-assignment").is_file() {
+        let status = Command::new(root.join("begin-assignment"))
+            .arg(format!("codex.{session}"))
+            .arg(args.last().unwrap()).status().unwrap();
+        assert!(status.success(), "worker did not begin: {status}");
+    }
     writeln!(screen, "Would you like to run the following command?").unwrap();
     screen.flush().unwrap();
     let mut answer = String::new();
