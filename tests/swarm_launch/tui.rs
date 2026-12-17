@@ -4,6 +4,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 const BINARY: &str = env!("CARGO_BIN_EXE_langspan");
 
 fn standins(f: &Fixture) {
+    support::fake_services(&f.base.join("bin"));
     fs::create_dir(f.home().join(".claude")).unwrap();
     fs::write(f.home().join(".claude.json"), "{}").unwrap();
     fs::create_dir(f.home().join(".grok")).unwrap();
@@ -21,6 +22,9 @@ done
 sed "s/@SESSION@/$id/" "{base}/session-start.json" | sh -c "$(cat "{base}/{host}-start.cmd")"
 while read -r request; do
     case "$request" in
+        goal)
+            "{BINARY}" brief "claude-code.$id" --request-id read-goal > "{base}/goal.tmp" &&
+                mv "{base}/goal.tmp" "{base}/goal";;
         hold|contend|retry)
             "{BINARY}" admit "claude-code.$id" README.md --ttl-ms 60000 --request-id "$request" > "{base}/$request.tmp"
             echo "$?" >> "{base}/$request.tmp"
@@ -145,6 +149,21 @@ read -r line
     let waiter = swarm.members.iter().find(|m| !m.reservation.lead).unwrap();
     let holder_label = holder.reservation.name.as_str();
     let waiter_label = waiter.reservation.name.as_str();
+    client(
+        &f,
+        "lead reads goal",
+        &[
+            "send-keys",
+            "-t",
+            &holder.pane.as_ref().unwrap().pane_id,
+            "goal",
+            "Enter",
+        ],
+    );
+    let goal = support::wait_for("lead's briefing", LIMIT, || {
+        fs::read_to_string(f.base.join("goal")).map_err(|e| e.to_string())
+    });
+    assert!(goal.contains("add dark mode"), "{goal}");
     let admit = |member: &langspan_core::SwarmMember, request: &str| {
         let pane = &member.pane.as_ref().unwrap().pane_id;
         client(&f, request, &["send-keys", "-t", pane, request, "Enter"]);

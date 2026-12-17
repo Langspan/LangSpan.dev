@@ -2,6 +2,10 @@ use std::{fs, path::PathBuf, process::Command, time::Duration};
 
 mod support;
 
+#[cfg(unix)]
+#[path = "support/tui_grid.rs"]
+mod tui_grid;
+
 use langspan::tui::{App, fixtures, frame};
 
 #[test]
@@ -898,7 +902,11 @@ mod story {
         let base = support::scratch_dir("tui-feed-setup");
         let home = base.join("home");
         std::fs::create_dir_all(home.join(".grok")).unwrap();
-        let mut tui_session = Tui::open(&tui(&home, &base));
+        let bin = home.join("bin");
+        support::fake_services(&bin);
+        let mut command = tui(&home, &base);
+        command.env("PATH", support::launch_path(&bin));
+        let mut tui_session = Tui::open(&command);
         tui_session.until("Connect them?");
         tui_session.session.send(b"\r");
         tui_session.until("Connected Grok Build");
