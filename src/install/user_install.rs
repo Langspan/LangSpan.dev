@@ -353,6 +353,7 @@ extends = ":read-only"
 
 [permissions.langspan.network]
 enabled = true
+domains = {{}}
 
 [permissions.langspan.network.unix_sockets]
 {sockets}
