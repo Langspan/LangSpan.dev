@@ -147,6 +147,14 @@ fn terminal_settings(slave: &OwnedFd) -> String {
     format!("{:?}", termios::tcgetattr(slave).unwrap())
 }
 
+#[test]
+fn inline_driver_keeps_text_that_scrolls_off_in_one_write() {
+    let mut command = Process::new("printf");
+    command.arg("first\\nsecond\\nthird\\n");
+    let shown = drive_inline(command, 2, &[]);
+    assert!(shown.contains("first"), "{shown}");
+}
+
 fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
     let (mut master, slave) = pty_pair();
     termios::tcsetwinsize(
@@ -182,7 +190,8 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
         if read == 0 {
             break false;
         }
-        for &byte in &buffer[..read] {
+        let mut bytes = buffer[..read].iter().copied().peekable();
+        while let Some(byte) = bytes.next() {
             parser.process(&[byte]);
             query.rotate_left(1);
             query[3] = byte;
@@ -190,20 +199,23 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
                 let (row, col) = parser.screen().cursor_position();
                 write!(master, "\x1b[{};{}R", row + 1, col + 1).unwrap();
             }
-        }
-        let frame = parser.screen().contents();
-        while let Some((&(needle, keys), rest)) = steps.split_first() {
-            if !frame.contains(needle) {
-                break;
+            if bytes.peek().is_some_and(|next| !next.is_ascii_control()) {
+                continue;
             }
-            steps = rest;
-            master.write_all(keys.as_bytes()).unwrap();
-            if !keys.is_empty() {
-                break;
+            let frame = parser.screen().contents();
+            while let Some((&(needle, keys), rest)) = steps.split_first() {
+                if !frame.contains(needle) {
+                    break;
+                }
+                steps = rest;
+                master.write_all(keys.as_bytes()).unwrap();
+                if !keys.is_empty() {
+                    break;
+                }
             }
-        }
-        if frames.last() != Some(&frame) {
-            frames.push(frame);
+            if frames.last() != Some(&frame) {
+                frames.push(frame);
+            }
         }
     };
     if child.try_wait().unwrap().is_none() {
@@ -271,6 +283,14 @@ fn inline_terminal(
 
 const INTERFACE: &str = "? for shortcuts";
 const QUIT: &str = "\x03\x03";
+
+#[test]
+fn inline_driver_recognizes_a_prompt_completed_by_a_partial_redraw() {
+    let mut command = Process::new("printf");
+    command.arg("pending\\rs");
+    let shown = drive_inline(command, 10, &[("sending", "")]);
+    assert!(shown.contains("sending"), "{shown}");
+}
 
 #[test]
 fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {
