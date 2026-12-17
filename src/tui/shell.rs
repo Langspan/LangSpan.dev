@@ -230,6 +230,10 @@ fn agents_row(
         }
         let cost = named + width(&what);
         if used + cost + more > room {
+            if picked == Some(shown) && start == shown {
+                let name = truncate_end(&name, room.saturating_sub(1));
+                return (vec![Span::raw(" "), Span::raw(name).reversed()], shown + 1);
+            }
             spans.push(Span::raw(format!("  +{rest} more")).dim());
             return (spans, shown);
         }
