@@ -1245,7 +1245,12 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
-    if files == 0 && !service_changes && running && codex_to_trust(&home).is_none() {
+    let installs_codex = files > 0 && options["--hosts"].split(',').any(|h| h.trim() == "codex");
+    let codex_trust = codex_to_trust(&home, installs_codex);
+    if codex_trust.is_some() {
+        plan::show_codex_trust(&home.files(crate::install::Vendor::Codex).mcp);
+    }
+    if files == 0 && !service_changes && running && codex_trust.is_none() {
         show_grok_import(&home);
         println!("Already set up; nothing to change.");
         next_steps();
@@ -1271,7 +1276,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     if files > 0 {
         user_install(true, options, Mode::ApplyInSetup)?;
     }
-    if let Some(codex) = codex_to_trust(&home) {
+    if let Some(codex) = codex_trust.filter(|_| codex_to_trust(&home, false).is_some()) {
         trust_codex_hooks(&codex, &home);
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
@@ -1309,8 +1314,10 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     Ok(0)
 }
 
-fn codex_to_trust(home: &UserHome) -> Option<PathBuf> {
-    crate::cli::doctor::codex_trust_problem(home, None)?;
+fn codex_to_trust(home: &UserHome, installs_codex: bool) -> Option<PathBuf> {
+    if !installs_codex {
+        crate::cli::doctor::codex_trust_problem(home, None)?;
+    }
     #[cfg(unix)]
     return crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref());
     #[cfg(not(unix))]
