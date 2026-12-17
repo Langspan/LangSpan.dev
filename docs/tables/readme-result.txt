@@ -1,5 +1,10 @@
-These figures come from dated studies of older builds, not the current release. Each sentence names its claim in [`docs/claims.json`](docs/claims.json), which recomputes the figure from the study's results.
+[headline]
+**{langspan_passed}** combined builds passed with LangSpan. **{clones_passed}** passed with separate clones. [The study](docs/evidence/k1-private-decision/README.md)
 
-On 29 November 2026, at build `0c32b413`, Claude Code agents on one Mac worked on a function whose new signature only the changing agent knew. Each session had its own worktree; LangSpan sent the callers notices about the changed signature and held no writes. At 2 sessions and again at 5, the combined build passed before repair in {langspan_passed} trials with LangSpan (`k1-langspan-passes`). With a separate clone per session, it passed in {clones_passed}, and in {tasks_passed} when agents also had their peers' task descriptions (`k1-baselines-fail`). Across all {trials} trials, including repairs, LangSpan used {tokens_over_tasks} times the total tokens of clones with peer task descriptions and {tokens_over_clones} times those of plain clones (`k1-token-cost`). [Study and results](docs/evidence/k1-private-decision/README.md)
+[measured]
+**Hidden signature change.** Claude Code agents on one Mac worked on a function whose new signature only the changing agent knew. At {smaller_group} and at {larger_group} agents, the combined build passed before repair in {langspan_passed} trials with LangSpan, and in {clones_passed} with separate clones, with or without the peers' task descriptions. LangSpan used {tokens_over_tasks} times the tokens. {trials} trials. [Study](docs/evidence/k1-private-decision/README.md)
 
-On 30 November 2026, at build `7a7a57da`, ten Claude Code sessions on one Mac worked on the same task in one shared checkout. Before repair, the combined build passed in {shared_langspan_passed} trials with LangSpan and {shared_passed} without it; LangSpan used {shared_tokens} times the tokens per accepted task, including repairs (`k1-one-checkout`). [Ten-session study and results](docs/evidence/k1-shared-checkout-n10/README.md)
+**Ten agents, one checkout.** Ten Claude Code agents shared one checkout. The build passed {shared_langspan_passed} with LangSpan and {shared_passed} without it. LangSpan used {shared_tokens} times the tokens per accepted task. [Study](docs/evidence/k1-shared-checkout-n10/README.md)
+
+[faq]
+**Does it cost more tokens?** Yes. In our studies LangSpan used {minimum_token_ratio} to {shared_tokens} times the tokens, including repairs. You pay for agents reading what their peers did.

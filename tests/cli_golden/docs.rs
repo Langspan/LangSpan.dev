@@ -1799,7 +1799,13 @@ fn docs_new_swarm_types_the_goal_before_enter() {
         );
     }
     let readme_page = read(root, "README.md");
-    let readme = slice_between(&readme_page, "## Start a swarm", "## Follow the work");
+    let readme = readme_page
+        .split_once("\n## Start a swarm\n")
+        .unwrap()
+        .1
+        .split_once("\n## Hosts\n")
+        .unwrap()
+        .0;
     let example = readme
         .find("Fix the failing parser test")
         .expect("README example goal");
