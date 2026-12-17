@@ -3,7 +3,7 @@
 <ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
 <ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
 <ESC>[2m╰────────────────────╯<ESC>[m
-⏺<ESC>[CFound<ESC>[CGrok<ESC>[CBuild
+<ESC>[38;2;216;120;89m◆ <ESC>[mFound<ESC>[CGrok<ESC>[CBuild
 
 <ESC>[1m  Connect them?
 <ESC>[38;2;216;120;89m  ❯ 1. Yes, connect them
