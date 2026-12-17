@@ -244,7 +244,11 @@ fn a_wait_whose_output_is_lost_keeps_the_assignment_held() {
         .flatten()
         .map(|m| m.text.clone())
         .collect();
-    assert_eq!(held, vec!["lost-part".to_owned()], "an unprinted assignment was acked");
+    assert_eq!(
+        held,
+        vec!["lost-part".to_owned()],
+        "an unprinted assignment was acked"
+    );
 }
 
 #[test]

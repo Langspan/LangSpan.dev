@@ -339,6 +339,12 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             if let Outcome::MessageShown { message } = &reply.outcome
                 && !message.retracted
             {
+                if json {
+                    println!("{}", serde_json::to_string(&reply)?);
+                } else {
+                    crate::cli::render::print_human(&reply, state)?;
+                }
+                std::io::Write::flush(&mut std::io::stdout())?;
                 let acked = ask(&crate::protocol::Request::new(
                     format!(
                         "wait-ack-{}",
@@ -354,11 +360,6 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
                 ))?;
                 if let Outcome::Error { message, .. } = acked.outcome {
                     return Err(message.into());
-                }
-                if json {
-                    println!("{}", serde_json::to_string(&reply)?);
-                } else {
-                    crate::cli::render::print_human(&reply, state)?;
                 }
                 return Ok(0);
             }
