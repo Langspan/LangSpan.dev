@@ -208,18 +208,6 @@ fn a_worker_that_waits_again_gets_its_next_assignment() {
     f.start_swarm();
     f.join(&[LEAD, MEMBER]);
     let wait = |sent: &str| {
-        let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        let child = support::in_home(&mut cli, &f.base.join("home"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_SWARM", SWARM)
-            .arg("--state-dir")
-            .arg(f.state())
-            .args(["brief", MEMBER, "--wait", "--json"])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(2));
         let outcome = f.call(
             sent,
             Command::SendMessage {
@@ -236,12 +224,29 @@ fn a_worker_that_waits_again_gets_its_next_assignment() {
             },
         );
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-        let out = child.wait_with_output().unwrap();
+        let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let out = support::in_home(&mut cli, &f.base.join("home"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_SWARM", SWARM)
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(["brief", MEMBER, "--wait", "--json"])
+            .output()
+            .unwrap();
         assert!(out.status.success(), "{out:?}");
         let wire: Value = serde_json::from_slice(&out.stdout).unwrap();
         wire["outcome"]["message"]["text"].clone()
     };
     assert_eq!(wait("first-part"), "first-part");
+    let (view, _) = langspan::ipc::client::status_from(&f.state(), &["messages"]).unwrap();
+    let held: Vec<_> = view
+        .messages()
+        .get(WORKSPACE)
+        .into_iter()
+        .flatten()
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(held, Vec::<String>::new(), "a waited assignment stays held");
     assert_eq!(wait("second-part"), "second-part");
 }
 
