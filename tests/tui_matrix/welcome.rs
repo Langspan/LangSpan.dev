@@ -59,13 +59,11 @@ fn input_flow(session: &mut Session, parser: &mut vt100::Parser, prompt: u16) {
 
 fn start(cols: u16, rows: u16, theme: &str) -> (std::path::PathBuf, Session, vt100::Parser) {
     let base = support::scratch_dir("welcome");
-    support::private_dir(&base.join("state"));
     let repo = base.join("sample-repo");
     std::fs::create_dir(&repo).unwrap();
     let mut command = Command::new("sh");
     support::in_home(&mut command, &base)
         .current_dir(&repo)
-        .env("LANGSPAN_STATE_DIR", base.join("state"))
         .env("COLORFGBG", theme)
         .env_remove("NO_COLOR")
         .env("LANGSPAN_AUTOSTART", "off")
@@ -212,6 +210,8 @@ fn welcome_dark_120x40() {
 
 #[test]
 fn gutter_activity_interrupts_a_pending_command() {
+    use std::os::unix::fs::PermissionsExt;
+
     for (cols, rows) in [(80, 24), (120, 40)] {
         for theme in ["0;15", "15;0"] {
             let (home, mut session, mut parser) = start(cols, rows, theme);
@@ -219,8 +219,12 @@ fn gutter_activity_interrupts_a_pending_command() {
             let command = format!("/{}", "a".repeat(cols as usize));
             session.send(format!("{command}\r").as_bytes());
             wait_for(&mut session, &mut parser, "Type / for commands");
-            let socket = home.join("state/daemon.sock");
-            let _stalled = std::os::unix::net::UnixListener::bind(socket).unwrap();
+            let state = home.join(".local/state/langspan");
+            std::fs::create_dir_all(&state).unwrap();
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let socket = state.join("daemon.sock");
+            let _stalled = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600)).unwrap();
             session.send(b"/status\r");
             wait_for(&mut session, &mut parser, "esc to interrupt");
             let shown = parser
