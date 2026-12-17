@@ -96,7 +96,13 @@ mod tests {
         let dumb = Palette::from_terminal(None, Some("dumb"), Some("truecolor"));
         assert_eq!(dumb.accent().fg, None);
         let missing = Palette::from_terminal(None, None, Some("truecolor"));
-        assert_eq!(missing.accent().fg, None);
+        assert_eq!(missing.accent().fg, Some(Color::Rgb(216, 120, 89)));
+        let missing_plain = Palette::from_terminal(None, None, None);
+        assert_eq!(missing_plain.accent().fg, Some(Color::Yellow));
+        let empty_term = Palette::from_terminal(None, Some(""), Some("24bit"));
+        assert_eq!(empty_term.accent().fg, Some(Color::Rgb(216, 120, 89)));
+        let empty_term_plain = Palette::from_terminal(None, Some(""), None);
+        assert_eq!(empty_term_plain.accent().fg, Some(Color::Yellow));
         let empty_no_color = Palette::from_terminal(Some(""), Some("xterm-256color"), None);
         assert_eq!(empty_no_color.accent().fg, Some(Color::Indexed(173)));
         let term = std::env::var("TERM").ok();
