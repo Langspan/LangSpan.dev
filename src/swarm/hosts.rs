@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_and_codex_workers_receive_their_first_turn_at_launch() {
+    fn offered_hosts_join_at_launch_with_the_original_argv() {
         for (id, expected) in [
             (
                 "claude-code",

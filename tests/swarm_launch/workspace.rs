@@ -46,6 +46,10 @@ fn a_cli_goal_starts_both_workers_on_the_leads_assignments() {
         .unwrap();
     assert!(install.status.success(), "{install:?}");
     let program = f.base.join("bin/claude");
+    support::write_executable(
+        f.base.join("bin/assign"),
+        support::stand_in::script("assign", &[]),
+    );
     let worker = f.root().join("begin-assignment");
     let binary = env!("CARGO_BIN_EXE_langspan");
     support::write_executable(
@@ -74,10 +78,7 @@ claude-1)
   [ "$LANGSPAN_SWARM_WORKING_LEAD" = "$LANGSPAN_SWARM" ] || exit 1
   "{binary}" admit "claude-code.$session" README.md --request-id direct || exit 1
   printf 'lead started\n' > README.md
-  for member in claude-2 codex-3; do
-    while [ ! -s "$member.ready" ]; do sleep 0.1; done
-    "{binary}" message "{workspace}" "update $member" --to "$(cat "$member.ready")" --from "claude-code.$session" --request-id "assign-$member" || exit 2
-  done;;
+  assign "{workspace}" "claude-code.$session" || exit 2;;
 *) ./begin-assignment "claude-code.$session" "$prompt";;
 esac
 read -r line"#,
@@ -113,6 +114,59 @@ read -r line"#,
         fs::read_to_string(f.root().join("README.md")).unwrap(),
         "lead started\n"
     );
+}
+
+pub(super) fn assign(args: &[String]) -> i32 {
+    let [workspace, lead] = args else {
+        panic!("expected workspace and lead")
+    };
+    let state = PathBuf::from(std::env::var_os("LANGSPAN_STATE_DIR").unwrap());
+    let roster = Request::new(
+        "read",
+        Command::SwarmGet {
+            workspace_id: workspace.as_str().into(),
+            swarm_id: Some(std::env::var("LANGSPAN_SWARM").unwrap()),
+        },
+    );
+    let workers = support::wait_for(
+        "workers in the lead's roster",
+        Duration::from_secs(15),
+        || {
+            let Outcome::Swarm { swarm } = langspan::ipc::client::call(&state, &roster)
+                .unwrap()
+                .outcome
+            else {
+                panic!("missing roster")
+            };
+            let workers: Vec<_> = swarm
+                .members
+                .into_iter()
+                .filter(|m| !m.reservation.lead && m.state == SwarmMemberState::Joined)
+                .collect();
+            (workers.len() == 2)
+                .then_some(workers)
+                .ok_or("waiting for the two joins".to_owned())
+        },
+    );
+    for member in workers {
+        let name = member.reservation.name;
+        let (code, out, err) = support::cli(
+            &state,
+            &[
+                "message",
+                workspace,
+                &format!("update {name}"),
+                "--to",
+                &member.reservation.session_id,
+                "--from",
+                lead,
+                "--request-id",
+                &format!("assign-{name}"),
+            ],
+        );
+        assert_eq!(code, 0, "{out} {err}");
+    }
+    0
 }
 
 #[test]

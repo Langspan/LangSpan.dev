@@ -1606,5 +1606,8 @@ fn fake_host_hooks_run_with_the_fixture_call_budget() {
 #[test]
 #[ignore = "runs as the fake Codex host for the tests here"]
 fn stand_in() {
-    support::stand_in::serve(|_, args| codex_host::serve(args));
+    support::stand_in::serve(|role, args| match role {
+        "assign" => workspace::assign(&args),
+        _ => codex_host::serve(args),
+    });
 }

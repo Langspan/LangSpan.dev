@@ -35,12 +35,7 @@ fn member(args: &[String]) -> i32 {
     let name = root.file_name().unwrap().to_str().unwrap();
     let session = if name == "work" { "replay" } else { name };
     let work = root.join("begin-assignment");
-    let events: &[&str] = if work.is_file() {
-        &["SessionStart"]
-    } else {
-        &["SessionStart", "PermissionRequest"]
-    };
-    for &event in events {
+    for event in ["SessionStart", "PermissionRequest"] {
         let body = json!({"session_id": session, "cwd": root.to_str().unwrap(),
                           "hook_event_name": event, "source": "startup", "tool_name": "Bash",
                           "tool_input": {"command": "pwd"}});
@@ -72,16 +67,16 @@ fn member(args: &[String]) -> i32 {
                 );
             }
         }
+        if event == "SessionStart" && work.is_file() {
+            let status = Command::new(&work)
+                .arg(format!("codex.{session}"))
+                .arg(args.last().unwrap())
+                .status()
+                .unwrap();
+            assert!(status.success(), "worker did not begin: {status}");
+        }
     }
     let mut screen = crate::support::stand_in::output();
-    if work.is_file() {
-        let status = Command::new(work)
-            .arg(format!("codex.{session}"))
-            .arg(args.last().unwrap())
-            .status()
-            .unwrap();
-        assert!(status.success(), "worker did not begin: {status}");
-    }
     writeln!(screen, "Would you like to run the following command?").unwrap();
     screen.flush().unwrap();
     let mut answer = String::new();
