@@ -2102,6 +2102,24 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 }
 
 #[test]
+fn changed_owner_run_live_test_stays_out_of_fast_lane_execution_proof() {
+    let repo = Repo::new();
+    fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
+    let path = "tests/live/claude_wake.rs";
+    repo.commit(path);
+    fs::copy(root().join(path), repo.0.join(path)).unwrap();
+    support::git(&repo.0, &["commit", "-qam", "edit live test"]);
+    let output = pull_request_output(&repo);
+    assert_eq!(changes_value(&output, "code"), "true");
+    assert_eq!(changes_value(&output, "changed_binaries"), "");
+    let summary = fs::read_to_string(repo.0.join(".git/summary")).unwrap();
+    assert!(
+        summary.contains(&format!("Owner-run live test: `{path}`")),
+        "{summary}"
+    );
+}
+
+#[test]
 fn unmapped_changed_test_file_appears_in_the_selection_summary() {
     let repo = Repo::new();
     repo.commit("Cargo.toml");
