@@ -118,6 +118,36 @@ fn a_dependency_without_a_row_is_found() {
     );
 }
 
+fn dependencies_in_two_rows(list: &str) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut repeated = Vec::new();
+    for name in list
+        .lines()
+        .filter_map(|line| line.strip_prefix('|')?.split('|').next()?.split('`').nth(1))
+    {
+        if !seen.insert(name.to_string()) {
+            repeated.push(name.to_string());
+        }
+    }
+    repeated
+}
+
+#[test]
+fn each_dependency_has_one_row_in_the_dependency_list() {
+    let repeated = dependencies_in_two_rows(&read("docs/dependencies.md"));
+    assert!(
+        repeated.is_empty(),
+        "these dependencies have more than one row in docs/dependencies.md: {repeated:?}. \
+         Merge them into one row."
+    );
+}
+
+#[test]
+fn a_dependency_in_two_rows_is_found() {
+    let list = "| `vt100` 1 | x |\n| `serde` and `vt100` | `vt100` |\n| `vt100` =1 | z |";
+    assert_eq!(dependencies_in_two_rows(list), ["vt100"]);
+}
+
 fn toolchain_problem(toolchain: &str) -> Option<String> {
     let channel = toolchain
         .lines()
