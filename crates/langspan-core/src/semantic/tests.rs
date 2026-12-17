@@ -137,6 +137,39 @@ impl Run {
 }
 
 #[test]
+fn permission_held_symbol_uses_default_retry_across_expiry() {
+    let mut run = Run::start(true, SymbolEffect::Claim);
+    run.state
+        .permission_holds
+        .insert("lease".into(), "swarm".into());
+    let usage = [DirectUse {
+        workspace: "ws",
+        path: CALLER,
+        imported_module: Some(MODULE),
+        reference: "Clock",
+    }];
+    for now in [60_000, 101, 100] {
+        let decision = decide_with_semantics(
+            &run.state,
+            &write("writer", CALLER),
+            "attempt",
+            now,
+            SemanticAdmission {
+                claims: Some(&run.claims),
+                uses: &usage,
+                lookup: None,
+            },
+        );
+        let Outcome::SemanticConflict { retry_after_ms, .. } = decision.outcome else {
+            panic!("expected a held symbol at {now} ms");
+        };
+        assert_eq!(retry_after_ms, u64::from(DEFAULT_WAIT_MS), "at {now} ms");
+    }
+    run.state.permission_holds.remove("lease");
+    assert!(!run.blocked("writer", Some(MODULE), "Clock", 60_001));
+}
+
+#[test]
 fn exported_claim_holds_before_any_notice_and_on_retry() {
     let run = Run::start(true, SymbolEffect::Claim);
     for now in [2, 3, 100] {
