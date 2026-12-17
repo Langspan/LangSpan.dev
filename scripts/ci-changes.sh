@@ -50,7 +50,12 @@ code=true
 dry_runs=run
 from=
 to=HEAD
-if [ "$EVENT" = pull_request ]; then
+selection_event=$EVENT
+if [ "$EVENT" = land ]; then
+  # Both new (all-zero before) and updated candidates cover the entire branch.
+  from=$(git merge-base origin/main HEAD)
+  selection_event=pull_request
+elif [ "$EVENT" = pull_request ]; then
   from=HEAD^1
 elif [ "$EVENT" = merge_group ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
   from=$BASE_SHA
@@ -60,7 +65,7 @@ elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
 fi
 if [ -n "$from" ]; then
   changed=$(git diff --no-renames --name-only "$from" "$to")
-  if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
+  if [ "$selection_event" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS" \
       && ! printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
     code=false
@@ -80,7 +85,7 @@ select_targets=
 select_filter=
 select_reason="full: conservative fallback to full suite"
 if [ -n "$from" ]; then
-  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$EVENT" --root . --format github --paths-file - <<< "$changed"); then
+  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$selection_event" --root . --format github --paths-file - <<< "$changed"); then
     while IFS='=' read -r k v; do
       case "$k" in
         select_mode) select_mode=$v ;;
@@ -113,7 +118,7 @@ if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
   select_filter=
   select_reason="full: unrecognized selector mode; conservative fallback to full suite"
 fi
-if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
+if [ "$selection_event" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
   fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
   select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
   raw=$(awk '

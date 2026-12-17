@@ -43,7 +43,7 @@ elif [ -n "${LINT+set}" ] && [ "$LINT" != success ]; then
   verdict="the lint job ended with '$LINT'; its log says what failed"
 elif [ "${TESTS:-}" = success ]; then
   verdict=""
-elif [ "${TESTS:-}" = skipped ] && { [ "${EVENT:-}" = pull_request ] || [ "${CODE:-}" != true ]; }; then
+elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" != true ]; }; then
   verdict=""
 else
   verdict="the test shards ended with '${TESTS:-}'; open the failed shard's log, or the failed tests below"

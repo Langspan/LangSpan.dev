@@ -282,6 +282,7 @@ const SHARDED_QUEUE_JOBS: &str = r#"{"jobs": [
 fn the_fixtures_name_the_jobs_and_steps_check_yml_has() {
     let check = fs::read_to_string(repo(".github/workflows/check.yml")).unwrap();
     for name in [
+        "name: Select check lane\n",
         "name: Linux build\n",
         "name: macOS build\n",
         "name: Linux tests ${{ matrix.shard }}\n",
