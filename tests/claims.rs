@@ -63,16 +63,37 @@ fn the_real_readme_and_records_pass() {
 fn readme_comparisons_identify_the_study_that_produced_each_ratio() {
     let readme = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
         .expect("repository README");
-    for (ratio, date, build) in [
-        ("1.25 to 1.54", "29 November 2026", "0c32b413"),
-        ("1.79 times", "30 November 2026", "7a7a57da"),
+    for (ratio, study, date, build) in [
+        (
+            "1.25 to 1.54",
+            "docs/evidence/k1-private-decision/README.md",
+            "29 Nov 2026",
+            "0c32b413",
+        ),
+        (
+            "1.79 times",
+            "docs/evidence/k1-shared-checkout-n10/README.md",
+            "30 Nov 2026",
+            "7a7a57da",
+        ),
     ] {
-        let paragraph = readme
+        let measured = readme
+            .split_once("## What we\'ve measured\n")
+            .unwrap()
+            .1
+            .split_once("\n## ")
+            .unwrap()
+            .0;
+        let paragraph = measured
             .split("\n\n")
             .find(|paragraph| paragraph.contains(ratio))
             .expect("the historical token comparison remains visible");
         assert!(
-            paragraph.contains(date) && paragraph.contains(build),
+            paragraph.contains(&format!("]({study})")) && {
+                let record =
+                    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(study)).unwrap();
+                record.contains(date) && record.contains(build)
+            },
             "attribute {ratio} to its study on {date} at {build}"
         );
     }
@@ -111,10 +132,17 @@ fn linked_public_measurements_have_dated_audit_rows() {
 fn a_figure_outside_the_generated_block_fails() {
     fails_after(
         "README.md",
-        "## How it works",
-        "It passed 3 of 4 trials, 2 to 3 times faster.\n\n## How it works",
+        "## Without LangSpan",
+        "It passed 3 of 4 trials, 2 to 3 times faster.\n\n## Without LangSpan",
         "3 of 4",
     );
+    fails_after(
+        "README.md",
+        "## Documentation",
+        "40 trials.\n\n## Documentation",
+        "40 trials",
+    );
+    fails_after("README.md", "## FAQ", "8 of 9 trials.\n\n## FAQ", "8 of 9");
     fails_after(
         "README.md",
         "<!-- end generated -->",

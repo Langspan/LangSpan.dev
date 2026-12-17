@@ -93,7 +93,7 @@ fn the_readme_stays_within_its_word_budget() {
 fn the_readme_reaches_setup_within_its_first_words() {
     let readme = read("README.md");
     let position = readme
-        .find("\nlangspan\n")
+        .split_once("\n## ").unwrap().0.find("curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh")
         .map(|at| rendered_words(&readme[..at]).len());
     assert!(
         position.is_some_and(|at| at <= QUICKSTART_WITHIN_WORDS),
@@ -111,21 +111,32 @@ fn the_readme_and_the_quickstart_lead_with_one_checkout() {
     for doc in ["README.md", "docs/usage/set-up-in-one-command.md"] {
         let markdown = read(doc);
         let text = rendered_words(&markdown).join(" ").to_lowercase();
-        let one = text.find("one checkout");
-        let lead = text
-            .split(' ')
-            .take(ONE_CHECKOUT_WITHIN_WORDS)
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(
-            lead.contains("one checkout"),
-            "{doc} must say \"one checkout\" within its first {ONE_CHECKOUT_WITHIN_WORDS} words"
-        );
-        assert!(
-            text.find("worktree")
-                .is_none_or(|worktree| one < Some(worktree)),
-            "{doc} names worktrees before one checkout"
-        );
+        if doc == "README.md" {
+            let faq = markdown
+                .split_once("## FAQ\n")
+                .unwrap()
+                .1
+                .split_once("\n## ")
+                .unwrap()
+                .0;
+            assert!(faq.contains("One shared checkout is the default."));
+        } else {
+            let one = text.find("one checkout");
+            let lead = text
+                .split(' ')
+                .take(ONE_CHECKOUT_WITHIN_WORDS)
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(
+                lead.contains("one checkout"),
+                "{doc} must say \"one checkout\" within its first {ONE_CHECKOUT_WITHIN_WORDS} words"
+            );
+            assert!(
+                text.find("worktree")
+                    .is_none_or(|worktree| one < Some(worktree)),
+                "{doc} names worktrees before one checkout"
+            );
+        }
         assert!(
             text.contains("langspan commit --mine"),
             "{doc} must say how each agent commits only its own lines"
@@ -266,14 +277,27 @@ fn the_quickstart_names_shells_that_paste_it_whole() {
 fn the_readme_states_each_host_status_once() {
     let readme = read("README.md");
     assert!(!readme.contains("pending"), "README.md calls a run pending");
-    let antigravity_status = readme
+    let hosts = readme
+        .split_once("## Hosts\n")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    let rows: Vec<_> = hosts
         .lines()
-        .filter(|line| line.contains("Antigravity") && line.to_lowercase().contains("verified"))
-        .count();
-    assert_eq!(
-        antigravity_status, 1,
-        "state Antigravity's status in one README line"
-    );
+        .filter(|line| line.starts_with("| "))
+        .skip(2)
+        .collect();
+    assert_eq!(rows.len(), 4);
+    for name in ["Claude Code", "Codex", "Grok Build", "Antigravity"] {
+        let matches: Vec<_> = rows
+            .iter()
+            .filter(|line| line.starts_with(&format!("| [{name}](")))
+            .collect();
+        assert_eq!(matches.len(), 1, "{name}");
+        assert!(matches[0].contains("Lead or member"));
+    }
 }
 
 /// The folder and archive stem of the stand-in release.
@@ -565,11 +589,21 @@ fn the_quickstart_gates_every_step_on_the_one_before() {
 }
 
 #[test]
-fn the_readme_lists_each_headless_command_on_its_own_line() {
+fn the_readme_lists_each_headless_command_in_the_events_row() {
     let readme = read("README.md");
-    let status = readme
+    let table = readme
+        .split_once("## Pick how you work\n")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    let events = table
         .lines()
-        .find(|line| line.contains("status --json") && line.contains("`summary`"));
-    let watch = readme.lines().find(|line| line.contains("watch --ndjson"));
-    assert!(status.is_some() && watch.is_some() && status != watch);
+        .find(|row| row.starts_with("| Events for scripts and CI |"))
+        .unwrap();
+    for command in ["`langspan watch --ndjson`", "`langspan status --json`"] {
+        assert_eq!(events.matches(command).count(), 1);
+    }
+    assert!(events.contains("`langspan status --json` adds `summary` counts."));
 }

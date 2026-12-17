@@ -91,9 +91,12 @@ impl Workspace {
         ws.write(CLAIMS, CLAIMS_JSON);
         ws.write(
             RESULT,
-            "Passed {passed}, at {ratio} times the tokens, in {trials} trials.\n",
+            "[headline]\nPassed {passed}.\n\n[measured]\nPassed {passed}, at {ratio} times the tokens, in {trials} trials.\n\n[faq]\n{ratio} times.\n",
         );
-        ws.write(README, &format!("# LangSpan\n\n{marked}\nAfter.\n"));
+        let readme = ["headline", "measured", "faq"]
+            .map(|name| format!("{BEGIN}: {name} -->\nstale\n{END}"))
+            .join("\n\nBetween regions.\n\n");
+        ws.write(README, &format!("# LangSpan\n\n{readme}\nAfter.\n"));
         ws.write(FEATURE_MAP, FEATURES);
         ws.write(FEATURE_PAGE, &format!("# Feature map\n\n{marked}\n"));
         ws
@@ -340,11 +343,15 @@ fn fills_the_readme_from_the_record() {
     let ws = Workspace::new("fills");
     let (code, report) = ws.run(&[]);
     assert_eq!(code, 0, "{report}");
-    assert!(
-        ws.read(README)
-            .contains(&format!("\n\n{SENTENCE}\n\n{END}\n\nAfter.\n")),
-        "{}",
-        ws.read(README)
+    let expected = [
+        format!("{BEGIN}: headline -->\n\nPassed 5 of 5.\n\n{END}"),
+        format!("{BEGIN}: measured -->\n\n{SENTENCE}\n\n{END}"),
+        format!("{BEGIN}: faq -->\n\n1.50 to 2.00 times.\n\n{END}"),
+    ]
+    .join("\n\nBetween regions.\n\n");
+    assert_eq!(
+        ws.read(README),
+        format!("# LangSpan\n\n{expected}\nAfter.\n")
     );
 }
 
@@ -392,7 +399,7 @@ fn one_figure_for_differing_pass_counts_fails_naming_the_claim() {
 #[test]
 fn a_name_no_claim_defines_fails() {
     let ws = Workspace::new("no-claim");
-    ws.write(RESULT, "Passed {pased}.\n");
+    ws.write(RESULT, &ws.read(RESULT).replace("{passed}", "{pased}"));
     let (code, report) = ws.run(&["--check"]);
     assert_eq!(code, 2, "{report}");
     assert!(

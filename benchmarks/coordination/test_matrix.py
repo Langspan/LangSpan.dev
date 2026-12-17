@@ -60,6 +60,15 @@ def record(arm, seed, integrated="passed", status="succeeded", change="made", to
 
 
 class MatrixTests(unittest.TestCase):
+    def test_tree_only_outcome_keeps_timing_unknown_in_the_report(self):
+        trial = record("langspan", 1)
+        trial["stale_callers"] = {"status": "reported", "unfixed": 1, "timing": "unknown"}
+        self.assertEqual(matrix.stale_cells(trial), ("unknown", "1 unfixed (timing unknown)"))
+        group, = driver.summarize([trial, record("langspan", 2, writes=2, fixed=3)])
+        self.assertIsNone(group["stale_writes_admitted"])
+        self.assertEqual(group["stale_fixed_after_s"], ["unknown", 3])
+        self.assertEqual(group["stale_unfixed_trials"], 1)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="langspan-matrix-test-")
         self.root = Path(self.temp.name)
