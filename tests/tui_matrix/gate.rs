@@ -230,7 +230,8 @@ fn shell_grid(home: &Path, repo: &Path, rows: u16, cols: u16, theme: &str) -> Gr
 }
 
 fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
-    let home = support::scratch_dir("first");
+    let home = support::scratch_dir("first").join("first-run");
+    fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".grok")).unwrap();
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
     grid.until("onboarding", |s| {

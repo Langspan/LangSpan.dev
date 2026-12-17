@@ -1,0 +1,40 @@
+╭────────────────────╮
+│ ◆ LangSpan         │
+│ sample-repo        │
+│ /help for commands │
+╰────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+⏺ No AI coding tools found
+  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.
+
+  No agents yet
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ > Start an agent in this folder, or /swarm a goal                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  LangSpan's coordinator is not running · /doctor checks it                                            ? for shortcuts

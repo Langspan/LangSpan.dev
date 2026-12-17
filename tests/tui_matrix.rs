@@ -6,6 +6,10 @@ mod support;
 #[path = "support/tui_grid.rs"]
 mod tui_grid;
 
+#[cfg(unix)]
+#[path = "tui_matrix/welcome.rs"]
+mod welcome;
+
 use langspan::tui::{App, fixtures, frame};
 
 #[test]
