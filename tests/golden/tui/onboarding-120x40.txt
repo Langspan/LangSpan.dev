@@ -1,3 +1,8 @@
+<ESC>[2m╭────────────────────╮<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
+<ESC>[2m╰────────────────────╯<ESC>[m
 
 
 
@@ -21,15 +26,10 @@
 
 
 
-
-
-
-prior shell output
-
-<ESC>[36m⏺ <ESC>[mFound<ESC>[CGrok<ESC>[CBuild
+⏺<ESC>[CFound<ESC>[CGrok<ESC>[CBuild
 
 <ESC>[1m  Connect them?
-<ESC>[36m  ❯ 1. Yes, connect them
+<ESC>[38;2;216;120;89m  ❯ 1. Yes, connect them
 <ESC>[4C2.<ESC>[CLet<ESC>[Cme<ESC>[Cchoose
 <ESC>[4C3.<ESC>[CNot<ESC>[Cnow
 
@@ -37,4 +37,4 @@ prior shell output
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mStart an agent in this folder, or /swarm a goal<ESC>[68C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[35mLangSpan's coordinator is not running · /doctor checks it<ESC>[44C<ESC>[39;2m? for shortcuts
+<ESC>[2C<ESC>[2mLangSpan's coordinator is not running · /doctor checks it<ESC>[44C? for shortcuts

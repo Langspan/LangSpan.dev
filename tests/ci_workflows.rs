@@ -2074,6 +2074,8 @@ XML
         .env("LANGSPAN_CHECK_LANE", "fast")
         .env("LANGSPAN_CHECK_PORTABLE", "false")
         .env("LANGSPAN_CHECK_LINT", "false")
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
         .env_remove("NEXTEST_PROFILE")
         .env_remove("LANGSPAN_SELECT_MODE")
         .env_remove("LANGSPAN_SELECT_TARGETS")

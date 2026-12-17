@@ -1,3 +1,8 @@
+<ESC>[2m╭────────────────────╮<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m repo               <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
+<ESC>[2m╰────────────────────╯<ESC>[m
 
 
 
@@ -21,18 +26,13 @@
 
 
 
-
-
-
-prior shell output
-
-<ESC>[36m  /why     <ESC>[mwhy<ESC>[Can<ESC>[Cagent<ESC>[Cis<ESC>[Cwaiting,<ESC>[Cwith<ESC>[Cthe<ESC>[Cevidence
-<ESC>[36m  /swarm   <ESC>[mstart<ESC>[Cagents<ESC>[Con<ESC>[Ca<ESC>[Cgoal:<ESC>[C/swarm<ESC>[Cadd<ESC>[Cdark<ESC>[Cmode
-<ESC>[36m  /status  <ESC>[mevery<ESC>[Cagent,<ESC>[Cone<ESC>[Cline<ESC>[Ceach
-<ESC>[36m  /stop    <ESC>[mstop<ESC>[Cthe<ESC>[Crunning<ESC>[Cswarm
-<ESC>[36m  /connect <ESC>[mconnect<ESC>[Canother<ESC>[CAI<ESC>[Ctool<ESC>[Cin<ESC>[Cthis<ESC>[Cfolder
-<ESC>[36m  /doctor  <ESC>[mcheck<ESC>[Chooks<ESC>[Cand<ESC>[Cthe<ESC>[Cbackground<ESC>[Cservice
-<ESC>[36m  /quit    <ESC>[mexit<ESC>[CLangSpan
+<ESC>[38;2;216;120;89m  /why     <ESC>[mwhy<ESC>[Can<ESC>[Cagent<ESC>[Cis<ESC>[Cwaiting,<ESC>[Cwith<ESC>[Cthe<ESC>[Cevidence
+<ESC>[38;2;216;120;89m  /swarm   <ESC>[mstart<ESC>[Cagents<ESC>[Con<ESC>[Ca<ESC>[Cgoal:<ESC>[C/swarm<ESC>[Cadd<ESC>[Cdark<ESC>[Cmode
+<ESC>[38;2;216;120;89m  /status  <ESC>[mevery<ESC>[Cagent,<ESC>[Cone<ESC>[Cline<ESC>[Ceach
+<ESC>[38;2;216;120;89m  /stop    <ESC>[mstop<ESC>[Cthe<ESC>[Crunning<ESC>[Cswarm
+<ESC>[38;2;216;120;89m  /connect <ESC>[mconnect<ESC>[Canother<ESC>[CAI<ESC>[Ctool<ESC>[Cin<ESC>[Cthis<ESC>[Cfolder
+<ESC>[38;2;216;120;89m  /doctor  <ESC>[mcheck<ESC>[Chooks<ESC>[Cand<ESC>[Cthe<ESC>[Cbackground<ESC>[Cservice
+<ESC>[38;2;216;120;89m  /quit    <ESC>[mexit<ESC>[CLangSpan
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[m/                                              <ESC>[68C<ESC>[2m│
