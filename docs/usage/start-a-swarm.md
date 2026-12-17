@@ -45,7 +45,7 @@ the task to the lead in its pane.
 From the command line, run:
 
 ```sh
-langspan swarm start --lead claude-code --with claude-code
+langspan swarm start --lead claude-code --with claude-code --goal "Fix the failing parser tests"
 langspan swarm start --lead codex --with claude-code,codex
 # Trunk only (unreleased), pending native acceptance as of 6 December 2026
 langspan swarm start --lead antigravity --with claude-code
@@ -104,9 +104,12 @@ Give the lead your task in the lead's pane.
 
 ### The lead's tools
 
-On trunk (unreleased) as of 10 December 2026, the lead starts without work
-tools where its host can remove them, so it hands work to the other agents.
-The start screen and `langspan swarm start` say what applies to your lead:
+When you supply a goal, the lead can edit tracked files and send independent
+parts to workers. Normal file admission and host permissions apply. Workers
+receive their first prompt at startup and use `langspan brief SESSION --wait`
+to wait for a directed message from the lead.
+
+When you start without a goal, the lead has the following delegation settings.
 
 - **Claude Code:** the lead starts with `--tools Bash,Glob,Grep,Read` and a
   `--disallowedTools` list that includes `Agent`, `Task`, `Edit`, `Write` and
@@ -120,7 +123,7 @@ The start screen and `langspan swarm start` say what applies to your lead:
 
 Other members keep their host's usual tools.
 
-On every host, LangSpan's hooks also refuse the lead's edit of a file the
+In this goal-free mode, LangSpan's hooks also refuse the lead's edit of a file the
 repository keeps: a tracked file, or a new file Git doesn't ignore. A shell
 command that names the file it writes is refused the same way. The refusal
 names the workers to hand the task to, an idle one first, with the

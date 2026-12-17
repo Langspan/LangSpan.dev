@@ -16,8 +16,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import driver
+import standin_agent
 import two_machines
 from test_driver import langspan_binary
 
@@ -26,6 +28,27 @@ ARM = two_machines.ARM
 
 
 class TwoMachinesUnit(unittest.TestCase):
+    def test_standin_hears_remote_work_until_it_disappears(self):
+        session = standin_agent.Session({}, None)
+        work = {"host": "claude-code", "session": "12345678", "branch_ref": None,
+                "summary": "Change the date format", "editing": [], "recent": ["dates.py"]}
+        peer = {"name": "mB", "work": work, "overlap": [], "received_age_ms": 0}
+
+        def brief(remote):
+            return subprocess.CompletedProcess([], 0, json.dumps({"outcome": {"briefing": {"remote": remote}}}))
+
+        with mock.patch.dict(standin_agent.os.environ, LANGSPAN_STATE_DIR="/state"), \
+                mock.patch.object(standin_agent.shutil, "which", return_value="langspan"), \
+                mock.patch.object(subprocess, "run", side_effect=[brief([]), brief([peer]), brief([])]):
+            self.assertEqual(standin_agent.briefed_peers(session), {})
+            active = standin_agent.briefed_peers(session)
+            self.assertEqual(len(active), 1)
+            name, row = next(iter(active.items()))
+            self.assertEqual(row["task"], "Change the date format")
+            self.assertTrue(row["edited"])
+            self.assertFalse(row["ended"])
+            self.assertTrue(standin_agent.briefed_peers(session)[name]["ended"])
+
     def test_sessions_alternate_between_the_participants(self):
         self.assertEqual([two_machines.machine(index) for index in range(1, 6)], ["mA", "mB", "mA", "mB", "mA"])
 

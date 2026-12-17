@@ -215,6 +215,10 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+pub(crate) use codex_hooks::{
+    CodexTrustInspection, TrustOutcome, inspect_langspan_hooks, trust_langspan_hooks,
+};
+#[cfg(unix)]
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
@@ -407,7 +411,9 @@ mod unix {
             notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
             programs.insert(host.id, program);
         }
-        notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
+        if goal.trim().is_empty() {
+            notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
+        }
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
         let state_dir = std::path::absolute(request.state_dir)?;
@@ -576,8 +582,12 @@ mod unix {
             member: &SwarmReservation,
             goal: &str,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, pane) =
+            let (uuid, mut pane) =
                 host.pane(program, member, self.root, self.settings, self.home, goal)?;
+            if member.lead && !goal.trim().is_empty() {
+                pane.env
+                    .push(("LANGSPAN_SWARM_WORKING_LEAD".into(), self.swarm_id.into()));
+            }
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;

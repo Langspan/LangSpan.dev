@@ -65,7 +65,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does |
 | --- | --- |
-| `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm start --lead HOST [--with HOST,...] [--goal TEXT]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. A goal starts the lead's turn and prompts its workers to receive assignments. With `--json`, prints the pane details and leaves the swarm running. |
 | `langspan swarm start --headless --lead SESSION [--request-id ID]` | Starts a headless swarm for a live headless session in its registered workspace, without tmux. Retries safely with the same `--request-id` or without one while that lead is running. |
 | `langspan swarm join --session SESSION --request-id ID` | Joins a live headless session to the running headless swarm in its registered workspace. |
 | `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
@@ -143,7 +143,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan complete SESSION LEASE` | Completes an admission and ends its hold. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan check-write SESSION PATH...` | Checks a write before making it, on a host without hooks. | [Check before a write](../usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks) |
 | `langspan intent set SESSION PATH...` | Declares work, optionally with a kind such as `rename` and the symbol. `langspan intent end` ends it. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
-| `langspan brief SESSION` | Shows the peer work a session would be told about. A peek: it delivers nothing. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
+| `langspan brief SESSION` | Shows the peer work a session would be told about. In a worker pane, `--wait` waits up to 30 seconds for a directed message from the lead. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 | `langspan reserve SESSION KEY` | Takes the next number of a key, such as `adr`, for this repository. | [Configuration and limits](../usage/configuration-and-limits.md) |
 | `langspan policy WORKSPACE` | Shows the coordination policies; `policy set` makes a held edit wait or refuse. | [Coordination policies](../usage/coordination-policies.md) |
 

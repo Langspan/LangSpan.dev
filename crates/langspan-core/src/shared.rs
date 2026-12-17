@@ -91,10 +91,10 @@ pub(crate) fn normalized_files(files: &[ObservedFile]) -> Result<Vec<ObservedFil
         .collect())
 }
 
-pub(crate) fn live_lease(state: &State, lease: &Lease, now_ms: u64) -> bool {
+pub fn live_lease(state: &State, lease: &Lease, now_ms: u64) -> bool {
     lease.status == LeaseStatus::Active
         && lease.generation == state.generation
-        && lease.expires_at_ms > now_ms
+        && (lease.expires_at_ms > now_ms || state.permission_holds.contains_key(&lease.lease_id))
 }
 
 pub(crate) fn take_all<T: Default>(value: &mut T) -> T {
