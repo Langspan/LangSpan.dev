@@ -1826,6 +1826,7 @@ impl Repo {
             .env("BASE_SHA", base)
             .env("HEAD_SHA", head)
             .env("GITHUB_OUTPUT", &output)
+            .env("GITHUB_STEP_SUMMARY", self.0.join(".git/summary"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
@@ -2027,6 +2028,12 @@ fn ci_fast_default_filter() -> String {
 }
 
 fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
+    let (out, args) = run_fast_check(name, env);
+    assert!(out.status.success(), "check.sh fast lane failed: {out:?}");
+    args
+}
+
+fn run_fast_check(name: &str, env: &[(&str, &str)]) -> (std::process::Output, Vec<String>) {
     let dir = temp_dir(name);
     let policy = dir.join("policy");
     let policy_scripts = policy.join("scripts");
@@ -2035,7 +2042,19 @@ fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
     support::write_executable(
         policy_scripts.join("test-foreign-home.sh"),
         format!(
-            "#!/bin/sh\nprintf 'NEXTEST_PROFILE=%s\\n' \"${{NEXTEST_PROFILE:-}}\" > '{}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{}'; done\n",
+            r#"#!/bin/sh
+printf 'NEXTEST_PROFILE=%s\n' "${{NEXTEST_PROFILE:-}}" > '{}'
+for arg in "$@"; do printf '%s\n' "$arg" >> '{}'; done
+report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
+mkdir -p "$report"
+cat > "$report/junit.xml" <<'XML'
+<testsuites>
+  <testsuite name="langspan::live_terminal"><testcase name="navigation"/></testsuite>
+  <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
+  <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
+</testsuites>
+XML
+"#,
             log.display(),
             log.display(),
         ),
@@ -2065,12 +2084,36 @@ fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
         .unwrap();
     let recorded = fs::read_to_string(&log).unwrap_or_default();
     let _ = fs::remove_dir_all(&dir);
+    (out, recorded.lines().map(str::to_owned).collect())
+}
+
+#[test]
+fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
+    for id in ["other::live_terminal", "langspan::ignored"] {
+        let ids = format!("langspan::live_terminal {id}");
+        let (out, _) = run_fast_check("empty-changed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let message = format!("changed test binary {id} selected but 0 tests run");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&message),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn unmapped_changed_test_file_appears_in_the_selection_summary() {
+    let repo = Repo::new();
+    repo.commit("Cargo.toml");
+    let path = "tests/live/unmapped.rs";
+    repo.commit(path);
+    let output = pull_request_output(&repo);
+    assert_eq!(changes_value(&output, "changed_binaries"), "");
+    let summary = fs::read_to_string(repo.0.join(".git/summary")).unwrap();
     assert!(
-        out.status.success(),
-        "check.sh fast lane failed with status {:?}",
-        out.status.code()
+        summary.contains(&format!("Unmapped changed test file: `{path}`")),
+        "{summary}"
     );
-    recorded.lines().map(str::to_owned).collect()
 }
 
 #[test]

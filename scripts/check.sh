@@ -230,7 +230,10 @@ elif [ "$lane" = fast ]; then
     esac
   fi
 fi
-if [ "$lane" = fast ]; then
+changed_report=
+if [ "$lane" = fast ] && [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+  changed_report="${CARGO_TARGET_DIR:-target}/nextest/$NEXTEST_PROFILE/junit.xml"
+  rm -f "$changed_report"
   for id in ${LANGSPAN_CHANGED_BINARIES:-}; do
     set -- "$@" --test "${id##*::}" -E "binary_id(=$id)"
   done
@@ -240,6 +243,23 @@ case $tests in
   0 | 86) ;;
   *) exit "$tests" ;;
 esac
+if [ -n "$changed_report" ]; then
+  python3 - "$changed_report" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+ran = {
+    suite.get("name")
+    for suite in ET.parse(sys.argv[1]).iter("testsuite")
+    if any(case.find("skipped") is None for case in suite.findall("testcase"))
+}
+missing = set(os.environ["LANGSPAN_CHANGED_BINARIES"].split()) - ran
+for binary in sorted(missing):
+    print(f"changed test binary {binary} selected but 0 tests run", file=sys.stderr)
+sys.exit(bool(missing))
+PY
+fi
 if [ "$lane" = fast ]; then
   leftovers
   echo "check.sh: fast lane done; the other tests and the demonstration run in the merge queue"
