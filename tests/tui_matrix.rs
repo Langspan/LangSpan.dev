@@ -436,6 +436,10 @@ fn stand_in() {
 
 #[cfg(unix)]
 mod story {
+    mod gate {
+        include!("tui_matrix/gate.rs");
+    }
+
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
