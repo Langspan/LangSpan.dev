@@ -275,16 +275,19 @@ fn agents_row(
 fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let inner = usize::from(columns).saturating_sub(2);
     let border = Style::default().dim();
+    let room = inner.saturating_sub(3);
     let (text, style) = match view.input {
-        "" if view.app.data().workers.is_empty() => (
-            "Start an agent in this folder, or /swarm a goal".to_owned(),
-            Style::default().dim(),
-        ),
-        "" => (FREE_TEXT.to_owned(), Style::default().dim()),
-        typed => (typed.to_owned(), Style::default()),
+        "" => {
+            let placeholder = if view.app.data().workers.is_empty() {
+                "Start an agent in this folder, or /swarm a goal"
+            } else {
+                FREE_TEXT
+            };
+            (truncate_end(placeholder, room), Style::default().dim())
+        }
+        typed => (truncate_start(typed, room), Style::default()),
     };
-    let text = truncate_start(&text, inner.saturating_sub(3));
-    let pad = inner.saturating_sub(3 + width(&text));
+    let pad = room.saturating_sub(width(&text));
     vec![
         Line::styled(format!("╭{}╮", "─".repeat(inner)), border),
         Line::from(vec![
