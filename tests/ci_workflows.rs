@@ -4109,7 +4109,7 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'push') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release-build.yml").contains("cargo build"));
