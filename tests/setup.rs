@@ -359,6 +359,82 @@ fn setup_refuses_apply_and_json() {
     }
 }
 
+#[test]
+fn setup_yes_asks_codex_to_trust_only_langspans_own_codex_hooks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(bin.join("list.json"), "{\"id\":2,\"result\":{\"data\":[]}}\n").unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"result":{"status":"ok","version":"1","filePath":"/c"}}' ;;
+  esac
+done
+"#,
+    );
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    assert!(first.status.success(), "{}", text(&first));
+    let hooks_file = base.home().join(".codex/hooks.json");
+    let installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&hooks_file).unwrap()).unwrap();
+    let source = hooks_file.canonicalize().unwrap();
+    let mut rows = Vec::new();
+    let mut ours = serde_json::Map::new();
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let command = hook["command"].as_str().unwrap();
+                let key = format!("{}:{event}:{g}:{h}", source.display());
+                let hash = format!("sha256:{event}{g}{h}");
+                ours.insert(key.clone(), json!({"trusted_hash": hash}));
+                rows.push(json!({"key": key, "currentHash": hash, "sourcePath": source,
+                    "eventName": event, "matcher": group.get("matcher"), "handlerType": "command",
+                    "command": command, "enabled": true, "trustStatus": "untrusted"}));
+                let copied = base.0.join("repo/.codex/hooks.json");
+                rows.push(json!({"key": format!("{}:{event}:{g}:{h}", copied.display()),
+                    "currentHash": "sha256:copy", "sourcePath": copied, "eventName": event,
+                    "handlerType": "command", "command": command, "enabled": true,
+                    "trustStatus": "untrusted"}));
+            }
+        }
+    }
+    assert!(!ours.is_empty(), "{installed}");
+    rows.push(json!({"key": format!("{}:stop:9:0", source.display()),
+        "currentHash": "sha256:mine", "sourcePath": source, "eventName": "stop",
+        "handlerType": "command", "command": "python3 mine.py", "enabled": true,
+        "trustStatus": "untrusted"}));
+    let cwd = base.home().canonicalize().unwrap();
+    let list = json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": rows}]}});
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    let _ = fs::remove_file(bin.join("requests"));
+    let again = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let shown = text(&again);
+    assert!(again.status.success(), "{shown}");
+    assert!(!shown.contains("Already set up"), "{shown}");
+    let requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    let write: serde_json::Value = requests
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|request| request["method"] == "config/batchWrite")
+        .unwrap_or_else(|| panic!("no config/batchWrite: {requests}\n{shown}"));
+    assert_eq!(
+        write["params"]["edits"],
+        json!([{"keyPath": "hooks.state", "value": ours, "mergeStrategy": "upsert"}]),
+        "{shown}"
+    );
+    assert_eq!(write["params"]["reloadUserConfig"], true, "{shown}");
+    assert!(shown.contains("Codex now trusts LangSpan's hooks"), "{shown}");
+}
+
 /// A stand-in `systemctl` in `bin` that records its arguments in `calls`
 /// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
 /// `ExecStart` in the background, as the user manager would.
