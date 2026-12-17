@@ -2392,7 +2392,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
             .iter()
             .any(|f| f.contains("default()") && f.contains("ratchets"))
     );
-    assert!(filters.contains(&"binary_id(=langspan::live_terminal)"));
+    assert!(filters.contains(&"binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
             .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
@@ -2417,11 +2417,32 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
         ["--ignore-default-filter", "-E"],
         ["-E", "default()"],
         ["--test", "report"],
-        ["-E", "binary_id(=langspan-core::report)"],
+        [
+            "-E",
+            "binary_id(=langspan-core::report) - test(/(^|::)slow_/)",
+        ],
         ["--test", "live_terminal"],
-        ["-E", "binary_id(=langspan::live_terminal)"],
+        [
+            "-E",
+            "binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)",
+        ],
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
+    }
+}
+
+#[test]
+fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
+    let slow = "- test(/(^|::)slow_/)";
+    assert!(ci_fast_default_filter().ends_with(slow));
+    let ids = "langspan-core::report langspan::live_terminal";
+    let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
+    for id in ids.split(' ') {
+        let expected = format!("binary_id(={id}) {slow}");
+        assert!(
+            args.windows(2).any(|p| p[0] == "-E" && p[1] == expected),
+            "{expected} not in {args:?}"
+        );
     }
 }
 
