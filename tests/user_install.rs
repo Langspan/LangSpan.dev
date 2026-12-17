@@ -319,14 +319,21 @@ fn codex_socket_profile_uses_the_clients_symlink_spelling() {
         .unwrap();
     let socket = state.join("daemon.sock");
     let socket = socket.to_str().unwrap();
-    assert_eq!(sockets.len(), 1);
+    let resolved = home.base.canonicalize().unwrap().join("state/daemon.sock");
+    assert_eq!(
+        sockets
+            .get(resolved.to_str().unwrap())
+            .and_then(toml::Value::as_str),
+        Some("allow")
+    );
+    assert_eq!(sockets.len(), 2);
     assert_eq!(
         sockets.get(socket).and_then(toml::Value::as_str),
         Some("allow")
     );
 
-    let old_socket = home.base.canonicalize().unwrap().join("state/daemon.sock");
-    fs::write(&path, profile.replace(socket, old_socket.to_str().unwrap())).unwrap();
+    let legacy = profile.replace(&format!("\"{socket}\" = \"allow\"\n"), "");
+    fs::write(&path, legacy).unwrap();
     install();
     assert_eq!(fs::read_to_string(path).unwrap(), profile);
 }
