@@ -140,6 +140,30 @@ if [ "$selection_event" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\
   select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
 fi
 
+changed_binaries=
+if [ "$selection_event" = pull_request ]; then
+  while IFS= read -r path; do
+    if [[ $path =~ ^tests/live/([a-zA-Z0-9_-]+)\.rs$ ]] && [ -f "$path" ]; then
+      id=langspan::${BASH_REMATCH[1]}
+      grep -Fxq "path = \"$path\"" Cargo.toml || continue
+    elif [[ $path =~ ^(crates/([a-zA-Z0-9_-]+)/)?tests/([a-zA-Z0-9_-]+)(\.rs$|/) ]]; then
+      prefix=${BASH_REMATCH[1]}
+      package=${BASH_REMATCH[2]:-langspan}
+      name=${BASH_REMATCH[3]}
+      [ -f "${prefix}tests/$name.rs" ] || [ -f "${prefix}tests/$name/main.rs" ] || continue
+      id=$package::$name
+    else
+      continue
+    fi
+    case " $changed_binaries " in
+      *" $id "*) ;;
+      *) changed_binaries="${changed_binaries:+$changed_binaries }$id" ;;
+    esac
+  done <<< "${changed:-}"
+  if [ -n "$changed_binaries" ]; then code=true; fi
+fi
+
+echo "changed_binaries=$changed_binaries" >> "$GITHUB_OUTPUT"
 echo "code=$code" >> "$GITHUB_OUTPUT"
 echo "dry_runs=$dry_runs" >> "$GITHUB_OUTPUT"
 echo "select_mode=$select_mode" >> "$GITHUB_OUTPUT"

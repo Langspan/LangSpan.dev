@@ -2059,6 +2059,7 @@ fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
         .env_remove("LANGSPAN_SELECT_MODE")
         .env_remove("LANGSPAN_SELECT_TARGETS")
         .env_remove("LANGSPAN_SELECT_FILTER")
+        .env_remove("LANGSPAN_CHANGED_BINARIES")
         .envs(env.iter().copied())
         .output()
         .unwrap();
@@ -2070,6 +2071,76 @@ fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
         out.status.code()
     );
     recorded.lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn changed_live_terminal_runs_even_outside_the_fast_profile() {
+    let repo = Repo::new();
+    repo.commit("tests/live_terminal.rs");
+    fs::write(
+        repo.0.join("tests/live_terminal.rs"),
+        "#[test] fn added_on_this_branch() {}\n",
+    )
+    .unwrap();
+    support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
+    assert!(!ci_fast_default_filter().contains("live_terminal"));
+    let output = pull_request_output(&repo);
+    let value = |key| changes_value(&output, key);
+    let args = check_sh_fast_args(
+        "check-fast-changed-test",
+        &[
+            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
+            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
+            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
+            ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
+        ],
+    );
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--test", "live_terminal"])
+    );
+    assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
+    let filters: Vec<_> = args
+        .windows(2)
+        .filter(|p| p[0] == "-E")
+        .map(|p| p[1].as_str())
+        .collect();
+    assert!(
+        filters
+            .iter()
+            .any(|f| f.contains("default()") && f.contains("ratchets"))
+    );
+    assert!(filters.contains(&"binary_id(=langspan::live_terminal)"));
+    assert!(
+        workflow("check.yml")
+            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
+    );
+}
+
+#[test]
+fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
+    let repo = Repo::new();
+    let base = repo.commit("tests/live_terminal.rs");
+    support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
+    repo.commit("tests/live_terminal/keys.rs");
+    repo.commit("crates/langspan-core/tests/report.rs");
+    let head = repo.commit("src/lib.rs");
+    repo.decide("land", &base, &head);
+    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+    assert_eq!(changes_value(&output, "select_mode"), "full");
+    let ids = changes_value(&output, "changed_binaries");
+    assert_eq!(ids, "langspan-core::report langspan::live_terminal");
+    let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
+    for expected in [
+        ["--ignore-default-filter", "-E"],
+        ["-E", "default()"],
+        ["--test", "report"],
+        ["-E", "binary_id(=langspan-core::report)"],
+        ["--test", "live_terminal"],
+        ["-E", "binary_id(=langspan::live_terminal)"],
+    ] {
+        assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
+    }
 }
 
 #[test]

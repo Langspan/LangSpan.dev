@@ -206,21 +206,36 @@ fi
 # landing's gate, scripts/land-gate.sh). The rest still runs, and the check
 # ends with 86 when nothing else failed.
 tests=0
+set --
 if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
   ignore=
   case "$LANGSPAN_SELECT_FILTER" in
     *'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter ;;
+    *) if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+         ignore=--ignore-default-filter
+         LANGSPAN_SELECT_FILTER="default() & ($LANGSPAN_SELECT_FILTER)"
+       fi ;;
   esac
   # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
-  sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER" || tests=$?
+  set -- $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER"
 elif [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
-  sh "$policy_scripts/test-foreign-home.sh" $targets || tests=$?
-else
-  sh "$policy_scripts/test-foreign-home.sh" || tests=$?
+  set -- $targets
+  if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+    case " $* " in
+      *' --ignore-default-filter '*) ;;
+      *) set -- "$@" --ignore-default-filter -E 'default()' ;;
+    esac
+  fi
 fi
+if [ "$lane" = fast ]; then
+  for id in ${LANGSPAN_CHANGED_BINARIES:-}; do
+    set -- "$@" --test "${id##*::}" -E "binary_id(=$id)"
+  done
+fi
+sh "$policy_scripts/test-foreign-home.sh" "$@" || tests=$?
 case $tests in
   0 | 86) ;;
   *) exit "$tests" ;;
