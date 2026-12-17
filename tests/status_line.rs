@@ -556,7 +556,7 @@ fn cursor_keeps_a_status_line_of_the_persons_own_and_says_so() {
     let path = home.cursor_config(Some(&mine));
     let applied = home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
     assert!(
-        applied.contains("Cursor already has a status line"),
+        applied.contains("The CLI already has a status line"),
         "{applied}"
     );
     assert_eq!(json_at(&path), mine);

@@ -41,7 +41,7 @@ pub fn hooks(
     let with_skill = options.remove("--skill").is_some();
     let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
     if with_skill && !(install && project_skill) {
-        return Err("--skill is valid for `hooks install cursor` and `hooks install antigravity` only: they read the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
+        return Err("--skill is valid for `hooks install antigravity`: it reads the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
     no_unused_options(options)?;
     if let Some(registration) = &registration {
@@ -152,7 +152,7 @@ pub fn hooks(
     }
     if vendor == install::Vendor::Cursor && install {
         println!(
-            "Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor runs project hooks only in a trusted workspace. These files hold paths on this machine; Cursor's project files are often committed, so keep LangSpan's entries out of a commit."
+            "CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Project hooks run only in a trusted workspace. These project files hold paths on this machine; keep LangSpan's entries out of a commit."
         );
     }
     if vendor == install::Vendor::Codex && install {
@@ -300,7 +300,7 @@ fn hermes_plan<'a>(
     use crate::install::{self as hooks, hermes_profile};
     if registration.is_some() && !files.config_dir.is_dir() {
         return Err(format!(
-            "{} does not exist: run the Hermes agent once to create its profile, then run this again. Nothing was changed",
+            "{} does not exist: start the agent once to create its profile, then run this again. Nothing was changed",
             files.config_dir.display()
         )
         .into());
@@ -454,7 +454,7 @@ fn found_hosts(
 
 fn no_host(home: &UserHome) -> crate::Error {
     format!(
-        "No supported coding agent found in {}. Start your agent once, then run this again, or name it with --hosts claude-code,codex,cursor,antigravity.",
+        "No supported coding agent found in {}. Start your agent once, then run this again, or use --hosts with claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes.",
         home.home.display()
     )
     .into()
@@ -539,13 +539,13 @@ fn cursor_status_line<'a>(
     let Some(existing) = hooks::parse_json(&path, original.as_deref())? else {
         if matches!(choice, user_install::StatusLineChoice::On { .. }) {
             notes.push(format!(
-                "{} does not exist yet, so Cursor's status line was not set up. Start Cursor CLI once, then run this again.",
+                "{} does not exist yet, so the status line was not set up. Start the CLI once, then run this again.",
                 path.display()
             ));
         }
         return Ok(None);
     };
-    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "Cursor")
+    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "The CLI")
         .map_err(|e| format!("{}: {e}", path.display()))?;
     notes.extend(note);
     let shown = format!(
@@ -563,7 +563,7 @@ fn cursor_status_line<'a>(
                 target.display()
             )
         })?;
-        let (planned, _) = user_install::plan_status_line(existing, choice, "Cursor")
+        let (planned, _) = user_install::plan_status_line(existing, choice, "The CLI")
             .map_err(|e| format!("{}: {e}", target.display()))?;
         hooks::json_bytes(&planned)
     };
@@ -629,7 +629,7 @@ pub fn user_install(
             .map(|name| {
                 Vendor::named(name.trim())?.ok_or_else(|| {
                     format!(
-                        "unknown host {:?}; choose from claude-code, codex, cursor, antigravity and hermes",
+                        "unknown host {:?}; choose claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes",
                         name.trim()
                     )
                 })
@@ -676,7 +676,7 @@ pub fn user_install(
             .any(|vendor| matches!(vendor, Vendor::ClaudeCode | Vendor::Cursor))
     {
         return Err(
-            "--statusline is for Claude Code, Cursor and Grok Build; add one of them to --hosts"
+            "--statusline needs Claude Code (--hosts claude-code) or Grok Build (--hosts '' --grok yes)"
                 .into(),
         );
     }
@@ -842,7 +842,7 @@ pub fn user_install(
                     },
                 });
                 if install && vendor == Vendor::Cursor {
-                    notes.push("Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor asks before it first uses an MCP server; approve `langspan` there.".into());
+                    notes.push("CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. The CLI asks before it first uses an MCP server; approve `langspan` there.".into());
                 }
                 if install && vendor == Vendor::Antigravity {
                     notes.push(format!(
@@ -877,7 +877,7 @@ pub fn user_install(
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 }
             }
-            Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
+            Vendor::Hermes => return Err("this agent has no installer here (ADR 0053)".into()),
         }
     }
     if let Some(dir) =
@@ -900,7 +900,7 @@ pub fn user_install(
     for &vendor in &vendors {
         if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
             if with_skill {
-                notes.push("Cursor reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
+                notes.push("This tool reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
             }
             continue;
         }
