@@ -479,7 +479,7 @@ fn git_text(root: &str, args: &[&str]) -> Result<String, String> {
 fn check_messages(checker: &mut Checker, root: &str) -> Result<(), String> {
     let base = std::env::var("LANGSPAN_GATE_BASE")
         .ok()
-        .filter(|b| !b.is_empty());
+        .filter(|b| !b.is_empty() && b.bytes().any(|c| c != b'0'));
     let refs: Vec<String> = match base {
         Some(b) => vec![b],
         None => py::words(&git_text(
