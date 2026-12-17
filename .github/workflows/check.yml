@@ -271,6 +271,7 @@ jobs:
           LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
           LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
           LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
+          LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}
           # Job linux-lint runs lint beside this job.
           LANGSPAN_CHECK_LINT: "false"
         run: sh scripts/check.sh
