@@ -362,6 +362,39 @@ fn setup_refuses_apply_and_json() {
 /// A stand-in `systemctl` in `bin` that records its arguments in `calls`
 /// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
 /// `ExecStart` in the background, as the user manager would.
+#[cfg(target_os = "macos")]
+#[test]
+fn setup_refuses_another_state_dirs_loaded_launch_agent() {
+    let home = support::scratch_dir("ls-agent");
+    fs::create_dir(home.join(".claude")).unwrap();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(
+        bin.join("launchctl"),
+        r#"#!/bin/sh
+echo "$1" >> "$HOME/calls"
+case "$1" in
+  print) printf '%s\n' 'gui/501/dev.langspan.coordinator = {' ' arguments = {' '  /opt/bin/langspan' '  daemon' '  --state-dir' '  /other/state' ' }' '}';;
+  *) exit 1;;
+esac
+"#,
+    );
+    let output = support::in_home(&mut Process::new(env!("CARGO_BIN_EXE_langspan")), &home)
+        .env("PATH", &bin)
+        .args(["setup", "--yes"])
+        .output()
+        .unwrap();
+    let calls = fs::read_to_string(home.join("calls")).unwrap();
+    assert_eq!(calls.lines().collect::<Vec<_>>(), ["print"]);
+    assert!(!output.status.success());
+    assert!(text(&output).contains("/other/state"), "{}", text(&output));
+    assert!(
+        !home.join("Library/LaunchAgents/dev.langspan.coordinator.plist")
+            .exists()
+    );
+    fs::remove_dir_all(home).unwrap();
+}
+
 #[cfg(target_os = "linux")]
 fn stand_in_systemctl(bin: &Path, unit: &Path) {
     fs::create_dir_all(bin).unwrap();
