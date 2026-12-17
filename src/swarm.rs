@@ -360,6 +360,14 @@ mod unix {
 
     /// `start` with an explicit environment.
     pub fn start_with(request: &StartRequest, env: &Env) -> Result<Launched, crate::Error> {
+        start_with_goal(request, env, "")
+    }
+
+    pub(crate) fn start_with_goal(
+        request: &StartRequest,
+        env: &Env,
+        goal: &str,
+    ) -> Result<Launched, crate::Error> {
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -440,7 +448,7 @@ mod unix {
         let mut opened = Vec::new();
         let launched = open(
             &tmux,
-            request,
+            (request, goal),
             &state_dir,
             (&exe, &programs, &root),
             (&swarm_id, &roster, &hosts, env),
@@ -463,7 +471,7 @@ mod unix {
 
     fn open(
         tmux: &Tmux,
-        request: &StartRequest,
+        (request, goal): (&StartRequest, &str),
         state_dir: &Path,
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
         (swarm_id, roster, hosts, env): (&str, &[SwarmReservation], &[&hosts::Host], &Env),
@@ -520,7 +528,7 @@ mod unix {
         let mut last = control.pane_id.clone();
         for (member, host) in roster.iter().zip(hosts) {
             let program = programs.get(host.id).ok_or("Missing swarm executable.")?;
-            let pane = launcher.open(&last, host, program, member)?;
+            let pane = launcher.open(&last, host, program, member, goal)?;
             opened.push(pane.pane_id.clone());
             last = pane.pane_id.clone();
             members.push(LaunchedMember {
@@ -566,8 +574,10 @@ mod unix {
             host: &hosts::Host,
             program: &Path,
             member: &SwarmReservation,
+            goal: &str,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, pane) = host.pane(program, member, self.root, self.settings, self.home)?;
+            let (uuid, pane) =
+                host.pane(program, member, self.root, self.settings, self.home, goal)?;
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
@@ -814,7 +824,7 @@ mod unix {
                 let program = host
                     .program(state, &root, &swarm.workspace_id, env, &mut Vec::new())?
                     .ok_or("Claude Code is missing from PATH.")?;
-                launcher.open(&terminal.control_pane, host, &program, reservation)?;
+                launcher.open(&terminal.control_pane, host, &program, reservation, "")?;
                 Ok(())
             })();
             if let Err(error) = opened {

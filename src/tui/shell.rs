@@ -376,8 +376,9 @@ pub(crate) fn setup_lines(
     let mut lines = Vec::new();
     if setup.tools.is_empty() {
         lines.push(bullet("No AI coding tools found".into(), None));
-        let all = joined(TOOLS.iter().map(|t| t.0).collect()).replace(", and", ", or");
-        lines.push(Line::from(format!("  ⎿  Install {all}, then open LangSpan again.")).dim());
+        lines.push(
+            Line::from("  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.").dim(),
+        );
         return lines;
     }
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());

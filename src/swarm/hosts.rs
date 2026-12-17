@@ -345,18 +345,34 @@ impl Host {
         root: &Path,
         settings: &Path,
         home: Option<&Path>,
+        goal: &str,
     ) -> Result<(&'a str, PaneSpec), crate::Error> {
         let uuid = member
             .session_id
             .strip_prefix(self.session_prefix)
             .ok_or("A reserved session ID lost its host.")?;
         let mut argv = (self.argv)(program, uuid, settings);
+        let goal = goal.trim();
         if let Joins::AtFirstPrompt { flag } = self.joins {
             argv.extend(flag.map(OsString::from));
-            argv.push(FIRST_PROMPT.into());
+            argv.push(
+                if member.lead && !goal.is_empty() {
+                    goal
+                } else {
+                    FIRST_PROMPT
+                }
+                .into(),
+            );
         }
         if member.lead {
             argv.extend(self.lead.argv.iter().map(OsString::from));
+        }
+        if matches!(self.joins, Joins::AtLaunch) && !goal.is_empty() {
+            if member.lead {
+                argv.extend(["--".into(), goal.into()]);
+            } else if self.id == CODEX_HOST {
+                argv.push(FIRST_PROMPT.into());
+            }
         }
         let mut env = vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())];
         if self.id == GROK.id {
@@ -437,6 +453,7 @@ mod tests {
             Path::new("."),
             Path::new("settings"),
             Some(Path::new("/nonexistent-home")),
+            "",
         )
         .unwrap()
         .1
