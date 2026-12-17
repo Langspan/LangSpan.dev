@@ -494,10 +494,14 @@ fn codex_socket_profile(
     let profile = codex_read_only_profile(state)?;
     let prior = previous.map(codex_read_only_profile).transpose()?;
     let legacy = legacy_codex_read_only_profile(previous.unwrap_or(state)).ok();
-    if existing
-        .as_ref()
-        .is_some_and(|s| s != &profile && Some(s) != prior.as_ref() && Some(s) != legacy.as_ref())
-    {
+    let known = [Some(&profile), prior.as_ref(), legacy.as_ref()];
+    let ours = |s: &String| {
+        known
+            .into_iter()
+            .flatten()
+            .any(|p| p == s || p.replace("domains = {}\n", "") == *s)
+    };
+    if existing.as_ref().is_some_and(|s| !ours(s)) {
         notes.push(format!("Keeping custom Codex profile {}.", path.display()));
         return Ok(None);
     }
