@@ -680,6 +680,58 @@ done
 }
 
 #[test]
+fn setup_retries_codex_trust_after_a_resolved_failure_is_left_out_of_the_plan() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let config = base.home().join(".codex/config.toml");
+    let untrusted_config = fs::read(&config).unwrap();
+    let list = codex_rows_for(&base.home(), "untrusted", "old-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32601,"message":"method not found"}}' ;;
+  esac
+done
+"#,
+    );
+    let failed = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let failed_shown = text(&failed);
+    assert!(failed.status.success(), "{failed_shown}");
+    assert!(
+        failed_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{failed_shown}"
+    );
+    record_codex_hook_trust(&base.home());
+    fs::remove_file(base.home().join(".claude/settings.json")).unwrap();
+    let resolved = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let resolved_shown = text(&resolved);
+    assert!(resolved.status.success(), "{resolved_shown}");
+    assert!(!resolved_shown.contains("hooks.state"), "{resolved_shown}");
+    fs::write(&config, &untrusted_config).unwrap();
+    let _ = fs::remove_file(bin.join("requests"));
+    let retry = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let retry_shown = text(&retry);
+    assert!(retry.status.success(), "{retry_shown}");
+    let requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        requests.contains("config/batchWrite"),
+        "{requests}\n{retry_shown}"
+    );
+}
+
+#[test]
 fn setup_skips_reprompt_when_codex_lists_no_untrusted_langspan_hooks() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
