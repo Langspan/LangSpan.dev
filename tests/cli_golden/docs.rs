@@ -1839,9 +1839,20 @@ fn docs_bold_ui_labels_in_the_walkthroughs_exist_in_source() {
     let renderers = [
         read(root, "src/tui/shell.rs"),
         read(root, "src/cli/swarm_control/start.rs"),
+        read(root, "src/cli/swarm_control/swarm.rs"),
     ];
     for (page, start, end) in [
         ("README.md", "## Start a swarm", "## Hosts"),
+        (
+            "docs/usage/start-a-swarm.md",
+            "## Restart a member",
+            "## Return to a swarm",
+        ),
+        (
+            "docs/usage/the-live-dashboard.md",
+            "# The live dashboard",
+            "## Watch from a terminal",
+        ),
         (
             "docs/quickstart.md",
             "## 2. Connect your agent",
