@@ -479,6 +479,47 @@ fn langspan_status(command: &str) -> bool {
     )
 }
 
+#[cfg(target_os = "macos")]
+fn codex_socket_profile(
+    dir: &std::path::Path,
+    state: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    install: bool,
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan<'static>>, crate::Error> {
+    use crate::install::user_install::codex_read_only_profile;
+    let path = dir.join("langspan.config.toml");
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing = crate::install::parse_text(&path, original.as_deref())?;
+    let profile = codex_read_only_profile(state)?;
+    let prior = previous.map(codex_read_only_profile).transpose()?;
+    if existing
+        .as_ref()
+        .is_some_and(|s| s != &profile && Some(s) != prior.as_ref())
+    {
+        notes.push(format!("Keeping custom Codex profile {}.", path.display()));
+        return Ok(None);
+    }
+    if install {
+        notes.push("Use `codex -p langspan` for a read-only shell with access to the coordinator socket. Legacy sandbox_mode settings override this profile.".into());
+    }
+    let planned = if install { profile } else { String::new() };
+    let expected = original.clone();
+    let bytes = planned.as_bytes().to_vec();
+    Ok(Some(FilePlan {
+        path,
+        planned: Planned::Text(existing, planned, None),
+        original,
+        replan: Box::new(move |now| {
+            if now != expected.as_deref() {
+                return Err("Codex socket profile changed during installation; run again".into());
+            }
+            Ok(bytes.clone())
+        }),
+        remove: RemovePolicy::EmptyBytes,
+    }))
+}
+
 fn grok_status_line<'a>(
     dir: &std::path::Path,
     choice: &crate::install::user_install::StatusLineChoice,
@@ -855,6 +896,17 @@ pub fn user_install(
                 let existing = hooks::parse_text(&files.mcp, original.as_deref())?;
                 let planned = user_install::plan_codex(existing.as_deref(), server)
                     .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
+                #[cfg(target_os = "macos")]
+                {
+                    let prior = user_install::parse_codex(existing.as_deref().unwrap_or_default())?;
+                    plans.extend(codex_socket_profile(
+                        &files.config_dir,
+                        &state_dir,
+                        prior.as_ref().map(|s| s.state_dir.as_path()),
+                        install,
+                        &mut notes,
+                    )?);
+                }
                 let path = files.mcp.clone();
                 let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
                     let existing = hooks::parse_text(&path, now)?;
