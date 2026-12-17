@@ -212,6 +212,13 @@ impl FileOutput {
     }
 }
 
+pub(super) fn show_codex_trust(config: &Path) {
+    println!(
+        "Codex hook trust: `codex app-server` records trust for LangSpan's own Codex hooks under hooks.state in {}.",
+        literal(config.display())
+    );
+}
+
 pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
     println!("Coordinator:");
     match service {
