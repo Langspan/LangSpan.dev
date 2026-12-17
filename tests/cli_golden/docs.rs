@@ -1798,6 +1798,7 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
     );
     let setup = read(root, "docs/usage/set-up-in-one-command.md");
     let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
+    assert!(readme_start.contains("a lead agent plus up to three others"));
     for section in [readme_start, connect, &setup] {
         let (_, after_hosts) = section
             .split_once("Found Claude Code and Codex")
@@ -1812,7 +1813,8 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
         assert!(!connect.contains(gone), "quickstart still says {gone}");
     }
     let common = read(root, "docs/common-tasks.md");
-    for section in [readme_start, start, swarm, &common] {
+    let common_start = slice_between(&common, "## Start a swarm", "## Return to or stop a swarm");
+    for section in [readme_start, start, swarm, common_start] {
         let (_, launched) = section.split_once("/swarm ").expect("start with a goal");
         assert!(
             launched.contains("langspan swarm attach"),

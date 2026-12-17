@@ -13,6 +13,8 @@ Each task gives the common path. The linked guide has every option.
 ## Start a swarm from the command line
 
 At the `langspan` prompt, enter `/swarm <goal>` with the task you want the agents to do.
+From another terminal in the same checkout, run `langspan swarm attach` to open the panes.
+
 To start one from a shell in your checkout instead, name the lead's host and
 the other members' hosts:
 
