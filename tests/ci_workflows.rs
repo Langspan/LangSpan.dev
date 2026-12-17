@@ -3917,6 +3917,39 @@ fn steps(job: &str) -> Vec<String> {
 }
 
 #[test]
+fn shard_archive_downloads_have_a_bounded_retry() {
+    let text = workflow("check.yml");
+    for os in ["linux", "macos"] {
+        let steps = steps(&job(&text, &format!("{os}-tests")));
+        let downloads: Vec<_> = steps
+            .iter()
+            .filter(|step| step.contains("uses: actions/download-artifact@"))
+            .collect();
+        let [first, retry] = downloads.as_slice() else {
+            panic!(
+                "{os} shards need two download attempts, found {}",
+                downloads.len()
+            );
+        };
+        for attempt in [first, retry] {
+            let timeout = attempt.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("timeout-minutes: ")?
+                    .parse::<u8>()
+                    .ok()
+            });
+            assert!(matches!(timeout, Some(1..=10)), "{os}: {attempt}");
+            assert!(attempt.contains(&format!("\n          name: tests-{os}\n")));
+            assert!(attempt.contains("\n          path: ${{ runner.temp }}"));
+        }
+        assert!(first.contains("\n        id: download\n"));
+        assert!(first.contains("\n        continue-on-error: true\n"));
+        assert!(retry.contains("\n        if: steps.download.outcome == 'failure'\n"));
+        assert!(!retry.contains("continue-on-error:"));
+    }
+}
+
+#[test]
 fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
     // A cold manual run skips both restores, and a skipped step has no
     // outputs, so a save keyed on a restore's `cache-primary-key` gets an
