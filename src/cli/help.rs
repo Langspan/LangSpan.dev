@@ -33,10 +33,10 @@ Usage: langspan --help
   wcp                            Negotiate WCP over stdio with the running coordinator
   live                           Open Progress and Map, as with langspan with no command.
                                  Use swarm view for the swarm control pane.
-  swarm start --lead HOST [--with HOST,...]
+  swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
-                                 Give the task to the lead in its pane. With
+                                 --goal starts the lead and workers on the task. With
                                  --json, print the pane details and stay in the shell
   swarm start --headless --lead SESSION [--request-id ID]
                                  Start a headless swarm for a live headless session
@@ -103,7 +103,8 @@ Usage: langspan --help
                                  repository: above AFTER and every number given out
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
-  brief SESSION                  Look at the peer work a session would be told about;
+  brief SESSION                  --wait waits for a swarm lead's assignment.
+                                 Look at the peer work a session would be told about;
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
   remote enable WORKSPACE --name NAME [--remote origin] [--share-task on] [--root DIR]

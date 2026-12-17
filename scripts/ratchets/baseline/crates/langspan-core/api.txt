@@ -631,6 +631,7 @@ is_test_path
 keep_example
 known_sessions
 listed_examples
+live_lease
 live_sessions
 live_trouble
 message_status

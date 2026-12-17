@@ -70,30 +70,51 @@ pub(super) fn why(kind: WaitKind) -> &'static str {
     }
 }
 
+enum LaneStatus {
+    Working,
+    Waiting(WaitKind),
+    Other(&'static str, &'static str),
+}
+
+fn lane_status(swarm: &SwarmLive, lane: &SwarmLane) -> LaneStatus {
+    if swarm.ended.is_some() && lane.state == SwarmMemberState::Joined {
+        return LaneStatus::Other("◇", "open for review");
+    }
+    if let Some(kind) = lane.wait {
+        return LaneStatus::Waiting(kind);
+    }
+    match lane.state {
+        SwarmMemberState::Joined => LaneStatus::Working,
+        SwarmMemberState::Started => LaneStatus::Other("◌", "starting"),
+        SwarmMemberState::Requested => LaneStatus::Other("◌", "requested"),
+        SwarmMemberState::Unstarted => LaneStatus::Other("✗", "did not start"),
+        SwarmMemberState::Reserved => LaneStatus::Other("◌", "reserved"),
+        SwarmMemberState::Exited => LaneStatus::Other("✗", "exited"),
+    }
+}
+
 /// A lane's state: its mark and word, and whether it needs the owner.
 /// Narrow, the word is shorter; it is never left out.
-fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
-    match (lane.wait, lane.state) {
-        (Some(WaitKind::Question), SwarmMemberState::Exited) if lane.lead => {
+fn state(swarm: &SwarmLive, lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
+    let kind = match lane_status(swarm, lane) {
+        LaneStatus::Working => {
+            let label = lane.activity.as_deref().unwrap_or("working");
+            return ("●", label.into(), false);
+        }
+        LaneStatus::Other(mark, text) => return (mark, text.into(), false),
+        LaneStatus::Waiting(kind) => kind,
+    };
+    match (kind, lane.state) {
+        (WaitKind::Question, SwarmMemberState::Exited) if lane.lead => {
             ("⚑", "The lead has left".into(), true)
         }
-        (Some(WaitKind::NotJoined), _) => ("⚑", "hasn't joined".into(), true),
-        (Some(WaitKind::Permission), _) if lane.inferred => ("⚑", INFERRED.into(), true),
-        (Some(WaitKind::Idle), _) if narrow => ("◇", "idle".into(), true),
-        (Some(WaitKind::Idle), _) => ("◇", "idle at its input".into(), true),
-        (Some(WaitKind::Permission), _) if narrow => ("⚑", "permission".into(), true),
-        (Some(kind), _) if narrow => ("⚑", why(kind).into(), true),
-        (Some(kind), _) => ("⚑", format!("waiting: {}", why(kind)), true),
-        (None, SwarmMemberState::Joined) => (
-            "●",
-            lane.activity.clone().unwrap_or_else(|| "working".into()),
-            false,
-        ),
-        (None, SwarmMemberState::Started) => ("◌", "starting".into(), false),
-        (None, SwarmMemberState::Requested) => ("◌", "requested".into(), false),
-        (None, SwarmMemberState::Unstarted) => ("✗", "did not start".into(), false),
-        (None, SwarmMemberState::Reserved) => ("◌", "reserved".into(), false),
-        (None, SwarmMemberState::Exited) => ("✗", "exited".into(), false),
+        (WaitKind::NotJoined, _) => ("⚑", "hasn't joined".into(), true),
+        (WaitKind::Permission, _) if lane.inferred => ("⚑", INFERRED.into(), true),
+        (WaitKind::Idle, _) if narrow => ("◇", "idle".into(), true),
+        (WaitKind::Idle, _) => ("◇", "idle at its input".into(), true),
+        (WaitKind::Permission, _) if narrow => ("⚑", "permission".into(), true),
+        (kind, _) if narrow => ("⚑", why(kind).into(), true),
+        (kind, _) => ("⚑", format!("waiting: {}", why(kind)), true),
     }
 }
 
@@ -142,6 +163,21 @@ fn flag(swarm: &SwarmLive) -> Option<String> {
         ),
         kind => format!("{name} is waiting on you: {}", why(kind)),
     })
+}
+
+impl super::Live {
+    pub(crate) fn working(&self) -> usize {
+        self.swarms
+            .iter()
+            .map(|swarm| {
+                swarm
+                    .members
+                    .iter()
+                    .filter(|lane| matches!(lane_status(swarm, lane), LaneStatus::Working))
+                    .count()
+            })
+            .sum()
+    }
 }
 
 impl View {
@@ -375,7 +411,7 @@ impl View {
             Pick::Member(s, m) => {
                 let swarm = swarms.get(s)?;
                 let lane = swarm.members.get(m)?;
-                let (_, word, _) = state(lane, false);
+                let (_, word, _) = state(swarm, lane, false);
                 let mut text = format!(
                     "{}\n{} · {word}\nSession {}\nSwarm {}",
                     lane.name,
@@ -420,8 +456,14 @@ impl View {
         let mut lines: Vec<Line> = Vec::new();
         let mut at = Vec::with_capacity(picks.len());
         let narrow = width < 64;
-        let longest = (data.swarms.iter().flat_map(|s| &s.members))
-            .map(|l| state(l, narrow).1.chars().count() + 2)
+        let longest = data
+            .swarms
+            .iter()
+            .flat_map(|s| {
+                s.members
+                    .iter()
+                    .map(move |l| state(s, l, narrow).1.chars().count() + 2)
+            })
             .max()
             .unwrap_or(0);
         let role_width = if narrow { 0 } else { 7 };
@@ -463,12 +505,7 @@ impl View {
                             lines.push(Line::styled(format!("Lead summary: {summary}"), t.muted));
                         }
                     }
-                    let (mark, mut word, needs) =
-                        if swarm.ended.is_some() && lane.state == SwarmMemberState::Joined {
-                            ("◇", "open for review".into(), false)
-                        } else {
-                            state(lane, narrow)
-                        };
+                    let (mark, mut word, needs) = state(swarm, lane, narrow);
                     if lane.lead && swarm.notice_count > 0 {
                         let count = swarm.notice_count;
                         let noun = if count == 1 { "notice" } else { "notices" };
@@ -782,10 +819,10 @@ fn run(
             swarm_id,
             name,
             title,
-        } => match crate::swarm::control(state, &swarm_id).and_then(|c| c.flag(&name, &title)) {
-            Ok(()) => None,
-            Err(error) => failed("Could not set the window title", error),
-        },
+        } => {
+            let _ = crate::swarm::control(state, &swarm_id).and_then(|c| c.flag(&name, &title));
+            None
+        }
         Job::Message {
             workspace_id,
             to,

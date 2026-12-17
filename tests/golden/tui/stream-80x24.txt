@@ -1,0 +1,24 @@
+<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
+<ESC>[2m╰────────────────────╯<ESC>[m
+
+
+
+
+
+
+⏺ Claude Code joined
+⏺ Codex joined
+⏺ Codex working on src/theme.css
+
+
+
+
+
+
+
+
+<ESC>[3C●<ESC>[CCodex<ESC>[C<ESC>[2msrc/theme.css<ESC>[2C<ESC>[m●<ESC>[CClaude<ESC>[CCode<ESC>[C<ESC>[2mworking
+<ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
+<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[56C│
+<ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
+<ESC>[2C<ESC>[2m◆ langspan  2 working · all clear<ESC>[28C? for shortcuts

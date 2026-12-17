@@ -4,10 +4,13 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
+use crate::time::clock::{BootMs, UnixMs};
 use faults::{FaultPoint, Faults, StoreEnv};
+#[cfg(test)]
+use langspan_core::LeaseStatus;
 use langspan_core::{
-    ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
-    expiry_events, shrink_status,
+    ClockAnchor, Command, Event, Outcome, Route, State, TODAY_EVENTS, apply, decide, expiry_events,
+    shrink_status,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types::Value};
 use std::path::Path;
@@ -21,15 +24,12 @@ pub const IDENTITY_CHANGED: &str =
 
 /// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
 pub fn wall_now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
+    UnixMs::from_system_time(std::time::SystemTime::now()).as_millis()
 }
 
 pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
     anchor.map_or_else(wall_now_ms, |anchor| {
-        anchor.wall(crate::time::clock::now_ms())
+        UnixMs::from_anchor(anchor, BootMs::now()).as_millis()
     })
 }
 
@@ -369,11 +369,10 @@ pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Opti
         _ => None,
     };
     lease_id.map(|id| {
-        state.leases().get(id).is_some_and(|lease| {
-            lease.status == LeaseStatus::Active
-                && lease.generation == state.generation()
-                && lease.expires_at_ms > now_ms
-        })
+        state
+            .leases()
+            .get(id)
+            .is_some_and(|lease| langspan_core::live_lease(state, lease, now_ms))
     })
 }
 

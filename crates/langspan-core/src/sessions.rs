@@ -17,12 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion,
-    LeaseStatus, MAX_STOPPED_PROMPTS, Outcome, Recipient, State, ToldNotice, TrailFacts,
-    activity_mut, current_session, error, is_false, is_zero_u64, known_session, look,
-    normalized_workspace_links, presence_paths, presence_setting, prompt_target_paths, trail,
-    validate_canonical_paths, validate_failure, validate_id, validate_presence_setting,
-    validate_prompt_summary, validate_request_id, validate_session_registration, validate_summary,
-    validate_workspace, validate_workspace_link_targets, workspaces, wrote_since_boundary,
+    MAX_STOPPED_PROMPTS, Outcome, Recipient, State, ToldNotice, TrailFacts, activity_mut,
+    current_session, error, is_false, is_zero_u64, known_session, look, normalized_workspace_links,
+    presence_paths, presence_setting, prompt_target_paths, trail, validate_canonical_paths,
+    validate_failure, validate_id, validate_presence_setting, validate_prompt_summary,
+    validate_request_id, validate_session_registration, validate_summary, validate_workspace,
+    validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
 use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
 
@@ -1235,10 +1235,8 @@ pub(crate) fn decide_session_stop(
         .values()
         .filter(|lease| {
             lease.session_id == *session_id
-                && lease.status == LeaseStatus::Active
-                && lease.generation == state.generation
                 && lease.operation.is_some()
-                && lease.expires_at_ms > now_ms
+                && crate::live_lease(state, lease, now_ms)
         })
         .map(|lease| lease.lease_id.clone())
         .collect();

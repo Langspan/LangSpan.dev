@@ -1,6 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
+mod codex_trust;
 mod front;
 pub(crate) use front::open_live;
 mod grok_flag;
@@ -479,6 +480,52 @@ fn langspan_status(command: &str) -> bool {
     )
 }
 
+#[cfg(target_os = "macos")]
+fn codex_socket_profile(
+    dir: &std::path::Path,
+    state: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    install: bool,
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan<'static>>, crate::Error> {
+    use crate::install::user_install::{codex_read_only_profile, legacy_codex_read_only_profile};
+    let path = dir.join("langspan.config.toml");
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing = crate::install::parse_text(&path, original.as_deref())?;
+    let profile = codex_read_only_profile(state)?;
+    let prior = previous.map(codex_read_only_profile).transpose()?;
+    let legacy = legacy_codex_read_only_profile(previous.unwrap_or(state)).ok();
+    let known = [Some(&profile), prior.as_ref(), legacy.as_ref()];
+    let ours = |s: &String| {
+        known
+            .into_iter()
+            .flatten()
+            .any(|p| p == s || p.replace("domains = {}\n", "") == *s)
+    };
+    if existing.as_ref().is_some_and(|s| !ours(s)) {
+        notes.push(format!("Keeping custom Codex profile {}.", path.display()));
+        return Ok(None);
+    }
+    if install {
+        notes.push("Use `codex -p langspan` for a read-only shell with access to the coordinator socket. Legacy sandbox_mode settings override this profile.".into());
+    }
+    let planned = if install { profile } else { String::new() };
+    let expected = original.clone();
+    let bytes = planned.as_bytes().to_vec();
+    Ok(Some(FilePlan {
+        path,
+        planned: Planned::Text(existing, planned, None),
+        original,
+        replan: Box::new(move |now| {
+            if now != expected.as_deref() {
+                return Err("Codex socket profile changed during installation; run again".into());
+            }
+            Ok(bytes.clone())
+        }),
+        remove: RemovePolicy::EmptyBytes,
+    }))
+}
+
 fn grok_status_line<'a>(
     dir: &std::path::Path,
     choice: &crate::install::user_install::StatusLineChoice,
@@ -579,12 +626,12 @@ fn cursor_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed.
+/// written. Returns how many files would change or changed, and whether Codex's hooks file does.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<usize, crate::Error> {
+) -> Result<(usize, bool), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -855,6 +902,17 @@ pub fn user_install(
                 let existing = hooks::parse_text(&files.mcp, original.as_deref())?;
                 let planned = user_install::plan_codex(existing.as_deref(), server)
                     .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
+                #[cfg(target_os = "macos")]
+                {
+                    let prior = user_install::parse_codex(existing.as_deref().unwrap_or_default())?;
+                    plans.extend(codex_socket_profile(
+                        &files.config_dir,
+                        &state_dir,
+                        prior.as_ref().map(|s| s.state_dir.as_path()),
+                        install,
+                        &mut notes,
+                    )?);
+                }
                 let path = files.mcp.clone();
                 let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
                     let existing = hooks::parse_text(&path, now)?;
@@ -915,8 +973,8 @@ pub fn user_install(
         }
     }
     let output = plan::FileOutput { mode };
-    let mut changed = output.host_files(&plans, install)?;
-    changed += output.skills(&skills, install)?;
+    let host_files = output.host_files(&plans, install)?;
+    let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
     if !install {
         changed += remove_service(&home, apply)?;
@@ -935,7 +993,8 @@ pub fn user_install(
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
-    Ok(changed)
+    let codex_hooks = home.files(Vendor::Codex).hooks;
+    Ok((changed, host_files.contains(&codex_hooks)))
 }
 
 fn show_grok_import(home: &UserHome) {
@@ -1180,7 +1239,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let files = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
     let service = plan_service(&home, &executable, &state_dir)?;
     plan::show_service(&service, verbose);
     let service_changes = matches!(service, ServicePlan::Install { .. });
@@ -1188,13 +1247,39 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
+    let mut codex_trust_named = false;
     if files == 0 && !service_changes && running {
-        show_grok_import(&home);
-        println!("Already set up; nothing to change.");
-        next_steps();
-        return Ok(0);
+        if yes {
+            match codex_trust::apply_if_pending(&home, &state_dir) {
+                codex_trust::AlreadySetUpApply::NothingToChange(note) => {
+                    if let Some(note) = note {
+                        codex_trust::show(&codex_trust::Plan::Note(note));
+                    }
+                    show_grok_import(&home);
+                    println!("Already set up; nothing to change.");
+                    next_steps();
+                    return Ok(0);
+                }
+                codex_trust::AlreadySetUpApply::Attempted => {
+                    println!("langspan doctor:");
+                    doctor(&state_dir, None, &home, false)?;
+                    next_steps();
+                    return Ok(0);
+                }
+            }
+        }
+        let codex_plan = codex_trust::plan(&home, &state_dir);
+        codex_trust::show(&codex_plan);
+        if !matches!(codex_plan, codex_trust::Plan::Apply(_)) {
+            show_grok_import(&home);
+            println!("Already set up; nothing to change.");
+            next_steps();
+            return Ok(0);
+        }
+        codex_trust_named = true;
     }
-    if !verbose {
+    let codex_trust_named = codex_trust_named || codex_trust::show_planned(&home, codex_hooks);
+    if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if !yes {
@@ -1215,6 +1300,9 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    if codex_trust_named {
+        codex_trust::apply(&home, &state_dir);
+    }
     match service {
         ServicePlan::Install {
             manager,

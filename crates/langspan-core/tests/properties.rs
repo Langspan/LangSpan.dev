@@ -15,9 +15,7 @@
 //!    cannot grant twice. Deciding is also a function of its inputs: the
 //!    same state, command, ID and time give the same decision.
 //! 4. A file in a workspace has live leases of at most one session, and a
-//!    manual admission is the only live lease on its files. (A host's tool
-//!    call is not held back by an earlier tool call of its own session, so
-//!    one session can hold two tool leases on a file; ADR 0001.)
+//!    file has at most one live manual lease. Its holder may also have tool leases.
 //! 5. A lease is never removed and only its status changes, once, from
 //!    active to completed, expired or invalidated; an active lease is of the
 //!    current generation.
@@ -465,8 +463,8 @@ impl Run {
                 "{workspace}:{path} has live leases of more than one session: {leases:?}"
             );
             prop_assert!(
-                leases.len() == 1 || leases.iter().all(|(_, tool)| *tool),
-                "{workspace}:{path} has a manual lease beside another live lease: {leases:?}"
+                leases.iter().filter(|(_, tool)| !tool).count() <= 1,
+                "{workspace}:{path} has multiple manual leases: {leases:?}"
             );
         }
         Ok(())
@@ -503,10 +501,10 @@ impl Run {
                 self.now_ms
             );
             prop_assert_eq!(&holder.session_id, &lease.session_id);
-            let manual = matches!(command, Command::Admit { .. }) || lease.operation.is_none();
+            let manual = matches!(command, Command::Admit { .. });
             prop_assert!(
                 &holder.session_id != asker || manual,
-                "a tool call refused by its own session's tool lease {lease:?}"
+                "a tool call refused by its own session's lease {lease:?}"
             );
             prop_assert!(
                 !holder.paths.is_empty()
