@@ -244,8 +244,13 @@ case $tests in
   *) exit "$tests" ;;
 esac
 if [ -n "$changed_report" ]; then
-  python3 - "$changed_report" <<'PY'
+  if [ -n "${LANGSPAN_GATE_POLICY:-}" ] && [ "$(uname -s)" = Darwin ]; then
+    set -- --config-file "$LANGSPAN_GATE_POLICY/.config/nextest.toml" "$@"
+  fi
+  NEXTEST_USER_CONFIG_FILE=none python3 - "$changed_report" "$@" <<'PY'
+import json
 import os
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -255,9 +260,25 @@ ran = {
     if any(case.find("skipped") is None for case in suite.findall("testcase"))
 }
 missing = set(os.environ["LANGSPAN_CHANGED_BINARIES"].split()) - ran
-for binary in sorted(missing):
-    print(f"changed test binary {binary} selected but 0 tests run", file=sys.stderr)
-sys.exit(bool(missing))
+
+def listed(*extra):
+    args = ["cargo", "nextest", "list", "--workspace", "--locked", "--message-format", "json"]
+    suites = json.loads(subprocess.check_output([*args, *sys.argv[2:], *extra]))["rust-suites"]
+    return {binary for binary, suite in suites.items()
+            if any(case["filter-match"]["status"] == "matches" for case in suite["testcases"].values())}
+
+if missing:
+    runnable = listed()
+    ignored_only = (missing - runnable) & listed("--run-ignored", "only")
+    for binary in sorted(ignored_only):
+        message = f"selected, all tests ignored: {binary}"
+        print(message)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as file:
+                print(message, file=file)
+    for binary in sorted(missing - ignored_only):
+        print(f"changed test binary {binary} selected but 0 tests run", file=sys.stderr)
+    sys.exit(bool(missing - ignored_only))
 PY
 fi
 if [ "$lane" = fast ]; then

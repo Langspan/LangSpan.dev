@@ -2047,9 +2047,9 @@ printf 'NEXTEST_PROFILE=%s\n' "${{NEXTEST_PROFILE:-}}" > '{}'
 for arg in "$@"; do printf '%s\n' "$arg" >> '{}'; done
 report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
 mkdir -p "$report"
-cat > "$report/junit.xml" <<'XML'
+cat > "$report/junit.xml" <<XML
 <testsuites>
-  <testsuite name="langspan::live_terminal"><testcase name="navigation"/></testsuite>
+  <testsuite name="langspan::live_terminal"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -2066,9 +2066,39 @@ XML
             root().join("scripts/ci-fast-targets.sh").display(),
         ),
     );
+    support::write_executable(
+        dir.join("cargo"),
+        r#"#!/bin/sh
+set -eu
+[ "$1 $2" = "nextest list" ]
+[ "$NEXTEST_PROFILE" = ci-fast ]
+case " $* " in
+  *' -E binary_id(=langspan::claude_wake) '*) ;;
+  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_wake ] ;;
+esac
+status=mismatch
+case " $* " in
+  *' --run-ignored only '*)
+    status=matches
+    result=${IGNORED_LIST_EXIT:-0}
+    ;;
+esac
+echo '{"rust-suites":{
+  "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
+  "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
+  "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
+  "langspan::empty":{"testcases":{}}
+}}'
+exit "${result:-0}"
+"#,
+    );
     let out = Command::new("sh")
         .arg(root().join("scripts/check.sh"))
         .current_dir(root())
+        .env(
+            "PATH",
+            format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()),
+        )
         .env("CARGO_TARGET_DIR", dir.join("no-target"))
         .env("LANGSPAN_GATE_POLICY", &policy)
         .env("LANGSPAN_CHECK_LANE", "fast")
@@ -2100,6 +2130,58 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
             String::from_utf8_lossy(&out.stderr).contains(&message),
             "{out:?}"
         );
+    }
+}
+
+#[test]
+fn changed_owner_run_test_is_reported_as_all_ignored() {
+    let repo = Repo::new();
+    fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
+    let path = "tests/live/claude_wake.rs";
+    repo.commit(path);
+    fs::copy(root().join(path), repo.0.join(path)).unwrap();
+    support::git(&repo.0, &["commit", "-qam", "edit live test"]);
+    let output = pull_request_output(&repo);
+    let value = |key| changes_value(&output, key);
+    assert_eq!(value("changed_binaries"), "langspan::claude_wake");
+    let summary = repo.0.join("check-summary");
+    let (out, _) = run_fast_check(
+        "changed-owner-run",
+        &[
+            ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
+            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
+            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
+            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
+            ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let message = "selected, all tests ignored: langspan::claude_wake";
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|line| line == message)
+    );
+    assert_eq!(fs::read_to_string(summary).unwrap().trim(), message);
+}
+
+#[test]
+fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
+    for (id, list_exit) in [
+        ("langspan::live_terminal", "0"),
+        ("langspan::empty", "0"),
+        ("langspan::mixed", "0"),
+        ("langspan::claude_wake", "1"),
+    ] {
+        let (out, _) = run_fast_check(
+            "missing-changed",
+            &[
+                ("LANGSPAN_CHANGED_BINARIES", id),
+                ("TERMINAL_SKIP", "<skipped/>"),
+                ("IGNORED_LIST_EXIT", list_exit),
+            ],
+        );
+        assert!(!out.status.success(), "{id}: {out:?}");
     }
 }
 
