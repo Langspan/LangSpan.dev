@@ -94,6 +94,10 @@ uses no `-320xx` codes. The outcome is additive. It ships with a new
 decision vector file, and existing vectors and the protocol version's
 meaning stay as they are ([ADR 0037](0037-protocol-capabilities.md)).
 
+A lease held for a host permission prompt uses the default wait interval
+for `retry_after_ms` because the prompt can outlast the lease deadline.
+Other leases use their remaining time capped at the maximum wait interval.
+
 **Relation to the interface hold and the rename hold.**
 
 - The semantic block extends the interface hold rather than adding a
