@@ -226,10 +226,13 @@ fn launch_terminal<B: Backend>(
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
     )?;
-    let folder = super::brand::literal(folder);
-    terminal.insert_before(5, |buffer| {
-        crate::tui::shell::welcome(buffer, &folder, palette);
-    })?;
+    let card_rows = 5;
+    if size.height >= crate::tui::shell::LIVE_HEIGHT + card_rows {
+        let folder = super::brand::literal(folder);
+        terminal.insert_before(card_rows, |buffer| {
+            crate::tui::shell::welcome(buffer, &folder, palette);
+        })?;
+    }
     Ok(terminal)
 }
 
