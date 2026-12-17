@@ -1539,22 +1539,25 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
             ..App::default()
         });
         assert!(matches!(session.key(ctrl_c), Effect::Stay));
-        for (width, height, pad) in [(80_u16, 24_u16, 35), (120, 40, 75)] {
-            let mut terminal =
-                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-            terminal.draw(|frame| session.render(frame)).unwrap();
+        for (width, height, pad, row) in [(80_u16, 24_u16, 35, 9_u16), (120, 40, 75, 9)] {
+            let mut terminal = crate::cli::setup::front::launch_terminal(
+                ratatui::backend::TestBackend::new(width, height),
+                "repo",
+                palette,
+            )
+            .unwrap();
+            crate::cli::setup::front::draw_inline(&mut terminal, &session, &mut Vec::new())
+                .unwrap();
             let buffer = terminal.backend().buffer();
-            let bottom: String = (0..width)
-                .map(|x| buffer[(x, height - 1)].symbol())
-                .collect();
+            let status: String = (0..width).map(|x| buffer[(x, row)].symbol()).collect();
             assert_eq!(
-                bottom,
+                status,
                 format!(
                     "  Press Ctrl-C again to exit{}? for shortcuts  ",
                     " ".repeat(pad)
                 )
             );
-            let colored = buffer[(2, height - 1)].fg != Color::Reset;
+            let colored = buffer[(2, row)].fg != Color::Reset;
             assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
         }
         press(&mut session, KeyCode::Char('a'));
