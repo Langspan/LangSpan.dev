@@ -37,7 +37,7 @@ impl Palette {
         colorterm: Option<&str>,
     ) -> Self {
         let term = term.unwrap_or("");
-        if env_enabled(no_color) || term.is_empty() || term == "dumb" {
+        if env_enabled(no_color) || term == "dumb" {
             return Self::no_color();
         }
         let accent = match colorterm {
