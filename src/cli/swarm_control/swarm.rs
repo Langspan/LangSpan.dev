@@ -166,7 +166,7 @@ fn flag(swarm: &SwarmLive) -> Option<String> {
 }
 
 impl super::Live {
-    pub(super) fn working_members(&self) -> usize {
+    pub(crate) fn working(&self) -> usize {
         self.swarms
             .iter()
             .map(|swarm| {
