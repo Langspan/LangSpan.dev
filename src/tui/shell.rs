@@ -16,14 +16,14 @@ pub(crate) fn welcome(buffer: &mut ratatui::buffer::Buffer, folder: &str, palett
     let folder = truncate_start(folder, room);
     let mut area = buffer.area;
     area.width = area.width.min((width(&folder).max(hint.len()) + 4) as u16);
-    let lines = vec![
-        Line::from(vec![
-            Span::styled("◆ ", palette.accent()),
-            Span::raw("LangSpan").bold(),
-        ]),
-        Line::from(folder),
-        Line::from(hint).dim(),
-    ];
+    let mut lines = vec![Line::from(vec![
+        Span::styled("◆ ", palette.accent()),
+        Span::raw("LangSpan").bold(),
+    ])];
+    if !folder.is_empty() {
+        lines.push(Line::from(folder));
+    }
+    lines.push(Line::from(hint).dim());
     Paragraph::new(lines)
         .block(
             Block::bordered()

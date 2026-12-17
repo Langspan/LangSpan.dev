@@ -193,8 +193,15 @@ fn open_screen(
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    let cwd = std::env::current_dir()?;
-    let folder = cwd.file_name().unwrap_or(cwd.as_os_str()).to_string_lossy();
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|cwd| {
+            cwd.file_name()
+                .unwrap_or(cwd.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default();
     let terminal = launch_terminal(CrosstermBackend::new(io::stdout()), &folder, palette)?;
     Ok((screen, terminal))
 }
@@ -214,9 +221,9 @@ pub(crate) fn launch_terminal<B: Backend>(
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
     )?;
-    let card_rows = 5;
+    let folder = super::brand::literal(folder);
+    let card_rows = if folder.is_empty() { 4 } else { 5 };
     if size.height >= crate::tui::shell::LIVE_HEIGHT + card_rows {
-        let folder = super::brand::literal(folder);
         terminal.insert_before(card_rows, |buffer| {
             crate::tui::shell::welcome(buffer, &folder, palette);
         })?;
@@ -605,6 +612,34 @@ mod tests {
                 .trim()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
+        let mut terminal =
+            launch_terminal(TestBackend::new(80, 24), "", crate::tui::Palette::color()).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = (0..4)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "╭────────────────────╮",
+                "│ ◆ LangSpan         │",
+                "│ /help for commands │",
+                "╰────────────────────╯",
+            ]
+        );
+        assert_prompt(&terminal, 8);
     }
 
     #[test]
