@@ -134,12 +134,6 @@ fn answer_on_terminal(mut command: Process) -> Output {
     }
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 fn terminal_settings(slave: &OwnedFd) -> String {
     if cfg!(target_os = "macos") {
         readable(slave, Duration::ZERO);
