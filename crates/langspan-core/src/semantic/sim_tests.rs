@@ -591,3 +591,67 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
         );
     }
 }
+
+#[test]
+fn another_sessions_handoff_resume_or_end_keeps_a_live_holders_claim() {
+    let mut h = Harness::new();
+    h.exec(
+        Command::SessionRegister {
+            session_id: "bystander".into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        },
+        1,
+        &[],
+    );
+    h.hold_exported(500, 2, true, true, false);
+    let still_held = |h: &Harness, step: &str, now: u64| {
+        assert!(
+            matches!(
+                h.try_writer(Some(MODULE), SYMBOL, now),
+                Outcome::SemanticConflict { .. }
+            ),
+            "after the bystander's {step}"
+        );
+    };
+    still_held(&h, "nothing", 3);
+    h.exec(
+        Command::Handoff {
+            session_id: "bystander".into(),
+            text: "Handing off core".into(),
+            paths: vec![MODULE.into()],
+        },
+        4,
+        &[],
+    );
+    still_held(&h, "handoff", 5);
+    h.exec(
+        Command::ObserveSessionLiveness {
+            session_id: "bystander".into(),
+            process: process(77, "tok-1"),
+            status: LivenessStatus::Alive,
+        },
+        6,
+        &[],
+    );
+    h.exec(
+        Command::SessionResume {
+            session_id: "bystander".into(),
+            process: process(78, "tok-2"),
+            exited: Some(process(77, "tok-1")),
+        },
+        7,
+        &[],
+    );
+    still_held(&h, "resume", 8);
+    h.exec(
+        Command::SessionEnd {
+            session_id: "bystander".into(),
+            trail: None,
+        },
+        9,
+        &[],
+    );
+    still_held(&h, "end", 10);
+}
