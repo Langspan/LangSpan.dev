@@ -301,7 +301,13 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             || !swarm.members.iter().any(|m| {
                 m.reservation.session_id == session
                     && !m.reservation.lead
-                    && m.state == SwarmMemberState::Joined
+                    && matches!(
+                        m.state,
+                        SwarmMemberState::Requested
+                            | SwarmMemberState::Reserved
+                            | SwarmMemberState::Started
+                            | SwarmMemberState::Joined
+                    )
             })
         {
             return Err("The session is no longer a joined worker of this swarm.".into());
