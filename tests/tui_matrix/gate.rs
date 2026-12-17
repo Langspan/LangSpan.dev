@@ -181,6 +181,24 @@ fn roster(rows: u16, cols: u16, theme: &str) {
 }
 
 #[test]
+fn agent_age_follows_the_fixture_clock_not_host_uptime() {
+    let (_home, story, clock) = workspace();
+    assert_eq!(story.claude("PostToolUse", "Read", "read"), "read_recorded");
+    clock.advance();
+    let read = langspan_core::Request::new("age", langspan_core::Command::Dashboard);
+    let response = langspan::ipc::client::call(&story.state, &read).unwrap();
+    let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
+        panic!("{response:?}")
+    };
+    let claude = dashboard
+        .agents
+        .iter()
+        .find(|a| a.session == "f1e66ebf")
+        .expect("claude row");
+    assert_eq!(claude.active_age_ms, Some(100), "{claude:?}");
+}
+
+#[test]
 fn dark_80x24() {
     matrix(24, 80, "15;0");
 }
