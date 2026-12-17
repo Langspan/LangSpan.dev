@@ -352,6 +352,19 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
 }
 
 #[test]
+fn shortcuts_help_names_every_exit_and_not_a_single_ctrl_c() {
+    let (mut session, _) = recording();
+    press(&mut session, KeyCode::Char('?'));
+    let help = live(&session, 80);
+    let keys = help
+        .iter()
+        .find(|row| row.contains("Enter run"))
+        .unwrap_or_else(|| panic!("{help:#?}"));
+    assert!(!keys.contains("Ctrl+C quit"), "{keys}");
+    assert!(keys.contains("Ctrl-C twice or Ctrl-D exit"), "{keys}");
+}
+
+#[test]
 fn no_color_draws_no_colored_cell() {
     let mut app = App {
         fixture: 3,
