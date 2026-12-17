@@ -479,7 +479,7 @@ fn slash_swarm_refuses_when_no_launchable_tool_is_connected() {
         ),
         (
             [false, false, false, false, true],
-            "Cursor cannot launch in a swarm yet",
+            "This tool cannot launch in a swarm.",
         ),
     ] {
         let (app, launches) = recorded(App::default().with_hosts(HostStatus {
