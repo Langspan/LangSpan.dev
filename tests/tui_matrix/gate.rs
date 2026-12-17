@@ -172,7 +172,8 @@ fn roster(rows: u16, cols: u16, theme: &str) {
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_NO_ANIMATION", "1")
         .env("COLORFGBG", theme)
-        .env("TERM", "xterm-256color");
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor");
     let mut swarm = Grid::open(&live, rows, cols);
     swarm.until("swarm roster", |s| {
         s.contains("lead") && s.contains("worker") && s.contains("? for shortcuts")

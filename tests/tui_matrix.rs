@@ -598,6 +598,7 @@ mod story {
             .env("LANGSPAN_NO_ANIMATION", "1")
             .env("NO_COLOR", "1")
             .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
             .arg("--home")
             .arg(home);
         command
