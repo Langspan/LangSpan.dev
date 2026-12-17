@@ -389,7 +389,8 @@ esac
     assert!(!output.status.success());
     assert!(text(&output).contains("/other/state"), "{}", text(&output));
     assert!(
-        !home.join("Library/LaunchAgents/dev.langspan.coordinator.plist")
+        !home
+            .join("Library/LaunchAgents/dev.langspan.coordinator.plist")
             .exists()
     );
     fs::remove_dir_all(home).unwrap();
