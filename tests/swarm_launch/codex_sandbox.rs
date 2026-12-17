@@ -44,7 +44,9 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             fs::read(f.root().join("pane-command"))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .is_some_and(|command| command[0] == serde_json::json!(["--no-daemon"]))
+                .is_some_and(|command| {
+                    command[0] == serde_json::json!(["--no-daemon", WORKER_PROMPT])
+                })
         });
         swarm::save_choice(
             &f.state(),

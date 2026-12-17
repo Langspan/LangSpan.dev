@@ -27,6 +27,7 @@ pub fn run(
             let with = options.remove("--with").map_or_else(Vec::new, |list| {
                 list.split(',').map(str::to_owned).collect()
             });
+            let goal = options.remove("--goal").unwrap_or_default();
             no_unused_options(options)?;
             let workspace = workspace(state)?;
             let exe = std::env::current_exe()?;
@@ -38,7 +39,7 @@ pub fn run(
                 root: &workspace.root,
                 exe: &exe,
                 size: crossterm::terminal::size().unwrap_or((80, 24)),
-                goal: "",
+                goal: &goal,
                 hosts: &hosts,
             })
             .map_err(|failure| failure.error)?;
@@ -279,6 +280,74 @@ fn is_live_headless_lead(swarm: &langspan_core::Swarm, lead: &str) -> bool {
                 && member.reservation.session_id == lead
                 && member.state == langspan_core::SwarmMemberState::Joined
         })
+}
+
+pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8, crate::Error> {
+    use langspan_core::{Command, Outcome, Recipient, SwarmMemberState};
+    use std::time::{Duration, Instant};
+    let id = std::env::var("LANGSPAN_SWARM").map_err(|_| "--wait needs a swarm worker pane")?;
+    let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
+    let workspace_id =
+        session_workspace_with(&mut ask, session)?.ok_or("Unknown worker session.")?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let response =
+            swarm_get_with(&mut ask, &workspace_id, Some(&id))?.ok_or("The swarm has ended.")?;
+        let Outcome::Swarm { swarm } = response.outcome else {
+            return Err("Expected the swarm roster.".into());
+        };
+        if swarm.stopped
+            || swarm.ended.is_some()
+            || !swarm.members.iter().any(|m| {
+                m.reservation.session_id == session
+                    && !m.reservation.lead
+                    && m.state == SwarmMemberState::Joined
+            })
+        {
+            return Err("The session is no longer a joined worker of this swarm.".into());
+        }
+        let lead = swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.lead)
+            .ok_or("Missing swarm lead.")?;
+        let (view, _) = crate::ipc::client::status_from(state, &["messages"])?;
+        if let Some(message) = view
+            .messages()
+            .get(&workspace_id)
+            .into_iter()
+            .flatten()
+            .find(|m| {
+                m.from.as_deref() == Some(lead.reservation.session_id.as_str())
+                    && !m.retracted
+                    && matches!(&m.to, Recipient::Session { session_id } if session_id == session)
+            })
+        {
+            let reply = ask(&crate::protocol::Request::new(
+                "read",
+                Command::ShowMessage {
+                    workspace_id: workspace_id.clone(),
+                    message_id: message.message_id.clone(),
+                },
+            ))?;
+            if let Outcome::MessageShown { message } = &reply.outcome
+                && !message.retracted
+            {
+                if json {
+                    println!("{}", serde_json::to_string(&reply)?);
+                } else {
+                    crate::cli::render::print_human(&reply, state)?;
+                }
+                return Ok(0);
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("Still waiting for the lead. Run the wait again.".into());
+        }
+        crate::process::bounded::wait_for_deadline(
+            (Instant::now() + Duration::from_secs(1)).min(deadline),
+        );
+    }
 }
 
 fn live_headless_lead_response(
