@@ -399,10 +399,7 @@ mod tests {
             event(6, "message_sent", "missing id", 106),
         ];
         let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
-        assert_eq!(live.recent_sessions.len(), 2);
-        assert_eq!(live.recent_sessions.get("writer"), Some(&2));
-        assert_eq!(live.recent_sessions.get("reader"), Some(&0));
-        assert_eq!(live.held_recent(), 2);
+        assert_eq!(live.held_recent, 2);
         assert_eq!(live.problems, 3);
     }
 }
