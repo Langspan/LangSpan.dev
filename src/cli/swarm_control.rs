@@ -357,20 +357,10 @@ impl View {
             || "LangSpan".into(),
             |d| {
                 let waiting = self.waiting_title();
-                term::title(d.working, d.held_recent, d.problems, waiting)
+                term::title(d.working(), d.held_recent, d.problems, waiting)
             },
         )
     }
-}
-
-/// Every adapter's file-changing tools, so the lanes draw their steps as
-/// edits: the web view's `EDIT_TOOLS`, from the same lists.
-fn edits(tool: &str) -> bool {
-    crate::hook::claude_code::SUPPORTED_TOOLS.contains(&tool)
-        || crate::hook::antigravity::EDIT_TOOLS.contains(&tool)
-        || (crate::hook::cursor::ADMITTED_TOOLS.contains(&tool)
-            && tool != crate::hook::cursor::SHELL_TOOL)
-        || tool == "apply_patch"
 }
 
 struct Screen;
@@ -451,10 +441,7 @@ fn interactive(
             );
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
-                if send
-                    .send(reader.read(&state, edits, swarm_id.as_deref()))
-                    .is_err()
-                {
+                if send.send(reader.read(&state, swarm_id.as_deref())).is_err() {
                     break;
                 }
             }

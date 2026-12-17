@@ -177,7 +177,12 @@ mod control_pane {
         let text = screen(&mut view, 80, 16);
         assert!(text.contains("claude-1  lead   ● working"), "{text}");
         assert_eq!(view.title(), "LangSpan · 1 working");
-        assert!(text.chars().take(80).collect::<String>().contains("1 working"));
+        assert!(
+            text.chars()
+                .take(80)
+                .collect::<String>()
+                .contains("1 working")
+        );
     }
 
     #[test]
@@ -326,7 +331,7 @@ mod control_pane {
         assert!(text.contains("⚑ waiting: permission prompt"), "{text}");
         assert_eq!(
             view.title(),
-            "LangSpan · ⚑ claude-3 waiting: permission prompt · 0 working"
+            "LangSpan · ⚑ claude-3 waiting: permission prompt · 1 working"
         );
         press(&mut view, KeyCode::Char('w'));
         assert_eq!(
