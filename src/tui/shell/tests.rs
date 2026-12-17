@@ -1549,6 +1549,25 @@ fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<St
 }
 
 #[test]
+fn a_long_install_still_prints_the_failure_reason() {
+    let mut session = Session::open(None, [false, true, false, false, false], false);
+    let output = (0..14)
+        .map(|index| format!("Wrote ~/file{index}."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let shown = connect_attempt(
+        &mut session,
+        &output,
+        Progress::Failed("Background sync did not start.".into()),
+    )
+    .join("\n");
+    assert!(shown.contains("◆ Could not connect"), "{shown}");
+    assert!(shown.contains("Wrote ~/file0."), "{shown}");
+    assert!(shown.contains("… +3 lines"), "{shown}");
+    assert!(shown.contains("Background sync did not start."), "{shown}");
+}
+
+#[test]
 fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
     let mut session = Session::open(None, [false, true, false, false, false], false);
     let failed = connect_attempt(

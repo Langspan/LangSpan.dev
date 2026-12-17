@@ -172,13 +172,38 @@ pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Lin
             lines.push(Line::from(format!("{prefix}{row}")).dim());
         }
     };
-    let mut details = item.details.iter().flat_map(|detail| detail.split('\n'));
-    for detail in details.by_ref().take(SHOWN) {
-        detail_rows(detail);
-    }
-    let hidden = details.count();
-    if hidden > 0 {
-        detail_rows(&format!("… +{hidden} lines"));
+    let groups: Vec<Vec<&str>> = item
+        .details
+        .iter()
+        .map(|detail| detail.split('\n').collect())
+        .collect();
+    let total: usize = groups.iter().map(|group| group.len()).sum();
+    match groups.split_last() {
+        Some((tail, leading_groups)) if total > SHOWN && !leading_groups.is_empty() => {
+            let mut leading: Vec<&str> = leading_groups.iter().flatten().copied().collect();
+            let kept = SHOWN.saturating_sub(tail.len());
+            let hidden = leading.len().saturating_sub(kept);
+            leading.truncate(kept);
+            for detail in leading {
+                detail_rows(detail);
+            }
+            for detail in tail {
+                detail_rows(detail);
+            }
+            if hidden > 0 {
+                detail_rows(&format!("… +{hidden} lines"));
+            }
+        }
+        _ => {
+            let mut details = groups.into_iter().flatten();
+            for detail in details.by_ref().take(SHOWN) {
+                detail_rows(detail);
+            }
+            let hidden = details.count();
+            if hidden > 0 {
+                detail_rows(&format!("… +{hidden} lines"));
+            }
+        }
     }
     lines
 }
