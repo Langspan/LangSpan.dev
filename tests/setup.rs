@@ -446,6 +446,33 @@ done
     );
 }
 
+#[test]
+fn setup_plan_names_the_codex_hook_trust_step_before_it_asks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/requests\"\n",
+    );
+    let output = base.run(&["setup", "--home", &home], Some(&bin));
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    let config = base.home().join(".codex/config.toml");
+    let trust = format!(
+        "Codex hook trust: `codex app-server` records trust for LangSpan's own Codex hooks under hooks.state in {}.",
+        config.display()
+    );
+    let asked = shown
+        .find("Not run from a terminal and no --yes")
+        .unwrap_or_else(|| panic!("{shown}"));
+    assert!(shown.find(&trust).is_some_and(|at| at < asked), "{shown}");
+    assert!(!bin.join("requests").exists(), "{shown}");
+    assert!(!config.exists(), "{shown}");
+}
+
 /// A stand-in `systemctl` in `bin` that records its arguments in `calls`
 /// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
 /// `ExecStart` in the background, as the user manager would.
