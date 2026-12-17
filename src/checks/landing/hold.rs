@@ -38,11 +38,19 @@ fn renew_until_stopped(
     stopped: impl Fn(Duration) -> bool,
     mut renew: impl FnMut(u32) -> bool,
 ) {
-    let until = now() + bound;
+    let start = now();
+    let until = start + bound;
+    let interval = ttl / RENEWALS_PER_TTL;
+    let mut next = start + interval;
     for renewal in 1.. {
-        if stopped(ttl / RENEWALS_PER_TTL) || now() >= until || !renew(renewal) {
+        if stopped(next.saturating_duration_since(now())) {
             return;
         }
+        let sent = now();
+        if sent >= until || !renew(renewal) {
+            return;
+        }
+        next = sent + interval;
     }
 }
 
