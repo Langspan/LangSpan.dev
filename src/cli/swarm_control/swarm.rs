@@ -70,13 +70,13 @@ pub(super) fn why(kind: WaitKind) -> &'static str {
     }
 }
 
-enum LaneStatus<'a> {
+enum LaneStatus {
     Working,
     Waiting(WaitKind),
-    Other(&'static str, &'a str),
+    Other(&'static str, &'static str),
 }
 
-fn lane_status<'a>(swarm: &SwarmLive, lane: &'a SwarmLane) -> LaneStatus<'a> {
+fn lane_status(swarm: &SwarmLive, lane: &SwarmLane) -> LaneStatus {
     if swarm.ended.is_some() && lane.state == SwarmMemberState::Joined {
         return LaneStatus::Other("◇", "open for review");
     }
@@ -84,10 +84,7 @@ fn lane_status<'a>(swarm: &SwarmLive, lane: &'a SwarmLane) -> LaneStatus<'a> {
         return LaneStatus::Waiting(kind);
     }
     match lane.state {
-        SwarmMemberState::Joined => lane
-            .activity
-            .as_deref()
-            .map_or(LaneStatus::Working, |s| LaneStatus::Other("●", s)),
+        SwarmMemberState::Joined => LaneStatus::Working,
         SwarmMemberState::Started => LaneStatus::Other("◌", "starting"),
         SwarmMemberState::Requested => LaneStatus::Other("◌", "requested"),
         SwarmMemberState::Unstarted => LaneStatus::Other("✗", "did not start"),
@@ -100,7 +97,13 @@ fn lane_status<'a>(swarm: &SwarmLive, lane: &'a SwarmLane) -> LaneStatus<'a> {
 /// Narrow, the word is shorter; it is never left out.
 fn state(swarm: &SwarmLive, lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
     let kind = match lane_status(swarm, lane) {
-        LaneStatus::Working => return ("●", "working".into(), false),
+        LaneStatus::Working => {
+            return (
+                "●",
+                lane.activity.clone().unwrap_or_else(|| "working".into()),
+                false,
+            );
+        }
         LaneStatus::Other(mark, text) => return (mark, text.into(), false),
         LaneStatus::Waiting(kind) => kind,
     };
