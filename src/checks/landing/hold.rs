@@ -31,6 +31,29 @@ pub(super) fn ttl() -> Duration {
         .unwrap_or(TTL)
 }
 
+fn renew_until_stopped(
+    ttl: Duration,
+    bound: Duration,
+    now: impl Fn() -> Instant,
+    stopped: impl Fn(Duration) -> bool,
+    mut renew: impl FnMut(u32) -> bool,
+) {
+    let start = now();
+    let until = start + bound;
+    let interval = ttl / RENEWALS_PER_TTL;
+    let mut next = start + interval;
+    for renewal in 1.. {
+        if stopped(next.saturating_duration_since(now())) {
+            return;
+        }
+        let sent = now();
+        if sent >= until || !renew(renewal) {
+            return;
+        }
+        next = sent + interval;
+    }
+}
+
 /// Runs `work` while renewing `turn` to `ttl` from now, `RENEWALS_PER_TTL`
 /// times per `ttl`, until `work` returns or `bound` has passed.
 pub(super) fn keep<T>(
@@ -45,14 +68,8 @@ pub(super) fn keep<T>(
     let ttl_ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            let until = Instant::now() + bound;
-            let mut renewal = 0u32;
-            while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(ttl / RENEWALS_PER_TTL)
-            {
-                if Instant::now() >= until {
-                    return;
-                }
-                renewal += 1;
+            let stopped = |delay| stopped.recv_timeout(delay) != Err(RecvTimeoutError::Timeout);
+            renew_until_stopped(ttl, bound, Instant::now, stopped, |renewal| {
                 let renewed = ask(
                     state_dir,
                     fresh_id(request_id, "keep", &[&renewal.to_string()]),
@@ -65,20 +82,48 @@ pub(super) fn keep<T>(
                         queue: None,
                     },
                 );
-                let Err(error) = renewed else { continue };
+                let Err(error) = renewed else { return true };
                 let error = error.to_string();
                 let lost = error.starts_with(ErrorCode::TurnLost.as_str());
                 crate::text::log_line::log_json(&serde_json::json!({
                     "level": "warn",
                     "message": format!("could not renew the push turn: {error}"),
                 }));
-                if lost {
-                    return;
-                }
-            }
+                !lost
+            });
         });
         let result = work();
         drop(stop);
         result
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn renewal_reply_latency_counts_toward_the_next_request() {
+        let start = Instant::now();
+        let now = Cell::new(start);
+        let mut requests = Vec::new();
+        renew_until_stopped(
+            Duration::from_millis(600),
+            Duration::from_secs(5),
+            || now.get(),
+            |delay| {
+                now.set(now.get() + delay);
+                false
+            },
+            |renewal| {
+                requests.push((now.get() - start).as_millis());
+                if renewal == 1 {
+                    now.set(now.get() + Duration::from_millis(450));
+                }
+                renewal < 3
+            },
+        );
+        assert_eq!(requests, [200, 650, 850]);
+    }
 }
