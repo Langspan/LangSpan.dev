@@ -286,8 +286,10 @@ impl Github<'_> {
         deadline: Instant,
         observed: &mut BTreeMap<&'static str, Value>,
     ) -> Result<Run, Error> {
-        let path =
-            format!("actions/workflows/{workflow}/runs?event=push&head_sha={head}&per_page=2");
+        let path = format!(
+            "actions/workflows/{workflow}/runs?event=push&branch={}&head_sha={head}&per_page=2",
+            self.onto
+        );
         let answer: RunList = self.api(&path, deadline)?;
         let mut runs = answer.workflow_runs.into_iter();
         let Some(run) = runs.next() else {
@@ -529,5 +531,68 @@ impl Github<'_> {
                 })
             },
         )
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    const GH: &str = r#"#!/bin/sh
+case "$2" in *"&branch=main&"*) exec cat "$(dirname "$0")/main.json" ;; esac
+exec cat "$(dirname "$0")/all.json"
+"#;
+
+    fn run(id: u64, branch: &str) -> Value {
+        json!({"id": id, "repository": {"full_name": "acme/shop"},
+               "head_repository": {"full_name": "acme/shop"}, "event": "push",
+               "path": ".github/workflows/check.yml", "head_branch": branch,
+               "head_sha": "a".repeat(40), "status": "completed",
+               "conclusion": "success", "run_attempt": 1})
+    }
+
+    fn answer(runs: &[Value]) -> String {
+        json!({"total_count": runs.len(), "workflow_runs": runs}).to_string()
+    }
+
+    fn push_run(name: &str, main: &[Value], all: &[Value]) -> Result<Run, Error> {
+        let dir = std::env::temp_dir().join(format!("ls-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gh = dir.join("gh");
+        std::fs::write(&gh, GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("main.json"), answer(main)).unwrap();
+        std::fs::write(dir.join("all.json"), answer(all)).unwrap();
+        let evidence = RefCell::new(Vec::new());
+        let hub = Github {
+            checkpoint: None,
+            gh: &gh,
+            repo: "acme/shop",
+            onto: "main",
+            into: "release",
+            evidence: &evidence,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let result = hub.push_run("check.yml", &"a".repeat(40), deadline, &mut BTreeMap::new());
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
+
+    #[test]
+    fn a_landed_commit_counts_only_the_onto_push_run() {
+        let main = [run(42, "main")];
+        let all = [run(41, "land/feature"), run(42, "main")];
+        let found = push_run("landrun-one", &main, &all);
+        assert_eq!(found.map(|run| run.id).ok(), Some(42));
+    }
+
+    #[test]
+    fn two_onto_push_runs_for_one_sha_stay_ambiguous() {
+        let runs = [run(42, "main"), run(43, "main")];
+        let found = push_run("landrun-two", &runs, &runs);
+        assert!(found.is_err());
     }
 }

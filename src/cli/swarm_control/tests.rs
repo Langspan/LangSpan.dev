@@ -12,6 +12,22 @@ fn screen(view: &mut View, width: u16, height: u16) -> String {
     let buf = terminal.backend().buffer();
     buf.content().iter().map(|c| c.symbol()).collect()
 }
+
+#[test]
+fn failed_window_title_job_is_silent() {
+    let state = std::env::current_exe().unwrap();
+    let (jobs, notices) = swarm::worker(state).unwrap();
+    jobs.send(swarm::Job::Flag {
+        swarm_id: "unavailable".into(),
+        name: "LangSpan".into(),
+        title: "LangSpan".into(),
+    })
+    .unwrap();
+    drop(jobs);
+    let lines: Vec<_> = notices.into_iter().map(|(line, _)| line).collect();
+    assert!(lines.is_empty(), "visible notices: {lines:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn start_picker_offers_codex_and_agy_for_member_and_lead() {
@@ -172,6 +188,56 @@ mod control_pane {
     }
 
     #[test]
+    fn header_counts_the_working_member_in_the_list() {
+        let mut view = control(Core::swarm(1, 1).live(5));
+        let text = screen(&mut view, 80, 16);
+        assert!(text.contains("claude-1  lead   ● working"), "{text}");
+        assert_eq!(view.title(), "LangSpan · 1 working");
+        assert!(
+            text.chars()
+                .take(80)
+                .collect::<String>()
+                .contains("1 working")
+        );
+    }
+
+    #[test]
+    fn joined_antigravity_activity_counts_toward_working() {
+        let mut joined = lane(1, "agy-1".into(), None);
+        joined.session_id = "antigravity.agent1".into();
+        joined.activity = Some("last activity 5s ago".into());
+        let mut idle = lane(2, "agy-2".into(), Some(WaitKind::Idle));
+        idle.session_id = "antigravity.agent2".into();
+        idle.activity = Some("last activity 1m ago".into());
+        let live = Live {
+            swarms: vec![SwarmLive {
+                swarm_id: "s1".into(),
+                members: vec![joined, idle],
+                waiting: Some(1),
+                ..SwarmLive::default()
+            }],
+            ..Live::default()
+        };
+        assert_eq!(live.working(), 1);
+        let mut view = control(live);
+        let text = screen(&mut view, 100, 16);
+        assert!(text.contains("● last activity 5s ago"), "{text}");
+        assert!(text.contains("◇ idle at its input"), "{text}");
+        assert!(!text.contains("last activity 1m ago"), "{text}");
+        assert_eq!(
+            view.title(),
+            "LangSpan · ⚑ agy-2 waiting: idle at its input · 1 working"
+        );
+        assert!(
+            text.chars()
+                .take(100)
+                .collect::<String>()
+                .contains("1 working"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn pause_holds_updates_and_space_resumes_at_the_latest_snapshot() {
         let mut view = control(Core::swarm(1, 1).live(5));
         press(&mut view, KeyCode::Char('p'));
@@ -317,7 +383,7 @@ mod control_pane {
         assert!(text.contains("⚑ waiting: permission prompt"), "{text}");
         assert_eq!(
             view.title(),
-            "LangSpan · ⚑ claude-3 waiting: permission prompt · 0 working"
+            "LangSpan · ⚑ claude-3 waiting: permission prompt · 1 working"
         );
         press(&mut view, KeyCode::Char('w'));
         assert_eq!(
@@ -496,6 +562,9 @@ mod control_pane {
         let activity = screen(&mut view, 100, 16);
         assert!(activity.contains("last activity 5s ago"), "{activity}");
         assert!(view.waiting_title().is_none(), "{activity}");
+        assert_eq!(view.title(), "LangSpan · 2 working");
+        let header: String = activity.chars().take(100).collect();
+        assert!(header.contains("2 working"), "{header}");
         core.send(
             json!({"op":"observe_session_waiting","session_id":session,
             "waiting":"permission","wait_source":"inferred"}),

@@ -3,6 +3,10 @@ use std::{fs, path::PathBuf, process::Command, time::Duration};
 mod support;
 
 #[cfg(unix)]
+#[path = "support/tui_grid.rs"]
+mod tui_grid;
+
+#[cfg(unix)]
 #[path = "tui_matrix/welcome.rs"]
 mod welcome;
 
@@ -440,6 +444,10 @@ fn stand_in() {
 
 #[cfg(unix)]
 mod story {
+    mod gate {
+        include!("tui_matrix/gate.rs");
+    }
+
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -538,7 +546,7 @@ mod story {
         }
 
         fn quit(mut self) -> String {
-            self.session.send(b"\x03");
+            self.session.send(b"\x03\x03");
             let deadline = Instant::now() + Duration::from_secs(5);
             while !self.session.exited() && Instant::now() < deadline {
                 self.session.pump(Duration::from_millis(100));
@@ -898,7 +906,11 @@ mod story {
         let base = support::scratch_dir("tui-feed-setup");
         let home = base.join("home");
         std::fs::create_dir_all(home.join(".grok")).unwrap();
-        let mut tui_session = Tui::open(&tui(&home, &base));
+        let bin = home.join("bin");
+        support::fake_services(&bin);
+        let mut command = tui(&home, &base);
+        command.env("PATH", support::launch_path(&bin));
+        let mut tui_session = Tui::open(&command);
         tui_session.until("Connect them?");
         tui_session.session.send(b"\r");
         tui_session.until("Connected Grok Build");

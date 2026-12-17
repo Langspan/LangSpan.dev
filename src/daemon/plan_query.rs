@@ -4,8 +4,7 @@
 use super::Registration;
 use super::unix::now_ms;
 use langspan_core::{
-    Command, ErrorCode, GraphCoverage, LeaseStatus, LiveClaim, Outcome, PlanLink, PlanUnit, State,
-    plan_work,
+    Command, ErrorCode, GraphCoverage, LiveClaim, Outcome, PlanLink, PlanUnit, State, plan_work,
 };
 use std::collections::BTreeSet;
 
@@ -15,11 +14,7 @@ fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let leases = state
         .leases()
         .values()
-        .filter(|l| {
-            l.workspace_id == workspace_id
-                && l.status == LeaseStatus::Active
-                && l.expires_at_ms > now
-        })
+        .filter(|l| l.workspace_id == workspace_id && langspan_core::live_lease(state, l, now))
         .map(|l| (&l.session_id, &l.paths));
     let intents = state
         .intents()
