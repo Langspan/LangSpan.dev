@@ -94,7 +94,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["swarm", "start"],
         switches: &["--headless"],
-        values: &["--lead", "--with"],
+        values: &["--lead", "--with", "--goal"],
         ..Flags::NONE
     },
     Flags {
@@ -436,7 +436,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent"],
+        switches: &["--recent", "--wait"],
         values: &["--max-peers"],
         ..Flags::NONE
     },

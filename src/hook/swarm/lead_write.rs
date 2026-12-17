@@ -12,7 +12,11 @@ pub(in crate::hook) fn git_ignored(
     keys: &[String],
     deadline: Instant,
 ) -> (Option<Vec<String>>, Vec<String>) {
-    if swarm_id().is_none() || keys.is_empty() {
+    let swarm = swarm_id();
+    if swarm.is_none()
+        || keys.is_empty()
+        || swarm == std::env::var("LANGSPAN_SWARM_WORKING_LEAD").ok()
+    {
         return (None, Vec::new());
     }
     let check = check_ignored(root, keys, deadline);

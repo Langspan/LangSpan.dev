@@ -66,7 +66,13 @@ fn a_claude_code_lead_starts_without_work_tools_and_a_member_keeps_them() {
     assert_eq!(args(log(lead)), expected);
     assert_eq!(
         args(log(member)),
-        ["--session-id", &uuid(member), "--settings", settings]
+        [
+            "--session-id",
+            &uuid(member),
+            "--settings",
+            settings,
+            "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends."
+        ]
     );
     assert_eq!(launched.notices, [CLAUDE_LEAD]);
 }

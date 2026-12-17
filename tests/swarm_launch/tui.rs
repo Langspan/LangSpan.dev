@@ -321,7 +321,7 @@ fn slash_swarm_starts_the_goal_and_joins_the_picked_agents_without_pane_input() 
         recorded[0],
         serde_json::json!([
             "--no-daemon",
-            "You are in a LangSpan swarm. Wait for a message from the lead."
+            "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends."
         ])
     );
 }
