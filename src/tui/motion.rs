@@ -30,13 +30,19 @@ impl Palette {
     }
 
     pub fn ink(self, color: Option<Color>) -> Style {
-        color
-            .filter(|_| self.color)
-            .map_or_else(Style::default, |c| Style::default().fg(c))
+        if color.is_some() {
+            self.accent()
+        } else {
+            Style::default()
+        }
     }
 
     pub fn accent(self) -> Style {
-        self.ink(Some(Color::Cyan))
+        if self.color {
+            Style::default().fg(Color::Rgb(216, 120, 89))
+        } else {
+            Style::default()
+        }
     }
 
     pub fn ok(self) -> Style {

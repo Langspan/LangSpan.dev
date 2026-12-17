@@ -74,7 +74,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         .with_runner(crate::tui::slash::child(state.to_path_buf()))
         .with_opener(crate::tui::slash::focus(state.to_path_buf()));
     session.set_checks_passed(passed);
-    let (_screen, mut terminal) = open_screen()?;
+    let (_screen, mut terminal) = open_screen(session.app.palette)?;
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
@@ -198,27 +198,39 @@ fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
+fn open_screen(
+    palette: crate::tui::Palette,
+) -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
     enable_raw_mode()?;
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    Ok((
-        screen,
-        inline_terminal(CrosstermBackend::new(io::stdout()))?,
-    ))
+    let cwd = std::env::current_dir()?;
+    let folder = cwd.file_name().unwrap_or(cwd.as_os_str()).to_string_lossy();
+    let terminal = launch_terminal(CrosstermBackend::new(io::stdout()), &folder, palette)?;
+    Ok((screen, terminal))
 }
 
-fn inline_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>, B::Error> {
-    let last_row = backend.size()?.height.saturating_sub(1);
-    let cursor = backend.get_cursor_position()?;
-    backend.append_lines(last_row.saturating_sub(cursor.y))?;
-    Terminal::with_options(
+fn launch_terminal<B: Backend>(
+    mut backend: B,
+    folder: &str,
+    palette: crate::tui::Palette,
+) -> Result<Terminal<B>, B::Error> {
+    let size = backend.size()?;
+    backend.set_cursor_position((0, size.height.saturating_sub(1)))?;
+    backend.append_lines(size.height)?;
+    backend.set_cursor_position((0, 0))?;
+    let mut terminal = Terminal::with_options(
         backend,
         TerminalOptions {
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
-    )
+    )?;
+    let folder = super::brand::literal(folder);
+    terminal.insert_before(5, |buffer| {
+        crate::tui::shell::welcome(buffer, &folder, palette);
+    })?;
+    Ok(terminal)
 }
 
 fn resize_inline<B: Backend>(
@@ -533,6 +545,15 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
     use ratatui::backend::TestBackend;
+
+    fn inline_terminal(
+        backend: TestBackend,
+    ) -> Result<Terminal<TestBackend>, std::convert::Infallible> {
+        let size = backend.size()?;
+        let mut terminal = launch_terminal(backend, "repo", crate::tui::Palette::color())?;
+        resize_inline(&mut terminal, size)?;
+        Ok(terminal)
+    }
 
     fn assert_bottom_prompt(terminal: &Terminal<TestBackend>) {
         let buffer = terminal.backend().buffer();

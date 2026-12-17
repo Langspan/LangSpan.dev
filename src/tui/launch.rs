@@ -487,7 +487,10 @@ impl Session {
 
     fn submit(&mut self) {
         let input = std::mem::take(&mut self.input);
-        self.help = false;
+        self.help = input.trim() == "/help";
+        if self.help {
+            return;
+        }
         if input.trim() == "/log" {
             self.items.push(Item::new(Tone::Echo, "/log"));
             self.items.extend(self.log.iter().cloned());

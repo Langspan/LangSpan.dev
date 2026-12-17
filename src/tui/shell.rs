@@ -8,6 +8,32 @@ use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
 pub(crate) const LIVE_HEIGHT: u16 = 12;
+pub(crate) fn welcome(buffer: &mut ratatui::buffer::Buffer, folder: &str, palette: Palette) {
+    use ratatui::widgets::{Block, Padding, Paragraph, Widget};
+
+    let hint = "/help for commands";
+    let room = usize::from(buffer.area.width.saturating_sub(4)).min(48);
+    let folder = truncate_start(folder, room);
+    let mut area = buffer.area;
+    area.width = area.width.min((width(&folder).max(hint.len()) + 4) as u16);
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("◆ ", palette.accent()),
+            Span::raw("LangSpan").bold(),
+        ]),
+        Line::from(folder),
+        Line::from(hint).dim(),
+    ];
+    Paragraph::new(lines)
+        .block(
+            Block::bordered()
+                .border_type(ratatui::widgets::BorderType::Rounded)
+                .border_style(Style::default().dim())
+                .padding(Padding::horizontal(1)),
+        )
+        .render(area, buffer);
+}
+
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
 const SHORTCUTS: &str = "? for shortcuts";
 const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl+C quit";
