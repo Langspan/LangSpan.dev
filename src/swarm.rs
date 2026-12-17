@@ -215,6 +215,8 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+pub(crate) use codex_hooks::trust_langspan_hooks;
+#[cfg(unix)]
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;

@@ -29,6 +29,63 @@ struct ReportedHook {
     handler_type: String,
     command: Option<String>,
     matcher: Option<String>,
+    key: Option<String>,
+    current_hash: Option<String>,
+    source_path: Option<PathBuf>,
+}
+
+pub(crate) fn trust_langspan_hooks(
+    program: &Path,
+    codex_home: &Path,
+    hooks_file: &Path,
+    cwd: &Path,
+    deadline: Instant,
+) -> Result<usize, crate::Error> {
+    let root = cwd.canonicalize()?;
+    let inspected = root.clone();
+    let source = hooks_file.canonicalize()?;
+    let settings = install::read(hooks_file)?.unwrap_or_default();
+    let ours: Vec<String> = install::managed_hooks(&settings, |h| {
+        install::is_user_managed_for(Vendor::Codex, h)
+    })
+    .iter()
+    .filter_map(|h| h.get("command")?.as_str().map(str::to_owned))
+    .collect();
+    let codex_home = codex_home.to_owned();
+    bounded::exchange(
+        program,
+        |cmd| {
+            cmd.args(["--no-daemon", "app-server", "--listen", "stdio://"])
+                .current_dir(&root)
+                .env("CODEX_HOME", codex_home);
+        },
+        deadline,
+        move |writer, reader| {
+            converse(writer, reader, &inspected, move |ask, hooks| {
+                let trust: serde_json::Map<String, Value> = hooks
+                    .into_iter()
+                    .filter(|h| matches!(h.trust_status.as_str(), "untrusted" | "modified"))
+                    .filter(|h| h.command.as_ref().is_some_and(|c| ours.contains(c)))
+                    .filter(|h| {
+                        h.source_path
+                            .as_deref()
+                            .and_then(|p| p.canonicalize().ok())
+                            .is_some_and(|p| p == source)
+                    })
+                    .filter_map(|h| Some((h.key?, json!({"trusted_hash": h.current_hash?}))))
+                    .collect();
+                let count = trust.len();
+                if count > 0 {
+                    ask(
+                        3,
+                        "config/batchWrite",
+                        json!({"edits":[{"keyPath":"hooks.state","value":trust,"mergeStrategy":"upsert"}],"reloadUserConfig":true}),
+                    )?;
+                }
+                Ok(count)
+            })
+        },
+    )
 }
 
 pub(super) fn preflight(
@@ -71,7 +128,7 @@ fn list_hooks(
     cwd: &Path,
 ) -> Result<Vec<ReportedHook>, crate::Error> {
     let mut lines = BufReader::new(reader.take(1024 * 1024)).lines();
-    let mut ask = |id, method, params| -> Result<Value, crate::Error> {
+    let mut ask = |id: u64, method: &str, params: Value| -> Result<Value, crate::Error> {
         writeln!(
             writer,
             "{}",
@@ -97,11 +154,12 @@ fn list_hooks(
     let reply = ask(2, "hooks/list", json!({"cwds":[cwd]}))?;
     let entries: Vec<Listing> =
         serde_json::from_value(reply.get("data").cloned().unwrap_or_default())?;
-    entries
+    let hooks = entries
         .into_iter()
         .find(|e| e.cwd == cwd && e.errors.is_empty())
         .map(|e| e.hooks)
-        .ok_or_else(|| "Codex could not load hooks for this checkout.".into())
+        .ok_or("Codex could not load hooks for this checkout.")?;
+    then(&mut ask, hooks)
 }
 
 fn covers(
