@@ -517,7 +517,8 @@ done
     let first_shown = text(&first);
     assert!(first.status.success(), "{first_shown}");
     assert!(
-        first_shown.contains("Codex did not trust LangSpan's hooks:"),
+        first_shown.contains("Codex did not trust LangSpan's hooks:")
+            && first_shown.contains("config/batchWrite"),
         "{first_shown}"
     );
     let _ = fs::remove_file(bin.join("requests"));
@@ -538,6 +539,14 @@ done
         "{later_shown}"
     );
     assert!(!bin.join("requests").exists(), "{later_shown}");
+    let later_yes = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let later_yes_shown = text(&later_yes);
+    assert!(later_yes.status.success(), "{later_yes_shown}");
+    assert!(
+        later_yes_shown.contains("Already set up; nothing to change."),
+        "{later_yes_shown}"
+    );
+    assert!(!bin.join("requests").exists(), "{later_yes_shown}");
 
     support::write_executable(
         bin.join("codex"),
@@ -552,6 +561,23 @@ while IFS= read -r line; do
   esac
 done
 "#,
+    );
+    let preview = base.run(&["setup", "--home", &home], Some(&bin));
+    let preview_shown = text(&preview);
+    assert!(preview.status.success(), "{preview_shown}");
+    assert!(!preview_shown.contains("Already set up"), "{preview_shown}");
+    assert!(
+        preview_shown.contains("Ask Codex to trust LangSpan's hooks ("),
+        "{preview_shown}"
+    );
+    assert!(
+        preview_shown.contains("Not run from a terminal and no --yes"),
+        "{preview_shown}"
+    );
+    let preview_requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        !preview_requests.contains("config/batchWrite"),
+        "{preview_requests}"
     );
     let upgraded = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
     let upgraded_shown = text(&upgraded);
@@ -574,7 +600,8 @@ fn setup_skips_reprompt_when_codex_lists_no_untrusted_langspan_hooks() {
     let bin = base.0.join("bin");
     fs::create_dir(&bin).unwrap();
     let cwd = base.home().canonicalize().unwrap();
-    let empty_list = json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
+    let empty_list =
+        json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
     fs::write(bin.join("list.json"), format!("{empty_list}\n")).unwrap();
     support::write_executable(
         bin.join("codex"),
