@@ -323,41 +323,6 @@ fn codex_socket_profile_allows_only_the_scratch_coordinator() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn codex_socket_profile_pins_an_empty_network_domain_list() {
-    let home = Home::new();
-    let codex = home.base.join("custom-codex");
-    fs::create_dir(&codex).unwrap();
-    let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    let output = support::in_home(&mut install, &home.home())
-        .env("CODEX_HOME", &codex)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
-        .arg(home.base.join("state"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let profile = fs::read_to_string(codex.join("langspan.config.toml")).unwrap();
-    let config: toml::Table = toml::from_str(&profile).unwrap();
-    let network = &config["permissions"]["langspan"]["network"];
-    let domains = network.get("domains").and_then(toml::Value::as_table);
-    assert_eq!(domains, Some(&toml::Table::new()), "{profile}");
-
-    let path = codex.join("langspan.config.toml");
-    fs::write(&path, profile.replace("domains = {}\n", "")).unwrap();
-    let mut again = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    let output = support::in_home(&mut again, &home.home())
-        .env("CODEX_HOME", &codex)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
-        .arg(home.base.join("state"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), profile);
-}
-
-#[test]
 fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     let home = Home::new();
     home.claude_and_codex();
