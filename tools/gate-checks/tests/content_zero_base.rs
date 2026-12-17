@@ -19,7 +19,8 @@ impl Repo {
         let root = std::env::temp_dir().join(format!("gate-checks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("tree")).expect("make the repo");
-        std::fs::write(root.join("blocklist.txt"), "1 5 000000000000000000000000\n").expect("write a blocklist");
+        std::fs::write(root.join("blocklist.txt"), "1 5 000000000000000000000000\n")
+            .expect("write a blocklist");
         let repo = Repo(root);
         repo.git(&["init", "-q"]);
         repo
