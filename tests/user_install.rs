@@ -290,6 +290,35 @@ fn edit(cwd: &Path, file: &Path, tool_use_id: &str) -> Value {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn codex_socket_profile_allows_only_the_scratch_coordinator() {
+    let home = Home::new();
+    let codex = home.base.join("custom-codex");
+    fs::create_dir(&codex).unwrap();
+    let state = home.base.join("quoted \"state\"");
+    let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let output = support::in_home(&mut install, &home.home())
+        .env("CODEX_HOME", &codex)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
+        .arg(&state)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let profile = fs::read_to_string(codex.join("langspan.config.toml")).unwrap();
+    let config: toml::Table = toml::from_str(&profile).unwrap();
+    assert_eq!(config["default_permissions"].as_str(), Some("langspan"));
+    assert_eq!(config["features"]["network_proxy"].as_bool(), Some(true));
+    let permissions = &config["permissions"]["langspan"];
+    assert_eq!(permissions["extends"].as_str(), Some(":read-only"));
+    let network = &permissions["network"];
+    assert_eq!(network["enabled"].as_bool(), Some(true));
+    let sockets = network["unix_sockets"].as_table().unwrap();
+    assert_eq!(sockets.len(), 1);
+    assert_eq!(sockets[state.join("daemon.sock").to_str().unwrap()].as_str(), Some("allow"));
+}
+
+#[test]
 fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     let home = Home::new();
     home.claude_and_codex();
