@@ -251,6 +251,47 @@ fn a_worker_that_waits_again_gets_its_next_assignment() {
 }
 
 #[test]
+fn a_worker_waits_for_an_assignment_with_a_longest_legal_message_id() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let sent = "m".repeat(128);
+    let outcome = f.call(
+        &sent,
+        Command::SendMessage {
+            workspace_id: WORKSPACE.into(),
+            from: Some(LEAD.into()),
+            to: Some(MEMBER.into()),
+            text: "long-id-assignment".into(),
+            paths: vec![],
+            to_paths: vec![],
+            to_symbol: None,
+            remote: false,
+            sender_source: None,
+            now: false,
+        },
+    );
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let out = support::in_home(&mut cli, &f.base.join("home"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_SWARM", SWARM)
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["brief", MEMBER, "--wait", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let wire: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(wire["outcome"]["message"]["text"], "long-id-assignment");
+    let (view, _) = langspan::ipc::client::status_from(&f.state(), &["messages"]).unwrap();
+    assert!(
+        view.messages().get(WORKSPACE).into_iter().flatten().next().is_none(),
+        "the waited assignment stays held"
+    );
+}
+
+#[test]
 fn a_leads_edit_of_a_kept_file_is_refused_naming_an_idle_worker_first() {
     let f = Fixture::new(&REPO);
     f.start_with(three());
