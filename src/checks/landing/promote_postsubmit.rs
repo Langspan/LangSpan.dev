@@ -286,8 +286,10 @@ impl Github<'_> {
         deadline: Instant,
         observed: &mut BTreeMap<&'static str, Value>,
     ) -> Result<Run, Error> {
-        let path =
-            format!("actions/workflows/{workflow}/runs?event=push&head_sha={head}&per_page=2");
+        let path = format!(
+            "actions/workflows/{workflow}/runs?event=push&branch={}&head_sha={head}&per_page=2",
+            self.onto
+        );
         let answer: RunList = self.api(&path, deadline)?;
         let mut runs = answer.workflow_runs.into_iter();
         let Some(run) = runs.next() else {
@@ -581,9 +583,9 @@ exec cat "$(dirname "$0")/all.json"
 
     #[test]
     fn a_landed_commit_counts_only_the_onto_push_run() {
-        let land = run(41, "land/feature");
-        let main = run(42, "main");
-        let found = push_run("landrun-one", &[main.clone()], &[land, main]);
+        let main = [run(42, "main")];
+        let all = [run(41, "land/feature"), run(42, "main")];
+        let found = push_run("landrun-one", &main, &all);
         assert_eq!(found.map(|run| run.id).ok(), Some(42));
     }
 
