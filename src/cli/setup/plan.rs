@@ -3,7 +3,7 @@ use super::brand::literal;
 use super::say::say;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
     path: std::path::PathBuf,
@@ -82,8 +82,8 @@ impl FileOutput {
         &self,
         plans: &[FilePlan<'_>],
         install: bool,
-    ) -> Result<usize, crate::Error> {
-        let mut changed = 0;
+    ) -> Result<Vec<PathBuf>, crate::Error> {
+        let mut changed = Vec::new();
         for entry in plans {
             let FilePlan {
                 path,
@@ -117,7 +117,7 @@ impl FileOutput {
                 self.unchanged(path);
                 continue;
             }
-            changed += 1;
+            changed.push(path.clone());
             if self.mode.applies() {
                 let empty = |bytes: &[u8]| remove.removes(bytes);
                 let result =
