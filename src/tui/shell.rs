@@ -316,8 +316,8 @@ fn status_line(app: &App, columns: u16) -> Line<'static> {
         )
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = match app.unavailable || app.summary().needs_human > 0 {
-        true => app.palette.ink(Some(Color::Magenta)),
+    let tone = match !app.unavailable && app.summary().needs_human > 0 {
+        true => app.palette.accent(),
         false => Style::default().dim(),
     };
     Line::from(vec![

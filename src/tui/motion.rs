@@ -29,12 +29,8 @@ impl Palette {
         Self::from_env_value(no_color.as_deref())
     }
 
-    pub fn ink(self, color: Option<Color>) -> Style {
-        if color.is_some() {
-            self.accent()
-        } else {
-            Style::default()
-        }
+    pub fn ink(self, _color: Option<Color>) -> Style {
+        Style::default()
     }
 
     pub fn accent(self) -> Style {

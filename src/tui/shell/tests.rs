@@ -352,6 +352,36 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
 }
 
 #[test]
+fn moving_and_failed_worker_marks_use_the_terminal_foreground() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Failed),
+    ]);
+    app.palette = Palette::color();
+    let buffer = render_buffer(&app, 120, 40);
+    for mark in ["●", "✗"] {
+        let cell = buffer.content.iter().find(|cell| cell.symbol() == mark);
+        assert_eq!(cell.map(|cell| cell.fg), Some(Color::Reset), "{mark}");
+    }
+}
+
+#[test]
+fn status_accent_requires_a_visible_needs_you_count() {
+    let mut app = named(&[]);
+    app.palette = Palette::color();
+    for (count, unavailable, expected) in [
+        (0, false, None),
+        (1, false, Some(Color::Rgb(216, 120, 89))),
+        (0, true, None),
+        (1, true, None),
+    ] {
+        app.fixtures[0].summary.needs_human = count;
+        app.unavailable = unavailable;
+        assert_eq!(super::status_line(&app, 120).spans[1].style.fg, expected);
+    }
+}
+
+#[test]
 fn no_color_draws_no_colored_cell() {
     let mut app = App {
         fixture: 3,
