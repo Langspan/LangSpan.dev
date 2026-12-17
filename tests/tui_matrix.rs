@@ -2,6 +2,10 @@ use std::{fs, path::PathBuf, process::Command, time::Duration};
 
 mod support;
 
+#[cfg(unix)]
+#[path = "tui_matrix/welcome.rs"]
+mod welcome;
+
 use langspan::tui::{App, fixtures, frame};
 
 #[test]
