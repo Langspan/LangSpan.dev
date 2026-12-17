@@ -85,7 +85,7 @@ pub const HOST_TIMEOUT_SECONDS: u64 = 5;
 pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 
 /// What `hooks install|remove hermes` says (ADR 0053).
-pub const HERMES_PROFILE_ONLY: &str = "the Hermes agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
+pub const HERMES_PROFILE_ONLY: &str = "this agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
 
 impl Vendor {
     /// Cursor lists hook entries directly under each event. Claude Code and
