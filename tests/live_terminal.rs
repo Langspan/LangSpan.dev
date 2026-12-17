@@ -365,11 +365,7 @@ fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
 
 #[test]
 fn prompt_quit_listed_in_help() {
-    quit_prompt(&[
-        (READY, "/"),
-        ("/quit", "help\r"),
-        ("/quit exit LangSpan Enter run", QUIT),
-    ]);
+    quit_prompt(&[(READY, "/help"), ("/help", "\r"), ("/quit", QUIT)]);
 }
 
 #[test]

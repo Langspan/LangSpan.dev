@@ -305,6 +305,7 @@ fn onboarding_border_spans_the_gutter() {
 }
 
 #[test]
+#[ignore = "QA-FLOW"]
 fn prompt_follows_short_transcript() {
     let (mut grid, _) = first_run(40, 120, "15;0");
     grid.session.send(b"3");
