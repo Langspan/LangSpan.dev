@@ -16,6 +16,23 @@ use crate::tui::{
 
 type Calls = Arc<Mutex<Vec<Vec<String>>>>;
 
+#[test]
+fn gutter_wraps_echoes_and_hints_and_counts_hidden_output() {
+    for (tone, marker) in [(Tone::Echo, ">"), (Tone::Hint, "◆")] {
+        let item = Item::new(tone, "alpha beta gamma");
+        let lines = text(&super::item_lines(&item, 8, Palette::color()), 8);
+        let rows = lines.iter().filter(|row| !row.is_empty()).collect::<Vec<_>>();
+        assert_eq!(rows, [&format!("{marker} alpha"), "  beta", "  gamma"]);
+    }
+    let mut item = Item::new(Tone::Plain, "head");
+    for index in 0..15 {
+        item = item.detail(format!("result {index}"));
+    }
+    let rows = text(&super::item_lines(&item, 80, Palette::color()), 80);
+    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.last().unwrap(), "  ⎿  … +3 lines");
+}
+
 fn recording() -> (Session, Calls) {
     recording_with(App::default())
 }
