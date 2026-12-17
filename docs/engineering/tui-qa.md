@@ -6,7 +6,7 @@ Run `cargo nextest run --locked --test tui_matrix` for the inline terminal and h
 | --- | --- |
 | [Onboarding](../../tests/tui_matrix/gate.rs) | `approve_onboarding` approves Grok Build, verifies the installed hook in the scratch home, opens the slash menu, exits and sends input to the restored shell. The command path puts [fake service managers](../../tests/support/exec.rs) first. |
 | [Workspace, slash menu, stream, held edit and /why](../../tests/tui_matrix/gate.rs) | `dark_80x24`, `light_80x24`, `dark_120x40` and `light_120x40` drive the binary in a PTY. The file holder, refusal and reply appear before the grid is captured. The larger terminal shrinks while the edit is held. Both sizes must show the resumed edit and preserve the entire wrapped path at column three. |
-| [Swarm](../../tests/swarm_launch/tui.rs) | Two stand-ins join after `/swarm add dark mode`. The lead reads the goal in its own briefing. The four grid cases also open a seeded roster in `langspan live`. |
+| [Swarm](../../tests/swarm_launch/tui.rs) | Two stand-ins join after `/swarm add dark mode`. The lead starts with the goal as its prompt. The four grid cases also open a seeded roster in `langspan live`. |
 | [Layout and style](../../tests/support/tui_grid.rs) | At each capture the prompt has three bordered rows, the status immediately follows it, and the parser reports no overflowing row or alternate screen. Stream markers and details have distinct gutters. The grid excludes ✻, ✶ and ✳. |
 | [Hero tape](../../tests/tui_matrix.rs) | `the_committed_recording_drives_the_real_binary_through_the_story` checks the commands and screen waits in story order. Companion tests execute the recording's gate and stand-ins. |
 
