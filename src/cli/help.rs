@@ -33,13 +33,19 @@ Usage: langspan --help
   wcp                            Negotiate WCP over stdio with the running coordinator
   live                           Open Progress and Map, as with langspan with no command.
                                  Use swarm view for the swarm control pane.
-  swarm start --lead HOST [--with HOST,...]
+  swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
-                                 Give the task to the lead in its pane. With
+                                 --goal starts the lead and workers on the task. With
                                  --json, print the pane details and stay in the shell
+  swarm start --headless --lead SESSION [--request-id ID]
+                                 Start a headless swarm for a live headless session
+                                 in its registered workspace, without tmux
+  swarm join --session SESSION --request-id ID
+                                 Join a running headless swarm as a live headless
+                                 session in its registered workspace
   swarm end --session LEAD [--summary TEXT] --request-id ID
-                                 End the run and keep its panes for review
+                                 End the run (keeps tmux panes open for review)
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
@@ -86,7 +92,9 @@ Usage: langspan --help
                                  Request an exclusive lease. Shared claims are refused.
   release PATH... --session ID   Complete each matching lease, including its other paths
   gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
-  session start ID WORKSPACE      Register or reattach a logical session
+  session start ID WORKSPACE [--headless]
+                                 Register or reattach a logical session; --headless
+                                 marks it headless for headless swarms and handoffs
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
   intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
                                  --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
@@ -95,7 +103,8 @@ Usage: langspan --help
                                  repository: above AFTER and every number given out
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
-  brief SESSION                  Look at the peer work a session would be told about;
+  brief SESSION                  --wait waits for a swarm lead's assignment.
+                                 Look at the peer work a session would be told about;
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
   remote enable WORKSPACE --name NAME [--remote origin] [--share-task on] [--root DIR]
@@ -263,13 +272,12 @@ Usage: langspan --help
                                  request needs review. One per checkout; a second
                                  tells the first to run again
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
-       [--host claude-code|codex|cursor] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
+       [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]
                                  Keep up to N agents (1) working through the queue's
                                  GitHub issues in this checkout: a pass every N s
                                  (120). Each pick uses the selected host on the
                                  agents' own sign-in. Codex needs CODEX_HOME and --model.
-                                 Cursor needs CURSOR_HOME and --model.
                                  Claude Code uses CLAUDE_CONFIG_DIR. Each host reads the
                                  prompt from the template (.langspan/dispatch.md).
                                  Off by default: "dispatch": true in config.json.
@@ -576,15 +584,13 @@ Usage: langspan --help
                                  before restoring HEAD. Skips files held by an active
                                  lease, and skips files whose last writer is still
                                  live unless PATH is named explicitly
-  hosts [--home DIR]             List each agent host LangSpan knows (Claude Code,
-                                 Codex, Cursor, Antigravity): whether LangSpan detects it,
-                                 its user-level install (none,
-                                 current, outdated, other_state_dir, unknown) and the
-                                 command that installs it. Reads only
+  hosts [--home DIR]             Show each host's detection and user-level install
+                                 status (none, current, outdated, other_state_dir,
+                                 unknown) and its install command. Reads only
   guidance [--format agents|cursor-rules]
-                                 Print LangSpan's block for AGENTS.md or a
-                                 Cursor rule: which MCP tools an agent calls to
-                                 coordinate. Without hooks it is advice, not a gate
+                                 Print LangSpan's coordination instructions for
+                                 AGENTS.md or a project rule. Without hooks they
+                                 are advice, not a gate
   guidance install --root DIR --file FILE [--create] [--apply]
   guidance remove --root DIR --file FILE [--apply]
                                  Show (default) or write the block into FILE under DIR
@@ -623,7 +629,7 @@ Usage: langspan --help
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
-                                 prints "coordinator not running" and exits 0
+                                 prints "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
   events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)
@@ -654,24 +660,18 @@ Usage: langspan --help
   changes WORKSPACE [--after SEQ] [--limit N]
                                  Read disk and local-branch observations and scan freshness
   request JSON                   Send a complete version 3 request envelope
-  hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--caller grok]
+  hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read, Grep and Bash
-                                 (Codex: apply_patch and Bash; Cursor: Write, Delete,
-                                 Shell, Read and Grep, built from documentation and
-                                 not yet verified on a real host; Antigravity:
+                                 (Codex: apply_patch and Bash; Antigravity:
                                  PreToolUse and PostToolUse for edit_file,
                                  write_to_file, replace_file_content,
                                  multi_replace_file_content, run_command, read_file
                                  and view_file, whose events do not name themselves,
-                                 so --event NAME is required for it alone; Hermes:
-                                 pre_tool_call and post_tool_call for write_file,
-                                 patch, terminal, read_file and search_files, and
-                                 pre_llm_call and on_session_finalize, built from
-                                 documentation and not yet verified on a real host);
-                                 reads one
-                                 event on stdin. Shell commands are covered partly
+                                 so --event NAME is required for it alone).
+                                 Reads one event on stdin. Use claude-code with
+                                 --caller grok for Grok Build. Shell commands are covered partly
                                  (ADR 0011). `hook gemini-cli` is refused: Gemini CLI
                                  support was removed, and the refusal names the files
                                  to clean by hand.
@@ -694,29 +694,27 @@ Usage: langspan --help
                                  looking (never a pattern or command text);
                                  --presence off stops that, --presence-minutes N
                                  (1-30, default 10) is how old a peer's is shown.
-                                 --outline-reads on (off by default; Claude Code
-                                 and Cursor) refuses a session's first whole read
+                                 --outline-reads on (off by default; Claude Code)
+                                 refuses a session's first whole read
                                  of a large indexed file once, with the file's
                                  definitions and their lines as the reason.
                                  --usage on (off by default; Claude Code) records
                                  each turn's token counts from the transcript at
                                  its stop; off, no transcript is opened
-  hooks install claude-code|codex|cursor|antigravity --workspace ID --root DIR
+  hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
                                  [--usage on] [--skill] [--apply]
-  hooks remove claude-code|codex|cursor|antigravity --root DIR
+  hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
-                                 settings, Codex hooks, Cursor's .cursor/hooks.json and
-                                 .cursor/mcp.json, or Antigravity's
+                                 settings, Codex hooks, or Antigravity's
                                  .agents/hooks.json and .agents/mcp_config.json,
-                                 preserving other settings. Cursor and Antigravity
-                                 only: --skill also writes the LangSpan skill as the
-                                 project rule .cursor/rules/langspan.mdc or
+                                 preserving other settings. For Antigravity, --skill
+                                 also writes the LangSpan skill as the project rule
                                  .agents/rules/langspan.md, which hooks remove removes
-  install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
+  install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
@@ -735,8 +733,9 @@ Usage: langspan --help
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
-                                 --statusline on sets Claude Code's
-                                 statusLine to `langspan statusline` where none is
+                                 --statusline on sets Claude Code's statusLine
+                                 and Grok Build's [ui.status_line] when
+                                 ~/.grok exists, to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
                                  Claude Code and Codex (default all). --accept-push on

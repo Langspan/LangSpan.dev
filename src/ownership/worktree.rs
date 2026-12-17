@@ -4,7 +4,7 @@ use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
-    rewrites_others,
+    record_with_edits, rewrites_others,
 };
 use crate::{
     fs::file_state::{file_content, version_of},
@@ -14,6 +14,24 @@ use crate::{
 };
 use langspan_core::{MAX_LEFT, MAX_WRITTEN, WrittenLines};
 use std::{path::Path, time::Instant};
+
+#[cfg(test)]
+pub(crate) use crate::ownership::journal::write_for_test;
+
+pub(crate) fn last_peer_write(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    file: &langspan_core::ObservedFile,
+) -> Option<(String, u64)> {
+    use crate::ownership::journal;
+    journal::entries_for(state_dir, root, std::slice::from_ref(&file.path))
+        .into_iter()
+        .chain(journal::last_edit(state_dir, root, &file.path))
+        .filter(|entry| entry.session_id != me && entry.path == file.path)
+        .filter(|entry| !entry.partial && entry.after == file.state)
+        .max_by_key(|entry| entry.at_ms)
+        .map(|entry| (entry.session_id, entry.at_ms))
+}
 
 pub(crate) fn session_paths(
     state_dir: &Path,
@@ -126,10 +144,11 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-type Located = (
+pub(crate) type Located = (
     Vec<langspan_core::ObservedFile>,
     Vec<langspan_core::PathRegions>,
     Vec<langspan_core::WrittenLines>,
+    std::collections::BTreeMap<String, String>,
 );
 
 /// Each file's version on disk; for a file with a stated edit, where the
@@ -158,6 +177,7 @@ pub(crate) fn located_files(
     });
     let mut base = Vec::new();
     let mut regions = Vec::new();
+    let mut originals = std::collections::BTreeMap::new();
     let mut overwrites: Vec<langspan_core::WrittenLines> = Vec::new();
     let now_ms = crate::shell::now_ms();
     for key in keys {
@@ -192,9 +212,18 @@ pub(crate) fn located_files(
                 now_ms,
             ));
         }
+        if matches!(
+            edit,
+            Some(crate::regions::Edit::Replace(_) | crate::regions::Edit::Hunks(_))
+        ) && let Some(bytes) = content
+            && bytes.len() <= crate::regions::MAX_LOCATED_BYTES
+            && let Ok(text) = String::from_utf8(bytes)
+        {
+            originals.insert(key.clone(), text);
+        }
     }
     overwrites.truncate(langspan_core::MAX_WRITTEN);
-    (base, regions, overwrites)
+    (base, regions, overwrites, originals)
 }
 
 #[cfg(test)]
@@ -229,7 +258,7 @@ mod journal_lookup {
         crate::ownership::journal::entry_reads();
         fs::write(root.join("fresh.rs"), "y\n").unwrap();
         let keys = ["fresh.rs".to_owned()];
-        let (base_files, _, overwrites) =
+        let (base_files, _, overwrites, _) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(base_files.len(), 1);
         assert!(overwrites.is_empty());
@@ -264,9 +293,9 @@ mod journal_lookup {
         )
         .unwrap();
         let later = Instant::now() + Duration::from_secs(60);
-        let (_, _, overwrites) = located_files(&root, &keys, &[], later, Some((&state, "me")));
+        let (_, _, overwrites, _) = located_files(&root, &keys, &[], later, Some((&state, "me")));
         assert_eq!(overwrites.len(), 1, "in time, the peer's line is found");
-        let (files, _, overwrites) =
+        let (files, _, overwrites, _) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(files.len(), 1, "the version is still sent");
         assert!(overwrites.is_empty(), "{overwrites:?}");

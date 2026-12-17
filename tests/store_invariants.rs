@@ -529,6 +529,8 @@ impl StoreHarness {
                         whole_file: Vec::new(),
                         keys: Vec::new(),
                         called: Vec::new(),
+                        exclusive_files: false,
+                        revalidated_from: Vec::new(),
                         git_ignored: None,
                     }
                 } else {
@@ -1062,6 +1064,8 @@ fn gen_command() -> impl Strategy<Value = Command> {
                 whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
+                exclusive_files: false,
+                revalidated_from: Vec::new(),
                 git_ignored: None,
             }
         ),
@@ -2589,7 +2593,7 @@ proptest! {
     #[test]
     fn s12_named_capabilities_grant_exact_known_subset(
         version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION,
-        mask in any::<u64>(),
+        mask in any::<u128>(),
         unknown in prop::collection::vec("unknown_[a-z]{1,8}", 0..4),
     ) {
         let mut asked: Vec<String> = CAPABILITIES

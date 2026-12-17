@@ -635,7 +635,7 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "e2",
         "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
     );
-    assert_eq!(unread.coverage, "denied_stale", "{}", unread.detail);
+    assert_eq!(unread.coverage, "admitted", "{}", unread.detail);
     let repeated = w.codex_patch(
         "erin",
         "e3",

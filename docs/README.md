@@ -53,7 +53,7 @@ Each guide does one task and starts from its goal.
 | --- | --- |
 | Install with the script, Homebrew, npm, the Claude Code plugin or by hand; verify the download; upgrade or remove LangSpan | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
-| Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md), [Hermes](hosts/hermes.md) |
+| Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md), [Hermes](hosts/hermes.md) |
 | Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
 | Run the coordinator yourself | [Start the coordinator](usage/start-the-coordinator.md) |
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |

@@ -380,6 +380,7 @@ pub(super) fn prepare(
             session_id,
             paths,
             base,
+            revalidated_from,
             regions,
             overwrites,
             keys,
@@ -388,6 +389,7 @@ pub(super) fn prepare(
         } => {
             *paths = prepare_paths(state, session_id, paths)?;
             prepare_files(state, session_id, base)?;
+            prepare_files(state, session_id, revalidated_from)?;
             prepare_regions(state, session_id, regions)?;
             prepare_bounded(
                 overwrites,

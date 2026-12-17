@@ -23,6 +23,7 @@ pub mod replay;
 mod review;
 pub mod setup;
 pub mod skill;
+mod swarm;
 pub mod task_skills;
 #[cfg(unix)]
 pub(crate) mod terminal;
@@ -30,6 +31,7 @@ mod touches;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
+pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};
 use langspan_core::{Command, Outcome};
@@ -76,6 +78,6 @@ pub(crate) fn allow_partial_terminal_input() -> std::io::Result<()> {
 
 /// Select the project or user hook that will run when the agents start.
 /// Its resolver owns the workspace ID, including for linked worktrees.
-pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
+pub(crate) fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
     crate::hook_workspace::resolve_swarm_workspace(state)
 }

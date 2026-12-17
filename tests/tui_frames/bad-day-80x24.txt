@@ -1,0 +1,9 @@
+⏺ Needs you
+  ⎿  oak is waiting for your OK
+  ⎿  Answer it in oak's own window · /why oak shows why
+
+   ● ash core/clock.rs  ◐ elm waiting  ◐ fir waiting  ◐ ivy waiting  +8 more
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ > Type / for commands                                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ◆ langspan  5 working · 3 need you · 1 broken build          ? for shortcuts

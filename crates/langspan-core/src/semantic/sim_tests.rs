@@ -39,6 +39,8 @@ fn admit_cmd(by: &str, path: &str, ttl_ms: u64) -> Command {
         whole_file: vec![],
         keys: vec![],
         called: vec![],
+        exclusive_files: false,
+        revalidated_from: Vec::new(),
         git_ignored: None,
     }
 }
@@ -273,39 +275,55 @@ fn holders_poll_tracks_semantic_conflict_until_release_or_handoff() {
 
 #[test]
 fn dst_crash_expiry_admit_recovers_after_ttl_reboot_and_resume() {
-    let mut h = Harness::new();
-    let lease_id = h.hold_exported(100, 10, true, true, false);
-    h.exec(
-        Command::ObserveSessionLiveness {
-            session_id: "holder".into(),
-            process: process(42, "boot-1"),
-            status: LivenessStatus::Alive,
-        },
-        20,
-        &[],
-    );
-    h.exec(
-        Command::ObserveSessionLiveness {
-            session_id: "holder".into(),
-            process: process(42, "boot-1"),
-            status: LivenessStatus::Exited,
-        },
-        50,
-        &[],
-    );
-    assert_eq!(h.query_holders(Some(MODULE), SYMBOL, 50, true).len(), 1);
-    assert!(matches!(
-        h.try_writer(Some(MODULE), SYMBOL, 109),
-        Outcome::SemanticConflict { .. }
-    ));
-    assert_eq!(h.query_holders(Some(MODULE), SYMBOL, 110, true).len(), 0);
-    assert_eq!(h.expire_at(110), 1);
-    assert_eq!(h.state.leases[&lease_id].status, LeaseStatus::Expired);
-    assert!(h.query_holders(Some(MODULE), SYMBOL, 110, true).is_empty());
-    assert!(matches!(
-        h.try_writer(Some(MODULE), SYMBOL, 110),
-        Outcome::Admitted { .. }
-    ));
+    for witnessed in [false, true] {
+        let mut h = Harness::new();
+        let lease_id = h.hold_exported(100, 10, true, true, false);
+        h.exec(
+            Command::ObserveSessionLiveness {
+                session_id: "holder".into(),
+                process: process(42, "boot-1"),
+                status: if witnessed {
+                    LivenessStatus::Alive
+                } else {
+                    LivenessStatus::Unknown
+                },
+            },
+            20,
+            &[],
+        );
+        h.exec(
+            Command::ObserveSessionLiveness {
+                session_id: "holder".into(),
+                process: process(42, "boot-1"),
+                status: LivenessStatus::Exited,
+            },
+            50,
+            &[],
+        );
+        if witnessed {
+            assert!(h.query_holders(Some(MODULE), SYMBOL, 50, true).is_empty());
+            assert!(matches!(
+                h.try_writer(Some(MODULE), SYMBOL, 50),
+                Outcome::Admitted { .. }
+            ));
+            assert_eq!(h.expire_at(110), 0);
+            assert_eq!(h.state.leases[&lease_id].status, LeaseStatus::Completed);
+        } else {
+            assert_eq!(h.query_holders(Some(MODULE), SYMBOL, 50, true).len(), 1);
+            assert!(matches!(
+                h.try_writer(Some(MODULE), SYMBOL, 109),
+                Outcome::SemanticConflict { .. }
+            ));
+            assert_eq!(h.query_holders(Some(MODULE), SYMBOL, 110, true).len(), 0);
+            assert_eq!(h.expire_at(110), 1);
+            assert_eq!(h.state.leases[&lease_id].status, LeaseStatus::Expired);
+        }
+        assert!(h.query_holders(Some(MODULE), SYMBOL, 110, true).is_empty());
+        assert!(matches!(
+            h.try_writer(Some(MODULE), SYMBOL, 110),
+            Outcome::Admitted { .. }
+        ));
+    }
 
     let mut resumed = Harness::new();
     let resumed_lease = resumed.hold_exported(500, 10, true, true, false);
@@ -386,6 +404,7 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
         let mut active_lease: Option<(String, u64, bool)> = None;
         let mut holder_live = true;
         let mut pid_gen: u32 = 1;
+        let mut witnessed = false;
 
         for _step in 0..40 {
             now += 1 + rng.below(35);
@@ -480,6 +499,11 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
                             now,
                             &[],
                         );
+                        if witnessed {
+                            active_lease = None;
+                            holder_live = false;
+                            witnessed = false;
+                        }
                         if rng.below(2) == 0 {
                             pid_gen += 1;
                             let next = process(100 + pid_gen, &format!("t-{pid_gen}"));
@@ -493,6 +517,8 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
                                 &[],
                             );
                             now += 1;
+                            holder_live = true;
+                            witnessed = true;
                             active_lease = None;
                         }
                     }
@@ -564,4 +590,68 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
             "seed {seed}: crashed holder still blocked AdmitTool after TTL expiry"
         );
     }
+}
+
+#[test]
+fn another_sessions_handoff_resume_or_end_keeps_a_live_holders_claim() {
+    let mut h = Harness::new();
+    h.exec(
+        Command::SessionRegister {
+            session_id: "bystander".into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        },
+        1,
+        &[],
+    );
+    h.hold_exported(500, 2, true, true, false);
+    let still_held = |h: &Harness, step: &str, now: u64| {
+        assert!(
+            matches!(
+                h.try_writer(Some(MODULE), SYMBOL, now),
+                Outcome::SemanticConflict { .. }
+            ),
+            "after the bystander's {step}"
+        );
+    };
+    still_held(&h, "nothing", 3);
+    h.exec(
+        Command::Handoff {
+            session_id: "bystander".into(),
+            text: "Handing off core".into(),
+            paths: vec![MODULE.into()],
+        },
+        4,
+        &[],
+    );
+    still_held(&h, "handoff", 5);
+    h.exec(
+        Command::ObserveSessionLiveness {
+            session_id: "bystander".into(),
+            process: process(77, "tok-1"),
+            status: LivenessStatus::Alive,
+        },
+        6,
+        &[],
+    );
+    h.exec(
+        Command::SessionResume {
+            session_id: "bystander".into(),
+            process: process(78, "tok-2"),
+            exited: Some(process(77, "tok-1")),
+        },
+        7,
+        &[],
+    );
+    still_held(&h, "resume", 8);
+    h.exec(
+        Command::SessionEnd {
+            session_id: "bystander".into(),
+            trail: None,
+        },
+        9,
+        &[],
+    );
+    still_held(&h, "end", 10);
 }

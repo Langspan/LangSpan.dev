@@ -186,6 +186,7 @@ class Session:
         self.admission_deadline = None
         self.refusals = []
         self.context = []
+        self.remote_peers = {}
         self.late_hooks = 0
         self.owed = False
 
@@ -394,6 +395,17 @@ def briefed_peers(session):
             "edited": bool(peer.get("editing") or peer.get("recent")),
             "workspace_id": peer.get("workspace_id"),
         }
+    active = set()
+    for remote in briefing.get("remote") or []:
+        work = remote["work"]
+        name = "remote:%s:%s:%s" % (remote["name"], work["host"], work["session"])
+        active.add(name)
+        session.remote_peers[name] = {
+            "task": work.get("summary"),
+            "edited": bool(work.get("editing") or work.get("recent")),
+        }
+    for name, peer in session.remote_peers.items():
+        peers[name] = dict(peer, ended=name not in active)
     return peers
 
 
@@ -471,6 +483,15 @@ def in_checkout_files(plan, task):
     return False
 
 
+def replace_now(path, op):
+    """Apply OP's replacement to PATH as it is when the edit runs, as Claude
+    Code's Edit does, so a retry after a refusal keeps a peer's change."""
+    current = path.read_text(encoding="utf-8")
+    if op["old"] in current:
+        count = -1 if op.get("all") else 1
+        path.write_text(current.replace(op["old"], op["new"], count), encoding="utf-8")
+
+
 def apply_edits(session, ops):
     """Make each edit of OPS through SESSION; return the paths edited."""
     edited = []
@@ -487,10 +508,9 @@ def apply_edits(session, ops):
                 before = path.read_text(encoding="utf-8")
                 if op["old"] not in before:
                     continue
-                after = before.replace(op["old"], op["new"]) if op.get("all") else before.replace(op["old"], op["new"], 1)
                 done = session.edit(path, "Edit", {"file_path": str(path.resolve()), "old_string": op["old"],
                                                    "new_string": op["new"], "replace_all": bool(op.get("all"))},
-                                    lambda: path.write_text(after, encoding="utf-8"))
+                                    lambda op=op, path=path: replace_now(path, op))
             if done:
                 edited.append(name)
     return edited

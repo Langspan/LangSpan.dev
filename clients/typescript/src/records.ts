@@ -56,6 +56,7 @@ export interface Lease {
   generation: number;
   expires_at_ms: number;
   status: LeaseStatus;
+  exclusive_files?: boolean;
   operation?: ToolIdentity;
   /** Admitted paths the coordinator had no version of (ADR 0005). */
   base_unknown?: string[];
@@ -67,6 +68,7 @@ export interface Lease {
 
 /** A current holder an admission met. */
 export interface Conflict {
+  exclusive_files?: boolean;
   lease_id: string;
   session_id: string;
   paths: string[];

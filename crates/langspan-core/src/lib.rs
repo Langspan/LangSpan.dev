@@ -61,7 +61,9 @@ mod state;
 mod status;
 mod status_line;
 mod summary;
-pub use summary::{StateSummary, state_summary};
+pub use summary::{
+    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
+};
 mod subscription;
 mod swarm;
 mod today;
@@ -189,6 +191,7 @@ pub(crate) use semantic::SemanticAdmission;
 pub use semantic::{SemanticClaims, SemanticEdge, SemanticStatus};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
+pub use shared::live_lease;
 pub(crate) use shared::*;
 pub use since::{
     AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
@@ -1426,12 +1429,18 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
     state.generation = generation;
     remote::apply_booted(state);
     state.unsettled.clear();
+    state.permission_holds.clear();
     for lease in state.leases.values_mut() {
         if lease.status == LeaseStatus::Active {
             lease.status = LeaseStatus::Invalidated;
         }
     }
     for liveness in state.session_liveness.values_mut() {
+        if liveness.status == LivenessStatus::Alive {
+            state
+                .witnessed_hosts
+                .insert(liveness.session_id.clone(), liveness.process.clone());
+        }
         liveness.status = LivenessStatus::Unknown;
     }
     for activity in state.activity.values_mut() {
@@ -1453,7 +1462,7 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
         .filter(|lease| {
             lease.status == LeaseStatus::Active
                 && lease.generation == state.generation
-                && lease.expires_at_ms <= now_ms
+                && !crate::live_lease(state, lease, now_ms)
         })
         .map(|lease| Event::LeaseExpired {
             lease_id: lease.lease_id.clone(),

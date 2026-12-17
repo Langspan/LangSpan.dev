@@ -17,6 +17,8 @@ pub(crate) const COMMANDS: &[&str] = &[
     "setup --interactive",
     "live",
     "swarm start --lead claude-code",
+    "swarm start --headless --lead s1",
+    "swarm join --session s1 --request-id r1",
     "swarm end --session s1 --summary text --request-id r1",
     "swarm add --session s1 --host claude-code --request-id r1",
     "swarm attach",
@@ -192,6 +194,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--rank", None),
     ("--renamed", None),
     ("--recent", None),
+    ("--wait", None),
     ("--all", None),
     ("--skill", None),
     ("--purge", None),
@@ -231,7 +234,9 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--shared", None),
     ("--session", Some("s1")),
     ("--lead", Some("claude-code")),
+    ("--headless", None),
     ("--with", Some("claude-code,claude-code")),
+    ("--goal", Some("text")),
     ("--reason", Some("text")),
     ("--to", Some("s2")),
     ("--parameter", Some("p")),
@@ -436,16 +441,28 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
             failure_said = true;
             continue;
         }
-        let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(text) else {
-            return Some(format!("stderr line not a JSON object: {text}"));
+        let fields = serde_json::from_str::<serde_json::Value>(text).ok();
+        let (level, message) = match fields.as_ref().and_then(|v| v.as_object()) {
+            Some(fields) => {
+                let said = |key: &str| fields.get(key).and_then(serde_json::Value::as_str);
+                let Some(level) = said("level") else {
+                    return Some(format!("stderr line without a level: {text}"));
+                };
+                (level, said("message"))
+            }
+            None => {
+                let message = ["commit --mine", "land"]
+                    .into_iter()
+                    .filter(|action| form.starts_with(&format!("{action} ")))
+                    .find_map(|action| text.strip_prefix(&format!("langspan {action}: ")));
+                if option == Some("--json") || message.is_none() {
+                    return Some(format!("stderr line not a JSON object: {text}"));
+                }
+                ("error", message)
+            }
         };
-        let said = |key: &str| fields.get(key).and_then(serde_json::Value::as_str);
-        if said("level").is_none() {
-            return Some(format!("stderr line without a level: {text}"));
-        }
-        failure_said |=
-            said("level") == Some("error") && said("message").is_some_and(|m| !m.is_empty());
-        if let Some(message) = said("message")
+        failure_said |= level == "error" && message.is_some_and(|m| !m.is_empty());
+        if let Some(message) = message
             && message.contains("is not valid for this command")
         {
             let named = option.map(|name| if name == "-m" { "--message" } else { name });

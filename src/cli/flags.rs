@@ -87,8 +87,19 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words == ["swarm", "join"],
+        values: &["--session"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words == ["swarm", "start"],
-        values: &["--lead", "--with"],
+        switches: &["--headless"],
+        values: &["--lead", "--with", "--goal"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| matches!(words, ["session", "start", _, _]),
+        switches: &["--headless"],
         ..Flags::NONE
     },
     Flags {
@@ -425,7 +436,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent"],
+        switches: &["--recent", "--wait"],
         values: &["--max-peers"],
         ..Flags::NONE
     },

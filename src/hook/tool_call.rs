@@ -109,27 +109,18 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         operation.parent.as_deref(),
         matches!(operation.phase, Phase::Pre | Phase::ShellPre { .. }),
     );
-    let mut journaled = None;
-    match operation.phase {
-        Phase::Pre => worktree::before_edit(
+    let journaled = matches!(operation.phase, Phase::Post(ToolResult::Succeeded)).then(|| {
+        worktree::record_with_edits(
             &config.state_dir,
-            &ids.operation_id,
             &config.root,
+            &ids.session_id,
             &operation.paths,
-        ),
-        Phase::Post(ToolResult::Succeeded) => {
-            journaled = Some(worktree::record(
-                &config.state_dir,
-                &config.root,
-                &ids.session_id,
-                &operation.paths,
-                worktree::Origin::Edit {
-                    operation_id: &ids.operation_id,
-                },
-            ));
-        }
-        _ => {}
-    }
+            worktree::Origin::Edit {
+                operation_id: &ids.operation_id,
+            },
+            &operation.edits,
+        )
+    });
     let prepared = match preparing
         .map(|work| work.ready(session.deadline))
         .transpose()
@@ -138,18 +129,29 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         Err(reply) => return reply,
     };
     let mut reply = match operation.phase {
-        Phase::Pre => session.pre(
-            &ids,
-            &identity,
-            operation.paths,
-            (&operation.edits, &operation.contents),
-            operation.snapshot_unknown,
-            if operation.pre_tool_context {
-                BreakCheck::Now
-            } else {
-                BreakCheck::Off
-            },
-        ),
+        Phase::Pre => {
+            let reply = session.pre(
+                &ids,
+                &identity,
+                operation.paths.clone(),
+                (&operation.edits, &operation.contents),
+                operation.snapshot_unknown,
+                if operation.pre_tool_context {
+                    BreakCheck::Now
+                } else {
+                    BreakCheck::Off
+                },
+            );
+            if !reply.coverage.starts_with("denied") {
+                worktree::before_edit(
+                    &config.state_dir,
+                    &ids.operation_id,
+                    &config.root,
+                    &operation.paths,
+                );
+            }
+            reply
+        }
         Phase::Post(result) => session.observe(&ids, &identity, operation.paths, result, files),
         Phase::Read => session.read(&ids, files),
         Phase::ShellPre {
@@ -195,7 +197,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         }
     }
     if let Some(Err(error)) = journaled {
-        reply.detail = format!("{}; line journal: {error}", reply.detail);
+        reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(

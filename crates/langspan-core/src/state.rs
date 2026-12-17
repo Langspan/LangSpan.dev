@@ -27,7 +27,11 @@ pub struct State {
     pub(crate) intents: BTreeMap<String, Intent>,
     pub(crate) leases: BTreeMap<String, Lease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) permission_holds: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) session_liveness: BTreeMap<String, SessionLiveness>,
+    #[serde(skip)]
+    pub(crate) witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) workspace_git: BTreeMap<String, WorkspaceGit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -422,6 +426,8 @@ impl State {
 pub struct SnapshotRecord {
     state: State,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock_anchor: Option<ClockAnchor>,
@@ -468,6 +474,7 @@ impl SnapshotRecord {
     pub fn of(state: &State) -> Self {
         Self {
             state: state.clone(),
+            witnessed_hosts: state.witnessed_hosts.clone(),
             reported_writes: state.reported_writes.clone(),
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
@@ -487,6 +494,7 @@ impl SnapshotRecord {
     }
     pub fn into_state(self) -> State {
         let mut state = self.state;
+        state.witnessed_hosts = self.witnessed_hosts;
         state.reported_writes = self.reported_writes;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;

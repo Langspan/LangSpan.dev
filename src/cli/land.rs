@@ -246,6 +246,7 @@ fn print_landed(
         }
     };
     match &report {
+        Landed::StateDiskFloor { reason } => println!("Not landed: {reason}"),
         Landed::Busy {
             reason,
             holder,
@@ -321,11 +322,9 @@ fn print_landed(
             attempts(tried);
             print_not_rewritten(true, branch, reason, notes);
         }
-        Landed::NothingToLand { .. } => {
-            println!(
-                "Nothing to land: {remote}/{onto} already contains these branches, or their changes."
-            )
-        }
+        Landed::NothingToLand { .. } => println!(
+            "Nothing to land: {remote}/{onto} already contains these branches, or their changes."
+        ),
         Landed::LineStopped { .. } => print_line_stopped(report, remote, onto),
         Landed::NotReady {
             target_oid,

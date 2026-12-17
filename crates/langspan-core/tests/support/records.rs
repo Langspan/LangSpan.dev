@@ -250,6 +250,7 @@ impl Lease {
         } = self;
         langspan_core::Lease {
             lease_id: lease_id.into(),
+            exclusive_files: false,
             session_id: session_id.into(),
             workspace_id: workspace_id.into(),
             paths,
@@ -725,6 +726,8 @@ impl AdmitTool {
             whole_file,
             keys,
             called,
+            exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         }
     }

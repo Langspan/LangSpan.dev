@@ -98,6 +98,8 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         whole_file: Vec::new(),
         keys: Vec::new(),
         called: Vec::new(),
+        exclusive_files: false,
+        revalidated_from: Vec::new(),
         git_ignored: None,
     }
 }
@@ -142,6 +144,30 @@ fn pair(first: (&str, Option<Vec<Region>>), second: (&str, Option<Vec<Region>>))
         10,
     ));
     run(&mut state, "b1", edit("bob", "b1", second.0, second.1), 10)
+}
+
+#[test]
+fn an_exclusive_tool_lease_holds_legacy_region_writers_until_its_exact_deadline() {
+    let mut state = ready();
+    let mut alice = edit("alice", "a", V1, Some(vec![lines(1, 2)]));
+    let Command::AdmitTool {
+        exclusive_files, ..
+    } = &mut alice
+    else {
+        unreachable!()
+    };
+    *exclusive_files = true;
+    let grant = run(&mut state, "a", alice, 10);
+    let expiry = admitted(&grant).expires_at_ms;
+    let bob = edit("bob", "b", V1, Some(vec![lines(10, 11)]));
+    assert_eq!(
+        holders(&run(&mut state, "blocked", bob.clone(), expiry - 1))[0].session_id,
+        "alice"
+    );
+    assert_eq!(
+        admitted(&run(&mut state, "released", bob, expiry)).session_id,
+        "bob"
+    );
 }
 
 #[test]

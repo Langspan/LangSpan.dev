@@ -212,12 +212,12 @@ def landing_command(reason):
         "-- TEST_COMMAND", "-- " + TEST_COMMAND)
 
 
-def lands(block):
+def lands(block, routed_land=None):
     """Whether a transcript BLOCK is a Bash call that pushes or attempts a landing."""
     tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
     command = tool_input.get("command")
     return block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str) \
-        and (runs_git_push(command) or runs_land(command))
+        and (runs_git_push(command) or runs_land(command) or command == routed_land)
 
 
 def push_counts(events):
@@ -229,15 +229,17 @@ def push_counts(events):
     each of its attempts. A retry is an attempt made after a rejected one; a
     push landed when its result is neither a rejection nor an error."""
     pushes, counts, rejected = {}, {"attempts": 0, "rejections": 0, "retries": 0, "landed": 0}, False
+    routed_land = None
     for event in events:
         for block in blocks(event):
-            if lands(block):
+            if lands(block, routed_land):
                 counts["attempts"] += 1
                 counts["retries"] += rejected
                 pushes[block.get("id")] = rejected
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in pushes:
                 text = result_text(block.get("content"))
                 if ROUTED in text:
+                    routed_land = landing_command(text)
                     counts["attempts"] -= 1
                     counts["retries"] -= pushes.pop(block.get("tool_use_id"))
                     continue

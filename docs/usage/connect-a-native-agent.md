@@ -47,6 +47,18 @@ With the default host configuration locations, installation updates:
 
 ### Which hosts and what is kept
 
+On macOS, setup also writes `$CODEX_HOME/langspan.config.toml` (normally
+`~/.codex/langspan.config.toml`). Start Codex with `codex -p langspan`
+to use it. The profile selects `default_permissions = "langspan"`,
+extends `:read-only`, enables the network proxy and allows the resolved
+`<state-dir>/daemon.sock` under `[permissions.langspan.network.unix_sockets]`.
+If the client uses a different spelling for that socket, the profile allows
+both paths. It adds no network domains.
+Legacy `sandbox_mode` settings and the `--sandbox` flag take precedence.
+To use this profile, remove the legacy setting from the loaded configuration
+and start without the flag. Run `langspan status --json` from the Codex shell
+to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/permissions)
+
 | Rule | Detail |
 | --- | --- |
 | Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex`, `cursor-agent` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |
@@ -146,7 +158,8 @@ The working count includes only active sessions. Sessions waiting for a landing
 turn or paused by a breaking-change refusal are left out of it, and swarm
 members waiting for permission or an answer count under "needs you". The line covers
 this repository and its linked worktrees. Conflicts prevented and failed checks
-count from local midnight. Set `--width N` or `COLUMNS` to drop the conflict
+count from local midnight. `checks ✓` appears only after a check in this
+checkout passed today with none failing. Set `--width N` or `COLUMNS` to drop the conflict
 count and then the check result as space runs out. Requests for input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
@@ -166,7 +179,7 @@ langspan statusline --root /path/to/checkout --json
 | --- | --- |
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
 | Deadline | The whole command has a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
-| Coordinator down or slow | It prints `langspan · coordinator not running` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
+| Coordinator down or slow | It prints `◆ langspan  paused · run langspan to restart` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
 | Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
 | JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
 

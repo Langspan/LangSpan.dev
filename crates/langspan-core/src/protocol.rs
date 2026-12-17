@@ -43,6 +43,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("delta_briefings", None),
+    ("exclusive_files", None),
     ("git_trouble", None),
     ("inflight_output", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
@@ -98,18 +99,18 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("worked_examples", None),
 ];
 
-const _: () = assert!(CAPABILITIES.len() <= 64, "Capabilities is a 64-bit set");
+const _: () = assert!(CAPABILITIES.len() <= 128, "Capabilities is a 128-bit set");
 
 /// `chained_events`' bit: its place in `CAPABILITIES`, which a test checks.
-const CHAINED_EVENTS: u64 = 1 << 4;
+const CHAINED_EVENTS: u128 = 1 << 4;
 
 /// A set of capabilities from `CAPABILITIES`: what a request is granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Capabilities(u64);
+pub struct Capabilities(u128);
 
 impl Capabilities {
     /// Every capability this build knows.
-    pub const ALL: Self = Self(u64::MAX >> (64 - CAPABILITIES.len()));
+    pub const ALL: Self = Self(u128::MAX >> (128 - CAPABILITIES.len()));
 
     /// What this build's own requests name (`Request::new`): all but
     /// `chained_events`, whose links only a client that checks the log's

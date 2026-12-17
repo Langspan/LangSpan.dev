@@ -30,6 +30,8 @@ pub struct Lease {
     pub generation: u64,
     pub expires_at_ms: u64,
     pub status: LeaseStatus,
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub exclusive_files: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<ToolIdentity>,
     /// Admitted paths whose source version could not be compared with what
@@ -287,6 +289,8 @@ impl<'de> Deserialize<'de> for FileState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Conflict {
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub exclusive_files: bool,
     pub lease_id: String,
     pub session_id: String,
     pub paths: Vec<String>,
@@ -450,8 +454,7 @@ fn trusted_regions<'a>(
 }
 
 /// The current admissions an admission of `paths` by `session_id` would
-/// meet. A host's tool call is never held back by an earlier tool call of
-/// the same session.
+/// meet. A host's tool call can write under its session's existing leases.
 fn holders_of(
     state: &State,
     session_id: &SessionId,
@@ -463,14 +466,7 @@ fn holders_of(
 ) -> Vec<Conflict> {
     conflicts(state, workspace_id.as_str(), paths, held, now_ms)
         .into_iter()
-        .filter(|holder| {
-            !(tool_call
-                && holder.session_id == session_id.as_str()
-                && state
-                    .leases
-                    .get(&holder.lease_id)
-                    .is_some_and(|lease| lease.operation.is_some()))
-        })
+        .filter(|holder| !tool_call || holder.session_id != session_id.as_str())
         .collect()
 }
 
@@ -504,21 +500,18 @@ fn conflicts(
         .leases
         .values()
         .filter_map(|lease| {
-            if lease.status != LeaseStatus::Active
-                || lease.generation != state.generation
-                || lease.expires_at_ms <= now_ms
-                || lease.workspace_id != workspace_id
-            {
+            if lease.workspace_id != workspace_id || !crate::live_lease(state, lease, now_ms) {
                 return None;
             }
             let intersection: Vec<_> = paths
                 .iter()
                 .filter(|path| lease.paths.binary_search(path).is_ok())
                 .filter(|path| {
-                    !separate(
-                        held(regions, renamed_to, path).as_ref(),
-                        held(&lease.regions, &lease.renamed_to, path).as_ref(),
-                    )
+                    lease.exclusive_files
+                        || !separate(
+                            held(regions, renamed_to, path).as_ref(),
+                            held(&lease.regions, &lease.renamed_to, path).as_ref(),
+                        )
                 })
                 .cloned()
                 .collect();
@@ -526,6 +519,7 @@ fn conflicts(
                 None
             } else {
                 Some(Conflict {
+                    exclusive_files: lease.exclusive_files,
                     lease_id: lease.lease_id.clone(),
                     session_id: lease.session_id.clone(),
                     regions: intersection
@@ -537,6 +531,17 @@ fn conflicts(
             }
         })
         .collect()
+}
+
+pub fn disjoint_holders(holders: &[Conflict], regions: &[PathRegions]) -> bool {
+    holders.iter().all(|holder| {
+        holder.paths.iter().all(|path| {
+            separate(
+                regions.iter().find(|r| &r.path == path),
+                holder.regions.iter().find(|r| &r.path == path),
+            )
+        })
+    })
 }
 
 /// True only when two edits of one path cannot touch the same code: both were
@@ -668,13 +673,14 @@ pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> Lease
         LeaseStatus::Invalidated => LeaseRelation::Invalidated,
         _ if lease.generation != state.generation => LeaseRelation::Invalidated,
         LeaseStatus::Expired => LeaseRelation::Expired,
-        LeaseStatus::Active if lease.expires_at_ms <= now_ms => LeaseRelation::Expired,
+        LeaseStatus::Active if !crate::live_lease(state, lease, now_ms) => LeaseRelation::Expired,
         LeaseStatus::Active => LeaseRelation::Current,
     }
 }
 
 #[derive(Default)]
 struct AdmitArgs<'a> {
+    revalidated_from: &'a [ObservedFile],
     session_id: &'a str,
     paths: &'a [String],
     ttl_ms: u64,
@@ -686,6 +692,7 @@ struct AdmitArgs<'a> {
     keys: &'a [crate::KeyedWrite],
     called: &'a [String],
     whole_file: &'a [String],
+    exclusive_files: bool,
     git_ignored: Option<&'a [String]>,
 }
 
@@ -726,6 +733,8 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             keys,
             called,
             whole_file,
+            exclusive_files,
+            revalidated_from,
             git_ignored,
         } => {
             validate_tool_identity(operation)?;
@@ -753,6 +762,8 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 keys,
                 called,
                 whole_file,
+                exclusive_files: *exclusive_files,
+                revalidated_from,
                 git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
@@ -809,6 +820,14 @@ fn check_admit_base(
     };
     ensure_requested(base, paths, "invalid_base", "Base version")?;
     let mut stale = stale_files(state, session, base, expected);
+    stale.retain(|file| {
+        !args.exclusive_files
+            || args.whole_file.contains(&file.path)
+            || !args
+                .revalidated_from
+                .iter()
+                .any(|old| old.path == file.path && old.state == file.read)
+    });
     stale.extend(unseen_whole_files(
         state,
         session,
@@ -928,7 +947,10 @@ pub(crate) fn decide_admit(
         &SessionId::from(args.session_id),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
-        (&regions, &check.renamed_to),
+        (
+            if args.exclusive_files { &[] } else { &regions },
+            &check.renamed_to,
+        ),
         tool_call,
         now_ms,
     );
@@ -947,7 +969,8 @@ pub(crate) fn decide_admit(
         generation: state.generation,
     };
     if !holders.is_empty() {
-        let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0;
+        let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0
+            || (args.exclusive_files && disjoint_holders(&holders, &regions));
         return Ok(Decision {
             events: (tool_call && !waits)
                 .then(|| {
@@ -991,6 +1014,7 @@ pub(crate) fn decide_admit(
         generation: state.generation,
         expires_at_ms,
         status: LeaseStatus::Active,
+        exclusive_files: args.exclusive_files,
         operation: args.operation,
         base_unknown,
         regions,
@@ -1107,7 +1131,7 @@ pub(crate) fn decide_complete(
     )?;
     ensure(
         lease.status != LeaseStatus::Expired
-            && !(lease.status == LeaseStatus::Active && lease.expires_at_ms <= now_ms),
+            && (lease.status != LeaseStatus::Active || crate::live_lease(state, lease, now_ms)),
         "lease_expired",
         "The lease has expired; request a new admission before continuing work",
     )?;
@@ -1410,6 +1434,7 @@ pub(crate) fn apply_lease_ended(
         "invalid_event",
         "Only an active lease in the current generation can end",
     )?;
+    state.permission_holds.remove(lease_id);
     lease.status = if matches!(event, Event::LeaseCompleted { .. }) {
         LeaseStatus::Completed
     } else {

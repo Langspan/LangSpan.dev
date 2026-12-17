@@ -1554,6 +1554,72 @@ fn next_waits_for_every_platform_a_clear_main_and_a_first_review() {
 }
 
 #[test]
+fn content_refuses_one_way_paths_on_land_pushes() {
+    let text = workflow("content.yml");
+    assert!(text.contains("push:\n    branches: [main, \"land/**\"]"));
+    let steps = steps(&job(&text, "content"));
+    let header = "- name: Refuse ONE-WAY paths on land pushes";
+    assert!(steps[0].contains("actions/checkout@") && steps[0].contains("fetch-depth: 0"));
+    assert!(steps[1].starts_with(header), "missing guard after checkout");
+    assert!(steps[1].contains(
+        "if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')\n"
+    ));
+    let script = step_script("content.yml", header);
+    assert!(script.contains("origin/main...HEAD"));
+    let hosted = script
+        .split_once("hosted_policy=(\n")
+        .unwrap()
+        .1
+        .split_once(')')
+        .unwrap()
+        .0
+        .split_whitespace()
+        .collect::<BTreeSet<_>>();
+    assert_eq!(hosted, hosted_policy().iter().map(String::as_str).collect());
+
+    let repo = Repo::new();
+    let run = || {
+        Command::new("bash")
+            .args(["-c", &script])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap()
+    };
+    let base = repo.commit("tools/gate-checks/original");
+    assert_eq!(run().status.code(), Some(1), "missing origin/main");
+    git_ok(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
+    repo.commit("tools/gate-checks-extra/ordinary");
+    assert!(run().status.success());
+    git_ok(&repo.0, &["mv", "tools/gate-checks/original", "moved"]);
+    for path in [
+        ".github/new",
+        ".langspan/promotion.json",
+        ".claude/settings.json",
+        "crates/langspan-core/src/authority.rs",
+        "scripts/check.sh",
+    ] {
+        repo.commit(path);
+    }
+    repo.commit("ordinary");
+    let out = run();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            ".claude/settings.json",
+            ".github/new",
+            ".langspan/promotion.json",
+            "crates/langspan-core/src/authority.rs",
+            "scripts/check.sh",
+            "tools/gate-checks/original",
+        ]
+    );
+}
+
+#[test]
 fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit() {
     let text = workflow("content.yml");
     let step = steps(&job(&text, "content"))
@@ -1795,6 +1861,21 @@ fn pull_request_output(repo: &Repo) -> String {
 }
 
 #[test]
+fn land_selection_covers_the_candidate_since_main_on_every_push() {
+    let repo = Repo::new();
+    let main = repo.commit("README.md");
+    support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &main]);
+    let before = repo.commit("src/cli/task_skills.rs");
+    let head = repo.commit("docs/notes.md");
+    for previous in ["0000000000000000000000000000000000000000", &before] {
+        assert_eq!(repo.decide("land", previous, &head).0, "true");
+        let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+        assert_eq!(changes_value(&output, "select_mode"), "selected");
+        assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
+    }
+}
+
+#[test]
 fn a_merge_group_decides_from_its_base_not_only_head_parent() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
@@ -2003,22 +2084,12 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
     );
 
-    let fast_targets_out = Command::new("sh")
-        .arg("scripts/ci-fast-targets.sh")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
-    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
-        .unwrap()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
-
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let fast_targets = fast_targets_for(&pull_request, &repo);
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
     let written = pull_request_output(&repo);
     let mode = changes_value(&written, "select_mode");
     let targets = changes_value(&written, "select_targets");
@@ -2075,10 +2146,135 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
-    let full = check_sh_fast_args("check-fast-full", &[("LANGSPAN_SELECT_MODE", "full")]);
+    let tui = tui_pr_repo();
+    let git_dir = tui.0.join(".git");
+    let full = check_sh_fast_args(
+        "check-fast-full",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets);
+    expected_full.extend(fast_targets_for(&pull_request, &tui));
     assert_eq!(full, expected_full);
+}
+
+fn tui_pr_repo() -> Repo {
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/tui/x.rs");
+    repo
+}
+
+fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
+    let out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .env("GIT_DIR", repo.0.join(".git"))
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
+    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
+    let default_filter = ci_fast_default_filter();
+    let docs = Repo::new();
+    docs.commit("README.md");
+    docs.commit("docs/only.md");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let plain = fast_targets_for(&pull_request, &docs);
+    for name in names {
+        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+        assert!(!default_filter.contains(&format!("langspan::{name})")));
+    }
+    assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
+
+    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
+    let widened_filter =
+        default_filter
+            .replace(' ', "")
+            .replacen(")-test(", &format!("|{fragment})-test("), 1);
+    assert!(widened_filter.contains(fragment), "{widened_filter}");
+    let mut widened = plain.clone();
+    widened.extend(
+        [
+            "--test",
+            "daemon",
+            "--test",
+            "live_terminal",
+            "--test",
+            "swarm_launch",
+            "--test",
+            "tui_matrix",
+            "--ignore-default-filter",
+            "-E",
+        ]
+        .map(str::to_owned),
+    );
+    widened.push(widened_filter);
+
+    for path in [
+        "src/tui/x.rs",
+        "src/tui.rs",
+        "src/dashboard.rs",
+        "src/person/watch.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
+        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
+        assert_eq!(
+            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
+            plain,
+            "{path}, merge group"
+        );
+        assert_eq!(
+            fast_targets_for(
+                &[
+                    ("GITHUB_EVENT_NAME", "pull_request"),
+                    ("EVENT", "pull_request")
+                ],
+                &repo
+            ),
+            plain,
+            "{path}, under ci-changes.sh's setup lane"
+        );
+    }
+    let other = Repo::new();
+    other.commit("README.md");
+    other.commit("src/mcp.rs");
+    assert_eq!(fast_targets_for(&pull_request, &other), plain);
+
+    let tui = Repo::new();
+    tui.commit("README.md");
+    tui.commit("src/tui/x.rs");
+    let git_dir = tui.0.join(".git");
+    let through_check = check_sh_fast_args(
+        "check-fast-tui",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(widened);
+    assert_eq!(through_check, expected);
 }
 
 #[test]
@@ -2091,7 +2287,12 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     }
     let ci = workflow("check.yml");
     for id in ["linux", "linux-lint", "macos"] {
-        assert!(job(&ci, id).contains("EVENT: ${{ (github.event_name == 'pull_request' && env.LANGSPAN_CHECK_LANE == 'build') && 'promotion' || github.event_name }}"));
+        let event = if id == "linux" {
+            "EVENT: &check-event ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && 'land' || (github.event_name == 'pull_request' && env.FAST_LANE != 'true') && 'promotion' || github.event_name }}"
+        } else {
+            "EVENT: *check-event"
+        };
+        assert!(job(&ci, id).contains(event));
     }
 }
 
@@ -2140,10 +2341,12 @@ fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
 #[test]
 fn linux_and_macos_start_together() {
     let text = workflow("check.yml");
+    assert!(!job(&text, "lane").contains("\n    needs:"));
     for id in ["linux", "linux-lint", "macos"] {
-        assert!(
-            !job(&text, id).contains("\n    needs:"),
-            "the {id} job waits for another job, so Linux, its lint and macOS run in series"
+        assert_eq!(
+            job(&text, id).lines().find(|l| l.starts_with("    needs:")),
+            Some("    needs: lane"),
+            "{id} must start alongside the other builds once the lane is known"
         );
     }
 }
@@ -2178,7 +2381,7 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
         for line in [
             format!("\n    needs: [{build}]\n"),
             format!(
-                "\n    if: needs.{build}.outputs.code == 'true' && !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))\n"
+                "\n    if: needs.{build}.outputs.code == 'true' && needs.{build}.outputs.fast != 'true'\n"
             ),
             format!("\n    runs-on: ${{{{ {runner} }}}}\n"),
             "\n      fail-fast: false\n".into(),
@@ -2388,6 +2591,8 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
     };
     assert!(ok("merge_group", "true", "success", "success"));
     assert!(ok("pull_request", "true", "success", "skipped"));
+    assert!(ok("land", "true", "success", "skipped"));
+    assert!(!ok("land", "true", "failure", "skipped"));
     assert!(ok("merge_group", "false", "success", "skipped"));
     for tests in ["failure", "cancelled"] {
         assert!(!ok("merge_group", "true", "success", tests), "{tests}");
@@ -2604,7 +2809,7 @@ fn each_job_takes_its_runner_from_a_repository_variable() {
         job(&text, "linux").contains("\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n")
     );
     assert!(job(&text, "macos").contains(
-        "\n    runs-on: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
+        "\n    runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
     ));
 }
 
@@ -2624,21 +2829,21 @@ fn profile(config: &str, name: &str) -> String {
 fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     let text = workflow("check.yml");
     for line in [
-        "LANGSPAN_CHECK_LANE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'fast' || 'build' }}",
-        "NEXTEST_PROFILE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ci-fast' || 'ci' }}",
+        "LANGSPAN_CHECK_LANE: ${{ needs.lane.outputs.fast == 'true' && 'fast' || 'build' }}",
+        "NEXTEST_PROFILE: ${{ needs.lane.outputs.fast == 'true' && 'ci-fast' || 'ci' }}",
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
     assert!(
         job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
         ),
         "the linux job has no time limit by lane"
     );
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
         ),
         "the macos job must not keep an unreachable merge_group timeout branch"
     );
@@ -2655,7 +2860,7 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     ] {
         assert!(
             macos.contains(&format!(
-                "- if: ${{{{ !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}}}\n        {step}"
+                "- if: ${{{{ env.FAST_LANE != 'true' }}}}\n        {step}"
             )),
             "macOS runs `{step}` on a pull request"
         );
@@ -2681,20 +2886,25 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let out = Command::new("sh")
-        .arg("scripts/ci-fast-targets.sh")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let printed = String::from_utf8(out.stdout).unwrap();
-    let args: Vec<&str> = printed.lines().collect();
-    assert_eq!(args[..2], ["--lib", "--bins"], "{printed}");
-    let built: Vec<&str> = args[2..]
+    let repo = tui_pr_repo();
+    for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
+        assert_fast_targets_built(&fast_targets_for(env, &repo));
+    }
+}
+
+fn assert_fast_targets_built(printed: &[String]) {
+    let args: Vec<&str> = printed.iter().map(String::as_str).collect();
+    assert_eq!(args[..2], ["--lib", "--bins"], "{printed:?}");
+    let default_filter = ci_fast_default_filter();
+    let (targets, fast) = match &args[2..] {
+        [targets @ .., "--ignore-default-filter", "-E", filter] => (targets, *filter),
+        targets => (targets, default_filter.as_str()),
+    };
+    let built: Vec<&str> = targets
         .chunks(2)
         .map(|pair| match pair {
             ["--test", name] => *name,
-            _ => panic!("not a --test NAME pair: {pair:?} in {printed}"),
+            _ => panic!("not a --test NAME pair: {pair:?} in {printed:?}"),
         })
         .collect();
 
@@ -2711,7 +2921,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     assert_eq!(fast.matches("package(").count(), 2, "{fast}");
     for term in [
         "rdeps(",
@@ -3750,16 +3959,13 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     for line in [
         "\n    name: Linux lint\n",
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
-        "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
+        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
         "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
-    assert!(
-        !lint.contains("!(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))"),
-        "{lint}"
-    );
+    assert!(!lint.contains("env.FAST_LANE != 'true'"), "{lint}");
     assert!(job(&text, "linux").contains(
         "\n          LANGSPAN_CHECK_LINT: \"false\"\n        run: sh scripts/check.sh\n"
     ));
@@ -3990,7 +4196,7 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'push') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push') || github.sha }}\n  cancel-in-progress: *fast-lane\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release-build.yml").contains("cargo build"));
@@ -4326,7 +4532,7 @@ fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     assert!(script.contains("cargo test --doc --workspace --locked"));
     assert!(
         workflow("check.yml")
-            .contains("NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}")
+            .contains("NEXTEST_RETRIES: ${{ needs.lane.outputs.fast == 'true' && '0' || '2' }}")
     );
     let config = read(".config/nextest.toml");
     for line in [

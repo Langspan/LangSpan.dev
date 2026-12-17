@@ -48,6 +48,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) | none |
+| `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write | none |
 | `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |
 | `inflight_output` | hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |

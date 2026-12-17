@@ -488,9 +488,11 @@ Code only, the one launch host with a status-line command:
   instants around midnight (so a daylight-saving day starts at its own
   00:00, not an hour off), falling back to UTC. At most 1024 refusals from
   the last 48 hours are kept in memory for the count; they are derived from the events on replay.
-- Failure mode: one socket call within 200 ms (100 to 5000); when the
-  coordinator is down or slow it prints `langspan · coordinator not running`
-  and exits 0. It never starts the coordinator, uses no network and writes
+- Failure mode: socket calls within 200 ms (100 to 5000); when the
+  coordinator is down or slow it prints
+  `◆ langspan  paused · run langspan to restart` and exits 0. `checks ✓`
+  shows only when no check failed and at least one passed today in this
+  checkout (the `today` read), so a workspace with no checks shows nothing. It never starts the coordinator, uses no network and writes
   nothing. The line shows counts only, never paths, and nothing reaches the
   model.
 - `langspan install --statusline on` sets `statusLine` in

@@ -34,6 +34,7 @@ fn member(args: &[String]) -> i32 {
     let hooks = hook_groups();
     let name = root.file_name().unwrap().to_str().unwrap();
     let session = if name == "work" { "replay" } else { name };
+    let work = root.join("begin-assignment");
     for event in ["SessionStart", "PermissionRequest"] {
         let body = json!({"session_id": session, "cwd": root.to_str().unwrap(),
                           "hook_event_name": event, "source": "startup", "tool_name": "Bash",
@@ -65,6 +66,14 @@ fn member(args: &[String]) -> i32 {
                     "The observer must leave the host's approval decision to the owner"
                 );
             }
+        }
+        if event == "SessionStart" && work.is_file() {
+            let status = Command::new(&work)
+                .arg(format!("codex.{session}"))
+                .arg(args.last().unwrap())
+                .status()
+                .unwrap();
+            assert!(status.success(), "worker did not begin: {status}");
         }
     }
     let mut screen = crate::support::stand_in::output();
@@ -125,7 +134,7 @@ pub fn serve(args: Vec<String>) -> i32 {
             writeln!(crate::support::stand_in::output(), "codex-cli 9.9.9").unwrap();
             0
         }
-        ["--no-daemon"] => member(&args),
+        ["--no-daemon"] | ["--no-daemon", _] => member(&args),
         _ => {
             eprintln!("Unexpected Codex argv: {args:?}");
             1

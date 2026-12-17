@@ -11,6 +11,7 @@ use std::{
 };
 
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
+const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
 enum Joins {
     AtLaunch,
@@ -18,15 +19,12 @@ enum Joins {
 }
 
 pub(super) struct Lead {
-    argv: &'static [&'static str],
+    denied_tools: &'static [&'static str],
     pub(super) notice: &'static str,
 }
 
 const CLAUDE_LEAD: Lead = Lead {
-    argv: &[
-        "--tools",
-        "Bash,Glob,Grep,Read",
-        "--disallowedTools",
+    denied_tools: &[
         "ListAgents",
         "SendMessage",
         "Task",
@@ -48,8 +46,6 @@ const CLAUDE_LEAD: Lead = Lead {
         "DesignSync",
         "McpTaskCheck",
         "NotebookEdit",
-        "Edit",
-        "Write",
     ],
     notice: "The Claude Code lead starts with built-in tools limited to Bash, Glob, Grep and Read; the mechanism is verified in print mode only, and its effect on MCP tools is unverified. Its shell stays for langspan commands; your Claude Code permissions decide any other command.",
 };
@@ -120,7 +116,7 @@ const HOSTS: &[Host] = &[
         },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
         lead: Lead {
-            argv: &[],
+            denied_tools: &[],
             notice: "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.",
         },
     },
@@ -141,7 +137,7 @@ const HOSTS: &[Host] = &[
         },
         argv: |program, _, _| vec![program.into()],
         lead: Lead {
-            argv: &[],
+            denied_tools: &[],
             notice: "LangSpan can't remove an Antigravity lead's edit and shell tools: no Antigravity setting that removes them is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.",
         },
     },
@@ -345,18 +341,45 @@ impl Host {
         root: &Path,
         settings: &Path,
         home: Option<&Path>,
+        goal: &str,
     ) -> Result<(&'a str, PaneSpec), crate::Error> {
         let uuid = member
             .session_id
             .strip_prefix(self.session_prefix)
             .ok_or("A reserved session ID lost its host.")?;
         let mut argv = (self.argv)(program, uuid, settings);
+        let goal = goal.trim();
         if let Joins::AtFirstPrompt { flag } = self.joins {
             argv.extend(flag.map(OsString::from));
-            argv.push(FIRST_PROMPT.into());
+            argv.push(
+                if goal.is_empty() {
+                    FIRST_PROMPT
+                } else if member.lead {
+                    goal
+                } else {
+                    WORKER_PROMPT
+                }
+                .into(),
+            );
         }
-        if member.lead {
-            argv.extend(self.lead.argv.iter().map(OsString::from));
+        if member.lead && !self.lead.denied_tools.is_empty() {
+            let tools = if goal.is_empty() {
+                "Bash,Glob,Grep,Read"
+            } else {
+                "Bash,Glob,Grep,Read,Edit,Write"
+            };
+            argv.extend(["--tools", tools, "--disallowedTools"].map(OsString::from));
+            argv.extend(self.lead.denied_tools.iter().map(OsString::from));
+            if goal.is_empty() {
+                argv.extend(["Edit", "Write"].map(OsString::from));
+            }
+        }
+        if matches!(self.joins, Joins::AtLaunch) && !goal.is_empty() {
+            if member.lead {
+                argv.extend(["--".into(), goal.into()]);
+            } else {
+                argv.push(WORKER_PROMPT.into());
+            }
         }
         let mut env = vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())];
         if self.id == GROK.id {
@@ -424,6 +447,49 @@ mod tests {
         role_argv(host, false)
     }
 
+    #[test]
+    fn a_goal_starts_every_worker_with_a_prompt() {
+        for host in HOSTS.iter().chain([&GROK]) {
+            let worker = SwarmReservation {
+                name: "worker".into(),
+                host: host.records_as.into(),
+                session_id: format!("{}abc", host.session_prefix),
+                lead: false,
+            };
+            let (_, pane) = host
+                .pane(
+                    Path::new("program"),
+                    &worker,
+                    Path::new("."),
+                    Path::new("settings"),
+                    Some(Path::new("/nonexistent-home")),
+                    "split the work",
+                )
+                .unwrap();
+            assert!(
+                pane.argv
+                    .last()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("langspan brief SESSION --wait"),
+                "{}",
+                host.id
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_goal_no_worker_starts_on_the_wait_prompt() {
+        for host in HOSTS.iter().chain([&GROK]) {
+            let argv = pane_argv(host);
+            assert!(
+                !argv.iter().any(|arg| arg == WORKER_PROMPT),
+                "{}: {argv:?}",
+                host.id
+            );
+        }
+    }
+
     fn role_argv(host: &Host, lead: bool) -> Vec<OsString> {
         let member = SwarmReservation {
             name: "member".into(),
@@ -437,6 +503,7 @@ mod tests {
             Path::new("."),
             Path::new("settings"),
             Some(Path::new("/nonexistent-home")),
+            "",
         )
         .unwrap()
         .1
@@ -526,7 +593,7 @@ mod tests {
         ]
         .map(OsString::from);
         let claude = get(CLAUDE_CODE_HOST).unwrap();
-        let mut expected = pane_argv(claude);
+        let mut expected = (claude.argv)(Path::new("program"), "abc", Path::new("settings"));
         expected
             .extend(["--tools", "Bash,Glob,Grep,Read", "--disallowedTools"].map(OsString::from));
         expected.extend(denied.iter().cloned());
@@ -543,7 +610,11 @@ mod tests {
         }
         for id in [CODEX_HOST, langspan_core::ANTIGRAVITY_HOST] {
             let host = get(id).unwrap();
-            assert_eq!(role_argv(host, true), pane_argv(host), "{id}");
+            if id == CODEX_HOST {
+                assert_eq!(role_argv(host, true), ["program", "--no-daemon"]);
+            } else {
+                assert_eq!(role_argv(host, true), pane_argv(host), "{id}");
+            }
             assert!(
                 host.lead.notice.starts_with("LangSpan can't remove"),
                 "{id}"

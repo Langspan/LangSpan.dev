@@ -123,6 +123,8 @@ class DriverUnitTests(Temporary):
             for path, text in committed.items():
                 (clone / path).parent.mkdir(parents=True, exist_ok=True)
                 (clone / path).write_text(text, encoding="utf-8")
+            driver.git("add", "-A", cwd=clone)
+            driver.git("commit", "-qm", "Session files", cwd=clone)
             (runner_dir / ("s%d.out" % index)).write_text(self.transcript(events), encoding="utf-8")
             commands[("agent", "s%d" % index)] = {"stdout_path": "s%d.out" % index}
         return dict(trial["plan"], base=base), commands, runner_dir, work
@@ -135,13 +137,16 @@ class DriverUnitTests(Temporary):
                 extra = work / "s2" / "shelf" / "features" / "extra.py"
                 extra.write_text("from shelf.dates import days_left\nx = days_left(1)\n", encoding="utf-8")
                 found = driver.stale_section(plan, commands, runner_dir, work)
-                self.assertEqual(found["status"], "unknown")
-                self.assertIn("shelf/features/extra.py", found["reason"])
+                self.assertEqual((found["status"], found["writes_admitted"]), ("reported", 1))
                 driver.git("add", "-A", cwd=work / "s2")
                 driver.git("commit", "-q", "-m", "extra", cwd=work / "s2")
-                self.assertIn("extra.py", driver.stale_section(plan, commands, runner_dir, work)["reason"])
+                found = driver.stale_section(plan, commands, runner_dir, work)
+                self.assertEqual((found["status"], found["unfixed"], found["timing"]), ("reported", 1, "unknown"))
+                self.assertIn("shelf/features/extra.py", found["reason"])
                 extra.unlink()
+                self.assertEqual(driver.stale_section(plan, commands, runner_dir, work), found)
                 (work / "s2" / "shelf" / "report.py").unlink()
+                driver.git("commit", "-qam", "Remove files", cwd=work / "s2")
                 found = driver.stale_section(plan, commands, runner_dir, work)
                 self.assertIn("shelf/report.py", found["reason"])
                 self.assertIn("changed files", driver.stale_section(dict(plan, base="0" * 40), commands, runner_dir,
@@ -797,6 +802,67 @@ class DriverUnitTests(Temporary):
             code, verdict = self.oracle(plan, checkout)
             self.assertEqual([t["accepted"] for t in verdict["tasks"]], [i in applied for i in range(2)], verdict)
             self.assertEqual(code, 0 if len(applied) == 2 else 1)
+
+        labels.write_text(text.replace("How an item is shown", "Torn text"))
+        code, verdict = self.oracle(plan, checkout)
+        self.assertEqual(verdict["fixture_tests"], "passed")
+        self.assertTrue(all(task["accepted"] for task in verdict["tasks"]))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(tasks.LABELS in reason for reason in verdict["semantic_conflicts"]))
+        shutil.copytree(checkout, self.root / "trunk")
+        labels.write_text(text)
+        code, verdict = self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(reason.startswith("shared checkout: ") for reason in verdict["semantic_conflicts"]))
+
+    def test_same_file_oracle_allows_only_the_owned_function_span(self):
+        task = dict(tasks.same_file_task(*tasks.LABEL_EDITS[0]), role="same_file")
+        plan = {"family": "same_file_edits", "tasks": [task], "config_users": [],
+                "integration": [{"session": 1, "merged": True}]}
+        checkout = self.root / "checkout"
+        shutil.copytree(HERE / "fixture", checkout)
+        labels = checkout / tasks.LABELS
+        correct = labels.read_text().replace("    return name\n", "    return name.title()\n")
+        cases = [
+            ("owned docstring", correct.replace("Return the item name", "Return the title-cased name"), True),
+            ("owned insertion", correct.replace("    return name.title()", "    name = name.strip()\n    return name.title()"), True),
+            ("module docstring", correct.replace("How an item is shown", "How a pear is shown"), False),
+            ("module import", "import re\n" + correct, False),
+            ("import beside changed return", correct.replace("return name.title()", "return name.title()\nimport re"), False),
+            ("unowned function", correct.replace("return name.upper()", "return name.lower()"), False),
+        ]
+        for case, text, allowed in cases:
+            with self.subTest(case=case):
+                labels.write_text(text)
+                code, verdict = self.oracle(plan, checkout)
+                self.assertTrue(verdict["tasks"][0]["accepted"], verdict)
+                self.assertEqual(verdict["fixture_tests"], "passed", verdict)
+                self.assertEqual(verdict["semantic_conflicts"] == [], allowed, verdict)
+                self.assertEqual(code, 0 if allowed else 1, verdict)
+
+    def test_the_same_file_oracle_rejects_a_change_to_a_line_that_only_starts_like_a_target(self):
+        merged = [{"session": 1, "merged": True}, {"session": 2, "merged": True}]
+        edits = [dict(tasks.same_file_task(*e), role="same_file") for e in tasks.LABEL_EDITS[:2]]
+        plan = {"family": "same_file_edits", "tasks": edits, "config_users": [], "integration": merged}
+        checkout = self.root / "checkout"
+        shutil.copytree(HERE / "fixture", checkout)
+        labels = checkout / tasks.LABELS
+        text = labels.read_text()
+        for edit in edits:
+            text = text.replace(edit["standin"]["ignore"][0]["old"], edit["standin"]["ignore"][0]["new"], 1)
+        labels.write_text(text)
+        shutil.copytree(checkout, self.root / "trunk")
+        self.assertEqual(self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)[0], 0)
+        damaged = text.replace("    return name.upper()\n", "    return name.lower()\n")
+        self.assertNotEqual(damaged, text)
+        for tree in (checkout, self.root / "trunk"):
+            labels.write_text(text)
+            (self.root / "trunk" / tasks.LABELS).write_text(text)
+            (tree / tasks.LABELS).write_text(damaged)
+            code, verdict = self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)
+            self.assertEqual(code, 1, verdict)
+            self.assertTrue(any(reason.endswith("%s line 21 changed outside the task targets" % tasks.LABELS)
+                                for reason in verdict["semantic_conflicts"]), verdict)
 
     def oracle(self, plan, checkout):
         plan_path = self.root / "plan.json"
@@ -2882,6 +2948,26 @@ class DryRun(Temporary):
         self.assertEqual(record["ignored_options"], ["--langspan"], done.stderr)
         self.assertIsNone(record["versions"]["langspan_binary_sha256"])
         self.assertEqual(json.loads((output / "plan.json").read_text())["ignored_options"], ["--langspan"])
+
+
+class StandinEditRetry(unittest.TestCase):
+    def test_an_edit_retried_after_a_refusal_keeps_the_peers_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.py"
+            path.write_text("date_format = '%Y-%m-%d'\nretries = 3\n", encoding="utf-8")
+
+            class Refused:
+                def read(self, path):
+                    pass
+
+                def edit(self, path, tool, tool_input, apply):
+                    path.write_text("date_format = '%Y%m%d'\nretries = 3\n", encoding="utf-8")
+                    apply()
+                    return True
+
+            standin_agent.apply_edits(Refused(), [{"op": "edit", "path": str(path),
+                                                   "old": "retries = 3", "new": "retries = 0"}])
+            self.assertEqual(path.read_text(encoding="utf-8"), "date_format = '%Y%m%d'\nretries = 0\n")
 
 
 if __name__ == "__main__":

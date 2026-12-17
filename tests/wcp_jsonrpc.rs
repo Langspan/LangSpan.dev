@@ -596,6 +596,8 @@ fn wcp_advertises_and_enforces_semantic_conflict_32005() {
                         renamed_to: None,
                     }],
                     called: vec![],
+                    exclusive_files: false,
+                    revalidated_from: Vec::new(),
                     git_ignored: None,
                 }
             )
@@ -1013,7 +1015,7 @@ fn stdio_reconnects_after_idle_and_loss_without_resending() {
     support::wait_for(
         "the daemon to drop an idle first read",
         Duration::from_secs(8),
-        || match idle.read(&mut [0u8; 1]) {
+        || match idle.read(&mut [0u8; 4096]) {
             Ok(0) => Ok(()),
             Ok(read) => Err(format!("read {read} bytes from an idle socket")),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {

@@ -592,7 +592,7 @@ pub fn check_settings(setup: &Setup) -> Result<(), Error> {
                 let name = if setup.models.host == Host::Codex {
                     "Codex"
                 } else {
-                    "Cursor"
+                    "this host"
                 };
                 return Err(
                     format!("--host-settings is for Claude Code. Remove it for {name}.").into(),
@@ -933,7 +933,7 @@ fn start(
     let prompt = render(&template, pick, &offer.repository, previous);
     if setup.models.host == Host::Cursor && prompt.len() > CURSOR_ARG_LIMIT {
         return Err(format!(
-            "the Cursor prompt is {} bytes; print mode takes it as an argument, so keep the template under {CURSOR_ARG_LIMIT} bytes",
+            "the prompt is {} bytes; print mode takes it as an argument, so keep the template under {CURSOR_ARG_LIMIT} bytes",
             prompt.len()
         )
         .into());

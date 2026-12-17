@@ -267,6 +267,8 @@ impl Node {
             whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
+            exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         })
     }

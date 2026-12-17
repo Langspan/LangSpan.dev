@@ -10,6 +10,7 @@ by the driver; nothing is imported from this directory.
 
 import ast
 import datetime
+import difflib
 import importlib
 import inspect
 import json
@@ -238,6 +239,70 @@ def python_sources(checkout):
             for path in sorted(root.rglob("*.py"))}
 
 
+def restore_owned_functions(before, after, names):
+    """Substitute the fixture's functions so the diff sees only unowned lines."""
+    def owned(lines):
+        return [node for node in ast.parse(b"".join(lines)).body
+                if isinstance(node, ast.FunctionDef) and node.name in names]
+
+    originals = {node.name: before[node.lineno - 1:node.end_lineno] for node in owned(before)}
+    try:
+        functions = owned(after)
+    except (SyntaxError, ValueError):
+        return after
+    restored = after.copy()
+    for node in reversed(functions):
+        if node.name in originals:
+            restored[node.lineno - 1:node.end_lineno] = originals.pop(node.name)
+    return restored
+
+
+def altered_fixture_lines(plan, checkout):
+    if plan.get("family") not in ("same_file_edits", "contradictory_defaults"):
+        return []
+    fixture = Path(__file__).parent / "fixture"
+    targets = {}
+    functions = {}
+    for task in plan["tasks"]:
+        if plan["family"] == "same_file_edits":
+            path = task["module"].replace(".", "/") + ".py"
+            functions.setdefault(path, set()).add(task["function"])
+            continue
+        for edits in task.get("standin", {}).values():
+            for edit in edits:
+                if edit["op"] == "replace":
+                    for path in edit["paths"]:
+                        targets.setdefault(path, set()).add(edit["old"].encode())
+    problems = []
+    for source in sorted(fixture.rglob("*")):
+        if not source.is_file() or "__pycache__" in source.parts:
+            continue
+        path = source.relative_to(fixture)
+        before = source.read_bytes().splitlines(keepends=True)
+        result = checkout / path
+        if not result.is_file():
+            problems.append(f"{path} is missing from the fixture")
+            continue
+        after = result.read_bytes().splitlines(keepends=True)
+        if path.as_posix() in functions:
+            after = restore_owned_functions(before, after, functions[path.as_posix()])
+        # The line numbers each target's full bytes cover in the original file.
+        original, allowed = b"".join(before), set()
+        for text in targets.get(path.as_posix(), ()):
+            at = original.find(text)
+            while text and at >= 0:
+                first = original.count(b"\n", 0, at)
+                allowed.update(range(first, first + text.rstrip(b"\n").count(b"\n") + 1))
+                at = original.find(text, at + 1)
+        for change, start, end, _, _ in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if change == "equal":
+                continue
+            if start == end or not allowed.issuperset(range(start, end)):
+                problems.append(f"{path} line {start + 1} changed outside the task targets")
+                break
+    return problems
+
+
 def judge(plan, checkout):
     """The verdict on one combined tree. Success is what tasks.SUCCESS states
     for the family; notes sessions wrote are kept as evidence, never judged.
@@ -273,7 +338,10 @@ def judge(plan, checkout):
             entry.update(session=number, task_id=task["id"], merged=number in merged)
         tasks.append(entry)
 
-    conflicts = []
+    conflicts = altered_fixture_lines(plan, checkout)
+    if plan.get("family") in ("same_file_edits", "contradictory_defaults") and plan.get("isolation") == "shared":
+        conflicts.extend("shared checkout: " + problem for problem in
+                         altered_fixture_lines(plan, Path(plan["work"]) / "trunk"))
     if "rename" in roles:
         config = load("shelf.config")
         defined = {name for name in ("parse_config", "load_config") if hasattr(config, name)}

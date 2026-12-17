@@ -1,24 +1,67 @@
 use ratatui::{
-    Frame,
-    layout::Rect,
     style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, Padding},
 };
 
-use super::{drawer, map};
-use super::{
-    header,
-    model::{App, LAYOUTS},
-    motion::Palette,
-    new_swarm, onboarding, progress,
-};
+use super::model::{App, State, Worker};
+use super::motion::Palette;
+use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) const MIN_SIZE: (u16, u16) = (58, 14);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
+pub(crate) const LIVE_HEIGHT: u16 = 13;
+pub(crate) const FREE_TEXT: &str = "Type / for commands";
+const SHORTCUTS: &str = "? for shortcuts";
+const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl-C twice or Ctrl-D on empty exit";
+pub(crate) const COMMANDS: [(&str, &str); 7] = [
+    ("/why", "why an agent is waiting, with the evidence"),
+    ("/swarm", "start agents on a goal: /swarm add dark mode"),
+    ("/status", "every agent, one line each"),
+    ("/stop", "stop the running swarm"),
+    ("/connect", "connect another AI tool in this folder"),
+    ("/doctor", "check hooks and the background service"),
+    ("/quit", "exit LangSpan"),
+];
 
-pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
-    format!("{count} {}", if count == 1 { singular } else { plural })
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Tone {
+    Plain,
+    Warn,
+    Alert,
+    Good,
+    Bad,
+    Echo,
+    Hint,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Item {
+    pub(crate) tone: Tone,
+    pub(crate) head: String,
+    pub(crate) details: Vec<String>,
+}
+
+impl Item {
+    pub(crate) fn new(tone: Tone, head: impl Into<String>) -> Self {
+        Self {
+            tone,
+            head: head.into(),
+            details: Vec::new(),
+        }
+    }
+
+    pub(crate) fn detail(mut self, line: impl Into<String>) -> Self {
+        self.details.push(line.into());
+        self
+    }
+}
+
+pub(crate) struct View<'a> {
+    pub(crate) app: &'a App,
+    pub(crate) input: &'a str,
+    pub(crate) help: bool,
+    pub(crate) armed: bool,
+    pub(crate) setup: Option<(&'a Onboarding, bool)>,
+    pub(crate) menu: Option<usize>,
+    pub(crate) agent: Option<usize>,
 }
 
 pub(super) fn width(text: &str) -> usize {
@@ -50,202 +93,378 @@ pub(super) fn truncate_end(text: &str, limit: usize) -> String {
     }
 }
 
-pub(super) fn truncate_middle(text: &str, limit: usize) -> String {
+pub(super) fn truncate_start(text: &str, limit: usize) -> String {
     match limit {
         _ if width(text) <= limit => text.into(),
         0 => String::new(),
-        _ => edges(text, (limit - 1) / 2, limit / 2),
+        _ => edges(text, 0, limit - 1),
     }
 }
 
-pub(super) fn column(area: Rect, x: u16, w: u16) -> Rect {
-    let x = x.min(area.width);
-    Rect::new(area.x + x, area.y, w.min(area.width - x), area.height)
-}
-
-pub(super) fn rows(area: Rect, y: u16, h: u16) -> Rect {
-    let y = y.min(area.height);
-    Rect::new(area.x, area.y + y, area.width, h.min(area.height - y))
-}
-
-pub(super) fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
-    if y < area.height {
-        frame.render_widget(line.into(), rows(area, y, 1));
-    }
-}
-
-fn drawer_open(app: &App) -> bool {
-    app.expanded && app.visible().get(app.selection).is_some()
-}
-
-pub(super) fn hints(app: &App) -> &'static str {
-    if drawer_open(app) {
-        "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
-    } else if app.visible().get(app.selection).is_some() {
-        "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
-    } else {
-        HINTS
-    }
-}
-
-pub(super) fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -> Rect {
-    let block = Block::bordered()
-        .padding(Padding::horizontal(1))
-        .border_type(BorderType::Rounded)
-        .border_style(border)
-        .title(Span::styled(format!(" {title} "), Style::default().bold()));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    inner
-}
-
-pub fn render(frame: &mut Frame, app: &App) {
-    if let Some(setup) = &app.onboarding {
-        onboarding::render(frame, setup, app.palette);
-        if let Some(error) = &app.setup_error {
-            render_setup_error(frame, error, app.palette);
-        }
-        return;
-    }
-    let screen = frame.area();
-    if screen.width < MIN_SIZE.0 || screen.height < MIN_SIZE.1 {
-        let note = format!(
-            "Terminal too small · make it at least {}×{}",
-            MIN_SIZE.0, MIN_SIZE.1
-        );
-        let y = screen.height.saturating_sub(1) / 2;
-        let note = if width(&note) > usize::from(screen.width) {
-            format!("Resize to {}×{}", MIN_SIZE.0, MIN_SIZE.1)
-        } else {
-            note
-        };
-        put(frame, screen, y, Line::from(note).centered().dim());
-        return;
-    }
-    let area = column(screen, 1, screen.width - 2);
-    tabs(frame, area, app);
-    header::render(frame, rows(area, 1, 2), app);
-    put(
-        frame,
-        area,
-        area.height - 1,
-        Line::from(truncate_end(hints(app), area.width.into())).dim(),
-    );
-    let summary = app.summary();
-    let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
-    if tucked {
-        let (done, later) = if app.show_hidden {
-            ("✓ ", "◷ ")
-        } else {
-            ("", "")
-        };
-        let note = format!(
-            "s  {done}{} settled · {later}{} snoozed",
-            summary.settled, summary.snoozed
-        );
-        put(frame, area, area.height - 2, Line::from(note).dim());
-    }
-    let body_area = rows(area, 3, area.height - 4 - u16::from(tucked));
-    let mut body = body_area;
-    if summary.needs_human > 0 {
-        let height = progress::needs_you(frame, body, app, summary.needs_human);
-        body = rows(body, height, body.height.saturating_sub(height));
-    }
-    if let Some(text) = &app.data().notice {
-        let height = banner(frame, body, app, text);
-        body = rows(body, height, body.height.saturating_sub(height));
-    }
-    let wide = screen.width >= 120;
-    let content = drawer::content(body, app, wide);
-    if app.layout == 0 {
-        progress::render(frame, content, app, screen.width > 80);
-    } else {
-        let fit = map::height(app).min(content.height);
-        let map_area = if drawer_open(app) {
-            content
-        } else {
-            rows(content, 0, fit)
-        };
-        map::render(frame, map_area, app);
-    }
-    drawer::render(frame, body, app, wide);
-    if let Some(swarm) = &app.new_swarm {
-        new_swarm::render(frame, body_area, swarm, app.palette);
-    }
-    if let Some(error) = app.launch_error() {
-        render_setup_error(frame, error, app.palette);
-    }
-}
-
-fn render_setup_error(frame: &mut Frame, error: &str, palette: Palette) {
-    let area = frame.area();
-    if area.width < 20 || area.height < 4 {
-        return;
-    }
-    let text = truncate_end(&format!(" ! {error}"), area.width.into());
-    put(
-        frame,
-        area,
-        area.height - 2,
-        Line::from(text).style(palette.ink(Some(Color::Red))),
-    );
-}
-
-fn banner(frame: &mut Frame, body: Rect, app: &App, text: &str) -> u16 {
-    let room = usize::from(body.width.saturating_sub(2));
-    let mut lines = vec![String::new()];
-    for word in text.split(' ') {
-        let full = lines
-            .last()
-            .is_some_and(|row| !row.is_empty() && width(row) + 1 + width(word) > room);
-        if full {
-            lines.push(String::new());
-        }
-        if let Some(row) = lines.last_mut() {
-            if !row.is_empty() {
-                row.push(' ');
-            }
-            row.push_str(word);
-        }
-    }
-    let ink = app.palette.ink(Some(Color::Yellow));
-    for (y, row) in lines.iter().enumerate() {
-        let line = Line::from(vec![Span::styled("▌ ", ink), Span::raw(row.clone())]);
-        put(frame, body, y as u16, line);
-    }
-    lines.len() as u16 + 1
-}
-
-fn tabs(frame: &mut Frame, area: Rect, app: &App) {
-    put(
-        frame,
-        area,
-        0,
-        Span::styled("◆ LangSpan", app.palette.accent().bold()),
-    );
-    let conflicts = app.data().conflicts();
-    let spans: Vec<Span> = LAYOUTS
+pub(crate) fn labels(workers: &[Worker]) -> Vec<String> {
+    workers
         .iter()
         .enumerate()
-        .map(|(i, label)| {
-            let flagged = i == 1 && conflicts > 0;
-            let text = match flagged {
-                true => format!("  {} {label} ·{conflicts}", i + 1),
-                false => format!("  {} {label}", i + 1),
-            };
-            let style = match (flagged, app.layout == i) {
-                (true, true) => app.palette.ink(Some(Color::Yellow)).bold().reversed(),
-                (true, false) => app.palette.ink(Some(Color::Yellow)).bold(),
-                (false, true) => app.palette.accent().bold(),
-                (false, false) => Style::default().dim(),
-            };
-            Span::styled(text, style)
+        .map(|(at, worker)| {
+            let name = worker.display_name();
+            let same = |other: &&Worker| other.display_name() == name;
+            if workers.iter().filter(same).count() < 2 {
+                return name.to_owned();
+            }
+            let nth = workers.iter().take(at).filter(same).count() + 1;
+            format!("{name} {nth}")
+        })
+        .collect()
+}
+
+fn ink(tone: Tone) -> Option<Color> {
+    match tone {
+        Tone::Warn => Some(Color::Yellow),
+        Tone::Alert => Some(Color::Magenta),
+        Tone::Good => Some(Color::Green),
+        Tone::Bad => Some(Color::Red),
+        Tone::Plain | Tone::Echo | Tone::Hint => None,
+    }
+}
+
+pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Line<'static>> {
+    let room = usize::from(columns);
+    let mut lines = Vec::new();
+    match item.tone {
+        Tone::Echo => {
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::raw("> ").dim(),
+                Span::raw(truncate_end(&item.head, room.saturating_sub(2))),
+            ]));
+        }
+        Tone::Hint => lines.push(Line::from(truncate_end(&item.head, room)).dim()),
+        tone => {
+            let color = palette.ink(ink(tone).or(Some(Color::Cyan)));
+            for (at, row) in wrap(&item.head, room.saturating_sub(2))
+                .into_iter()
+                .enumerate()
+            {
+                lines.push(Line::from(vec![
+                    Span::styled(if at == 0 { "⏺ " } else { "  " }, color),
+                    Span::styled(row, palette.ink(ink(tone))),
+                ]));
+            }
+        }
+    }
+    for detail in &item.details {
+        for (at, row) in wrap(detail, room.saturating_sub(5)).into_iter().enumerate() {
+            lines.push(Line::from(vec![
+                Span::raw(if at == 0 { "  ⎿  " } else { "     " }).dim(),
+                Span::raw(row).dim(),
+            ]));
+        }
+    }
+    lines
+}
+
+fn wrap(text: &str, room: usize) -> Vec<String> {
+    let room = room.max(1);
+    let (mut rows, mut row) = (Vec::new(), String::new());
+    for word in text.split_whitespace() {
+        if !row.is_empty() && width(&row) + 1 + width(word) <= room {
+            row.push(' ');
+            row.push_str(word);
+            continue;
+        }
+        if !row.is_empty() {
+            rows.push(std::mem::take(&mut row));
+        }
+        for c in word.chars() {
+            if !row.is_empty() && width(&row) + width(&c.to_string()) > room {
+                rows.push(std::mem::take(&mut row));
+            }
+            row.push(c);
+        }
+    }
+    rows.push(row);
+    rows
+}
+
+fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> {
+    let workers = &app.data().workers;
+    if workers.is_empty() {
+        return Line::from("  No agents yet").dim();
+    }
+    let room = usize::from(columns).saturating_sub(2);
+    let want = picked.unwrap_or(0);
+    let start = (0..=want)
+        .find(|&start| agents_row(app, room, start, picked).1 > want)
+        .unwrap_or(want);
+    Line::from(agents_row(app, room, start, picked).0)
+}
+
+fn agents_row(
+    app: &App,
+    room: usize,
+    start: usize,
+    picked: Option<usize>,
+) -> (Vec<Span<'static>>, usize) {
+    let workers = &app.data().workers;
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1;
+    if start > 0 {
+        let before = format!("  +{start} before");
+        used += width(&before);
+        spans.push(Span::raw(before).dim());
+    }
+    for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
+        let (mark, word, color) = worker.state.mark();
+        let mut what = match (worker.state, worker.display_file()) {
+            (State::Moving, "") => "working".to_owned(),
+            (State::Moving, file) => file.to_owned(),
+            _ => word.to_owned(),
+        };
+        let rest = workers.len() - shown;
+        let more = if rest > 1 {
+            width(&format!("  +{rest} more"))
+        } else {
+            0
+        };
+        let named = width(&format!("  {mark} {name} "));
+        if picked == Some(shown) {
+            what = truncate_start(&what, room.saturating_sub(used + named + more));
+        }
+        let cost = named + width(&what);
+        if used + cost + more > room {
+            if picked == Some(shown) && start == shown {
+                let name = truncate_end(&name, room.saturating_sub(1));
+                return (vec![Span::raw(" "), Span::raw(name).reversed()], shown + 1);
+            }
+            spans.push(Span::raw(format!("  +{rest} more")).dim());
+            return (spans, shown);
+        }
+        used += cost;
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(format!("{mark} "), app.palette.ink(color)));
+        let name = Span::raw(format!("{name} "));
+        spans.push(match picked == Some(shown) {
+            true => name.reversed(),
+            false => name,
+        });
+        spans.push(Span::raw(what).dim());
+    }
+    (spans, workers.len())
+}
+
+fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
+    let inner = usize::from(columns).saturating_sub(2);
+    let border = Style::default().dim();
+    let (text, style) = match view.input {
+        "" if view.app.data().workers.is_empty() => (
+            "Start an agent in this folder, or /swarm a goal".to_owned(),
+            Style::default().dim(),
+        ),
+        "" => (FREE_TEXT.to_owned(), Style::default().dim()),
+        typed => (typed.to_owned(), Style::default()),
+    };
+    let text = truncate_start(&text, inner.saturating_sub(3));
+    let pad = inner.saturating_sub(3 + width(&text));
+    vec![
+        Line::styled(format!("╭{}╮", "─".repeat(inner)), border),
+        Line::from(vec![
+            Span::styled("│ ", border),
+            Span::raw("> ").bold(),
+            Span::styled(text, style),
+            Span::raw(" ".repeat(pad)),
+            Span::styled("│", border),
+        ]),
+        Line::styled(format!("╰{}╯", "─".repeat(inner)), border),
+    ]
+}
+
+fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
+    let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
+    let left = if armed {
+        truncate_end("Press Ctrl-C again to exit", room)
+    } else if app.unavailable {
+        truncate_end(
+            "LangSpan's coordinator is not running · /doctor checks it",
+            room,
+        )
+    } else {
+        truncate_end(
+            &crate::person::status_line::summary_text(
+                &app.summary(),
+                app.checks_passed,
+                Some(room),
+            ),
+            room,
+        )
+    };
+    let pad = room.saturating_sub(width(&left)) + 2;
+    let tone = match armed || app.unavailable || app.summary().needs_human > 0 {
+        true => app.palette.ink(Some(Color::Magenta)),
+        false => Style::default().dim(),
+    };
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(left, tone),
+        Span::raw(" ".repeat(pad)),
+        Span::raw(SHORTCUTS).dim(),
+    ])
+}
+
+fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
+    let (help, room) = (view.help, usize::from(columns));
+    let shown = match help {
+        true => (COMMANDS.iter())
+            .map(|(name, what)| ((*name).to_owned(), *what))
+            .collect(),
+        false => super::slash::choices(view.input, &view.app.data().workers),
+    };
+    let mut lines: Vec<Line> = shown
+        .into_iter()
+        .enumerate()
+        .map(|(at, (name, what))| {
+            let mark = if view.menu == Some(at) { "❯" } else { " " };
+            let head = truncate_end(&format!("{mark} {name:<9}"), room);
+            let what = truncate_end(what, room.saturating_sub(width(&head)));
+            Line::from(vec![
+                Span::styled(head, view.app.palette.accent()),
+                Span::raw(what),
+            ])
         })
         .collect();
-    put(frame, area, 0, Line::from(spans).right_aligned());
+    if help {
+        lines.push(Line::from(truncate_end(&format!("  {KEYS}"), room)).dim());
+    }
+    lines
+}
+
+pub(crate) fn setup_lines(
+    setup: &Onboarding,
+    choosing: bool,
+    palette: Palette,
+) -> Vec<Line<'static>> {
+    let bullet = |text: String, color: Option<Color>| {
+        Line::from(vec![
+            Span::styled("⏺ ", palette.ink(color.or(Some(Color::Cyan)))),
+            Span::styled(text, palette.ink(color)),
+        ])
+    };
+    let names = |ids: Vec<usize>| {
+        joined(
+            ids.into_iter()
+                .filter_map(|i| TOOLS.get(i).map(|t| t.0))
+                .collect(),
+        )
+    };
+    let mut lines = Vec::new();
+    if setup.tools.is_empty() {
+        lines.push(bullet("No AI coding tools found".into(), None));
+        lines.push(
+            Line::from("  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.").dim(),
+        );
+        return lines;
+    }
+    let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
+    match setup.phase {
+        Phase::Approve => {
+            lines.push(bullet(format!("Found {found}"), None));
+            if let Some(fault) = &setup.fault {
+                lines
+                    .push(Line::from(format!("  ⎿  {fault}")).style(palette.ink(Some(Color::Red))));
+            }
+            lines.push(Line::default());
+            lines.push(Line::from("  Connect them?").bold());
+            if choosing {
+                for (row, (tool, on)) in setup.tools.iter().enumerate() {
+                    let name = TOOLS.get(*tool).map_or("", |t| t.0);
+                    let cursor = if row == setup.selected { "❯" } else { " " };
+                    let mark = if *on { "[✓]" } else { "[ ]" };
+                    lines.push(Line::from(format!("  {cursor} {mark} {name}")));
+                }
+                if setup.chosen_ids().is_empty() {
+                    lines.push(Line::from("    Pick at least one tool to connect."));
+                }
+                lines.push(Line::from("    Space toggle · Enter connect · Esc not now").dim());
+            } else {
+                lines.push(Line::styled("  ❯ 1. Yes, connect them", palette.accent()));
+                lines.push(Line::from("    2. Let me choose"));
+                lines.push(Line::from("    3. Not now"));
+            }
+        }
+        Phase::Connecting | Phase::Done => {
+            lines.push(bullet(
+                format!("Connecting {}", names(setup.chosen_ids())),
+                None,
+            ));
+            for tool in setup.chosen_ids() {
+                let name = TOOLS.get(tool).map_or("", |t| t.0);
+                let reached = setup.reached.get(tool).copied().unwrap_or(0);
+                let step =
+                    |done: bool, label: &str| format!("{} {label}", if done { "✓" } else { "○" });
+                lines.push(
+                    Line::from(format!(
+                        "  ⎿  {name} {} · {}",
+                        step(reached > 0, "connected"),
+                        step(reached > 1, "ready")
+                    ))
+                    .dim(),
+                );
+            }
+        }
+    }
+    lines
+}
+
+pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
+    let palette = view.app.palette;
+    let mut lines = Vec::new();
+    if let Some((setup, choosing)) = view.setup {
+        lines.extend(setup_lines(setup, choosing, palette));
+        lines.push(Line::default());
+    }
+    lines.extend(menu_lines(view, columns));
+    lines.push(agents_line(view.app, columns, view.agent));
+    lines.extend(prompt_lines(view, columns));
+    lines.push(status_line(view.app, view.armed, columns));
+    lines
+}
+
+fn clip(row: &str, columns: usize) -> String {
+    let mut used = 0;
+    row.chars()
+        .take_while(|c| {
+            used += width(&c.to_string());
+            used <= columns
+        })
+        .collect()
+}
+
+pub(crate) fn text(lines: &[Line], columns: u16) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| {
+            let row: String = line
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect();
+            clip(&row, usize::from(columns)).trim_end().to_owned()
+        })
+        .collect()
+}
+
+pub fn frame(app: &App, columns: u16, rows: u16) -> String {
+    let mut session = super::launch::Session::with_app(app.clone());
+    let mut lines = session.scrollback(columns);
+    lines.push(Line::default());
+    lines.extend(session.live_lines(columns));
+    let shown = text(&lines, columns);
+    let skip = shown.len().saturating_sub(usize::from(rows));
+    shown
+        .iter()
+        .skip(skip)
+        .map(|row| format!("{row}\n"))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod wired;

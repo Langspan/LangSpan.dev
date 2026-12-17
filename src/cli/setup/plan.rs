@@ -1,8 +1,9 @@
 //! Presentation of the changes planned by `setup`.
 use super::brand::literal;
+use super::say::say;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
     path: std::path::PathBuf,
@@ -57,15 +58,15 @@ pub(super) struct FileOutput {
 
 impl FileOutput {
     fn unchanged(&self, path: &Path) {
-        println!(
+        say(format!(
             "{} already matches; nothing to change.",
             literal(path.display())
-        );
+        ));
     }
 
     fn applied(&self, path: &Path, removed: bool) {
         let action = if removed { "Removed" } else { "Wrote" };
-        println!("{action} {}.", literal(path.display()));
+        say(format!("{action} {}.", literal(path.display())));
     }
 
     fn file(&self, path: &Path, exists: bool, removed: bool) {
@@ -74,15 +75,15 @@ impl FileOutput {
             (false, true) => "changed",
             (false, false) => "created",
         };
-        println!("{} would be {action}.", literal(path.display()));
+        say(format!("{} would be {action}.", literal(path.display())));
     }
 
     pub(super) fn host_files(
         &self,
         plans: &[FilePlan<'_>],
         install: bool,
-    ) -> Result<usize, crate::Error> {
-        let mut changed = 0;
+    ) -> Result<Vec<PathBuf>, crate::Error> {
+        let mut changed = Vec::new();
         for entry in plans {
             let FilePlan {
                 path,
@@ -93,7 +94,7 @@ impl FileOutput {
             } = entry;
             let planned_bytes = match plan {
                 Planned::Json(_, planned, _) => hooks::json_bytes(planned)?,
-                Planned::Text(_, planned) => planned.clone().into_bytes(),
+                Planned::Text(_, planned, _) => planned.clone().into_bytes(),
             };
             let removed = original.is_some() && remove.removes(&planned_bytes);
             let (unchanged, text) = match plan {
@@ -104,17 +105,19 @@ impl FileOutput {
                         None => serde_json::to_string_pretty(planned)?,
                     },
                 ),
-                Planned::Text(existing, planned) => (
+                Planned::Text(existing, planned, shown) => (
                     existing.as_deref() == Some(planned.as_str())
                         || (existing.is_none() && !install),
-                    planned.trim_end().to_owned(),
+                    shown
+                        .clone()
+                        .unwrap_or_else(|| planned.trim_end().to_owned()),
                 ),
             };
             if unchanged && !removed {
                 self.unchanged(path);
                 continue;
             }
-            changed += 1;
+            changed.push(path.clone());
             if self.mode.applies() {
                 let empty = |bytes: &[u8]| remove.removes(bytes);
                 let result =
@@ -127,8 +130,8 @@ impl FileOutput {
             } else if removed || self.mode.brief() {
                 self.file(path, original.is_some(), removed);
             } else {
-                println!("{} would become:", path.display());
-                println!("{text}");
+                say(format!("{} would become:", path.display()));
+                say(text);
             }
         }
         Ok(changed)

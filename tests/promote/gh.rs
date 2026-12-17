@@ -34,6 +34,30 @@ fn update(target: &mut Value, changes: Value) {
     }
 }
 
+fn write_request(log: &mut impl Write, args: &[String]) {
+    log.write_all(format!("{}\n", json!(args)).as_bytes())
+        .unwrap();
+}
+
+#[test]
+fn each_request_write_contains_the_entire_json_line() {
+    #[derive(Default)]
+    struct Log(Vec<Vec<u8>>);
+    impl Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.push(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut log = Log::default();
+    write_request(&mut log, &["pr".into(), "list".into()]);
+    assert_eq!(log.0, [b"[\"pr\",\"list\"]\n".as_slice()]);
+}
+
 pub fn serve(args: Vec<String>) -> i32 {
     if args == ["--prewarm"] {
         return 0;
@@ -49,7 +73,7 @@ pub fn serve(args: Vec<String>) -> i32 {
         .append(true)
         .open(gh.dir.join("requests"))
         .unwrap();
-    writeln!(log, "{}", json!(gh.args)).unwrap();
+    write_request(&mut log, &gh.args);
     drop(log);
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gh.github())) {
         Ok(Value::Null) => 0,

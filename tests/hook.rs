@@ -307,6 +307,23 @@ fn duplicate_delivery_replays_and_changed_input_under_one_identity_is_a_mismatch
 }
 
 #[test]
+fn a_call_delivered_again_after_its_lease_completed_is_not_admitted() {
+    let mut f = Fixture::new();
+    f.start();
+    let event = f.event("PreToolUse", ALICE, "toolu_again", "a.txt");
+    assert_eq!(f.hook(&event).coverage, "admitted");
+    let post = f.event("PostToolUse", ALICE, "toolu_again", "a.txt");
+    assert_eq!(f.hook(&post).coverage, "observed");
+    let again = f.hook(&event);
+    assert_eq!(again.coverage, "unknown", "{}", again.detail);
+    assert!(
+        again.detail.contains("no longer current"),
+        "{}",
+        again.detail
+    );
+}
+
+#[test]
 fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
     let mut f = Fixture::new();
     f.ttl_ms = 200;
@@ -426,6 +443,8 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
             whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
+            exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         },
     );

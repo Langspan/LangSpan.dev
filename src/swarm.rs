@@ -176,6 +176,8 @@ pub fn stop_selected(
     }
 }
 
+pub mod launch;
+
 #[cfg(unix)]
 pub(crate) mod inferred;
 #[cfg(unix)]
@@ -213,6 +215,10 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+pub(crate) use codex_hooks::{
+    CodexTrustInspection, TrustOutcome, inspect_langspan_hooks, trust_langspan_hooks,
+};
+#[cfg(unix)]
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
@@ -248,6 +254,11 @@ pub(crate) fn start_hosts() -> Vec<&'static str> {
 #[cfg(unix)]
 pub(crate) fn supports_host(id: &str) -> bool {
     hosts::get(id).is_ok()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn claude_ready(_state_dir: &Path, _cwd: Option<&Path>, _home: Option<PathBuf>) -> bool {
+    false
 }
 
 #[cfg(not(unix))]
@@ -353,6 +364,14 @@ mod unix {
 
     /// `start` with an explicit environment.
     pub fn start_with(request: &StartRequest, env: &Env) -> Result<Launched, crate::Error> {
+        start_with_goal(request, env, "")
+    }
+
+    pub(crate) fn start_with_goal(
+        request: &StartRequest,
+        env: &Env,
+        goal: &str,
+    ) -> Result<Launched, crate::Error> {
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -392,7 +411,9 @@ mod unix {
             notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
             programs.insert(host.id, program);
         }
-        notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
+        if goal.trim().is_empty() {
+            notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
+        }
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
         let state_dir = std::path::absolute(request.state_dir)?;
@@ -433,7 +454,7 @@ mod unix {
         let mut opened = Vec::new();
         let launched = open(
             &tmux,
-            request,
+            (request, goal),
             &state_dir,
             (&exe, &programs, &root),
             (&swarm_id, &roster, &hosts, env),
@@ -456,7 +477,7 @@ mod unix {
 
     fn open(
         tmux: &Tmux,
-        request: &StartRequest,
+        (request, goal): (&StartRequest, &str),
         state_dir: &Path,
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
         (swarm_id, roster, hosts, env): (&str, &[SwarmReservation], &[&hosts::Host], &Env),
@@ -513,7 +534,7 @@ mod unix {
         let mut last = control.pane_id.clone();
         for (member, host) in roster.iter().zip(hosts) {
             let program = programs.get(host.id).ok_or("Missing swarm executable.")?;
-            let pane = launcher.open(&last, host, program, member)?;
+            let pane = launcher.open(&last, host, program, member, goal)?;
             opened.push(pane.pane_id.clone());
             last = pane.pane_id.clone();
             members.push(LaunchedMember {
@@ -559,8 +580,14 @@ mod unix {
             host: &hosts::Host,
             program: &Path,
             member: &SwarmReservation,
+            goal: &str,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, pane) = host.pane(program, member, self.root, self.settings, self.home)?;
+            let (uuid, mut pane) =
+                host.pane(program, member, self.root, self.settings, self.home, goal)?;
+            if member.lead && !goal.trim().is_empty() {
+                pane.env
+                    .push(("LANGSPAN_SWARM_WORKING_LEAD".into(), self.swarm_id.into()));
+            }
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
@@ -807,7 +834,7 @@ mod unix {
                 let program = host
                     .program(state, &root, &swarm.workspace_id, env, &mut Vec::new())?
                     .ok_or("Claude Code is missing from PATH.")?;
-                launcher.open(&terminal.control_pane, host, &program, reservation)?;
+                launcher.open(&terminal.control_pane, host, &program, reservation, "")?;
                 Ok(())
             })();
             if let Err(error) = opened {
@@ -1113,24 +1140,17 @@ mod unix {
     pub(super) fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
         let vendor = Vendor::ClaudeCode;
         let home = UserHome::new(env.home.clone())?;
-        let root = std::fs::canonicalize(root)?;
-        let mut local_root = root.clone();
-        if root.ancestors().any(|dir| dir.join(".git").exists()) {
-            let git =
-                crate::git::identity(&root, std::time::Instant::now() + env.tmux.call_timeout())?;
-            local_root = if git.common_dir.ends_with(".git") {
-                git.common_dir.parent().unwrap_or(&git.root).to_owned()
-            } else {
-                git.root
-            };
-        }
-        let read = |path: PathBuf| -> Result<_, crate::Error> {
-            let settings = install::read(&path)?.unwrap_or_default();
-            Ok((path, settings))
-        };
-        let local = read(local_root.join(".claude/settings.local.json"))?;
-        let shared = read(root.join(".claude/settings.json"))?;
-        let user = read(home.files(vendor).hooks)?;
+        let super::launch::ClaudeSettings {
+            root,
+            local_root,
+            local,
+            shared,
+            user,
+        } = super::launch::ClaudeSettings::read(
+            root,
+            home.files(vendor).hooks,
+            std::time::Instant::now() + env.tmux.call_timeout(),
+        )?;
         // The first explicit setting wins, including an explicit false.
         if let Some((file, true)) = [&local, &shared, &user]
             .into_iter()
@@ -1169,7 +1189,8 @@ mod unix {
                 install::parse_user_hook(vendor, h)
                     .is_some_and(|hook| runnable(&hook.executable, &hook.state_dir))
             })
-        }) {
+        }) || super::launch::plugin_enabled(&[&local.1, &shared.1, &user.1])
+        {
             return Ok(());
         }
         let report = detect::inspect(vendor, &home, state_dir);
@@ -1178,6 +1199,20 @@ mod unix {
             report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, state_dir))
         )
         .into())
+    }
+
+    pub(crate) fn claude_ready(
+        state_dir: &Path,
+        cwd: Option<&Path>,
+        home: Option<PathBuf>,
+    ) -> bool {
+        super::launch::workspace(state_dir, cwd).is_ok_and(|workspace| {
+            let env = Env {
+                home,
+                ..Env::current()
+            };
+            hooked(state_dir, &workspace.root, &env).is_ok()
+        })
     }
 
     fn complete_hooks(

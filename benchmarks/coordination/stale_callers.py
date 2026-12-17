@@ -135,9 +135,8 @@ def stale_callers(plan, transcripts, base, committed, changed):
     admitted write that leaves it without one, and each admitted dependent
     write that leaves such a file is a stale write. `fixed_after_s` runs
     from the change to the last stale caller fixed: None when none was
-    stale, or one still is (`unfixed`). `unknown` when a session's
-    committed file, its changed Python files among them, is not what its
-    replayed calls left, as after a write with Bash. Sessions known by the
+    stale, or one still is (`unfixed`). When replay diverges, count only
+    callers left in the committed tree and mark timing unknown. Sessions known by the
     same paths share one checkout: their writes replay together in clock
     order, each still attributed to its own session, and the checkout is
     checked against that combined replay. There a file is the checkout's,
@@ -164,18 +163,28 @@ def stale_callers(plan, transcripts, base, committed, changed):
         checkout["sessions"].append(index)
         checkout["writes"] += [(ns, index, path, tool, args) for ns, path, tool, args, admitted in found if admitted]
         checkout["expected"] |= expected
+    def committed_outcome(reason):
+        arity = required_arguments(committed(changer, helper), interface["name"])
+        if (arity or 0) < interface["arity"]:
+            return {"status": "not_applicable", "reason": "the committed helper lacks the change"}
+        unfixed = sum(stale(committed(group["sessions"][0], path), interface)
+                      for group in checkouts.values()
+                      if any(plan["tasks"][i - 1]["role"] == "dependent" for i in group["sessions"])
+                      for path in group["expected"])
+        return {"status": "reported", "unfixed": unfixed, "timing": "unknown", "reason": reason}
+
     timeline = []
     for key, checkout in checkouts.items():
         files, sessions = {}, checkout["sessions"]
         for ns, index, path, tool, args in sorted(checkout["writes"], key=lambda write: write[:2]):
             files[path] = replay(files[path] if path in files else base(path), tool, args)
             if files[path] is None:
-                return unknown("session %d's %s of %s replaces text that is not there" % (index, tool, path))
+                return committed_outcome("session %d's %s of %s replaces text that is not there" % (index, tool, path))
             timeline.append((ns, index, (key, path), files[path]))
         for path in sorted(set(files) | checkout["expected"]):
             if committed(sessions[0], path) != files.get(path, base(path)):
-                return unknown("%s committed %s is not what %s Write and Edit calls left: it was written another way"
-                               % (owners(sessions), path, "its" if len(sessions) == 1 else "their"))
+                return committed_outcome("%s committed %s differs from the replayed Write and Edit calls"
+                                         % (owners(sessions), path))
     timeline.sort(key=lambda entry: entry[:2])
     change = next((ns for ns, index, (_, path), text in timeline if index == changer and path == helper
                    and (required_arguments(text, interface["name"]) or 0) >= interface["arity"]), None)

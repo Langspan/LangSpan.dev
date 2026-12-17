@@ -17,7 +17,7 @@ overlapping edits there, and each agent commits only its own lines with
 
 ### Use TUI onboarding
 
-Run `langspan` in a terminal. On first run, review the detected tools, approve setup and choose **Open workspace**. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
+Run `langspan` in a terminal. On first use it lists the detected tools, for example “Found Claude Code and Codex”. At **Connect them?**, choose **1. Yes, connect them** to connect both hosts. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
 
 ## Run setup
 
@@ -100,7 +100,7 @@ Setup ends on two lines. The first, how to work, is also the line
 `langspan install --apply` ends on; the second is the next step:
 
 ```text
-Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
+Run your agents in one checkout: LangSpan refuses their overlapping edits.
 Watch agent activity: run langspan in a terminal.
 ```
 

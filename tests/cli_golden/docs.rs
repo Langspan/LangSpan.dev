@@ -593,7 +593,12 @@ const ENVIRONMENT_FAILURE_PREFIXES: &[&str] = &[
 fn parse_refusal(stderr: &str) -> Option<String> {
     for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
         let json = serde_json::from_str::<serde_json::Value>(line).ok();
-        let Some(message) = json.as_ref().and_then(|v| v["message"].as_str()) else {
+        let message = json
+            .as_ref()
+            .and_then(|v| v["message"].as_str())
+            .or_else(|| line.strip_prefix("langspan commit --mine: "))
+            .or_else(|| line.strip_prefix("langspan land: "));
+        let Some(message) = message else {
             return Some(line.to_owned());
         };
         if !ENVIRONMENT_FAILURE_PREFIXES
@@ -1751,7 +1756,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("1 Progress") && text.contains("2 Map"),
+        text.contains("? for shortcuts") && text.contains("`/swarm <goal>`"),
         "{page} must name the one TUI"
     );
     let anchors = slugs(&text);
@@ -1779,64 +1784,108 @@ fn feature_slice<'a>(map: &'a str, id: &str) -> &'a str {
 }
 
 #[test]
-fn docs_new_swarm_types_the_goal_before_enter() {
+fn docs_swarm_steps_follow_the_shipped_flow() {
     let root = Path::new(ROOT);
-    for page in [
-        "README.md",
-        "docs/quickstart.md",
-        "docs/usage/start-a-swarm.md",
-        "docs/common-tasks.md",
-    ] {
-        let text = read(root, page);
-        assert!(
-            !text.contains("Space to pick") && !text.contains("Space to switch"),
-            "{page} still teaches the retired host key"
-        );
-    }
-    let readme_page = read(root, "README.md");
-    let readme = slice_between(&readme_page, "## Start a swarm", "## Follow the work");
-    let example = readme
-        .find("Fix the failing parser test")
-        .expect("README example goal");
-    assert!(
-        readme[example..].contains("Enter opens the panes only with a goal"),
-        "README presses Enter before the goal"
-    );
-    assert!(readme.contains("Space types into the goal"));
-    assert!(readme.contains("one to four agents"));
-    assert!(readme.contains("**New swarm**"));
-
+    let readme = read(root, "README.md");
     let quick = read(root, "docs/quickstart.md");
     let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a swarm");
-    assert!(connect.contains("**Open workspace**"));
+    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
+    let guide = read(root, "docs/usage/start-a-swarm.md");
+    let swarm = slice_between(
+        &guide,
+        "## Start from your checkout",
+        "### Grok Build members",
+    );
+    let setup = read(root, "docs/usage/set-up-in-one-command.md");
+    let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
+    assert!(readme_start.contains("a lead agent plus up to three others"));
+    for section in [readme_start, connect, &setup] {
+        let (_, after_hosts) = section
+            .split_once("Found Claude Code and Codex")
+            .expect("detected hosts");
+        let (_, after_question) = after_hosts
+            .split_once("Connect them?")
+            .expect("connection prompt");
+        assert!(after_question.contains("1. Yes, connect them"));
+    }
     assert!(connect.contains("langspan setup repository"));
     for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
         assert!(!connect.contains(gone), "quickstart still says {gone}");
     }
-    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
-    let example = start
-        .find("Fix the failing parser test")
-        .expect("quickstart example goal");
-    assert!(start[example..].contains("Enter opens the panes only with a goal"));
-    assert!(start.contains("Space types into the goal"));
-    assert!(start.contains("**New swarm**"));
-
-    let swarm_page = read(root, "docs/usage/start-a-swarm.md");
-    let swarm = slice_between(
-        &swarm_page,
-        "## Start from your checkout",
-        "### Grok Build members",
-    );
-    let typed = swarm
-        .find("Type the goal before Enter")
-        .expect("goal first");
-    assert!(swarm[typed..].contains("Enter starts only with a goal"));
-    assert!(swarm.contains("Space inserts text into the goal"));
+    let common = read(root, "docs/common-tasks.md");
+    let common_start = slice_between(&common, "## Start a swarm", "## Return to or stop a swarm");
+    for section in [readme_start, start, swarm, common_start] {
+        let (_, launched) = section.split_once("/swarm ").expect("start with a goal");
+        assert!(
+            launched.contains("langspan swarm attach"),
+            "attach after launch"
+        );
+    }
+    for page in [&readme, &quick, &guide, &common] {
+        assert!(!page.contains("Space to pick") && !page.contains("Space to switch"));
+    }
+    for section in [readme_start, start] {
+        assert!(section.contains("/swarm Fix the failing parser test"));
+    }
+    for page in [readme_start, &quick] {
+        assert!(page.find("1. Yes, connect them").unwrap() < page.find("/swarm ").unwrap());
+    }
     let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
-    let older = flat
-        .find("`langspan swarm view` still opens")
+    let (_, picker) = flat
+        .split_once("`langspan swarm view` still opens")
         .expect("compatibility scope");
-    assert!(flat[older..].contains("Space switches its host"));
+    assert!(picker.contains("Space switches its host"));
+}
+
+#[test]
+fn docs_bold_ui_labels_in_the_walkthroughs_exist_in_source() {
+    let root = Path::new(ROOT);
+    let renderers = [
+        read(root, "src/tui/shell.rs"),
+        read(root, "src/cli/swarm_control/start.rs"),
+        read(root, "src/cli/swarm_control/swarm.rs"),
+    ];
+    for (page, start, end) in [
+        ("README.md", "## Start a swarm", "## Hosts"),
+        (
+            "docs/usage/start-a-swarm.md",
+            "## Restart a member",
+            "## Return to a swarm",
+        ),
+        (
+            "docs/usage/the-live-dashboard.md",
+            "# The live dashboard",
+            "## Watch from a terminal",
+        ),
+        (
+            "docs/quickstart.md",
+            "## 2. Connect your agent",
+            "## Optional example",
+        ),
+        ("docs/common-tasks.md", "## Start a swarm", "## Commit only"),
+        (
+            "docs/usage/set-up-in-one-command.md",
+            "### Use TUI onboarding",
+            "## Run setup",
+        ),
+        (
+            "docs/usage/start-a-swarm.md",
+            "## Start from your checkout",
+            "### Grok Build members",
+        ),
+    ] {
+        let markdown = read(root, page);
+        for label in slice_between(&markdown, start, end)
+            .split("**")
+            .skip(1)
+            .step_by(2)
+        {
+            assert!(
+                renderers.iter().any(|source| source.contains(label)),
+                "{page}: unknown UI label {label:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2014,5 +2063,85 @@ fn headless_reference_documents_the_stream_and_its_bounded_form() {
         "--width",
     ] {
         assert!(reference.contains(term), "CLI reference lacks {term}");
+    }
+}
+
+#[test]
+fn troubleshooting_quotes_setup_and_install_errors() {
+    let scratch = Scratch::new("setup-errors");
+    let home = scratch.0.join("owner");
+    let home = home.to_str().unwrap();
+    let guide = include_str!("../../docs/troubleshooting.md");
+    for args in [
+        vec!["setup", "--yes", "--home", home],
+        vec!["install", "--hosts", "hermes", "--apply", "--home", home],
+    ] {
+        let args = args.into_iter().map(String::from).collect::<Vec<_>>();
+        let output = super::run(&scratch.0, &scratch.0.join("state"), &args);
+        assert!(!output.status.success());
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let message = error["message"]
+            .as_str()
+            .unwrap()
+            .replace(home, "~")
+            .replace('\\', "/");
+        assert!(guide.contains(&format!("`{message}`")), "{message}");
+    }
+}
+
+#[test]
+fn docs_headless_swarm_commands_and_host_registration() {
+    let root = Path::new(ROOT);
+    let guide = read(root, "docs/usage/start-a-swarm.md");
+    let section = slice_between(&guide, "## Headless swarms", "## Related documents");
+    for term in [
+        "langspan swarm start --headless --lead",
+        "langspan swarm join --session",
+        "CLAUDE_CODE_SESSION_ATTENDED=0",
+        "langspan session start",
+        "--headless",
+        "Claude Code",
+        "Codex",
+        "Cursor",
+        "Antigravity",
+        "Grok Build",
+        "Hermes",
+    ] {
+        assert!(
+            section.contains(term),
+            "docs/usage/start-a-swarm.md Headless swarms section lacks {term}"
+        );
+    }
+    let reference = read(root, "docs/reference/cli.md");
+    for term in [
+        "langspan swarm start --headless --lead SESSION",
+        "langspan swarm join --session SESSION --request-id ID",
+        "langspan session start ID WORKSPACE [--headless]",
+    ] {
+        assert!(
+            reference.contains(term),
+            "docs/reference/cli.md lacks {term}"
+        );
+    }
+    let map = read(root, "docs/feature-map.json");
+    let swarm = feature_slice(&map, "start-a-swarm");
+    for term in [
+        "langspan swarm start --headless --lead SESSION",
+        "langspan swarm join --session SESSION --request-id ID",
+        "docs/usage/start-a-swarm.md#headless-swarms",
+        "tests/cli_transcript/headless_swarm.rs",
+    ] {
+        assert!(
+            swarm.contains(term),
+            "docs/feature-map.json start-a-swarm lacks {term}"
+        );
+    }
+    let help = super::help();
+    for term in [
+        "swarm start --headless --lead SESSION",
+        "swarm join --session SESSION --request-id ID",
+        "session start ID WORKSPACE [--headless]",
+    ] {
+        assert!(help.contains(term), "langspan --help lacks {term}");
     }
 }

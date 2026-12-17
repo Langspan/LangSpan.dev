@@ -4,7 +4,7 @@
 //! conflict that started the wait. Its pre-tool hook run leaves a mark for
 //! the post-tool run, which then observes and completes that admission.
 //!
-//! One empty owner-only file per tool call under `STATE/waited/`, named by a
+//! One owner-only file per tool call under `STATE/waited/`, named by a
 //! digest of the operation ID. It is read, not removed, so a post-tool event
 //! the host delivers twice finds the same admission; marks a day old are
 //! removed at a later mark.
@@ -23,20 +23,35 @@ fn path(state_dir: &Path, operation_id: &str) -> PathBuf {
 /// The admission the post-tool run of `operation_id` observes: the one
 /// asked for after a wait when the pre-tool run left a mark, else `first`.
 pub(crate) fn admission_of(state_dir: &Path, operation_id: &str, first: &str) -> String {
-    if std::fs::symlink_metadata(path(state_dir, operation_id)).is_ok_and(|meta| meta.is_file()) {
-        admission_id(first)
-    } else {
-        first.to_owned()
+    prior(state_dir, operation_id, first).0
+}
+
+pub(crate) fn prior(
+    state_dir: &Path,
+    operation_id: &str,
+    first: &str,
+) -> (String, Vec<langspan_core::ObservedFile>) {
+    match crate::fs::local::read_private(&path(state_dir, operation_id), 512 * 1024) {
+        Ok(Some(bytes)) if bytes.is_empty() => (admission_id(first), vec![]),
+        Ok(Some(bytes)) => {
+            serde_json::from_slice(&bytes).unwrap_or_else(|_| (first.to_owned(), vec![]))
+        }
+        _ => (first.to_owned(), vec![]),
     }
 }
 
 /// Mark `operation_id` as admitted after a wait.
-pub(crate) fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
+pub(crate) fn mark(
+    state_dir: &Path,
+    operation_id: &str,
+    request: &str,
+    revalidated: &[langspan_core::ObservedFile],
+) -> Result<(), String> {
     let dir = state_dir.join(DIR);
     crate::fs::local::private_directory(&dir).map_err(|e| e.to_string())?;
     prune(&dir);
-    crate::fs::local::private_file(&path(state_dir, operation_id), true)
-        .map(drop)
+    let bytes = serde_json::to_vec(&(request, revalidated)).map_err(|e| e.to_string())?;
+    crate::fs::local::replace_file(&path(state_dir, operation_id), &bytes, false)
         .map_err(|e| e.to_string())
 }
 
@@ -139,7 +154,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&state);
         crate::fs::local::private_directory(&state).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), "first");
-        mark(&state, "op-1").unwrap();
+        mark(&state, "op-1", &admission_id("first"), &[]).unwrap();
         crate::fs::local::private_file(&path(&state, "op-1"), false).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), admission_id("first"));
         assert_eq!(

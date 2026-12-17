@@ -1,23 +1,14 @@
 use crossterm::event::KeyCode;
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Color, Style, Stylize},
-    text::{Line, Span},
-    widgets::{Block, BorderType, Clear, Padding},
-};
 
-use super::motion::Palette;
+use super::model::SetupUpdate;
 
 pub(super) const TOOLS: [(&str, &str); 5] = [
     ("Claude Code", "claude"),
     ("Codex", "codex"),
     ("Grok Build", "grok"),
     ("Antigravity", "antigravity"),
-    ("Cursor", "cursor"),
+    ("Legacy CLI", "cursor"),
 ];
-const TAGLINE: &str =
-    "Run AI coding tools together without file conflicts—and check their work before it ships.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Phase {
@@ -38,13 +29,10 @@ pub struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
     pub(crate) reached: [u8; 5],
-    pub(crate) frame: usize,
     pub(crate) phase: Phase,
     pub(crate) fault: Option<String>,
     pub(crate) settled: bool,
 }
-
-const SPIN: [char; 4] = ['◐', '◓', '◑', '◒'];
 
 impl Onboarding {
     pub(crate) fn new(detected: [bool; 5]) -> Self {
@@ -55,7 +43,6 @@ impl Onboarding {
                 .collect(),
             selected: 0,
             reached: [0; 5],
-            frame: 0,
             phase: Phase::Approve,
             fault: None,
             settled: false,
@@ -86,6 +73,8 @@ impl Onboarding {
             (Phase::Approve, KeyCode::Enter) if self.tools.is_empty() => return Outcome::Open,
             (Phase::Approve, KeyCode::Enter) if !self.chosen().is_empty() => {
                 self.phase = Phase::Connecting;
+                self.reached = [0; 5];
+                self.fault = None;
             }
             (Phase::Approve, KeyCode::Up | KeyCode::Char('k')) => {
                 self.selected = self.selected.saturating_sub(1);
@@ -126,29 +115,23 @@ impl Onboarding {
         self.settled = false;
     }
 
-    pub(crate) fn confirm(&mut self, tool: usize) {
-        let chosen = self.chosen_ids();
-        if self.phase != Phase::Connecting || !chosen.contains(&tool) {
-            return;
-        }
-        if let Some(step) = self.reached.get_mut(tool) {
-            *step = (*step + 1).min(2);
-        }
-        if chosen
-            .iter()
-            .all(|i| self.reached.get(*i).is_some_and(|s| *s == 2))
-        {
-            self.phase = Phase::Done;
+    pub(crate) fn apply(&mut self, update: SetupUpdate) {
+        match update {
+            SetupUpdate::Saved(tools) => {
+                let chosen = self.chosen_ids();
+                for tool in tools.into_iter().filter(|tool| chosen.contains(tool)) {
+                    if self.phase == Phase::Connecting
+                        && let Some(step) = self.reached.get_mut(tool)
+                    {
+                        *step = 1;
+                    }
+                }
+            }
+            SetupUpdate::Output(_) => {}
+            SetupUpdate::Finished(steps, note) => self.finish(&steps, note),
+            SetupUpdate::Failed(message) => self.fail(message),
         }
     }
-
-    pub(crate) fn on_tick(&mut self) {
-        self.frame = self.frame.wrapping_add(1);
-    }
-}
-
-pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 pub(super) fn joined(mut names: Vec<&str>) -> String {
@@ -158,196 +141,6 @@ pub(super) fn joined(mut names: Vec<&str>) -> String {
         Some(last) if names.len() == 1 => format!("{} and {last}", names.join("")),
         Some(last) => format!("{}, and {last}", names.join(", ")),
     }
-}
-
-fn wrap(text: &str, room: usize) -> Vec<String> {
-    let mut rows = vec![String::new()];
-    for word in text.split_whitespace() {
-        let row = rows
-            .last_mut()
-            .map_or(0, |r| Line::from(r.as_str()).width());
-        if row > 0 && row + 1 + Line::from(word).width() > room {
-            rows.push(String::new());
-        }
-        if let Some(r) = rows.last_mut() {
-            if !r.is_empty() {
-                r.push(' ');
-            }
-            r.push_str(word);
-        }
-    }
-    rows
-}
-
-fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
-    if y < area.height {
-        frame.render_widget(line.into(), Rect::new(area.x, area.y + y, area.width, 1));
-    }
-}
-
-pub(super) fn card(
-    frame: &mut Frame,
-    body: Rect,
-    palette: Palette,
-    title: &str,
-    mut lines: Vec<Line>,
-) {
-    let fits = |n: usize| n + 4 <= usize::from(body.height);
-    if !fits(lines.len()) {
-        lines.retain(|line| line.width() > 0);
-    }
-    let pad = usize::from(fits(lines.len()));
-    let rows = usize::from(body.height).saturating_sub(2 + 2 * pad);
-    lines.drain(..lines.len().saturating_sub(rows));
-    let widest = lines.iter().map(Line::width).max().unwrap_or(0);
-    let w = (widest.max(title.chars().count() + 2) + 6).min(body.width.into()) as u16;
-    let h = (lines.len() + 2 + 2 * pad).min(body.height.into()) as u16;
-    let outer = Rect::new(
-        body.x + (body.width - w) / 2,
-        body.y + (body.height - h) / 2,
-        w,
-        h,
-    );
-    frame.render_widget(Clear, outer);
-    let block = Block::bordered()
-        .padding(Padding::horizontal(2))
-        .border_type(BorderType::Rounded)
-        .border_style(palette.accent())
-        .title(Span::styled(format!(" {title} "), Style::default().bold()));
-    let inner = block.inner(outer);
-    frame.render_widget(block, outer);
-    for (i, line) in lines.into_iter().enumerate() {
-        put(frame, inner, (pad + i) as u16, line);
-    }
-}
-
-pub(super) fn action<'a>(palette: Palette, label: &str, hint: &'a str) -> Line<'a> {
-    Line::from(vec![
-        Span::styled("⏎", palette.accent().bold()),
-        Span::raw(format!(" {label}")).bold(),
-        Span::raw(hint).dim(),
-    ])
-}
-
-fn approve(setup: &Onboarding, palette: Palette, room: usize) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line> = wrap(TAGLINE, room)
-        .into_iter()
-        .map(|row| Line::from(row).bold())
-        .collect();
-    if let Some(fault) = &setup.fault {
-        lines.push(Line::default());
-        lines.extend(wrap(fault, room).into_iter().map(Line::from));
-    }
-    lines.push(Line::default());
-    if setup.tools.is_empty() {
-        lines.push(Line::from("No AI coding tools found.").bold());
-        let names = joined(TOOLS.iter().map(|t| t.0).collect()).replace(", and", ", or");
-        let help = format!("Install {names}, then open LangSpan again.");
-        lines.extend(wrap(&help, room).into_iter().map(|r| Line::from(r).dim()));
-        lines.push(Line::default());
-        lines.push(action(palette, "Open workspace", ""));
-        return lines;
-    }
-    let chosen = setup.chosen();
-    let question = match chosen.is_empty() {
-        true => "Pick at least one tool to connect.".to_owned(),
-        false => format!("Connect {}?", joined(chosen.clone())),
-    };
-    lines.extend(
-        wrap(&question, room)
-            .into_iter()
-            .map(|r| Line::from(r).bold()),
-    );
-    lines.push(Line::default());
-    for (row, (tool, on)) in setup.tools.iter().enumerate() {
-        let (name, command) = TOOLS.get(*tool).copied().unwrap_or(("", ""));
-        let mark = if *on { "[✓]" } else { "[ ]" };
-        let line = Line::from(vec![
-            Span::raw(format!("{mark}  {name:<14}")),
-            Span::raw(command).dim(),
-        ]);
-        lines.push(if row == setup.selected {
-            line.reversed()
-        } else {
-            line
-        });
-    }
-    lines.push(Line::default());
-    lines.push(match chosen.is_empty() {
-        true => Line::from("Space toggle  ↑↓ select").dim(),
-        false => action(palette, "Connect", "    Space toggle  ↑↓ select"),
-    });
-    lines
-}
-
-fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
-    let chosen = setup.chosen();
-    let tools = plural(chosen.len(), "tool", "tools");
-    let mut lines = vec![match setup.phase {
-        Phase::Done => Line::from(format!("✓ {tools} connected")).style(palette.ok()),
-        _ => Line::from(format!("Connecting {tools}")).bold(),
-    }];
-    lines.push(Line::default());
-    for (tool, name) in setup.chosen_ids().into_iter().zip(chosen) {
-        let mut line = Line::from(format!("{name:<15}"));
-        let reached = setup.reached.get(tool).copied().unwrap_or(0);
-        for (i, label) in ["Connected", "Ready"].into_iter().enumerate() {
-            let done = usize::from(reached) > i;
-            let mark = if done { "✓" } else { "○" };
-            line.push_span(Span::raw(["", "  "][i]));
-            line.push_span(Span::styled(
-                mark,
-                palette.ink(done.then_some(Color::Green)),
-            ));
-            line.push_span(Span::raw(format!(" {label}")).dim());
-        }
-        lines.push(line);
-    }
-    if let Some(fault) = &setup.fault {
-        lines.push(Line::default());
-        lines.extend(wrap(fault, 72).into_iter().map(Line::from));
-    }
-    lines.push(Line::default());
-    lines.push(match setup.phase {
-        Phase::Done => action(palette, "Open workspace", ""),
-        _ if setup.settled => action(palette, "Open workspace", ""),
-        _ => Line::from(format!(
-            "{} Starting background sync",
-            SPIN.get(setup.frame % SPIN.len()).unwrap_or(&' ')
-        ))
-        .dim(),
-    });
-    lines
-}
-
-pub(crate) fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
-    let area = frame.area();
-    if area.width < 20 || area.height < 4 {
-        return;
-    }
-    put(
-        frame,
-        area,
-        0,
-        Span::styled(" ◆ LangSpan", palette.accent().bold()),
-    );
-    if setup.phase != Phase::Done {
-        put(
-            frame,
-            area,
-            area.height - 1,
-            Line::from(" Esc skip setup").dim(),
-        );
-    }
-    let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
-    let room = usize::from(area.width.saturating_sub(8)).min(72);
-    let (title, lines) = match setup.phase {
-        Phase::Approve if setup.tools.is_empty() => ("Welcome", approve(setup, palette, room)),
-        Phase::Approve => ("Found your AI tools", approve(setup, palette, room)),
-        Phase::Connecting => ("Setting up", connecting(setup, palette)),
-        Phase::Done => ("Setup complete", connecting(setup, palette)),
-    };
-    card(frame, body, palette, title, lines);
 }
 
 #[cfg(test)]

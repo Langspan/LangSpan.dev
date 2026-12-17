@@ -1,45 +1,5 @@
-use crossterm::event::KeyCode;
-use langspan::tui::{App, fixtures, render};
+use langspan::tui::{App, fixtures, frame};
 use proptest::prelude::*;
-use ratatui::{Terminal, backend::TestBackend};
-
-#[derive(Debug, Clone)]
-enum Event {
-    Key(KeyCode),
-    Resize(u16, u16),
-}
-
-fn events() -> impl Strategy<Value = Event> {
-    use KeyCode::*;
-    let keys = vec![
-        Up,
-        Down,
-        Enter,
-        Esc,
-        PageDown,
-        PageUp,
-        Left,
-        Right,
-        Backspace,
-        Char('1'),
-        Char('2'),
-        Char('j'),
-        Char('k'),
-        Char('s'),
-        Char('b'),
-        Char('?'),
-        Char('f'),
-        Char('n'),
-        Char('o'),
-        Char('q'),
-    ];
-    prop_oneof![
-        6 => proptest::sample::select(keys).prop_map(Event::Key),
-        1 => any::<char>().prop_map(|c| Event::Key(Char(c))),
-        2 => (0u16..=160, 0u16..=48).prop_map(|(w, h)| Event::Resize(w, h)),
-        1 => Just(Event::Resize(80, 24)),
-    ]
-}
 
 fn check_copy(text: &str) {
     let lower = text.to_ascii_lowercase();
@@ -69,40 +29,22 @@ fn check_copy(text: &str) {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
     #[test]
-    fn key_and_resize_sequences_keep_main_screens_readable(
+    fn every_fixture_fits_any_terminal_and_keeps_plain_copy(
         fixture in 0..fixtures::all().len(),
-        steps in prop::collection::vec(events(), 1..48),
+        unavailable in any::<bool>(),
+        columns in 0u16..=160,
+        rows in 0u16..=48,
     ) {
-        let mut app = App { fixture, ..App::default() };
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        for step in steps {
-            match step {
-                Event::Key(key) if app.handle_key(key) => break,
-                Event::Key(_) => {}
-                Event::Resize(w, h) => terminal.backend_mut().resize(w, h),
-            }
-            terminal.draw(|frame| render(frame, &app)).unwrap();
-            let backend = terminal.backend();
-            let text = if backend.buffer().area.width == 0 {
-                String::new()
-            } else {
-                backend.to_string()
-            };
-            prop_assert!(app.selection < app.visible().len().max(1));
-            if !app.expanded || app.preview || app.help {
-                check_copy(&text);
-            }
-            let area = terminal.backend().buffer().area;
-            if area.width >= 80 && area.height >= 3 && !app.expanded && !app.help && !app.preview {
-                let summary = app.summary();
-                let attention = match summary.needs_human {
-                    0 => "✓ All clear".to_owned(),
-                    1 => "! 1 needs you".to_owned(),
-                    n => format!("! {n} need you"),
-                };
-                let header = format!("{attention} · {} working · {} waiting", summary.active, summary.waiting);
-                prop_assert!(text.contains(&header), "{}", text);
-            }
-        }
+        let mut app = App::with_env(None);
+        app.fixture = fixture;
+        app.unavailable = unavailable;
+        let text = frame(&app, columns, rows);
+        prop_assert!(text.lines().count() <= usize::from(rows), "{}", text);
+        prop_assert!(
+            text.lines().all(|line| line.chars().count() <= usize::from(columns)),
+            "{}",
+            text
+        );
+        check_copy(&text);
     }
 }
