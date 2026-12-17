@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 fn wait_for(session: &mut Session, parser: &mut vt100::Parser, needle: &str) {
     let deadline = Instant::now() + Duration::from_secs(12);
-    while !parser.screen().contents().contains(needle) {
+    while !parser.screen().contents().contains(needle) || !session.out.ends_with(b"?25l") {
         assert!(Instant::now() < deadline, "{}", parser.screen().contents());
         let start = session.out.len();
         assert!(session.pump(Duration::from_millis(30)));
@@ -63,7 +63,11 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
     } else {
         include_str!("../tui_frames/welcome-120x40.txt")
     };
-    assert_eq!(shown, golden.trim_end());
+    assert_eq!(shown.split('\n').count(), usize::from(rows));
+    assert_eq!(
+        shown.trim_end_matches('\n'),
+        golden.strip_suffix('\n').unwrap()
+    );
     let coral = vt100::Color::Rgb(216, 120, 89);
     for y in 0..rows {
         for x in 0..cols {
@@ -76,6 +80,63 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
     session.send(b"3");
     session.send(b"/help\r");
     wait_for(&mut session, &mut parser, "Tab complete");
+    for event in 0..rows {
+        let command = format!("/flow-{event}");
+        session.send(format!("{command}\r").as_bytes());
+        wait_for(
+            &mut session,
+            &mut parser,
+            &format!("Unknown command {command} ·"),
+        );
+        wait_for(&mut session, &mut parser, "? for shortcuts");
+        let lines: Vec<_> = parser.screen().rows(0, cols).collect();
+        let reply = lines
+            .iter()
+            .position(|row| row.contains(&format!("Unknown command {command} ·")))
+            .unwrap();
+        assert!(lines[reply + 1].contains("No agents yet"));
+        assert!(lines[reply + 2].starts_with('╭'));
+        assert!(lines[reply + 5].contains("? for shortcuts"));
+        if event == 0 {
+            let golden = if cols == 80 {
+                include_str!("../tui_frames/flow-80x24.txt")
+            } else {
+                include_str!("../tui_frames/flow-120x40.txt")
+            };
+            let shown = lines
+                .iter()
+                .map(|row| row.trim_end())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(
+                shown.trim_end_matches('\n'),
+                golden.strip_suffix('\n').unwrap()
+            );
+            assert!(reply + 6 < usize::from(rows));
+            assert!(lines[reply + 6..].iter().all(|row| row.trim().is_empty()));
+        }
+    }
+    assert!(
+        parser
+            .screen()
+            .rows(0, cols)
+            .last()
+            .unwrap()
+            .contains("? for shortcuts"),
+        "{}",
+        parser.screen().contents()
+    );
+    assert!(
+        !parser
+            .screen()
+            .contents()
+            .contains("Unknown command /flow-0 ·")
+    );
+    let mut history = parser.screen().clone();
+    assert!((1..=512).any(|offset| {
+        history.set_scrollback(offset);
+        history.contents().contains("Unknown command /flow-0 ·")
+    }));
     session.send(b"\x03");
 }
 
