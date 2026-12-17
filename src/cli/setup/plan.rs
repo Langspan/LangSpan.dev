@@ -3,7 +3,7 @@ use super::brand::literal;
 use super::say::say;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(super) fn hook_file<'a>(
     path: std::path::PathBuf,
@@ -82,8 +82,8 @@ impl FileOutput {
         &self,
         plans: &[FilePlan<'_>],
         install: bool,
-    ) -> Result<Vec<PathBuf>, crate::Error> {
-        let mut changed = Vec::new();
+    ) -> Result<usize, crate::Error> {
+        let mut changed = 0;
         for entry in plans {
             let FilePlan {
                 path,
@@ -117,7 +117,7 @@ impl FileOutput {
                 self.unchanged(path);
                 continue;
             }
-            changed.push(path.clone());
+            changed += 1;
             if self.mode.applies() {
                 let empty = |bytes: &[u8]| remove.removes(bytes);
                 let result =
@@ -210,13 +210,6 @@ impl FileOutput {
         }
         Ok(changed)
     }
-}
-
-pub(super) fn show_codex_trust(config: &Path) {
-    println!(
-        "Codex hook trust: `codex app-server` records trust for LangSpan's own Codex hooks under hooks.state in {}.",
-        literal(config.display())
-    );
 }
 
 pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
