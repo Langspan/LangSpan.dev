@@ -401,7 +401,7 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
         .arg("--home")
         .arg(&home);
     let mut session = support::terminal::Session::lead(&command, 24, 80);
-    let mut wait_for = |expected: &str, navigate: bool| {
+    let wait_for = |session: &mut support::terminal::Session, expected: &str, navigate: bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !session.flat().contains(expected) {
             assert!(Instant::now() < deadline, "missing {expected}");
@@ -411,15 +411,18 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
                 session.send(b"\x1b[1;1R");
             }
             if navigate {
-                session.send(b"k");
+                session.send(b"\x1b[B");
             }
         }
         session.out.clear();
     };
-    wait_for("All clear", false);
+    wait_for(&mut session, "all clear", false);
+    session.send(b"/");
+    wait_for(&mut session, "/quit", false);
+    wait_for(&mut session, "❯", true);
     daemon.stop();
-    wait_for("state is unavailable", true);
-    session.send(b"q");
+    wait_for(&mut session, "coordinator is not running", true);
+    session.send(QUIT.as_bytes());
     drop(session);
     let _ = std::fs::remove_dir_all(&home);
 }

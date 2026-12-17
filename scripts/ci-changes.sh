@@ -140,6 +140,37 @@ if [ "$selection_event" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\
   select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
 fi
 
+changed_binaries=
+if [ "$selection_event" = pull_request ]; then
+  while IFS= read -r path; do
+    case "$path" in
+      tests/* | crates/*/tests/*) [ -f "$path" ] || continue ;;
+      *) continue ;;
+    esac
+    id=
+    if [[ $path =~ ^tests/live/([a-zA-Z0-9_-]+)\.rs$ ]]; then
+      if grep -Fxq "path = \"$path\"" Cargo.toml; then id=langspan::${BASH_REMATCH[1]}; fi
+    elif [[ $path =~ ^(crates/([a-zA-Z0-9_-]+)/)?tests/([a-zA-Z0-9_-]+)(\.rs$|/) ]]; then
+      prefix=${BASH_REMATCH[1]}
+      package=${BASH_REMATCH[2]:-langspan}
+      name=${BASH_REMATCH[3]}
+      if [ -f "${prefix}tests/$name.rs" ] || [ -f "${prefix}tests/$name/main.rs" ]; then
+        id=$package::$name
+      fi
+    fi
+    if [ -z "$id" ]; then
+      printf -- '- Unmapped changed test file: `%s`\n' "$path" >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
+      continue
+    fi
+    case " $changed_binaries " in
+      *" $id "*) ;;
+      *) changed_binaries="${changed_binaries:+$changed_binaries }$id" ;;
+    esac
+  done <<< "${changed:-}"
+  if [ -n "$changed_binaries" ]; then code=true; fi
+fi
+
+echo "changed_binaries=$changed_binaries" >> "$GITHUB_OUTPUT"
 echo "code=$code" >> "$GITHUB_OUTPUT"
 echo "dry_runs=$dry_runs" >> "$GITHUB_OUTPUT"
 echo "select_mode=$select_mode" >> "$GITHUB_OUTPUT"

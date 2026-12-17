@@ -50,32 +50,52 @@ mod platform {
         crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref())
     }
 
-    fn binary_fingerprint(program: &Path) -> Option<String> {
+    pub(super) fn trust_needed(home: &UserHome, hooks_change: bool) -> bool {
+        (hooks_change || crate::cli::doctor::codex_trust_problem(home, None).is_some())
+            && crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref()).is_some()
+    }
+
+    fn file_identity(path: &Path) -> String {
+        std::fs::metadata(path).map_or_else(
+            |_| "-".into(),
+            |meta| {
+                format!(
+                    "{}\0{}\0{}\0{}\0{}\0{}",
+                    path.to_string_lossy(),
+                    meta.len(),
+                    meta.mtime(),
+                    meta.mtime_nsec(),
+                    meta.ino(),
+                    meta.mode()
+                )
+            },
+        )
+    }
+
+    fn attempt_fingerprint(program: &Path, home: &UserHome) -> Option<String> {
         let resolved = program.canonicalize().ok()?;
-        let meta = std::fs::metadata(&resolved).ok()?;
-        let identity = format!(
-            "{}\0{}\0{}\0{}\0{}",
-            resolved.to_string_lossy(),
-            meta.len(),
-            meta.mtime(),
-            meta.mtime_nsec(),
-            meta.ino()
-        );
+        std::fs::metadata(&resolved).ok()?;
+        let files = home.files(crate::install::Vendor::Codex);
+        let identity = [resolved, files.config_dir.join("config.toml"), files.hooks]
+            .iter()
+            .map(|path| file_identity(path))
+            .collect::<Vec<_>>()
+            .join("\0");
         Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(
             identity.as_bytes(),
         )))
     }
 
-    fn recorded_write_failure(program: &Path, state_dir: &Path) -> Option<String> {
-        let current = binary_fingerprint(program)?;
+    fn recorded_write_failure(program: &Path, home: &UserHome, state_dir: &Path) -> Option<String> {
+        let current = attempt_fingerprint(program, home)?;
         let bytes =
             crate::fs::local::read_private(&state_dir.join(FAILURE_RECORD), 4096).ok()??;
         let saved: WriteFailure = serde_json::from_slice(&bytes).ok()?;
         (saved.fingerprint == current).then_some(saved.error)
     }
 
-    fn record_write_failure(program: &Path, state_dir: &Path, error: &str) {
-        let Some(fingerprint) = binary_fingerprint(program) else {
+    fn record_write_failure(fingerprint: Option<String>, state_dir: &Path, error: &str) {
+        let Some(fingerprint) = fingerprint else {
             return;
         };
         let record = WriteFailure {
@@ -89,6 +109,12 @@ mod platform {
 
     fn clear_write_failure(state_dir: &Path) {
         let _ = std::fs::remove_file(state_dir.join(FAILURE_RECORD));
+    }
+
+    pub(super) fn clear_if_resolved(home: &UserHome, state_dir: &Path) {
+        if candidate(home).is_none() {
+            clear_write_failure(state_dir);
+        }
     }
 
     fn already_trusted_note(count: usize) -> String {
@@ -109,7 +135,7 @@ mod platform {
         let Some(codex) = candidate(home) else {
             return Plan::None;
         };
-        if let Some(error) = recorded_write_failure(&codex, state_dir) {
+        if let Some(error) = recorded_write_failure(&codex, home, state_dir) {
             return Plan::Note(failed_note(&error));
         }
         let files = home.files(crate::install::Vendor::Codex);
@@ -137,9 +163,10 @@ mod platform {
             clear_write_failure(state_dir);
             return AlreadySetUpApply::NothingToChange(None);
         };
-        if let Some(error) = recorded_write_failure(&codex, state_dir) {
+        if let Some(error) = recorded_write_failure(&codex, home, state_dir) {
             return AlreadySetUpApply::NothingToChange(Some(failed_note(&error)));
         }
+        let before = attempt_fingerprint(&codex, home);
         let files = home.files(crate::install::Vendor::Codex);
         let deadline = Instant::now() + Duration::from_secs(10);
         match crate::swarm::trust_langspan_hooks(
@@ -164,7 +191,7 @@ mod platform {
             Err(error) => {
                 let message = error.detail.to_string();
                 if error.write_failed {
-                    record_write_failure(&codex, state_dir, &message);
+                    record_write_failure(before, state_dir, &message);
                     println!("Codex did not trust LangSpan's hooks: {message}");
                     AlreadySetUpApply::Attempted
                 } else {
@@ -179,6 +206,7 @@ mod platform {
             clear_write_failure(state_dir);
             return;
         };
+        let before = attempt_fingerprint(&codex, home);
         let files = home.files(crate::install::Vendor::Codex);
         let deadline = Instant::now() + Duration::from_secs(10);
         match crate::swarm::trust_langspan_hooks(
@@ -202,7 +230,7 @@ mod platform {
             Err(error) => {
                 let message = error.detail.to_string();
                 if error.write_failed {
-                    record_write_failure(&codex, state_dir, &message);
+                    record_write_failure(before, state_dir, &message);
                 }
                 println!("Codex did not trust LangSpan's hooks: {message}");
             }
@@ -216,6 +244,10 @@ mod platform {
     use crate::install::user_install::detect::UserHome;
     use std::path::Path;
 
+    pub(super) fn trust_needed(_: &UserHome, _: bool) -> bool {
+        false
+    }
+
     pub(super) fn plan(_: &UserHome, _: &Path) -> Plan {
         Plan::None
     }
@@ -225,6 +257,20 @@ mod platform {
     }
 
     pub(super) fn apply(_: &UserHome, _: &Path) {}
+
+    pub(super) fn clear_if_resolved(_: &UserHome, _: &Path) {}
+}
+
+pub(super) fn show_planned(home: &UserHome, hooks_change: bool) -> bool {
+    let named = platform::trust_needed(home, hooks_change);
+    if named {
+        println!("Codex hooks:");
+        println!(
+            "  Ask Codex (`codex app-server`) to trust LangSpan's hooks under hooks.state in {}.",
+            super::brand::literal(home.files(crate::install::Vendor::Codex).mcp.display())
+        );
+    }
+    named
 }
 
 pub(super) fn plan(home: &UserHome, state_dir: &Path) -> Plan {
@@ -237,4 +283,8 @@ pub(super) fn apply_if_pending(home: &UserHome, state_dir: &Path) -> AlreadySetU
 
 pub(super) fn apply(home: &UserHome, state_dir: &Path) {
     platform::apply(home, state_dir)
+}
+
+pub(super) fn clear_if_resolved(home: &UserHome, state_dir: &Path) {
+    platform::clear_if_resolved(home, state_dir)
 }
