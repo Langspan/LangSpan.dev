@@ -66,7 +66,13 @@ fn a_claude_code_lead_starts_without_work_tools_and_a_member_keeps_them() {
     assert_eq!(args(log(lead)), expected);
     assert_eq!(
         args(log(member)),
-        ["--session-id", &uuid(member), "--settings", settings]
+        [
+            "--session-id",
+            &uuid(member),
+            "--settings",
+            settings,
+            WORKER_PROMPT
+        ]
     );
     assert_eq!(launched.notices, [CLAUDE_LEAD]);
 }

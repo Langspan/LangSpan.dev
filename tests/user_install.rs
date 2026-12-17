@@ -70,6 +70,7 @@ const CODEX_HOOKS: &str = r#"{
 "#;
 const CODEX_CONFIG: &str =
     "model = \"o3\"\n\n[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n";
+const CODEX_PROFILE_FILES: usize = cfg!(target_os = "macos") as usize;
 
 struct Home {
     base: PathBuf,
@@ -290,6 +291,38 @@ fn edit(cwd: &Path, file: &Path, tool_use_id: &str) -> Value {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn codex_socket_profile_allows_only_the_scratch_coordinator() {
+    let home = Home::new();
+    let codex = home.base.join("custom-codex");
+    fs::create_dir(&codex).unwrap();
+    let state = home.base.join("quoted \"state\"");
+    let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let output = support::in_home(&mut install, &home.home())
+        .env("CODEX_HOME", &codex)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
+        .arg(&state)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let profile = fs::read_to_string(codex.join("langspan.config.toml")).unwrap();
+    let config: toml::Table = toml::from_str(&profile).unwrap();
+    assert_eq!(config["default_permissions"].as_str(), Some("langspan"));
+    assert_eq!(config["features"]["network_proxy"].as_bool(), Some(true));
+    let permissions = &config["permissions"]["langspan"];
+    assert_eq!(permissions["extends"].as_str(), Some(":read-only"));
+    let network = &permissions["network"];
+    assert_eq!(network["enabled"].as_bool(), Some(true));
+    let sockets = network["unix_sockets"].as_table().unwrap();
+    assert_eq!(sockets.len(), 1);
+    assert_eq!(
+        sockets[state.join("daemon.sock").to_str().unwrap()].as_str(),
+        Some("allow")
+    );
+}
+
+#[test]
 fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     let home = Home::new();
     home.claude_and_codex();
@@ -347,7 +380,11 @@ fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     );
 
     let again = home.ok(&["install", "--apply"]);
-    assert_eq!(again.matches("already matches").count(), 4, "{again}");
+    assert_eq!(
+        again.matches("already matches").count(),
+        4 + CODEX_PROFILE_FILES,
+        "{again}"
+    );
     assert_eq!(home.files(), installed);
 
     fs::create_dir_all(home.state_dir()).unwrap();
@@ -362,7 +399,11 @@ fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     );
     assert!(home.state_dir().is_dir());
     let nothing = home.ok(&["uninstall", "--apply"]);
-    assert_eq!(nothing.matches("already matches").count(), 4, "{nothing}");
+    assert_eq!(
+        nothing.matches("already matches").count(),
+        4 + CODEX_PROFILE_FILES,
+        "{nothing}"
+    );
 }
 
 /// `--mcp-tools hooked` (roadmap I11) writes `--tools hooked --host NAME`
@@ -409,7 +450,11 @@ fn a_hooked_tool_list_is_written_only_on_apply_and_removed_with_the_entry() {
         "{toml}"
     );
     let again = home.ok(&["install", "--mcp-tools", "hooked", "--apply"]);
-    assert_eq!(again.matches("already matches").count(), 4, "{again}");
+    assert_eq!(
+        again.matches("already matches").count(),
+        4 + CODEX_PROFILE_FILES,
+        "{again}"
+    );
     let doctor = home.langspan(&["doctor"]);
     let doctor = String::from_utf8_lossy(&doctor.stdout);
     assert!(
@@ -1057,7 +1102,11 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
         );
     }
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
-    assert_eq!(again.matches("already matches").count(), 10, "{again}");
+    assert_eq!(
+        again.matches("already matches").count(),
+        10 + CODEX_PROFILE_FILES,
+        "{again}"
+    );
 
     let installed = fs::read_to_string(&skill_md).unwrap();
     fs::write(&skill_md, installed.replace("Never edit", "Do not edit")).unwrap();
@@ -1504,6 +1553,7 @@ fn uninstall_keeps_files_that_held_the_owners_entries_byte_for_byte_for_every_ho
             "codex" => {
                 home.write(".codex/hooks.json", CODEX_HOOKS);
                 home.write(".codex/config.toml", CODEX_CONFIG);
+                home.write(".codex/langspan.config.toml", "model = \"custom\"\n");
             }
             "cursor" => {
                 home.write(".cursor/hooks.json", CURSOR_HOOKS);

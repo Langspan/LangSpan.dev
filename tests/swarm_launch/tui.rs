@@ -320,10 +320,7 @@ fn slash_swarm_starts_the_goal_and_joins_the_picked_agents_without_pane_input() 
         serde_json::from_slice(&fs::read(f.root().join("pane-command")).unwrap()).unwrap();
     assert_eq!(
         recorded[0],
-        serde_json::json!([
-            "--no-daemon",
-            "You are in a LangSpan swarm. Wait for a message from the lead."
-        ])
+        serde_json::json!(["--no-daemon", WORKER_PROMPT])
     );
 }
 
