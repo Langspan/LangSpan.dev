@@ -258,6 +258,8 @@ def stale_cells(record):
     found = record.get("stale_callers") or {}
     if found.get("status") != "reported":
         return found.get("status", "unknown"), "not measured"
+    if found.get("timing") == "unknown":
+        return "unknown", "%d unfixed (timing unknown)" % found["unfixed"]
     if found["unfixed"]:
         return found["writes_admitted"], "%d unfixed" % found["unfixed"]
     return found["writes_admitted"], "none stale" if found["fixed_after_s"] is None else cell(found["fixed_after_s"])
