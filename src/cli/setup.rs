@@ -1095,20 +1095,32 @@ fn plan_service(
     }
     let path = manager.file(home);
     let existing = service::read(&path)?;
-    if let Some(existing) = &existing
-        && manager.state_dir_of(existing).is_none()
-    {
-        return Err(format!(
-            "{} exists and LangSpan did not write it; move it aside, then run setup again",
-            path.display()
-        )
-        .into());
+    if let Some(existing) = &existing {
+        let named = manager.state_dir_of(existing).ok_or_else(|| {
+            format!(
+                "{} exists and LangSpan did not write it; move it aside, then run setup again",
+                path.display()
+            )
+        })?;
+        if manager == Manager::Launchd && !crate::install::same_directory(&named, state_dir) {
+            return Err(format!(
+                "{} specifies another state directory ({})",
+                path.display(),
+                named.display()
+            )
+            .into());
+        }
     }
     if let Err(reason) = service::manager_available(manager) {
         return Ok(ServicePlan::None(reason));
     }
     let text = manager.render(executable, state_dir, &|name| std::env::var(name).ok())?;
-    if existing.as_deref() == Some(text.as_str()) && service::running(manager) {
+    let matches = existing.as_deref() == Some(text.as_str());
+    let unchanged = match manager {
+        Manager::Launchd => service::launch_agent_running_for(state_dir)? == Some(true) && matches,
+        Manager::Systemd => matches && service::systemd_running(),
+    };
+    if unchanged {
         return Ok(ServicePlan::Unchanged(path));
     }
     Ok(ServicePlan::Install {
@@ -1274,6 +1286,8 @@ fn install_service(
 ) -> Result<(), crate::Error> {
     use crate::install::service;
     use std::time::{Duration, Instant};
+    let reload = manager == service::Manager::Launchd
+        && service::launch_agent_running_for(state_dir)?.is_some();
     // The manager creates the log as it starts the service: owner-only first.
     drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
         state_dir,
@@ -1285,7 +1299,7 @@ fn install_service(
     if !guided {
         say::say(format!("Wrote {}.", path.display()));
     }
-    for step in service::start_commands(manager, path) {
+    for step in service::start_commands(manager, path, reload) {
         let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
         let ran = service::run(&step.program, &args)?;
         if !ran.success && !step.ignore_failure {
