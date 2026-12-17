@@ -63,7 +63,7 @@ No agents installed yet? Run `langspan demo` to watch a held edit play out.
 
 ## Pick how you work
 
-In a terminal, `langspan` opens one screen (1 Progress, 2 Map) with first-run onboarding. Without a terminal, it prints help. In 0.63.0, `/quit` exits.
+In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help.
 
 | You want | Use |
 | --- | --- |
