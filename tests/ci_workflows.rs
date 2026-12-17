@@ -2394,6 +2394,42 @@ fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_
 }
 
 #[test]
+fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    for path in ["src/tui/launch.rs", "src/cli/setup/front.rs"] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let args = fast_targets_for(&pull_request, &repo);
+        for name in ["setup", "tui_matrix"] {
+            let tests = args
+                .windows(2)
+                .filter(|pair| pair[0] == "--test" && pair[1] == name)
+                .count();
+            assert_eq!(tests, 1, "{path} must build {name} once: {args:?}");
+        }
+        let filter = args
+            .iter()
+            .position(|arg| arg == "-E")
+            .and_then(|at| args.get(at + 1))
+            .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
+        for id in [
+            "binary_id(langspan::setup)",
+            "binary_id(langspan::tui_matrix)",
+        ] {
+            assert!(filter.contains(id), "{path}: {id} missing from {filter}");
+        }
+        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
+        assert!(
+            !fast_targets_for(&[], &repo)
+                .iter()
+                .any(|arg| arg == "setup"),
+            "{path}, local run"
+        );
+    }
+}
+
+#[test]
 fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
@@ -3878,6 +3914,39 @@ fn steps(job: &str) -> Vec<String> {
         .skip(1)
         .map(|step| format!("- {step}"))
         .collect()
+}
+
+#[test]
+fn shard_archive_downloads_have_a_bounded_retry() {
+    let text = workflow("check.yml");
+    for os in ["linux", "macos"] {
+        let steps = steps(&job(&text, &format!("{os}-tests")));
+        let downloads: Vec<_> = steps
+            .iter()
+            .filter(|step| step.contains("uses: actions/download-artifact@"))
+            .collect();
+        let [first, retry] = downloads.as_slice() else {
+            panic!(
+                "{os} shards need two download attempts, found {}",
+                downloads.len()
+            );
+        };
+        for attempt in [first, retry] {
+            let timeout = attempt.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("timeout-minutes: ")?
+                    .parse::<u8>()
+                    .ok()
+            });
+            assert!(matches!(timeout, Some(1..=10)), "{os}: {attempt}");
+            assert!(attempt.contains(&format!("\n          name: tests-{os}\n")));
+            assert!(attempt.contains("\n          path: ${{ runner.temp }}"));
+        }
+        assert!(first.contains("\n        id: download\n"));
+        assert!(first.contains("\n        continue-on-error: true\n"));
+        assert!(retry.contains("\n        if: steps.download.outcome == 'failure'\n"));
+        assert!(!retry.contains("continue-on-error:"));
+    }
 }
 
 #[test]
