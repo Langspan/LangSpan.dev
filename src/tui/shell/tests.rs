@@ -1529,6 +1529,17 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
     }
 }
 
+#[test]
+fn ctrl_d_with_a_draft_keeps_the_draft_and_stays_open() {
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let (mut session, _) = recording_with(App::default());
+    press(&mut session, KeyCode::Char('a'));
+    assert!(matches!(session.key(ctrl_d), Effect::Stay));
+    assert_eq!(session.input, "a");
+    press(&mut session, KeyCode::Backspace);
+    assert!(matches!(session.key(ctrl_d), Effect::Quit));
+}
+
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
     assert!(matches!(press(session, KeyCode::Enter), Effect::Install));
     let output = output.to_owned();
