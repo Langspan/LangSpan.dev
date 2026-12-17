@@ -1,6 +1,6 @@
 # langspan
 
-**The shipping layer for AI coding agents.**
+**Put several coding agents on one feature. Get one working change.**
 
 [LangSpan](https://langspan.dev/) helps agents coordinate edits and tests their combined changes before they land. This npm package installs the verified native CLI for macOS and Linux.
 
