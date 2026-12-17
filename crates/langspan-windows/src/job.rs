@@ -90,15 +90,43 @@ mod tests {
         false
     }
 
-    fn shell_with_grandchild(job: &Job) -> (Child, u32) {
-        let mut child = Command::new("powershell")
+    const LAUNCHER: &str = "LANGSPAN_JOB_TEST_LAUNCHER";
+    const PID_DEADLINE: Duration = Duration::from_secs(120);
+    const SLOW_START: Duration = Duration::from_secs(2);
+
+    #[test]
+    fn a_launcher_starts_a_sleeper_once_its_input_closes() {
+        if std::env::var_os(LAUNCHER).is_some() {
+            let _ = std::io::stdin().read_line(&mut String::new());
+            let mut sleeper = spawn_sleeper();
+            println!("{}", sleeper.id());
+            sleeper.wait().unwrap();
+            return;
+        }
+        let job = Job::new().unwrap();
+        let (mut child, pids) = launch(&job);
+        assert_eq!(
+            pids.recv_timeout(SLOW_START),
+            Err(mpsc::RecvTimeoutError::Timeout),
+            "the launcher started a grandchild before its input closed"
+        );
+        let grandchild = release(&mut child, &pids);
+        job.terminate().unwrap();
+        assert!(ends(child.id()), "the child outlived its job");
+        assert_eq!(child.wait().unwrap().code(), Some(TERMINATED as i32));
+        assert!(ends(grandchild), "process {grandchild} outlived its job");
+    }
+
+    fn launch(job: &Job) -> (Child, mpsc::Receiver<u32>) {
+        let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$p = Start-Process cmd -ArgumentList '/c ping -n 60 127.0.0.1 >nul' -NoNewWindow -PassThru; $p.Id; Wait-Process -Id $p.Id",
+                "--exact",
+                "job::tests::a_launcher_starts_a_sleeper_once_its_input_closes",
+                "--nocapture",
+                "--quiet",
             ])
-            .stdin(Stdio::null())
+            .env(LAUNCHER, "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -106,12 +134,29 @@ mod tests {
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut line = String::new();
-            let _ = BufReader::new(stdout).read_line(&mut line);
-            let _ = tx.send(line);
+            let pid = BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+                .find_map(|line| line.trim().parse::<u32>().ok());
+            if let Some(pid) = pid {
+                let _ = tx.send(pid);
+            }
         });
-        let grandchild = rx.recv_timeout(BOUND).unwrap().trim().parse().unwrap();
+        (child, rx)
+    }
+
+    fn release(child: &mut Child, pids: &mpsc::Receiver<u32>) -> u32 {
+        drop(child.stdin.take());
+        let grandchild = pids.recv_timeout(PID_DEADLINE).unwrap_or_else(|error| {
+            panic!("the launcher reported no grandchild PID within {PID_DEADLINE:?}: {error}")
+        });
         assert!(!sample_process(grandchild).unwrap().exited);
+        grandchild
+    }
+
+    fn shell_with_grandchild(job: &Job) -> (Child, u32) {
+        let (mut child, pids) = launch(job);
+        let grandchild = release(&mut child, &pids);
         (child, grandchild)
     }
 
