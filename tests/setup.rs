@@ -593,6 +593,65 @@ done
 }
 
 #[test]
+fn setup_asks_codex_again_after_a_reinstall_finds_no_untrusted_hooks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let init = base.run(&["setup", "--home", &home, "--yes"], None);
+    assert!(init.status.success(), "{}", text(&init));
+    let list = codex_rows_for(&base.home(), "untrusted", "old-");
+    fs::write(bin.join("list.json"), format!("{list}\n")).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        r#"#!/bin/sh
+dir=$(dirname "$0")
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/requests"
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *'"hooks/list"'*) cat "$dir/list.json" ;;
+    *'"config/batchWrite"'*) echo '{"id":3,"error":{"code":-32601,"message":"method not found"}}' ;;
+  esac
+done
+"#,
+    );
+    let failed = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let failed_shown = text(&failed);
+    assert!(failed.status.success(), "{failed_shown}");
+    assert!(
+        failed_shown.contains("Codex did not trust LangSpan's hooks:"),
+        "{failed_shown}"
+    );
+    let cwd = base.home().canonicalize().unwrap();
+    let empty_list =
+        json!({"id": 2, "result": {"data": [{"cwd": cwd, "errors": [], "hooks": []}]}});
+    fs::write(bin.join("list.json"), format!("{empty_list}\n")).unwrap();
+    fs::remove_file(base.home().join(".codex/hooks.json")).unwrap();
+    let reinstall = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let reinstall_shown = text(&reinstall);
+    assert!(reinstall.status.success(), "{reinstall_shown}");
+    assert!(
+        reinstall_shown.contains("no untrusted LangSpan hooks"),
+        "{reinstall_shown}"
+    );
+    let _ = fs::remove_file(bin.join("requests"));
+    let later = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    let later_shown = text(&later);
+    assert!(later.status.success(), "{later_shown}");
+    assert!(
+        !later_shown.contains("Codex did not trust LangSpan's hooks"),
+        "{later_shown}"
+    );
+    let later_requests = fs::read_to_string(bin.join("requests")).unwrap_or_default();
+    assert!(
+        later_requests.contains("hooks/list"),
+        "{later_shown}\n{later_requests}"
+    );
+}
+
+#[test]
 fn setup_skips_reprompt_when_codex_lists_no_untrusted_langspan_hooks() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
