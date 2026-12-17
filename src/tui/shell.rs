@@ -187,11 +187,11 @@ pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Lin
             for detail in leading {
                 detail_rows(detail);
             }
-            for detail in tail {
-                detail_rows(detail);
-            }
             if hidden > 0 {
                 detail_rows(&format!("… +{hidden} lines"));
+            }
+            for detail in tail {
+                detail_rows(detail);
             }
         }
         _ => {

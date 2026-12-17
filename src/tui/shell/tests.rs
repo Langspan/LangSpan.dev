@@ -33,7 +33,39 @@ fn gutter_wraps_echoes_and_hints_and_counts_hidden_output() {
     }
     let rows = text(&super::item_lines(&item, 80, Palette::color()), 80);
     assert_eq!(rows.len(), 14);
-    assert_eq!(rows.last().unwrap(), "  ⎿  … +3 lines");
+    assert_eq!(rows[rows.len() - 2], "  ⎿  … +3 lines");
+    assert_eq!(rows.last().unwrap(), "  ⎿  result 14");
+}
+
+#[test]
+fn a_long_command_answer_puts_the_omission_before_its_last_row() {
+    let output = (0..30)
+        .map(|index| format!("row {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let item = crate::tui::slash::answer("langspan status", true, &output);
+    let rows = text(&super::item_lines(&item, 80, Palette::color()), 80);
+    let marker = rows
+        .iter()
+        .position(|row| row == "  ⎿  … +17 lines")
+        .expect("omission marker");
+    assert_eq!(rows[marker - 1], "  ⎿  row 11");
+    assert_eq!(rows[marker + 1], "  ⎿  row 29");
+    assert!(rows.iter().all(|row| row != "  ⎿  row 12"));
+
+    let mut setup = Item::new(Tone::Bad, "Could not connect");
+    for index in 0..14 {
+        setup = setup.detail(format!("Wrote ~/file{index}."));
+    }
+    setup = setup.detail("Background sync did not start.");
+    let rows = text(&super::item_lines(&setup, 80, Palette::color()), 80);
+    let marker = rows
+        .iter()
+        .position(|row| row == "  ⎿  … +3 lines")
+        .expect("omission marker");
+    assert_eq!(rows[marker - 1], "  ⎿  Wrote ~/file10.");
+    assert_eq!(rows[marker + 1], "  ⎿  Background sync did not start.");
+    assert!(rows.iter().all(|row| row != "  ⎿  Wrote ~/file11."));
 }
 
 fn recording() -> (Session, Calls) {
