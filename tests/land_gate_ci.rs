@@ -631,7 +631,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 #[test]
 fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
-    assert!(ci.contains("\n  push:\n    branches: [main]\n"));
+    assert!(ci.contains("\n  push:\n    branches: [main, \"land/**\"]\n"));
     let linux_tests = ci
         .split("\n  linux-tests:\n")
         .nth(1)
