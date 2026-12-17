@@ -331,7 +331,12 @@ fn a_worker_waits_for_an_assignment_with_a_longest_legal_message_id() {
     assert_eq!(wire["outcome"]["message"]["text"], "long-id-assignment");
     let (view, _) = langspan::ipc::client::status_from(&f.state(), &["messages"]).unwrap();
     assert!(
-        view.messages().get(WORKSPACE).into_iter().flatten().next().is_none(),
+        view.messages()
+            .get(WORKSPACE)
+            .into_iter()
+            .flatten()
+            .next()
+            .is_none(),
         "the waited assignment stays held"
     );
 }

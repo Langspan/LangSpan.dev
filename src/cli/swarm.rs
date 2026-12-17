@@ -340,7 +340,12 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
                 && !message.retracted
             {
                 let acked = ask(&crate::protocol::Request::new(
-                    format!("wait-ack-{}", message.message_id),
+                    format!(
+                        "wait-ack-{}",
+                        crate::ids::sha256::hex(
+                            &crate::ids::sha256::digest(message.message_id.as_bytes())[..16]
+                        )
+                    ),
                     Command::AckMessage {
                         session_id: session.to_owned(),
                         message_id: message.message_id.clone(),
