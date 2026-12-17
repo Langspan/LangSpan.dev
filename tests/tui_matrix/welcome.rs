@@ -159,3 +159,42 @@ fn welcome_dark_80x24() {
 fn welcome_dark_120x40() {
     welcome(120, 40, "15;0");
 }
+
+#[test]
+fn welcome_opens_without_folder_name_from_a_deleted_working_directory() {
+    let base = support::scratch_dir("welcome-deleted-cwd");
+    let repo = base.join("gone-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let mut command = Command::new("sh");
+    support::in_home(&mut command, &base)
+        .current_dir(&repo)
+        .env("COLORFGBG", "15;0")
+        .env_remove("NO_COLOR")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("TERM", "xterm-256color")
+        .args(["-c", "rmdir \"$3\"; exec \"$1\" --home \"$2\"", "sh"])
+        .arg(env!("CARGO_BIN_EXE_langspan"))
+        .arg(&base)
+        .arg(&repo);
+    let mut session = Session::lead(&command, 24, 80);
+    let mut parser = vt100::Parser::new(24, 80, 512);
+    wait_for(&mut session, &mut parser, "? for shortcuts");
+    let rows: Vec<_> = parser
+        .screen()
+        .rows(0, 80)
+        .map(|row| row.trim_end().to_owned())
+        .collect();
+    assert_eq!(
+        rows[..4],
+        [
+            "╭────────────────────╮",
+            "│ ◆ LangSpan         │",
+            "│ /help for commands │",
+            "╰────────────────────╯",
+        ],
+        "{}",
+        rows.join("\n")
+    );
+    assert!(!rows.join("\n").contains("gone-repo"));
+    session.send(b"\x03\x03");
+}

@@ -580,6 +580,34 @@ mod tests {
     }
 
     #[test]
+    fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
+        let mut terminal =
+            launch_terminal(TestBackend::new(80, 24), "", crate::tui::Palette::color()).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = (0..4)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "╭────────────────────╮",
+                "│ ◆ LangSpan         │",
+                "│ /help for commands │",
+                "╰────────────────────╯",
+            ]
+        );
+        assert_prompt(&terminal, 8);
+    }
+
+    #[test]
     fn inline_onboarding_keeps_the_shortcut_hint_under_the_prompt() {
         let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
         let session = Session::open(None, [true, false, false, false, false], false);
