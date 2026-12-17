@@ -480,8 +480,7 @@ mod story {
 
     struct Tui {
         session: Session,
-        processed: usize,
-        parser: vt100::Parser,
+        answered: usize,
     }
 
     impl Tui {
@@ -492,8 +491,7 @@ mod story {
         fn at_width(command: &Command, cols: u16) -> Self {
             Self {
                 session: Session::lead(command, 30, cols),
-                processed: 0,
-                parser: vt100::Parser::new(30, cols, 0),
+                answered: 0,
             }
         }
 
@@ -509,21 +507,19 @@ mod story {
             }
         }
 
-        fn until(&mut self, needle: &str) {
+        fn until(&mut self, needle: &str) -> String {
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
-                for i in self.processed..self.session.out.len() {
-                    self.parser.process(&self.session.out[i..=i]);
-                    if self.session.out[..=i].ends_with(b"\x1b[6n") {
-                        let (y, x) = self.parser.screen().cursor_position();
-                        self.session
-                            .send(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes());
-                    }
+                while let Some(at) = self.session.out[self.answered..]
+                    .windows(4)
+                    .position(|w| w == b"\x1b[6n")
+                {
+                    self.answered += at + 4;
+                    self.session.send(b"\x1b[1;1R");
                 }
-                self.processed = self.session.out.len();
-                let shown = self.parser.screen().contents();
+                let shown = self.shown();
                 if has(&shown, needle) {
-                    return;
+                    return shown;
                 }
                 assert!(Instant::now() < deadline, "did not see {needle:?}\n{shown}");
                 assert!(
@@ -534,31 +530,17 @@ mod story {
         }
 
         fn answer(&mut self, command: &str, head: &str) -> (usize, String) {
-            self.session.send(command.as_bytes());
+            let from = self.session.out.len();
+            self.session.send(format!("{command}\r").as_bytes());
             let deadline = Instant::now() + Duration::from_secs(20);
-            let typed = format!("│ > {command} ");
-            let mut submitted = false;
             loop {
+                let raw = String::from_utf8_lossy(&self.session.out[from..]).into_owned();
                 self.until("");
-                let screen = self.parser.screen();
-                let rows: Vec<_> = screen.rows(0, screen.size().1).collect();
-                if self.session.out.ends_with(b"?25l") {
-                    if !submitted && rows.iter().any(|row| row.starts_with(&typed)) {
-                        self.session.send(b"\r");
-                        submitted = true;
-                    } else if submitted
-                        && !rows.iter().any(|row| row.starts_with(&typed))
-                        && let Some(answer) = answer_rows(&rows, command)
-                    {
-                        assert!(answer.1.contains(head), "{answer:?}");
-                        return answer;
-                    }
+                if let Some(answer) = answer_rows(&raw, command) {
+                    assert!(answer.1.contains(head), "{answer:?}");
+                    return answer;
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "{head:?} never finished\n{}",
-                    screen.contents()
-                );
+                assert!(Instant::now() < deadline, "{head:?} never finished");
                 assert!(self.session.pump(Duration::from_millis(100)), "exited");
             }
         }
@@ -586,30 +568,25 @@ mod story {
             .collect()
     }
 
-    fn answer_rows(rows: &[String], command: &str) -> Option<(usize, String)> {
+    fn answer_rows(raw: &str, command: &str) -> Option<(usize, String)> {
         let echo = format!("> {command}");
-        let start = rows.iter().rposition(|row| row.trim_end() == echo)? + 1;
-        let prompt = rows.iter().rposition(|row| row.starts_with('╭'))?;
-        let answer = rows.get(start..prompt.checked_sub(1)?)?;
-        answer
-            .first()?
-            .starts_with('⏺')
-            .then(|| (answer.len(), answer.join("\n")))
+        let (complete, _) = raw.rsplit_once("\x1b[6n")?;
+        for frame in complete.split("\x1b[6n") {
+            let rows = rendered_rows(frame);
+            if let Some(at) = rows.iter().position(|row| row.trim_end() == echo) {
+                let answer = &rows[at + 1..];
+                if answer.first().is_some_and(|row| row.contains('⏺')) {
+                    return Some((answer.len(), answer.join("\n")));
+                }
+            }
+        }
+        None
     }
 
     #[test]
     fn an_answer_counts_every_row_after_its_command() {
-        let rows = [
-            "> /why Codex",
-            "⏺ Codex must reread src/",
-            "aaaa",
-            "aaaa.css:",
-            "it changed since its last read.",
-            "  ● Codex",
-            "╭──────╮",
-        ]
-        .map(String::from);
-        let (rows, _) = answer_rows(&rows, "/why Codex").expect("a finished answer");
+        let raw = "> /why Codex\x1b[5;1H⏺ Codex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
+        let (rows, _) = answer_rows(raw, "/why Codex").expect("a finished answer");
         assert_eq!(rows, 4);
     }
 

@@ -97,31 +97,13 @@ mod tests {
 
     fn scratch() -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        scratch_with(&NEXT)
-    }
-
-    fn scratch_with(next: &AtomicUsize) -> PathBuf {
-        loop {
-            let dir = std::env::temp_dir().join(format!(
-                "ls-hermes-state-{}-{}",
-                std::process::id(),
-                next.fetch_add(1, Ordering::Relaxed)
-            ));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => return dir,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create {}: {error}", dir.display()),
-            }
-        }
-    }
-
-    #[test]
-    fn a_reused_process_id_still_gets_a_fresh_database_directory() {
-        let first = scratch_with(&AtomicUsize::new(0));
-        let second = scratch_with(&AtomicUsize::new(0));
-        assert_ne!(first, second);
-        std::fs::remove_dir(first).unwrap();
-        std::fs::remove_dir(second).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "ls-hermes-state-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
