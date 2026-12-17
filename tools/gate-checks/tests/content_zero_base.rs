@@ -86,6 +86,7 @@ fn a_zero_push_base_checks_the_commits_after_origin_trunk() {
     repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     repo.commit("good.txt", "fix(planted): keep a good subject");
     let bad = repo.commit("bad.txt", "planted branch subject");
+    repo.commit("tip.txt", "fix(planted): add a valid tip");
 
     let output = repo.content(ZERO);
     let stdout = String::from_utf8_lossy(&output.stdout);
