@@ -214,6 +214,39 @@ fn started(n: usize) -> Value {
 fn wait(n: usize, kind: Option<&str>) -> Value {
     json!({"op":"observe_session_waiting","session_id":id(n),"waiting":kind})
 }
+
+#[test]
+fn a_pending_permission_keeps_the_edit_held_after_sixty_seconds() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 0, 1);
+    for n in 1..=2 {
+        r.register(n, "w");
+        r.ok(attach(n), 1, 1);
+    }
+    let edit = json!({
+        "op":"admit_tool", "session_id":id(1), "paths":["a.rs"], "ttl_ms":30_000,
+        "operation":{"operation_id":"edit", "source":"claude-code", "tool":"Edit",
+                     "input_digest":"a".repeat(64)}
+    });
+    assert!(matches!(
+        r.send(edit, 2).outcome,
+        langspan_core::Outcome::Admitted { .. }
+    ));
+    r.ok(wait(1, Some("permission")), 3, 1);
+    let peer = serde_json::from_value(json!({
+        "op":"admit", "session_id":id(2), "paths":["a.rs"], "ttl_ms":30_000
+    })).unwrap();
+    let competing = decide(&r.state, &peer, "peer", 60_003).outcome;
+    assert!(matches!(competing, langspan_core::Outcome::Conflict { .. }), "{competing:?}");
+    assert!(langspan_core::expiry_events(&r.state, 60_003).is_empty());
+    r.ok(wait(1, None), 60_004, 1);
+    assert!(matches!(
+        decide(&r.state, &peer, "retry", 60_005).outcome,
+        langspan_core::Outcome::Admitted { .. }
+    ));
+}
+
 fn brief(n: usize) -> Value {
     json!({"op":"brief","session_id":id(n),"max_peers":4,"deliver":false})
 }
