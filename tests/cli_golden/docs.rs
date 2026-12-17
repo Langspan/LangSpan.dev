@@ -1784,70 +1784,93 @@ fn feature_slice<'a>(map: &'a str, id: &str) -> &'a str {
 }
 
 #[test]
-fn docs_new_swarm_types_the_goal_before_enter() {
+fn docs_swarm_steps_follow_the_shipped_flow() {
     let root = Path::new(ROOT);
-    for page in [
-        "README.md",
-        "docs/quickstart.md",
-        "docs/usage/start-a-swarm.md",
-        "docs/common-tasks.md",
-    ] {
-        let text = read(root, page);
-        assert!(
-            !text.contains("Space to pick") && !text.contains("Space to switch"),
-            "{page} still teaches the retired host key"
-        );
-    }
-    let readme_page = read(root, "README.md");
-    let readme = readme_page
-        .split_once("\n## Start a swarm\n")
-        .unwrap()
-        .1
-        .split_once("\n## Hosts\n")
-        .unwrap()
-        .0;
-    let example = readme
-        .find("Fix the failing parser test")
-        .expect("README example goal");
-    assert!(
-        readme[example..].contains("Enter opens the panes only with a goal"),
-        "README presses Enter before the goal"
-    );
-    assert!(readme.contains("Space types into the goal"));
-    assert!(readme.contains("one to four agents"));
-    assert!(readme.contains("**New swarm**"));
-
+    let readme = read(root, "README.md");
     let quick = read(root, "docs/quickstart.md");
     let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a swarm");
-    assert!(connect.contains("**Open workspace**"));
+    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
+    let guide = read(root, "docs/usage/start-a-swarm.md");
+    let swarm = slice_between(
+        &guide,
+        "## Start from your checkout",
+        "### Grok Build members",
+    );
+    let setup = read(root, "docs/usage/set-up-in-one-command.md");
+    let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
+    for section in [readme_start, connect, &setup] {
+        let (_, after_hosts) = section
+            .split_once("Found Claude Code and Codex")
+            .expect("detected hosts");
+        let (_, after_question) = after_hosts
+            .split_once("Connect them?")
+            .expect("connection prompt");
+        assert!(after_question.contains("1. Yes, connect them"));
+    }
     assert!(connect.contains("langspan setup repository"));
     for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
         assert!(!connect.contains(gone), "quickstart still says {gone}");
     }
-    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
-    let example = start
-        .find("Fix the failing parser test")
-        .expect("quickstart example goal");
-    assert!(start[example..].contains("Enter opens the panes only with a goal"));
-    assert!(start.contains("Space types into the goal"));
-    assert!(start.contains("**New swarm**"));
-
-    let swarm_page = read(root, "docs/usage/start-a-swarm.md");
-    let swarm = slice_between(
-        &swarm_page,
-        "## Start from your checkout",
-        "### Grok Build members",
+    let common = read(root, "docs/common-tasks.md");
+    for section in [readme_start, start, swarm, &common] {
+        let (_, launched) = section.split_once("/swarm ").expect("start with a goal");
+        assert!(
+            launched.contains("langspan swarm attach"),
+            "attach after launch"
+        );
+        assert!(!section.contains("Space to pick") && !section.contains("Space to switch"));
+    }
+    for section in [readme_start, start] {
+        assert!(section.contains("/swarm Fix the failing parser test"));
+    }
+    assert!(
+        readme_start.find("1. Yes, connect them").unwrap() < readme_start.find("/swarm ").unwrap()
     );
-    let typed = swarm
-        .find("Type the goal before Enter")
-        .expect("goal first");
-    assert!(swarm[typed..].contains("Enter starts only with a goal"));
-    assert!(swarm.contains("Space inserts text into the goal"));
     let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
-    let older = flat
-        .find("`langspan swarm view` still opens")
+    let (_, picker) = flat
+        .split_once("`langspan swarm view` still opens")
         .expect("compatibility scope");
-    assert!(flat[older..].contains("Space switches its host"));
+    assert!(picker.contains("Space switches its host"));
+}
+
+#[test]
+fn docs_bold_ui_labels_in_the_walkthroughs_exist_in_source() {
+    let root = Path::new(ROOT);
+    let renderers = [
+        read(root, "src/tui/shell.rs"),
+        read(root, "src/cli/swarm_control/start.rs"),
+    ];
+    for (page, start, end) in [
+        ("README.md", "## Start a swarm", "## Hosts"),
+        (
+            "docs/quickstart.md",
+            "## 2. Connect your agent",
+            "## Optional example",
+        ),
+        ("docs/common-tasks.md", "## Start a swarm", "## Commit only"),
+        (
+            "docs/usage/set-up-in-one-command.md",
+            "### Use TUI onboarding",
+            "## Run setup",
+        ),
+        (
+            "docs/usage/start-a-swarm.md",
+            "## Start from your checkout",
+            "### Grok Build members",
+        ),
+    ] {
+        let markdown = read(root, page);
+        for label in slice_between(&markdown, start, end)
+            .split("**")
+            .skip(1)
+            .step_by(2)
+        {
+            assert!(
+                renderers.iter().any(|source| source.contains(label)),
+                "{page}: unknown UI label {label:?}"
+            );
+        }
+    }
 }
 
 #[test]
