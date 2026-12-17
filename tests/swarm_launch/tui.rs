@@ -319,10 +319,7 @@ fn slash_swarm_starts_the_goal_and_joins_the_picked_agents_without_pane_input() 
         serde_json::from_slice(&fs::read(f.root().join("pane-command")).unwrap()).unwrap();
     assert_eq!(
         recorded[0],
-        serde_json::json!([
-            "--no-daemon",
-            "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends."
-        ])
+        serde_json::json!(["--no-daemon", WORKER_PROMPT])
     );
 }
 
