@@ -13,7 +13,7 @@ pub(crate) struct Live {
     /// Running swarms the snapshot left out.
     pub(crate) more_swarms: u32,
     pub(crate) problems: usize,
-    /// Writes held per session with a recorded step in the last 10 minutes.
+    /// Writes still held by a live lease, per session with a step in the last 10 minutes.
     pub(crate) recent_sessions: HashMap<String, usize>,
 }
 
@@ -216,8 +216,13 @@ fn project(
             _ => false,
         };
         if worked {
-            *recent_sessions.entry(session.clone()).or_default() +=
-                usize::from(event.kind == "write_refused");
+            let held = event.kind == "write_refused"
+                && snapshot.editing.iter().any(|lease| {
+                    event.workspace_id.as_ref() == Some(&lease.workspace_id)
+                        && lease.session_id != *session
+                        && event.paths.contains(&lease.path)
+                });
+            *recent_sessions.entry(session.clone()).or_default() += usize::from(held);
         }
     }
     Live {
@@ -390,7 +395,7 @@ mod tests {
         let mut edit = event(5, "operation_observed", "empty edit", 105);
         edit.tool = Some("Edit".into());
         edit.result = Some(langspan_core::ToolResult::Succeeded);
-        let events = [
+        let mut events = [
             event(1, "write_refused", "expired", 100),
             event(2, "write_refused", "writer", 101),
             event(3, "write_refused", "writer", 102),
@@ -398,6 +403,12 @@ mod tests {
             edit,
             event(6, "message_sent", "missing id", 106),
         ];
+        for refusal in &mut events[..3] {
+            refusal.paths.push("a.rs".into());
+        }
+        dashboard.editing = serde_json::from_value(json!([{"workspace_id":"w","path":"a.rs",
+            "session_id":"holder","expires_in_ms":1,"base_unknown":false}]))
+        .unwrap();
         let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
         assert_eq!(live.recent_sessions.len(), 2);
         assert_eq!(live.recent_sessions.get("writer"), Some(&2));
