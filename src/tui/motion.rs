@@ -1,5 +1,7 @@
 use ratatui::style::{Color, Style};
 
+const CORAL: Color = Color::Rgb(216, 120, 89);
+
 fn env_enabled(value: Option<&str>) -> bool {
     value.is_some_and(|v| !v.is_empty())
 }
@@ -14,7 +16,7 @@ impl Palette {
     pub fn color() -> Self {
         Self {
             color: true,
-            accent: Color::Rgb(216, 120, 89),
+            accent: CORAL,
         }
     }
 
@@ -31,17 +33,13 @@ impl Palette {
         Self::from_terminal(no_color, term.as_deref(), colorterm.as_deref())
     }
 
-    fn from_terminal(
-        no_color: Option<&str>,
-        term: Option<&str>,
-        colorterm: Option<&str>,
-    ) -> Self {
+    fn from_terminal(no_color: Option<&str>, term: Option<&str>, colorterm: Option<&str>) -> Self {
         let term = term.unwrap_or("");
         if env_enabled(no_color) || term == "dumb" {
             return Self::no_color();
         }
         let accent = match colorterm {
-            Some("truecolor" | "24bit") => Color::Rgb(216, 120, 89),
+            Some("truecolor" | "24bit") => CORAL,
             _ if term.contains("256color") => Color::Indexed(173),
             _ => Color::Yellow,
         };
