@@ -498,11 +498,8 @@ fn claude_hook(state: &Path, work: &Path, event: &serde_json::Value) -> Option<S
     })
 }
 
-/// A session whose hooks are active and that also calls `langspan_admit`,
-/// as the block's admission bullet once told every session to, holds a
-/// manual lease that its own hooked edit then conflicts with: the pre-tool
-/// hook refuses the edit. So the block tells only sessions without hooks to
-/// admit and complete by hand.
+/// The block leaves admission to the hook. A manual lease still protects
+/// the edit from another session.
 #[cfg(unix)]
 #[tokio::test]
 async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
@@ -558,8 +555,8 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     .await;
     client.cancel().await.unwrap();
 
-    let edit = json!({
-        "session_id": host, "cwd": work, "hook_event_name": "PreToolUse",
+    let mut edit = json!({
+        "session_id": "00000000-0000-4000-8000-0000000000b8", "cwd": work, "hook_event_name": "PreToolUse",
         "tool_name": "Edit", "tool_use_id": "edit-1",
         "tool_input": {"file_path": file, "old_string": "alpha", "new_string": "beta"},
     });
@@ -567,6 +564,18 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     assert!(refused.starts_with("deny: "), "{refused}");
     let own = format!("held by session claude-code.{host} (admission manual)");
     assert!(refused.contains(&own), "{refused}");
+
+    edit["session_id"] = json!(host);
+    let admitted = support::hook_call(&state, "claude-code", "work", &work, &[], &edit);
+    assert!(admitted.status.success(), "{admitted:?}");
+    let diagnostic: serde_json::Value = serde_json::from_str(
+        String::from_utf8_lossy(&admitted.stderr)
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(diagnostic["coverage"], "admitted", "{diagnostic}");
 
     let block = printed_block();
     let admit = bullet(&block, "Without LangSpan's hooks");
