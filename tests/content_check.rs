@@ -197,6 +197,32 @@ fn a_commit_being_landed_needs_a_conventional_subject() {
 }
 
 #[test]
+fn a_new_branch_push_with_an_all_zero_before_falls_back_to_the_land_target() {
+    let t = tree("new-branch");
+    support::git(&t.0, &["init", "-q", "-b", "land/candidate"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "base"]);
+    support::git(&t.0, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", "Add b"]);
+    let out = committed_check(&t.0)
+        .env("LANGSPAN_GATE_BASE", "0".repeat(40))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains(":1: subject not in Conventional Commits form"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+}
+
+#[test]
 fn pull_request_text_may_credit_an_agent_but_not_link_its_session() {
     let t = tree("pr-text");
     let run = |body: &str| {
