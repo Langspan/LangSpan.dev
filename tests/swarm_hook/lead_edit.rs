@@ -430,3 +430,45 @@ fn a_session_outside_the_swarm_is_unaffected() {
     assert_eq!(refusal(&reply), None, "{reply}");
     assert_eq!(f.admitted(OUTSIDER), 1);
 }
+
+#[test]
+fn a_wait_that_races_the_workers_join_waits_for_the_join() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD]);
+    f.send_as("session-start", MEMBER, None);
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let child = support::in_home(&mut cli, &f.base.join("home"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_SWARM", SWARM)
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["brief", MEMBER, "--wait", "--json"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    f.send_as("session-start", MEMBER, Some(SWARM));
+    assert_eq!(f.joined(), 2);
+    let outcome = f.call(
+        "after-join",
+        Command::SendMessage {
+            workspace_id: WORKSPACE.into(),
+            from: Some(LEAD.into()),
+            to: Some(MEMBER.into()),
+            text: "after-join".into(),
+            paths: vec![],
+            to_paths: vec![],
+            to_symbol: None,
+            remote: false,
+            sender_source: None,
+            now: false,
+        },
+    );
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let wire: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(wire["outcome"]["message"]["text"], "after-join");
+}
