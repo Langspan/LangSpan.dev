@@ -229,13 +229,37 @@ fn dispatch(
         }),
         _ => return Err(unsupported("unsupported hook phase")),
     };
+    tool_call(&event, phase, config, deadline, started)
+        .map(|reply| answered_as(&event.hook_event_name, reply))
+}
+
+fn answered_as(event_name: &str, mut reply: Reply) -> Reply {
+    if let Ok(mut value) = serde_json::from_str::<Value>(&reply.stdout)
+        && let Some(output) = value["hookSpecificOutput"].as_object_mut()
+        && output
+            .get("hookEventName")
+            .is_some_and(|name| name != event_name)
+    {
+        output.insert("hookEventName".into(), event_name.into());
+        reply.stdout = value.to_string();
+    }
+    reply
+}
+
+fn tool_call(
+    event: &HostEvent,
+    phase: Phase,
+    config: &Config,
+    deadline: Instant,
+    started: Instant,
+) -> Result<Reply, Reply> {
     let (tool, phase) = match (event.tool_name.as_deref(), phase) {
         (Some(crate::hook::SHELL_TOOL), phase) => {
-            return shell(&event, phase, config, deadline, started);
+            return shell(event, phase, config, deadline, started);
         }
-        (Some(SEARCH_TOOL), phase) => return grep(&event, phase, config, deadline, started),
+        (Some(SEARCH_TOOL), phase) => return grep(event, phase, config, deadline, started),
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
-        (Some(READ_TOOL), Phase::Pre) => return pre_read(&event, config, deadline, started),
+        (Some(READ_TOOL), Phase::Pre) => return pre_read(event, config, deadline, started),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
@@ -244,9 +268,9 @@ fn dispatch(
             ));
         }
     };
-    let (host_session, parent, tool_use_id) = event_identity(&event, true)?;
+    let (host_session, parent, tool_use_id) = event_identity(event, true)?;
     let (config, host_session, parent, key, input) = resolve_file(
-        &event,
+        event,
         &["file_path", "notebook_path"],
         (host_session, parent),
         config,
