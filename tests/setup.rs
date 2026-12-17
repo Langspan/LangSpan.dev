@@ -446,6 +446,93 @@ done
     );
 }
 
+#[test]
+fn setup_plan_names_the_codex_hook_trust_step_before_it_asks() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(
+        bin.join("codex"),
+        "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/requests\"\n",
+    );
+    let output = base.run(&["setup", "--home", &home], Some(&bin));
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    let config = base.home().join(".codex/config.toml");
+    let trust = format!(
+        "Ask Codex (`codex app-server`) to trust LangSpan's hooks under hooks.state in {}.",
+        config.display()
+    );
+    let asked = shown
+        .find("Not run from a terminal and no --yes")
+        .unwrap_or_else(|| panic!("{shown}"));
+    assert!(shown.find(&trust).is_some_and(|at| at < asked), "{shown}");
+    assert!(!bin.join("requests").exists(), "{shown}");
+    assert!(!config.exists(), "{shown}");
+}
+
+#[test]
+fn setup_plan_leaves_out_codex_hook_trust_when_only_another_hosts_file_changes() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let bin = base.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(bin.join("codex"), "#!/bin/sh\nexit 0\n");
+    let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    assert!(first.status.success(), "{}", text(&first));
+    record_codex_hook_trust(&base.home());
+    fs::remove_file(base.home().join(".claude/settings.json")).unwrap();
+    let output = base.run(&["setup", "--home", &home], Some(&bin));
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    let codex_hooks = base.home().join(".codex/hooks.json");
+    assert!(
+        shown.contains(&format!("{} already matches", codex_hooks.display())),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Not run from a terminal and no --yes"),
+        "{shown}"
+    );
+    assert!(!shown.contains("hooks.state"), "{shown}");
+}
+
+fn record_codex_hook_trust(home: &Path) {
+    use sha2::{Digest, Sha256};
+    let path = home.join(".codex/hooks.json").canonicalize().unwrap();
+    let installed: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut config = fs::OpenOptions::new()
+        .append(true)
+        .open(home.join(".codex/config.toml"))
+        .unwrap();
+    for (event, groups) in installed["hooks"].as_object().unwrap() {
+        let event = codex_event_key(event);
+        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let mut handler = hook.clone();
+                handler["async"] = false.into();
+                let mut identity = group.clone();
+                identity["hooks"] = json!([handler]);
+                identity["event_name"] = event.clone().into();
+                identity.sort_all_objects();
+                let hash: String = Sha256::digest(identity.to_string())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                let key = json!(format!("{}:{event}:{g}:{h}", path.display()));
+                writeln!(
+                    config,
+                    "\n[hooks.state.{key}]\ntrusted_hash = \"sha256:{hash}\""
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
 fn codex_event_key(event: &str) -> String {
     let mut key = String::new();
     for ch in event.chars() {

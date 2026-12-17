@@ -626,12 +626,12 @@ fn cursor_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed.
+/// written. Returns how many files would change or changed, and whether Codex's hooks file does.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<usize, crate::Error> {
+) -> Result<(usize, bool), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -973,8 +973,8 @@ pub fn user_install(
         }
     }
     let output = plan::FileOutput { mode };
-    let mut changed = output.host_files(&plans, install)?;
-    changed += output.skills(&skills, install)?;
+    let host_files = output.host_files(&plans, install)?;
+    let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
     if !install {
         changed += remove_service(&home, apply)?;
@@ -993,7 +993,8 @@ pub fn user_install(
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
-    Ok(changed)
+    let codex_hooks = home.files(Vendor::Codex).hooks;
+    Ok((changed, host_files.contains(&codex_hooks)))
 }
 
 fn show_grok_import(home: &UserHome) {
@@ -1238,7 +1239,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let files = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
     let service = plan_service(&home, &executable, &state_dir)?;
     plan::show_service(&service, verbose);
     let service_changes = matches!(service, ServicePlan::Install { .. });
@@ -1246,6 +1247,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
+    let mut codex_trust_named = false;
     if files == 0 && !service_changes && running {
         if yes {
             match codex_trust::apply_if_pending(&home, &state_dir) {
@@ -1274,7 +1276,9 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
             next_steps();
             return Ok(0);
         }
+        codex_trust_named = true;
     }
+    let codex_trust_named = codex_trust_named || codex_trust::show_planned(&home, codex_hooks);
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
@@ -1296,7 +1300,9 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
-    codex_trust::apply(&home, &state_dir);
+    if codex_trust_named {
+        codex_trust::apply(&home, &state_dir);
+    }
     match service {
         ServicePlan::Install {
             manager,
