@@ -620,6 +620,29 @@ mod tests {
     }
 
     #[test]
+    fn a_narrower_terminal_keeps_the_whole_kept_row_in_scrollback() {
+        let mut terminal = inline_terminal(TestBackend::new(60, 24)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        let mut transcript = Vec::new();
+        for count in 1..=30 {
+            transcript.push(Line::from(format!("early {count}")));
+            draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        }
+        transcript.push(Line::from(format!("{}TAIL", "a".repeat(40))));
+        draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        terminal.backend_mut().resize(30, 24);
+        for count in 1..=40 {
+            transcript.push(Line::from(format!("event {count}")));
+            draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        }
+        let scrollback = terminal.backend().scrollback();
+        let rows: Vec<String> = (0..scrollback.area.height)
+            .map(|y| (0..30).map(|x| scrollback[(x, y)].symbol()).collect())
+            .collect();
+        assert!(rows.iter().any(|row| row.contains("TAIL")), "{rows:#?}");
+    }
+
+    #[test]
     fn inline_help_keeps_the_prompt_visible_on_a_short_screen() {
         let mut terminal = inline_terminal(TestBackend::new(80, 4)).unwrap();
         let mut session = Session::open(None, [false; 5], true);
