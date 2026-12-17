@@ -11,7 +11,7 @@ use crossterm::{
 };
 use langspan_core::DashboardEvent;
 use ratatui::backend::{Backend, CrosstermBackend};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
@@ -231,6 +231,10 @@ pub(crate) fn draw_inline<B: Backend>(
 ) -> Result<(), B::Error> {
     terminal.autoresize()?;
     let area = terminal.get_frame().area();
+    let columns = usize::from(area.width);
+    *transcript = (std::mem::take(transcript).into_iter())
+        .flat_map(|line| fit(line, columns))
+        .collect();
     let live = session.visible_lines(area.width, area.height);
     let room = usize::from(area.height) - live.len();
     let free = usize::from(terminal.size()?.height.saturating_sub(area.bottom()));
@@ -250,6 +254,30 @@ pub(crate) fn draw_inline<B: Backend>(
         frame.render_widget(Paragraph::new(rows), frame.area());
     })?;
     Ok(())
+}
+
+fn fit(line: Line<'static>, columns: usize) -> Vec<Line<'static>> {
+    if columns == 0 || line.width() <= columns {
+        return vec![line];
+    }
+    let blank = Line::default().style(line.style);
+    let (mut rows, mut row, mut used) = (Vec::new(), blank.clone(), 0);
+    for span in line.spans {
+        let mut text = String::new();
+        for c in span.content.chars() {
+            let width = Span::raw(c.to_string()).width();
+            if used > 0 && used + width > columns {
+                row.push_span(Span::styled(std::mem::take(&mut text), span.style));
+                rows.push(std::mem::replace(&mut row, blank.clone()));
+                used = 0;
+            }
+            used += width;
+            text.push(c);
+        }
+        row.push_span(Span::styled(text, span.style));
+    }
+    rows.push(row);
+    rows
 }
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
