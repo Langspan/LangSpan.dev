@@ -7,20 +7,37 @@ fn env_enabled(value: Option<&str>) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Palette {
     pub color: bool,
+    accent: Color,
 }
 
 impl Palette {
     pub fn color() -> Self {
-        Self { color: true }
+        Self {
+            color: true,
+            accent: Color::Rgb(216, 120, 89),
+        }
     }
 
     pub fn no_color() -> Self {
-        Self { color: false }
+        Self {
+            color: false,
+            accent: Color::Reset,
+        }
     }
 
     pub fn from_env_value(no_color: Option<&str>) -> Self {
-        Self {
-            color: !env_enabled(no_color),
+        Self::from_terminal(no_color, None, None)
+    }
+
+    fn from_terminal(
+        no_color: Option<&str>,
+        _term: Option<&str>,
+        _colorterm: Option<&str>,
+    ) -> Self {
+        if env_enabled(no_color) {
+            Self::no_color()
+        } else {
+            Self::color()
         }
     }
 
@@ -35,7 +52,7 @@ impl Palette {
 
     pub fn accent(self) -> Style {
         if self.color {
-            Style::default().fg(Color::Rgb(216, 120, 89))
+            Style::default().fg(self.accent)
         } else {
             Style::default()
         }
@@ -47,5 +64,36 @@ impl Palette {
 
     pub fn attention(self) -> Style {
         self.ink(Some(Color::Magenta)).bold()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accent_follows_the_terminal_color_depth() {
+        let indexed = Palette::from_terminal(None, Some("xterm-256color"), None);
+        assert_eq!(indexed.accent().fg, Some(Color::Indexed(173)));
+        let truecolor = Palette::from_terminal(None, Some("xterm-256color"), Some("truecolor"));
+        assert_eq!(truecolor.accent().fg, Some(Color::Rgb(216, 120, 89)));
+        let bit = Palette::from_terminal(None, Some("xterm"), Some("24bit"));
+        assert_eq!(bit.accent().fg, Some(Color::Rgb(216, 120, 89)));
+        let ansi = Palette::from_terminal(None, Some("xterm"), None);
+        assert_eq!(ansi.accent().fg, Some(Color::Yellow));
+        let quiet = Palette::from_terminal(Some("1"), Some("xterm-256color"), Some("truecolor"));
+        assert_eq!(quiet.accent().fg, None);
+        let dumb = Palette::from_terminal(None, Some("dumb"), Some("truecolor"));
+        assert_eq!(dumb.accent().fg, None);
+        let missing = Palette::from_terminal(None, None, Some("truecolor"));
+        assert_eq!(missing.accent().fg, None);
+        let empty_no_color = Palette::from_terminal(Some(""), Some("xterm-256color"), None);
+        assert_eq!(empty_no_color.accent().fg, Some(Color::Indexed(173)));
+        let term = std::env::var("TERM").ok();
+        let colorterm = std::env::var("COLORTERM").ok();
+        assert_eq!(
+            Palette::from_env_value(None),
+            Palette::from_terminal(None, term.as_deref(), colorterm.as_deref())
+        );
     }
 }
