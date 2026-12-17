@@ -63,7 +63,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
     } else {
         include_str!("../tui_frames/welcome-120x40.txt")
     };
-    assert_eq!(shown, golden.trim_end());
+    assert_eq!(shown, golden.strip_suffix('\n').unwrap());
     let coral = vt100::Color::Rgb(216, 120, 89);
     for y in 0..rows {
         for x in 0..cols {
@@ -76,6 +76,28 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
     session.send(b"3");
     session.send(b"/help\r");
     wait_for(&mut session, &mut parser, "Tab complete");
+    for event in 0..rows {
+        let command = format!("/flow-{event}");
+        session.send(format!("{command}\r").as_bytes());
+        wait_for(&mut session, &mut parser, &format!("Unknown command {command} ·"));
+        wait_for(&mut session, &mut parser, "? for shortcuts");
+        let lines: Vec<_> = parser.screen().rows(0, cols).collect();
+        let reply = lines.iter().position(|row| row.contains(&format!("Unknown command {command} ·"))).unwrap();
+        assert!(lines[reply + 1].contains("No agents yet"));
+        assert!(lines[reply + 2].starts_with('╭'));
+        assert!(lines[reply + 5].contains("? for shortcuts"));
+        if event == 0 {
+            assert!(reply + 6 < usize::from(rows));
+            assert!(lines[reply + 6..].iter().all(|row| row.trim().is_empty()));
+        }
+    }
+    assert!(parser.screen().rows(0, cols).last().unwrap().contains("? for shortcuts"));
+    assert!(!parser.screen().contents().contains("Unknown command /flow-0 ·"));
+    let mut history = parser.screen().clone();
+    assert!((1..=512).any(|offset| {
+        history.set_scrollback(offset);
+        history.contents().contains("Unknown command /flow-0 ·")
+    }));
     session.send(b"\x03");
 }
 
