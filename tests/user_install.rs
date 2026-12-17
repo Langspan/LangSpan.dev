@@ -292,6 +292,47 @@ fn edit(cwd: &Path, file: &Path, tool_use_id: &str) -> Value {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn codex_socket_profile_uses_the_clients_symlink_spelling() {
+    let home = Home::new();
+    let alias = home.base.join("alias");
+    std::os::unix::fs::symlink(&home.base, &alias).unwrap();
+    let state = alias.join("state");
+    let codex = home.home().join(".codex");
+    fs::create_dir(&codex).unwrap();
+    let install = || {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &home.home())
+            .env("CODEX_HOME", &codex)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    install();
+    let path = codex.join("langspan.config.toml");
+    let profile = fs::read_to_string(&path).unwrap();
+    let config: toml::Table = toml::from_str(&profile).unwrap();
+    let sockets = config["permissions"]["langspan"]["network"]["unix_sockets"]
+        .as_table()
+        .unwrap();
+    let socket = state.join("daemon.sock");
+    let socket = socket.to_str().unwrap();
+    assert_eq!(sockets.len(), 1);
+    assert_eq!(
+        sockets.get(socket).and_then(toml::Value::as_str),
+        Some("allow")
+    );
+
+    let old_socket = home.base.canonicalize().unwrap().join("state/daemon.sock");
+    fs::write(&path, profile.replace(socket, old_socket.to_str().unwrap())).unwrap();
+    install();
+    assert_eq!(fs::read_to_string(path).unwrap(), profile);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 fn codex_socket_profile_allows_only_the_scratch_coordinator() {
     let home = Home::new();
     let codex = home.base.join("custom-codex");
