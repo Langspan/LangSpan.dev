@@ -1479,6 +1479,36 @@ fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
     assert!(printed(&mut session).contains(&"⏺ Opened its pane".to_owned()));
 }
 
+#[test]
+fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    for palette in [Palette::color(), Palette::no_color()] {
+        let (mut session, _) = recording_with(App {
+            palette,
+            ..App::default()
+        });
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        for (width, height, pad) in [(80_u16, 24_u16, 37), (120, 40, 77)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| session.render(frame)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let bottom: String = (0..width).map(|x| buffer[(x, height - 1)].symbol()).collect();
+            assert_eq!(
+                bottom,
+                format!("  Press Ctrl-C again to exit{}? for shortcuts", " ".repeat(pad))
+            );
+            let colored = buffer[(2, height - 1)].fg != Color::Reset;
+            assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
+        }
+        press(&mut session, KeyCode::Char('a'));
+        let rows = text(&session.live_lines(80), 80);
+        assert!(!rows.concat().contains("Press Ctrl-C again"), "{rows:#?}");
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        assert!(matches!(session.key(ctrl_c), Effect::Quit));
+    }
+}
+
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
     assert!(matches!(press(session, KeyCode::Enter), Effect::Install));
     let output = output.to_owned();

@@ -304,6 +304,10 @@ const READY: &str = "? for shortcuts";
 const QUIT: &str = "\x03";
 
 fn quit_prompt(steps: &[(&str, &str)]) {
+    quit_prompt_size(30, 100, steps);
+}
+
+fn quit_prompt_size(rows: u16, cols: u16, steps: &[(&str, &str)]) {
     let home = support::scratch_dir("ls-prompt-quit");
     configure_agent(&home);
     let mut shell = Command::new("sh");
@@ -328,7 +332,7 @@ fn quit_prompt(steps: &[(&str, &str)]) {
         .arg(&home);
     let mut steps = steps.to_vec();
     steps.extend([("shell-ready", "usable\r"), ("received-usable", "")]);
-    scripted_size(&shell, 30, 100, &steps);
+    scripted_size(&shell, rows, cols, &steps);
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -345,6 +349,17 @@ fn prompt_quit_exit_alias_restores_shell() {
 #[test]
 fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
     quit_prompt(&[(READY, "a\x04"), ("ad", "\x7f\x7f\x04")]);
+}
+
+#[test]
+fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        quit_prompt_size(
+            rows,
+            cols,
+            &[(READY, "\x03"), ("Press Ctrl-C again to exit", "\x03")],
+        );
+    }
 }
 
 #[test]
