@@ -31,7 +31,7 @@
 
 
 ⏺ No AI coding tools found
-  ⎿  Install Claude Code, Codex, Grok Build, Antigravity, or Cursor, then open LangSpan again.
+  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.
 
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
