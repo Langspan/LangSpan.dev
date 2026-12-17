@@ -33,8 +33,8 @@ prior shell output
 
 
 
-<ESC>[3C<ESC>[32m● <ESC>[mCodex<ESC>[C<ESC>[2msrc/theme.css<ESC>[2C<ESC>[33;22m◷ <ESC>[mClaude<ESC>[CCode<ESC>[C<ESC>[2msoaking
+<ESC>[3C<ESC>[32m● <ESC>[mCodex<ESC>[C<ESC>[2msrc/theme.css<ESC>[2C<ESC>[32;22m● <ESC>[mClaude<ESC>[CCode<ESC>[C<ESC>[2mworking
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[96C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[2m◆ langspan  1 working · all clear<ESC>[68C? for shortcuts
+<ESC>[2C<ESC>[2m◆ langspan  2 working · all clear<ESC>[68C? for shortcuts

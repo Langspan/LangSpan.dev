@@ -57,14 +57,19 @@ impl Fixture {
                     | langspan_core::Command::Today { from_ms, .. } => *from_ms = NOON - 43_200_000,
                     _ => {}
                 }
+                let now = clock.load(Ordering::Acquire);
                 let result = store
-                    .execute(
-                        &req.request_id,
-                        &command,
-                        &command,
-                        clock.load(Ordering::Acquire),
-                    )
+                    .execute(&req.request_id, &command, &command, now)
                     .unwrap();
+                if let Some(session_id) = langspan_core::acting_session(&command)
+                    && langspan_core::session_seen_due(store.state(), session_id, now)
+                {
+                    let seen = langspan_core::Command::SessionSeen {
+                        session_id: session_id.into(),
+                    };
+                    let id = format!("seen-{now}-{session_id}");
+                    store.execute(&id, &seen, &seen, now).unwrap();
+                }
                 let reply = Response {
                     version: req.version,
                     request_id: req.request_id,
