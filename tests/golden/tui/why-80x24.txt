@@ -1,5 +1,6 @@
 
 
+
 prior shell output
 <ESC>[36m⏺ <ESC>[mClaude Code joined
 <ESC>[36m⏺ <ESC>[mCodex joined
@@ -9,7 +10,6 @@ prior shell output
 <ESC>[2m> <ESC>[m/why Claude Code
 <ESC>[36m⏺ <ESC>[mClaude Code is waiting: Codex is editing src/theme.css.
 <ESC>[2m  ⎿  It resumes when that edit finishes.<ESC>[m
-
 
 
 

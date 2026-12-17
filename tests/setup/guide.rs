@@ -263,7 +263,7 @@ fn inline_terminal(
 }
 
 const INTERFACE: &str = "? for shortcuts";
-const QUIT: &str = "\x03\x03";
+const QUIT: &str = "\x03";
 
 #[test]
 fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {

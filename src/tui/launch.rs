@@ -19,7 +19,6 @@ pub(crate) struct Session {
     install: Option<SetupRunner>,
     output: Vec<String>,
     quitting: bool,
-    armed: bool,
     pub(crate) input: String,
     help: bool,
     items: Vec<Item>,
@@ -82,7 +81,6 @@ impl Session {
             install: None,
             output: Vec::new(),
             quitting: false,
-            armed: false,
             input: String::new(),
             help: false,
             items: Vec::new(),
@@ -301,7 +299,6 @@ impl Session {
             app: &self.app,
             input: &self.input,
             help: self.help,
-            armed: self.armed,
             setup: self.card.as_ref().map(|card| (card, self.choosing)),
             menu: match self.pick {
                 Some(Pick::Menu(at)) => Some(at),
@@ -348,22 +345,14 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        let quit_prompt = self.card.is_none()
+        let quit_prompt = key.code == KeyCode::Char('q')
+            && key.modifiers.is_empty()
+            && self.card.is_none()
             && self.install.is_none()
-            && self.input.is_empty()
-            && matches!(
-                (key.code, key.modifiers),
-                (KeyCode::Char('q'), KeyModifiers::NONE)
-                    | (KeyCode::Char('d'), KeyModifiers::CONTROL)
-            );
-        let ctrl_c =
-            key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
-        let armed = std::mem::take(&mut self.armed);
-        if ctrl_c && !armed {
-            self.armed = true;
-            return Effect::Stay;
-        }
-        if quit_prompt || ctrl_c {
+            && self.input.is_empty();
+        if quit_prompt
+            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+        {
             return if self.quit() {
                 Effect::Quit
             } else {
@@ -377,11 +366,7 @@ impl Session {
             return self.setup_key(key.code);
         }
         self.prompt_key(key.code);
-        if self.quit_ready() {
-            Effect::Quit
-        } else {
-            Effect::Stay
-        }
+        Effect::Stay
     }
 
     fn setup_key(&mut self, code: KeyCode) -> Effect {
@@ -503,21 +488,10 @@ impl Session {
     fn submit(&mut self) {
         let input = std::mem::take(&mut self.input);
         self.help = false;
-        match input.trim() {
-            "/quit" | "/exit" => {
-                self.quit();
-                return;
-            }
-            "/help" => {
-                self.help = true;
-                return;
-            }
-            "/log" => {
-                self.items.push(Item::new(Tone::Echo, "/log"));
-                self.items.extend(self.log.iter().cloned());
-                return;
-            }
-            _ => {}
+        if input.trim() == "/log" {
+            self.items.push(Item::new(Tone::Echo, "/log"));
+            self.items.extend(self.log.iter().cloned());
+            return;
         }
         let workers = &self.app.data().workers;
         let Some(slash) = slash::parse(&input, workers, self.columns) else {

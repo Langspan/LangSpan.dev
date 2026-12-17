@@ -578,9 +578,7 @@ mod tests {
                 .unwrap();
             terminal.draw(|frame| session.render(frame)).unwrap();
             assert_bottom_prompt(&terminal);
-            let buffer = terminal.backend().buffer();
-            let history_row = buffer.area.height - crate::tui::shell::LIVE_HEIGHT - 1;
-            assert_eq!(buffer[(0, history_row)].symbol(), "e");
+            assert_eq!(terminal.backend().buffer()[(0, 27)].symbol(), "e");
         }
     }
 
@@ -769,7 +767,6 @@ mod tests {
         for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
             let mut session = Session::open(None, [false, true, false, false, false], false);
             let gate = gated_install(&mut session);
-            assert!(matches!(session.key(quit), Effect::Stay));
             assert!(matches!(session.key(quit), Effect::Stay));
             session.tick();
             assert!(!session.quit_ready());

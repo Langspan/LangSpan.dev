@@ -3,7 +3,7 @@ use std::path::Path;
 
 const HOLDER: &str = "claude-code.aaaaaaaa";
 const CALLER: &str = "codex.bbbbbbbb";
-const QUIT: &str = "\x03\x03";
+const QUIT: &str = "\x03";
 const SIZES: [(u16, u16); 4] = [(24, 60), (24, 80), (36, 120), (48, 160)];
 
 fn occupied() -> (Fixture, PathBuf, PathBuf) {

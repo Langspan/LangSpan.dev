@@ -7,18 +7,17 @@ use super::model::{App, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) const LIVE_HEIGHT: u16 = 13;
+pub(crate) const LIVE_HEIGHT: u16 = 12;
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
 const SHORTCUTS: &str = "? for shortcuts";
 const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl+C quit";
-pub(crate) const COMMANDS: [(&str, &str); 7] = [
+pub(crate) const COMMANDS: [(&str, &str); 6] = [
     ("/why", "why an agent is waiting, with the evidence"),
     ("/swarm", "start agents on a goal: /swarm add dark mode"),
     ("/status", "every agent, one line each"),
     ("/stop", "stop the running swarm"),
     ("/connect", "connect another AI tool in this folder"),
     ("/doctor", "check hooks and the background service"),
-    ("/quit", "exit LangSpan"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,7 +57,6 @@ pub(crate) struct View<'a> {
     pub(crate) app: &'a App,
     pub(crate) input: &'a str,
     pub(crate) help: bool,
-    pub(crate) armed: bool,
     pub(crate) setup: Option<(&'a Onboarding, bool)>,
     pub(crate) menu: Option<usize>,
     pub(crate) agent: Option<usize>,
@@ -278,11 +276,9 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     ]
 }
 
-fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
+fn status_line(app: &App, columns: u16) -> Line<'static> {
     let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
-    let left = if armed {
-        truncate_end("Press Ctrl-C again to exit", room)
-    } else if app.unavailable {
+    let left = if app.unavailable {
         truncate_end(
             "LangSpan's coordinator is not running · /doctor checks it",
             room,
@@ -298,7 +294,7 @@ fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
         )
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = match armed || app.unavailable || app.summary().needs_human > 0 {
+    let tone = match app.unavailable || app.summary().needs_human > 0 {
         true => app.palette.ink(Some(Color::Magenta)),
         false => Style::default().dim(),
     };
@@ -424,7 +420,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    lines.push(status_line(view.app, view.armed, columns));
+    lines.push(status_line(view.app, columns));
     lines
 }
 

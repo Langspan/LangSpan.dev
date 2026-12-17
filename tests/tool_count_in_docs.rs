@@ -396,7 +396,7 @@ fn the_feature_map_names_every_command_and_view() {
         .map(|name| format!("/{name}"))
         .collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert_eq!(slash.len(), 7, "read {slash:?} from src/tui/shell.rs");
+    assert_eq!(slash.len(), 6, "read {slash:?} from src/tui/shell.rs");
 
     let mut problems = Vec::new();
     for (field, what, product, source) in [

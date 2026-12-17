@@ -8,8 +8,8 @@
 
 
 
-prior shell output
 
+prior shell output
 <ESC>[36m⏺ <ESC>[mFound<ESC>[CGrok<ESC>[CBuild
 
 <ESC>[1m  Connect them?
