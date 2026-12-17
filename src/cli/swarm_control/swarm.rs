@@ -782,10 +782,10 @@ fn run(
             swarm_id,
             name,
             title,
-        } => match crate::swarm::control(state, &swarm_id).and_then(|c| c.flag(&name, &title)) {
-            Ok(()) => None,
-            Err(error) => failed("Could not set the window title", error),
-        },
+        } => {
+            let _ = crate::swarm::control(state, &swarm_id).and_then(|c| c.flag(&name, &title));
+            None
+        }
         Job::Message {
             workspace_id,
             to,

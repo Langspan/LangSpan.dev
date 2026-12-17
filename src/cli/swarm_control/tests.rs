@@ -12,6 +12,22 @@ fn screen(view: &mut View, width: u16, height: u16) -> String {
     let buf = terminal.backend().buffer();
     buf.content().iter().map(|c| c.symbol()).collect()
 }
+
+#[test]
+fn failed_window_title_job_is_silent() {
+    let state = std::env::current_exe().unwrap();
+    let (jobs, notices) = swarm::worker(state).unwrap();
+    jobs.send(swarm::Job::Flag {
+        swarm_id: "unavailable".into(),
+        name: "LangSpan".into(),
+        title: "LangSpan".into(),
+    })
+    .unwrap();
+    drop(jobs);
+    let lines: Vec<_> = notices.into_iter().map(|(line, _)| line).collect();
+    assert!(lines.is_empty(), "visible notices: {lines:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn start_picker_offers_codex_and_agy_for_member_and_lead() {
