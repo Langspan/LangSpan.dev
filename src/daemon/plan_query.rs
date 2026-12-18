@@ -232,4 +232,55 @@ mod tests {
         );
         assert_eq!(holders(&state), []);
     }
+
+    #[test]
+    fn plan_releases_an_intent_set_after_its_session_ended() {
+        let mut state = State::default();
+        let path = "src/api.rs";
+        let intent: Command = serde_json::from_value(serde_json::json!({
+            "op": "intent_set",
+            "session_id": "alice",
+            "paths": [path],
+            "summary": "Change API",
+        }))
+        .unwrap();
+        for command in [
+            Command::WorkspaceRegister {
+                workspace_id: "w".into(),
+                root: "/work".into(),
+            },
+            Command::SessionRegister {
+                workspace_id: "w".into(),
+                session_id: "alice".into(),
+                parent: None,
+                headless: false,
+            },
+            Command::SessionEnd {
+                session_id: "alice".into(),
+                trail: None,
+            },
+            intent,
+        ] {
+            let decision = decide(&state, &command, "fixture", 1);
+            assert!(!decision.events.is_empty(), "{:?}", decision.outcome);
+            for event in decision.events {
+                apply(&mut state, &event).unwrap();
+            }
+        }
+        assert!(state.activity()["alice"].ended);
+        assert!(state.session_liveness().get("alice").is_none());
+        assert!(state.intents().contains_key("alice"));
+        let plan = Command::PlanWork {
+            workspace_id: "w".into(),
+            units: vec![PlanUnit {
+                id: "api".into(),
+                paths: vec![path.into()],
+                symbols: vec![],
+            }],
+        };
+        match plan_query(None, &state, &plan).unwrap() {
+            Outcome::PlanWork { live, .. } => assert_eq!(live, []),
+            outcome => panic!("unexpected plan outcome: {outcome:?}"),
+        }
+    }
 }
