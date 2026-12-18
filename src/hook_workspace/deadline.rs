@@ -24,10 +24,24 @@ impl HookDeadline {
     }
 
     pub(crate) fn call(self, state: &Path, request: &Request) -> Result<Response, ClientError> {
-        let mut reconcile = matches!(request.command, Command::AdmitTool { .. });
+        self.call_with(
+            matches!(request.command, Command::AdmitTool { .. }),
+            |by| call_until(state, request, by),
+            Instant::now,
+            crate::process::bounded::wait_for_deadline,
+        )
+    }
+
+    fn call_with(
+        self,
+        mut reconcile: bool,
+        mut call: impl FnMut(Instant) -> Result<Response, ClientError>,
+        now: impl Fn() -> Instant,
+        mut wait: impl FnMut(Instant),
+    ) -> Result<Response, ClientError> {
         let mut backoff = Duration::from_millis(10);
         loop {
-            let reply = call_until(state, request, self.by);
+            let reply = call(self.by);
             let retry = match &reply {
                 Ok(response) => matches!(&response.outcome, Outcome::Error { code, .. }
                     if code == ErrorCode::CoordinationUnavailable.as_str()),
@@ -37,7 +51,7 @@ impl HookDeadline {
             if !self.pre_tool || !retry {
                 return reply;
             }
-            if !wait_to_retry(self.by, backoff) {
+            if !wait_to_retry(self.by, backoff, &now, &mut wait) {
                 return reply;
             }
             backoff = (backoff * 2).min(Duration::from_millis(50));
@@ -45,13 +59,18 @@ impl HookDeadline {
     }
 }
 
-fn wait_to_retry(by: Instant, backoff: Duration) -> bool {
-    let next = Instant::now() + backoff;
+fn wait_to_retry(
+    by: Instant,
+    backoff: Duration,
+    now: impl Fn() -> Instant,
+    mut wait: impl FnMut(Instant),
+) -> bool {
+    let next = now() + backoff;
     if next >= by {
         return false;
     }
-    crate::process::bounded::wait_for_deadline(next);
-    Instant::now() < by
+    wait(next);
+    now() < by
 }
 
 #[cfg(test)]
@@ -63,9 +82,56 @@ mod retry {
         let budget = Duration::from_millis(300);
         for backoff in [budget, budget * 2] {
             let start = Instant::now();
-            assert!(!wait_to_retry(start + budget, backoff));
+            assert!(!wait_to_retry(
+                start + budget,
+                backoff,
+                Instant::now,
+                crate::process::bounded::wait_for_deadline,
+            ));
             let elapsed = start.elapsed();
             assert!(elapsed <= Duration::from_millis(100), "{elapsed:?}");
+        }
+    }
+
+    #[test]
+    fn busy_attempts_share_one_deadline_even_after_a_late_wakeup() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let by = start + ms(100);
+        let busy = Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: "busy".into(),
+            replayed: false,
+            generation: 0,
+            lease_valid: None,
+            outcome: Outcome::Error {
+                code: ErrorCode::CoordinationUnavailable.as_str().into(),
+                message: "workspace reader busy".into(),
+            },
+        };
+        for late in [false, true] {
+            let clock = std::cell::Cell::new(start);
+            let mut attempts = Vec::new();
+            let reply = HookDeadline::new(by, true).call_with(
+                false,
+                |deadline| {
+                    assert_eq!(deadline, by);
+                    assert!(clock.get() < by);
+                    attempts.push(clock.get() - start);
+                    Ok(busy.clone())
+                },
+                || clock.get(),
+                |next| {
+                    assert!(next < by);
+                    clock.set(if late { by + ms(178) } else { next });
+                },
+            );
+            assert_eq!(reply, Ok(busy.clone()));
+            if late {
+                assert_eq!(attempts, [ms(0)]);
+            } else {
+                assert_eq!(attempts, [ms(0), ms(10), ms(30), ms(70)]);
+            }
         }
     }
 }
