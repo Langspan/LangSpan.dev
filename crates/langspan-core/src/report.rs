@@ -160,7 +160,7 @@ pub fn known_sessions(known: &mut ReportKnown, event: &Event) {
         Event::IntentSet { intent } => {
             known.intents.insert(intent.session_id.clone());
         }
-        Event::IntentEnded { session_id } | Event::SessionEnded { session_id } => {
+        Event::IntentEnded { session_id } | Event::SessionEnded { session_id, .. } => {
             known.intents.insert(session_id.clone());
         }
         Event::SessionRegistered { session } => {
@@ -203,7 +203,7 @@ pub fn open_intents(open: &mut BTreeMap<String, String>, event: &Event) {
         Event::IntentSet { intent } => {
             open.insert(intent.session_id.clone(), intent.workspace_id.clone());
         }
-        Event::IntentEnded { session_id } | Event::SessionEnded { session_id } => {
+        Event::IntentEnded { session_id } | Event::SessionEnded { session_id, .. } => {
             open.remove(session_id);
         }
         Event::WorkspaceRemoved { workspace_id } => {

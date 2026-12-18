@@ -607,6 +607,7 @@ mod tests {
                 key: session.into(),
                 session: langspan_core::Session {
                     session_id: session.into(),
+                    last_contact_wall_ms: 0,
                     workspace_id: workspace.into(),
                     generation,
                     parent: None,

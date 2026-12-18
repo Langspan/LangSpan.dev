@@ -218,6 +218,8 @@ pub enum Event {
     },
     SessionEnded {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_by: Option<String>,
     },
     /// A session took over an ended session's uncommitted work (issue
     /// #161).
