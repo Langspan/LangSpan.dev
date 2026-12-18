@@ -22,22 +22,21 @@ interface Vector {
 const vectors = new URL("../../../docs/protocol/vectors/", import.meta.url);
 const names = readdirSync(vectors).filter((name) => name.endsWith(".json")).sort();
 
-function timeless(value: unknown, vector = false, within = ""): unknown {
-  if (Array.isArray(value)) return value.map((item) => timeless(item, vector, within));
+function timeless(value: unknown, unanchoredVector = false, within = ""): unknown {
+  if (Array.isArray(value)) return value.map((item) => timeless(item, unanchoredVector, within));
   if (typeof value !== "object" || value === null) return value;
-  // The live daemon anchors the session to wall time. The pure core vectors have no clock anchor.
-  if (!vector && within === "session") {
+  if (!unanchoredVector && within === "session") {
     const contact = "last_contact_wall_ms" in value && value.last_contact_wall_ms;
     assert.ok(typeof contact === "number" && Number.isSafeInteger(contact) && contact > 0);
   }
-  const fields = vector && within === "session" ? { last_contact_wall_ms: 1, ...value } : value;
+  const fields = unanchoredVector && within === "session" ? { last_contact_wall_ms: 1, ...value } : value;
   const read = (name: string, field: unknown) =>
     (typeof field === "number" && /^ms_|_ms$/.test(name)) ||
     name === "root" ||
     (within === "liveness" && name === "status");
   return Object.fromEntries(
     Object.entries(fields).map(([name, field]) => [
-      name, read(name, field) ? `<${name}>` : timeless(field, vector, name),
+      name, read(name, field) ? `<${name}>` : timeless(field, unanchoredVector, name),
     ]),
   );
 }
