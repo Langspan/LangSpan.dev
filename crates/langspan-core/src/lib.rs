@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod admission;
 mod anchors;
 mod authority;
+mod boot;
 mod briefing;
 mod briefing_stats;
 mod checks;
@@ -829,19 +830,9 @@ fn decide_checked(
             workspace_id,
             apply,
         } => workspaces::decide_remove(state, workspace_id, *apply, now_ms),
-        Command::SessionRegister {
-            session_id,
-            workspace_id,
-            parent,
-            headless,
-        } => sessions::decide_session_register(
-            state,
-            session_id,
-            workspace_id,
-            parent,
-            headless,
-            now_ms,
-        ),
+        Command::SessionRegister { .. }
+        | Command::SessionEnd { .. }
+        | Command::EndDeadSession { .. } => sessions::lifecycle::decide(state, command, now_ms),
         Command::ObserveSessionLiveness { .. } | Command::SessionResume { .. } => {
             sessions::process::decide(state, command, now_ms)
         }
@@ -886,13 +877,6 @@ fn decide_checked(
             shown,
             window_ms,
         } => sessions::decide_set_presence(state, session_id, shown, window_ms),
-        Command::SessionEnd { session_id, trail } => {
-            sessions::decide_session_end(state, session_id, trail, now_ms)
-        }
-        Command::EndDeadSession {
-            session_id,
-            ended_by,
-        } => sessions::end_dead_session(state, session_id, ended_by, now_ms),
         Command::SessionStop {
             session_id,
             failure,
@@ -1301,12 +1285,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::SessionEnded {
             session_id,
             ended_by,
-        } => {
-            if let Some(actor) = ended_by {
-                validate_id(actor, "ending session")?;
-            }
-            sessions::apply_session_ended(state, session_id)?;
-        }
+        } => sessions::apply_session_ended(state, session_id, ended_by.as_deref())?,
         Event::SessionAdopted { adoption } => sessions::apply_session_adopted(state, adoption)?,
         Event::SessionStopped {
             session_id,
@@ -1417,75 +1396,12 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
-        Event::Booted { generation } => apply_boot(state, *generation)?,
-        Event::ClockAnchored { anchor } => apply_clock_anchor(state, anchor)?,
+        Event::Booted { generation } => boot::apply_boot(state, *generation)?,
+        Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
     wake::follow(state, event);
-    Ok(())
-}
-
-fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Result<(), CoreError> {
-    if anchor.generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A clock anchor names the generation that is starting",
-        ));
-    }
-    for session in state.sessions.values_mut() {
-        if session.last_contact_wall_ms == 0 {
-            session.last_contact_wall_ms = anchor.wall_ms;
-        }
-    }
-    state.clock_anchor = Some(*anchor);
-    remote::apply_clock_anchored(state, anchor);
-    Ok(())
-}
-
-fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
-    if generation <= state.generation {
-        return Err(error(
-            "invalid_event",
-            "A boot event must advance the daemon generation",
-        ));
-    }
-    if let Some(anchor) = state.clock_anchor {
-        for session in state.sessions.values_mut() {
-            if let Some(activity) = state.activity.get(&session.session_id)
-                && activity.generation == anchor.generation
-            {
-                session.last_contact_wall_ms = session
-                    .last_contact_wall_ms
-                    .max(anchor.wall(activity.last_seen_ms()));
-            }
-        }
-    }
-    state.generation = generation;
-    remote::apply_booted(state);
-    state.unsettled.clear();
-    state.permission_holds.clear();
-    for lease in state.leases.values_mut() {
-        if lease.status == LeaseStatus::Active {
-            lease.status = LeaseStatus::Invalidated;
-        }
-    }
-    for liveness in state.session_liveness.values_mut() {
-        if liveness.status == LivenessStatus::Alive {
-            state
-                .witnessed_hosts
-                .insert(liveness.session_id.clone(), liveness.process.clone());
-        }
-        liveness.status = LivenessStatus::Unknown;
-    }
-    for activity in state.activity.values_mut() {
-        for version in &mut activity.known {
-            version.at_ms = 0;
-        }
-    }
-    state.remote_peers.clear();
-    state.turns.clear();
-    state.turn_queues.clear();
     Ok(())
 }
 
@@ -1531,6 +1447,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
                 }),
         )
         .chain(swarm::expired_requests(state, now_ms))
-        .chain(sessions::idle_session_ends(state, now_ms))
+        .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }
