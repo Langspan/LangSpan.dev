@@ -1,8 +1,3 @@
-//! A journal written by the #1786 build must still replay (issue #1800).
-//! That build wrote `last_contact_wall_ms` on every registration and
-//! `ended_by` when its expiry tick ended an idle session; `Event` denies
-//! unknown fields, so a build that drops either field cannot start.
-
 use langspan_core::{Event, State, apply};
 
 const JOURNAL_1786: &str = r#"
