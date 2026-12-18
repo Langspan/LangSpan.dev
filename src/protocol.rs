@@ -371,6 +371,13 @@ pub(crate) fn inferred_wait(wait: langspan_core::SwarmWait) -> bool {
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("intent_lease") {
+        strip(
+            value,
+            |f| has_all(f, &["paths", "summary", "generation"]),
+            &["expires_at_ms"],
+        );
+    }
     if !granted.has("swarm_wait_source") {
         strip(
             value,
@@ -858,7 +865,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         }
         Command::AckMessage { pushed, .. } => granted.has("push_messages") || !pushed,
         Command::Reserve { .. } => granted.has("reservations"),
-        Command::IntentPlan { .. } => granted.has("intent_contracts"),
+        Command::IntentSet { ttl_ms, .. } => ttl_ms.is_none() || granted.has("intent_lease"),
+        Command::IntentPlan { ttl_ms, .. } => {
+            granted.has("intent_contracts") && (ttl_ms.is_none() || granted.has("intent_lease"))
+        }
         Command::RecordLanding {
             rebased, adapted, ..
         } => granted.has("landing_rewrites") || (rebased.is_empty() && adapted.is_empty()),

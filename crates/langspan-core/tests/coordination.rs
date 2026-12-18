@@ -163,6 +163,7 @@ fn intentions_are_visible_but_do_not_reserve_files() {
     run(
         &mut state,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: paths(&["src/été.rs"]),
             summary: "Update parsing".into(),
@@ -271,6 +272,7 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
     run(
         &mut state,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: paths(&["a.rs"]),
             summary: "Keep context".into(),
@@ -307,6 +309,7 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
     run(
         &mut state,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: paths(&["a.rs"]),
             summary: "Keep context".into(),
@@ -453,6 +456,7 @@ fn ttl_and_summary_bounds_include_overflow() {
         let decision = decide(
             &state,
             &Command::IntentSet {
+                ttl_ms: None,
                 session_id: "alice".into(),
                 paths: paths(&["a.rs"]),
                 summary: "x".repeat(length),
@@ -520,6 +524,7 @@ fn ended_intent_does_not_complete_lease_and_lease_ids_cannot_be_reused() {
     run(
         &mut state,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: paths(&["a.rs"]),
             summary: String::new(),
@@ -613,6 +618,7 @@ fn exact_event_stream_replays_deterministically_through_json() {
             headless: false,
         },
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: paths(&["a.rs"]),
             summary: "change".into(),
@@ -754,6 +760,7 @@ fn bounded_action_sequences_preserve_exclusive_current_authority() {
                         headless: false,
                     },
                     _ => Command::IntentSet {
+                        ttl_ms: None,
                         session_id: "bob".into(),
                         paths: paths(&["a.rs"]),
                         summary: "context".into(),

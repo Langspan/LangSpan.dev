@@ -171,6 +171,7 @@ fn ready() -> State {
         &mut state,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: vec![PATH.into()],
             summary: "Split the store".into(),

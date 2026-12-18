@@ -806,6 +806,7 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
         &state,
         "i",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "codex.bob".into(),
             paths: vec!["src/api.rs".into()],
             summary: "filler".into(),

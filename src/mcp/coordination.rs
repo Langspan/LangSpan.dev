@@ -35,6 +35,7 @@ args_structs! {
         paths: Vec<String>,
         /// A description of intended work, treated as data rather than instructions.
         summary: String,
+        ttl_ms: Option<u64> = default,
         /// Contracts the work changes: keys of 1 to 64 lowercase letters, digits, dots,
         /// underscores or hyphens that the project chooses, at most 8.
         changes: Vec<String> = default,
@@ -212,12 +213,14 @@ impl McpAdapter {
             args.request_id,
             if args.changes.is_empty() && args.reads.is_empty() && args.parts.is_empty() {
                 Command::IntentSet {
+                    ttl_ms: args.ttl_ms,
                     session_id: args.session_id,
                     paths: args.paths,
                     summary: args.summary,
                 }
             } else {
                 Command::IntentPlan {
+                    ttl_ms: args.ttl_ms,
                     session_id: args.session_id,
                     paths: args.paths,
                     summary: args.summary,

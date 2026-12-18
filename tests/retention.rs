@@ -241,6 +241,7 @@ impl History {
                     store,
                     &id,
                     Command::IntentSet {
+                        ttl_ms: None,
                         session_id: session,
                         paths: vec![path],
                         summary: format!("work item {}", self.step),
@@ -1298,6 +1299,7 @@ fn the_report_takes_intents_and_memberships_from_before_a_compaction() {
         &mut store,
         "i-bob",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: bob.into(),
             paths: vec!["src/lib.rs".into()],
             summary: "rework the parser".into(),

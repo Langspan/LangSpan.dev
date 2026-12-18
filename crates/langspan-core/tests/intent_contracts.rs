@@ -42,6 +42,7 @@ fn plan(state: &mut State, id: &str, session: &str, changes: &[&str], reads: &[&
         state,
         id,
         Command::IntentPlan {
+            ttl_ms: None,
             session_id: session.into(),
             paths: vec!["src/a.rs".into()],
             summary: "plan".into(),

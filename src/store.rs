@@ -1746,6 +1746,7 @@ mod tests {
             &mut store,
             "i",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "claude-code.alice".into(),
                 paths: vec!["src/lib.rs".into()],
                 summary: "rework the parser".into(),
@@ -1878,6 +1879,7 @@ mod tests {
                 if index % 2 == 0 {
                     Event::IntentSet {
                         intent: langspan_core::Intent {
+                            expires_at_ms: None,
                             session_id: "claude-code.filler".into(),
                             workspace_id: "work".into(),
                             paths: vec!["src/lib.rs".into()],

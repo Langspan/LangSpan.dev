@@ -49,6 +49,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
     ("intent_frames", None),
+    ("intent_lease", None),
     ("intent_overlaps", None),
     ("interface_calls", None),
     ("interface_held", None),

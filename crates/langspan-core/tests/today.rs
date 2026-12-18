@@ -242,6 +242,7 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
     log.run(
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "claude-code.alice".into(),
             paths: vec!["src/api.rs".into()],
             summary: "rework the API".into(),

@@ -138,6 +138,7 @@ fn daemon_coordinates_two_sessions_and_recovers_original_grants() {
         f.call(
             "intent",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "alice".into(),
                 paths: vec!["api.rs".into()],
                 summary: "Change API".into()
@@ -555,6 +556,7 @@ fn a_summary_near_its_limit_that_holds_secrets_is_stored_redacted_never_refused(
             .call(
                 &format!("intent-{index}"),
                 Command::IntentSet {
+                    ttl_ms: None,
                     session_id: "bob".into(),
                     paths: vec!["api.rs".into()],
                     summary: original.clone(),
