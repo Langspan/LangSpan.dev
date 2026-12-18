@@ -31,10 +31,14 @@ struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        let base = Base(support::scratch_dir("ls-setup"));
-        fs::create_dir_all(base.home().join(".claude")).unwrap();
-        fs::write(base.home().join(".claude.json"), "{}\n").unwrap();
-        fs::write(base.home().join(".claude/.claude.json"), "{}\n").unwrap();
+        Self(Self::scratch())
+    }
+    fn scratch() -> PathBuf {
+        let base = support::scratch_dir("ls-setup");
+        let home = base.join("home");
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        fs::write(home.join(".claude.json"), "{}\n").unwrap();
+        fs::write(home.join(".claude/.claude.json"), "{}\n").unwrap();
         base
     }
     fn home(&self) -> PathBuf {
