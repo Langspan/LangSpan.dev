@@ -63,6 +63,9 @@ fn required(reader: &str) -> Option<Vec<&'static str>> {
         ],
         "langspan::readme_and_agent_docs" => vec![
             "README.md",
+            "docs/assets/recordings/demo.sh",
+            "docs/assets/recordings/launchctl.sh",
+            "docs/assets/recordings/stand-in.sh",
             "docs/install.md",
             "docs/usage/set-up-in-one-command.md",
         ],
