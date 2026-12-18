@@ -78,6 +78,42 @@ mod retry {
     use super::*;
 
     #[test]
+    fn a_busy_hook_spaces_every_retry_within_its_original_budget() {
+        let start = Instant::now();
+        let clock = std::cell::Cell::new(start);
+        let by = start + Duration::from_millis(200);
+        let mut attempts = Vec::new();
+        let busy = Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: "busy".into(),
+            replayed: false,
+            generation: 0,
+            lease_valid: None,
+            outcome: Outcome::Error {
+                code: ErrorCode::CoordinationUnavailable.as_str().into(),
+                message: "workspace reader busy".into(),
+            },
+        };
+        let reply = HookDeadline::new(by, true).call_with(
+            false,
+            |deadline| {
+                assert_eq!(deadline, by);
+                assert!(clock.get() < by);
+                attempts.push((clock.get() - start).as_millis());
+                Ok(busy.clone())
+            },
+            || clock.get(),
+            |next| {
+                assert!(next > clock.get() && next < by);
+                clock.set(next);
+            },
+        );
+        assert_eq!(attempts, [0, 10, 30, 70, 120, 170]);
+        assert_eq!(clock.get() - start, Duration::from_millis(170));
+        assert_eq!(reply, Ok(busy));
+    }
+
+    #[test]
     fn a_backoff_that_reaches_or_crosses_the_deadline_returns_immediately() {
         let budget = Duration::from_millis(300);
         for backoff in [budget, budget * 2] {
