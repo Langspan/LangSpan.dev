@@ -9,11 +9,31 @@ fn direct(w: &World, id: &str, branch: &str, extra: &[&str]) -> Process {
         &["--check-again", "--", "true"],
     ]
     .concat();
-    w.command(&args, &[(TURN_TTL, Path::new("600"))])
+    let mut command = w.command(&args, &[]);
+    command.env_remove(TURN_TTL);
+    command
+}
+
+fn direct_with_short_turn(w: &World, id: &str, branch: &str, extra: &[&str]) -> Process {
+    let mut command = direct(w, id, branch, extra);
+    command.env(TURN_TTL, TURN_TTL_MS_WITH_RENEWAL_SLACK);
+    command
 }
 
 fn reply(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{}", text(output)))
+}
+
+#[test]
+fn ordinary_direct_landings_use_the_default_push_turn_deadline() {
+    let w = World::new();
+    let command = direct(&w, "ordinary", "feature", &[]);
+    assert!(
+        command
+            .get_envs()
+            .all(|(key, value)| key != TURN_TTL || value.is_none()),
+        "only crash-recovery fixtures need an accelerated turn deadline"
+    );
 }
 
 fn branch_off_the_remote(w: &World, name: &str, file: &str) -> String {
@@ -51,7 +71,7 @@ fn kill_after_the_ref_update(w: &World, id: &str, branch: &str) -> String {
             release.display()
         ),
     );
-    let mut landing = Owned::spawn(&mut direct(w, id, branch, &[]));
+    let mut landing = Owned::spawn(&mut direct_with_short_turn(w, id, branch, &[]));
     support::wait_until(
         "the remote updated the ref before answering",
         Duration::from_secs(30),
@@ -77,7 +97,7 @@ fn kill_after_the_receipt_before_the_push(w: &World, id: &str, branch: &str, ext
             refused = refused.display(),
         ),
     );
-    let mut landing = Owned::spawn(&mut direct(w, id, branch, extra));
+    let mut landing = Owned::spawn(&mut direct_with_short_turn(w, id, branch, extra));
     support::wait_until(
         "the landing to start its push",
         Duration::from_secs(30),
@@ -375,7 +395,7 @@ fn a_replayed_expired_turn_admits_no_write_and_the_receipt_waits_for_a_live_turn
         Duration::from_secs(15),
         || w.queue()["holder"].is_null(),
     );
-    let replay = direct(&w, "direct-1", "feature", &["--wait-s", "0"])
+    let replay = direct_with_short_turn(&w, "direct-1", "feature", &["--wait-s", "0"])
         .output()
         .unwrap();
     assert_ne!(replay.status.code(), Some(0), "{}", text(&replay));
