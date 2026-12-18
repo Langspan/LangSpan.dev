@@ -41,6 +41,34 @@ fn job(text: &str, id: &str) -> String {
 }
 
 #[test]
+fn lane_checkout_covers_the_exact_revert_branch_matcher() {
+    let script = read("scripts/ci-changes.sh");
+    let (prefixes, _) = script
+        .split_once("${REVERT_BRANCH:-} =~ ^(")
+        .expect("exact-revert branch matcher")
+        .1
+        .split_once(')')
+        .expect("revert prefix alternatives");
+    let conditions: Vec<_> = prefixes
+        .split('|')
+        .map(|prefix| format!("startsWith(github.head_ref, '{prefix}')"))
+        .collect();
+    let lane = job(&workflow("check.yml"), "lane");
+    let checkout = steps(&lane)
+        .into_iter()
+        .find(|step| step.contains("uses: actions/checkout@"))
+        .expect("lane checkout");
+    let depth = checkout
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("fetch-depth: "))
+        .expect("checkout fetch-depth");
+    assert_eq!(
+        depth,
+        format!("${{{{ ({}) && '0' || '2' }}}}", conditions.join(" || "))
+    );
+}
+
+#[test]
 fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
     let text = workflow("decision-oracle.yml");
     assert!(text.contains("\npermissions:\n  contents: read\njobs:"));
