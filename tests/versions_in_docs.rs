@@ -267,8 +267,23 @@ fn the_threat_model_names_only_published_releases() {
 
 const STATUS: &str = "docs/IMPLEMENTATION_STATUS.md";
 
+#[test]
+fn current_release_dates_live_in_the_changelog() {
+    let text = include_str!("../docs/IMPLEMENTATION_STATUS.md");
+    let summary = text.split("\n## ").nth(1).expect("current summary");
+    let heading = summary.lines().next().expect("summary heading");
+    assert_eq!(
+        heading.split(" <!--").next().unwrap(),
+        format!("Current summary: version {}", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(
+        summary.contains("[CHANGELOG.md](../CHANGELOG.md)."),
+        "refer readers to the changelog for the current release date"
+    );
+}
+
 /// The version the status page's `## Current summary` heading names, as
-/// "## Current summary: version X.Y.Z, DATE"; `None` without that heading.
+/// "## Current summary: version X.Y.Z"; `None` without that heading.
 fn summary_version(text: &str) -> Option<&str> {
     let heading = text
         .lines()
@@ -287,7 +302,7 @@ fn status_problems(text: &str, crate_version: &str, released: &[String]) -> Vec<
             "{STATUS} summarises version {version}; Cargo.toml is at {crate_version}"
         )],
         None => vec![format!(
-            "{STATUS} has no `## Current summary: version X.Y.Z, DATE` heading"
+            "{STATUS} has no `## Current summary: version X.Y.Z` heading"
         )],
     };
     problems.extend(release_problems(STATUS, text, released));
@@ -312,7 +327,7 @@ fn the_status_check_refuses_another_version() {
             &released
         ),
         [format!(
-            "{STATUS} has no `## Current summary: version X.Y.Z, DATE` heading"
+            "{STATUS} has no `## Current summary: version X.Y.Z` heading"
         )]
     );
     assert_eq!(
