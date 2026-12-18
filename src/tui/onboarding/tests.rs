@@ -29,11 +29,11 @@ pub(crate) fn assert_plain(text: &str) {
 }
 
 fn screen(setup: &Onboarding, choosing: bool) -> String {
-    text(&setup_lines(setup, choosing, Palette::no_color()), 80).join("\n")
+    text(&setup_lines(setup, choosing, 80, Palette::no_color()), 80).join("\n")
 }
 
 const APPROVE: [&str; 6] = [
-    "⏺ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
+    "◆ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
     "",
     "  Connect them?",
     "  ❯ 1. Yes, connect them",
@@ -83,7 +83,7 @@ fn one_tap_connects_each_tool_then_opens_the_workspace() {
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Stay);
     let text = screen(&setup, false);
     assert!(
-        text.contains("⏺ Connecting Claude Code and Codex"),
+        text.contains("◆ Connecting Claude Code and Codex"),
         "{text}"
     );
     assert!(text.contains("⎿  Codex ○ connected · ○ ready"), "{text}");
@@ -107,7 +107,7 @@ fn ticks_alone_never_report_a_tool_as_connected() {
     setup.key(KeyCode::Enter);
     assert_eq!(setup.phase, Phase::Connecting);
     let text = screen(&setup, false);
-    assert!(text.contains("⏺ Connecting Codex"), "{text}");
+    assert!(text.contains("◆ Connecting Codex"), "{text}");
     assert!(text.contains("Codex ○ connected · ○ ready"), "{text}");
     assert!(!text.contains('✓'), "{text}");
     setup.apply(SetupUpdate::Saved(vec![0, 1]));
@@ -132,7 +132,7 @@ fn escape_skips_setup_before_it_finishes() {
 fn no_detected_tools_explains_what_to_install() {
     let mut setup = Onboarding::new([false; 5]);
     let text = screen(&setup, false);
-    assert!(text.contains("⏺ No AI coding tools found"), "{text}");
+    assert!(text.contains("◆ No AI coding tools found"), "{text}");
     assert!(
         text.contains("Install Claude Code, Codex, Grok Build, or Antigravity,"),
         "{text}"

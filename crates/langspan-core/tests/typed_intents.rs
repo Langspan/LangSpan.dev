@@ -40,6 +40,7 @@ fn declare(state: &mut State, session: &str, path: &str, parts: Vec<IntentPart>)
         state,
         &format!("i-{session}-{}", path.replace('/', "-")),
         Command::IntentPlan {
+            ttl_ms: None,
             session_id: session.into(),
             paths: vec![path.into()],
             summary: "plan".into(),

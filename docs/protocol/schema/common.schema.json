@@ -22,6 +22,35 @@
       "minItems": 1,
       "maxItems": 64
     },
+    "intent_parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "symbol"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["rename", "change_signature", "remove", "move"]},
+          "symbol": {"type": "string"},
+          "to": {"type": "string"}
+        }
+      }
+    },
+    "intent": {
+      "type": "object",
+      "required": ["session_id", "workspace_id", "paths", "summary", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {"$ref": "#/$defs/id"},
+        "workspace_id": {"$ref": "#/$defs/id"},
+        "paths": {"$ref": "#/$defs/paths"},
+        "summary": {"type": "string"},
+        "generation": {"$ref": "#/$defs/count"},
+        "expires_at_ms": {"$ref": "#/$defs/count"},
+        "changes": {"type": "array", "items": {"type": "string"}},
+        "reads": {"type": "array", "items": {"type": "string"}},
+        "parts": {"$ref": "#/$defs/intent_parts"}
+      }
+    },
     "digest": {
       "description": "SHA-256 as 64 lower-case hexadecimal characters.",
       "type": "string",

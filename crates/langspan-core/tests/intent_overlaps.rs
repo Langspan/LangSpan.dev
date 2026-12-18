@@ -49,6 +49,7 @@ fn set(state: &mut State, id: &str, session: &str, files: &[&str], at: u64) -> O
         state,
         id,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: session.into(),
             paths: paths(files),
             summary: "plan".into(),
@@ -62,6 +63,54 @@ fn overlaps(outcome: Outcome) -> langspan_core::IntentOverlaps {
         panic!("not an intent outcome");
     };
     overlaps
+}
+
+#[test]
+fn legacy_intent_decision_and_replayed_event_keep_their_wire_shape_and_lifetime() {
+    let mut state = ready();
+    join(&mut state, "main", "repo", "alice");
+    join(&mut state, "tree", "repo", "bob");
+    let command = serde_json::from_str(
+        r#"{"op":"intent_set","session_id":"alice","paths":["a"],"summary":"plan"}"#,
+    )
+    .unwrap();
+    let decision = langspan_core::decide(&state, &command, "set", 0);
+    let intent = r#"{"session_id":"alice","workspace_id":"main","paths":["a"],"summary":"plan","generation":1}"#;
+    let event = format!(r#"{{"type":"intent_set","intent":{intent}}}"#);
+    assert_eq!(
+        serde_json::to_string(&decision).unwrap(),
+        format!(r#"{{"events":[{event}],"outcome":{{"type":"intent","intent":{intent}}}}}"#)
+    );
+    let mut replayed = state.clone();
+    langspan_core::apply(&mut replayed, &serde_json::from_str(&event).unwrap()).unwrap();
+    langspan_core::apply(&mut state, &decision.events[0]).unwrap();
+    assert_eq!(replayed, state);
+    let mut restored: State =
+        serde_json::from_value(serde_json::to_value(replayed).unwrap()).unwrap();
+    assert_eq!(restored, state);
+    assert_eq!(
+        overlaps(set(&mut restored, "peer", "bob", &["a"], u64::MAX))
+            .entries
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn renewing_an_intent_moves_the_overlap_deadline() {
+    let mut state = ready();
+    join(&mut state, "main", "repo", "alice");
+    join(&mut state, "tree", "repo", "bob");
+    let command: Command = serde_json::from_str(
+        r#"{"op":"intent_set","session_id":"alice","paths":["src/a.rs"],"summary":"plan","ttl_ms":1000}"#,
+    )
+    .unwrap();
+    run(&mut state, "first", command.clone(), 10);
+    run(&mut state, "renew", command, 900);
+    let probe = |state: &mut State, at| overlaps(set(state, "peer", "bob", &["src/a.rs"], at));
+    assert_eq!(probe(&mut state, 1011).entries.len(), 1);
+    assert_eq!(probe(&mut state, 1899).entries.len(), 1);
+    assert!(probe(&mut state, 1900).is_empty());
 }
 
 #[test]

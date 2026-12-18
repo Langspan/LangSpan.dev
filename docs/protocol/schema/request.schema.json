@@ -18,6 +18,8 @@
         {"$ref": "#/$defs/workspace_register"},
         {"$ref": "#/$defs/session_register"},
         {"$ref": "#/$defs/observe_session_liveness"},
+        {"$ref": "#/$defs/intent_set"},
+        {"$ref": "#/$defs/intent_plan"},
         {"$ref": "#/$defs/admit"},
         {"$ref": "#/$defs/admit_tool"},
         {"$ref": "#/$defs/observe_source"},
@@ -58,6 +60,33 @@
         "session_id": {"$ref": "common.schema.json#/$defs/id"},
         "process": {"$ref": "common.schema.json#/$defs/process"},
         "status": {"$ref": "common.schema.json#/$defs/liveness_status"}
+      }
+    },
+    "intent_set": {
+      "type": "object",
+      "required": ["op", "session_id", "paths", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "intent_set"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "summary": {"type": "string"},
+        "ttl_ms": {"$ref": "common.schema.json#/$defs/count"}
+      }
+    },
+    "intent_plan": {
+      "type": "object",
+      "required": ["op", "session_id", "paths", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "intent_plan"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "summary": {"type": "string"},
+        "ttl_ms": {"$ref": "common.schema.json#/$defs/count"},
+        "changes": {"type": "array", "items": {"type": "string"}},
+        "reads": {"type": "array", "items": {"type": "string"}},
+        "parts": {"$ref": "common.schema.json#/$defs/intent_parts"}
       }
     },
     "admit": {

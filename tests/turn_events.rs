@@ -746,6 +746,7 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     let intent = Request::new(
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: claude(ALICE),
             paths: vec!["a.txt".into()],
             summary: "Rename upload fields".into(),

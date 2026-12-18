@@ -39,6 +39,7 @@ export const CAPABILITIES = [
   "inflight_partial",
   "intent_contracts",
   "intent_frames",
+  "intent_lease",
   "intent_overlaps",
   "interface_calls",
   "interface_held",

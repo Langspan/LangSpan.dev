@@ -253,6 +253,7 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
             fail_receipt,
         } => (
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: SESSIONS[session].into(),
                 paths: vec![PATHS[path].into()],
                 summary: format!("work {seq}"),
@@ -557,6 +558,7 @@ impl StoreHarness {
             }
             HistoryStep::Intent { session, path } => {
                 self.exec(Command::IntentSet {
+                    ttl_ms: None,
                     session_id: SESSIONS[session].into(),
                     paths: vec![PATHS[path].into()],
                     summary: format!("intent {}", self.next_id + 1),
@@ -1070,6 +1072,7 @@ fn gen_command() -> impl Strategy<Value = Command> {
             }
         ),
         (s.clone(), p.clone(), 0_u8..4).prop_map(|(session, path, tag)| Command::IntentSet {
+            ttl_ms: None,
             session_id: SESSIONS[session].into(),
             paths: vec![PATHS[path].into()],
             summary: format!("task-{tag}"),

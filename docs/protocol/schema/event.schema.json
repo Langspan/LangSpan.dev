@@ -36,6 +36,7 @@
         {"$ref": "#/$defs/write_refused"},
         {"$ref": "#/$defs/refusal_settled"},
         {"$ref": "#/$defs/clock_anchored"},
+        {"$ref": "#/$defs/intent_set"},
         {"$ref": "#/$defs/extension"}
       ]
     },
@@ -52,6 +53,15 @@
         "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/recorded_key"}, "minItems": 1, "maxItems": 704}
       }
     },
+    "intent_set": {
+      "type": "object",
+      "required": ["type", "intent"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "intent_set"},
+        "intent": {"$ref": "common.schema.json#/$defs/intent"}
+      }
+    },
     "extension": {
       "description": "An event of a type outside protocol 1, which the reference coordinator logs for its other features. A client skips a type it does not know.",
       "type": "object",
@@ -60,7 +70,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "not": {"enum": ["booted", "conflict_table_loaded", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
+          "not": {"enum": ["intent_set", "booted", "conflict_table_loaded", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
         }
       }
     },

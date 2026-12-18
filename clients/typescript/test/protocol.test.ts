@@ -59,6 +59,17 @@ test("a rebound event identifies the replacement session for attach", () => {
   assert.deepEqual(JSON.parse(frame), JSON.parse(fixture("swarm-rebind-request-v10.json")));
 });
 
+test("set and plan encode a lease only when supplied", () => {
+  for (const op of ["intent_set", "intent_plan"] as const) {
+    const command = { op, session_id: "s", paths: ["a.rs"], summary: "edit" };
+    for (const ttl_ms of [undefined, 1000]) {
+      const frame = JSON.parse(encodeRequest({ ...version, command: { ...command, ttl_ms } }));
+      assert.equal(frame.command.ttl_ms, ttl_ms);
+      assert.equal("ttl_ms" in frame.command, ttl_ms !== undefined);
+    }
+  }
+});
+
 test("the client names every capability the coordinator knows, and none not yet built", () => {
   const answer = JSON.parse(fixture("capabilities/answer.json"));
   assert.deepEqual([...CAPABILITIES], answer.capabilities);

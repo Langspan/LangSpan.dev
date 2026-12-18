@@ -125,6 +125,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
         (
             "i",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "claude-code.alice".into(),
                 paths: vec!["src/api.rs".into()],
                 summary: "change the session handler".into(),
@@ -333,6 +334,7 @@ fn workspace() -> Command {
 
 fn intent(session_id: &str) -> Command {
     Command::IntentSet {
+        ttl_ms: None,
         session_id: session_id.into(),
         paths: vec!["src/api.rs".into()],
         summary: "change the session handler".into(),

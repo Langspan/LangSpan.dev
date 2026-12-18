@@ -24,6 +24,7 @@ fn work_on(state: &mut State, session: &str, path: &str, now_ms: u64) {
         &format!("i-{session}-{now_ms}"),
         now_ms,
         Command::IntentSet {
+            ttl_ms: None,
             session_id: session.into(),
             paths: vec![path.into()],
             summary: "working".into(),

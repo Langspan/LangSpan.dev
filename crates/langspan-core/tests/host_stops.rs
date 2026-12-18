@@ -251,6 +251,7 @@ fn set_intent(state: &mut State, session: &str) {
         state,
         &format!("intent-{session}"),
         Command::IntentSet {
+            ttl_ms: None,
             session_id: session.into(),
             paths: vec!["src/api.rs".into()],
             summary: "Rename upload fields".into(),

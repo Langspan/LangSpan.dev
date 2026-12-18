@@ -278,6 +278,7 @@ fn a_dry_run_removal_changes_nothing_and_lists_what_would_end() {
         &mut state,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: vec!["src/upload.rs".into()],
             summary: "retry budget".into(),
