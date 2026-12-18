@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decides what a CI run's change touches, and writes `code` and `dry_runs`
+# Decides what a CI run's change touches, and writes `code`, `one_way` and `dry_runs`
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
 #
@@ -31,6 +31,47 @@
 # A failed git command stops the script (set -e) instead of reading as
 # "nothing changed".
 set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+one_way=false
+if [ "$EVENT" = pull_request ]; then
+  # Workflows select the required checks. The other protected paths come
+  # from the hosted policy; changing the policy itself also runs the suite.
+  one_way=$(python3 -I - "$here/../.langspan/promotion.json" <<'PY'
+import json, subprocess, sys
+with open(sys.argv[1]) as policy:
+    paths = json.load(policy)["hosted_policy"]
+diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",
+                       "HEAD^1", "HEAD", "--", ".github/workflows", ".langspan/promotion.json", *paths])
+if diff.returncode not in (0, 1):
+    sys.exit(diff.returncode)
+print("true" if diff.returncode else "false")
+PY
+  )
+fi
+echo "one_way=$one_way" >> "$GITHUB_OUTPUT"
+
+if [ "${1:-}" = --lane-only ]; then
+  fast=true
+  if [ "$one_way" = true ]; then
+    fast=false
+    # A red-main branch names the offending commit. Reconstruct its exact
+    # revert on the PR parent and check the tree, including file modes.
+    if [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
+       target=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}") &&
+       [ "$(git rev-list --count 'HEAD^1..HEAD^2')" = 1 ] &&
+       [ "$(git show -s --format=%P HEAD^2)" = "$(git rev-parse HEAD^2^1)" ] &&
+       git rev-list --first-parent HEAD^2^1 | grep -Fx "$target" >/dev/null &&
+       expected=$(git merge-tree --write-tree --merge-base="$target" HEAD^2^1 "$target^1") &&
+       [ "$expected" = "$(git rev-parse 'HEAD^2^{tree}')" ] &&
+       merged=$(git merge-tree --write-tree --merge-base="$target" HEAD^1 "$target^1") &&
+       [ "$merged" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+      fast=true
+    fi
+  fi
+  echo "fast=$fast" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 
 BENCH_PATHS='^benchmarks/
 |^tests/benchmark_harness\.rs$
@@ -79,7 +120,6 @@ if [ -n "$from" ]; then
   fi
 fi
 
-here=$(cd "$(dirname "$0")" && pwd)
 select_mode=full
 select_targets=
 select_filter=
