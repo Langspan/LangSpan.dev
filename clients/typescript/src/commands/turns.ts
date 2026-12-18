@@ -36,6 +36,12 @@ export interface SessionEndCommand {
   trail?: TrailFacts;
 }
 
+export interface EndDeadSessionCommand {
+  op: "end_dead_session";
+  session_id: string;
+  ended_by: string;
+}
+
 /** The session finished a reply: complete what its tool calls still hold. */
 export interface SessionStopCommand {
   op: "session_stop";
