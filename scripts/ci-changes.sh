@@ -34,11 +34,18 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 one_way=false
+policy_available=true
 if [ "$EVENT" = pull_request ]; then
-  one_way=$(python3 -I - "$here/../.langspan/promotion.json" <<'PY'
+  one_way=$(python3 -I - <<'PY'
 import json, subprocess, sys
-with open(sys.argv[1]) as policy:
-    paths = json.load(policy)["hosted_policy"]
+try:
+    policy = subprocess.check_output(["git", "show", "HEAD^1:.langspan/promotion.json"])
+    paths = json.loads(policy)["hosted_policy"]
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p and "\0" not in p for p in paths):
+        raise ValueError("invalid hosted_policy paths")
+except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+    print("unknown")
+    sys.exit(0)
 diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",
                        "HEAD^1", "HEAD", "--", ".github/workflows", ".langspan/promotion.json", *paths])
 if diff.returncode not in (0, 1):
@@ -46,6 +53,10 @@ if diff.returncode not in (0, 1):
 print("true" if diff.returncode else "false")
 PY
   )
+  if [ "$one_way" = unknown ]; then
+    one_way=true
+    policy_available=false
+  fi
 fi
 echo "one_way=$one_way" >> "$GITHUB_OUTPUT"
 
@@ -53,7 +64,8 @@ if [ "${1:-}" = --lane-only ]; then
   fast=true
   if [ "$one_way" = true ]; then
     fast=false
-    if [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
+    if [ "$policy_available" = true ] &&
+       [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
        target=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}") &&
        [ "$(git rev-list --count 'HEAD^1..HEAD^2')" = 1 ] &&
        [ "$(git show -s --format=%P HEAD^2)" = "$(git rev-parse HEAD^2^1)" ] &&

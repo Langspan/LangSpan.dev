@@ -1882,10 +1882,17 @@ fn assert_pr_lane(repo: &Repo, branch: &str, one_way: bool, fast: bool) {
     assert!(job(&workflow, "linux").contains("FAST_LANE: ${{ needs.lane.outputs.fast }}"));
 }
 
+fn lane_repo(policy: &str) -> Repo {
+    let repo = Repo::new();
+    fs::create_dir(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/promotion.json"), policy).unwrap();
+    repo
+}
+
 #[test]
 fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
     for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
-        let repo = Repo::new();
+        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
         repo.commit("README.md");
         repo.commit(path);
         assert_pr_lane(&repo, "feature", true, false);
@@ -1893,8 +1900,36 @@ fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
 }
 
 #[test]
+fn pr_lane_uses_base_policy_even_when_the_pr_removes_a_path() {
+    for commit_policy_change in [true, false] {
+        let repo = lane_repo(r#"{"hosted_policy":["release.sh"]}"#);
+        let policy = repo.0.join(".langspan/promotion.json");
+        fs::write(repo.0.join("release.sh"), "original").unwrap();
+        repo.commit("README.md");
+        let shrunk = r#"{"hosted_policy":[]}"#;
+        if commit_policy_change {
+            fs::write(&policy, shrunk).unwrap();
+        }
+        repo.commit("release.sh");
+        // A changed promotion.json itself forces the full lane. Also isolate
+        // the protected path in the diff with the shrunk policy on disk.
+        fs::write(&policy, shrunk).unwrap();
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_missing_or_invalid_base_policy_gets_the_full_suite() {
+    for repo in [Repo::new(), lane_repo("{"), lane_repo("{}")] {
+        repo.commit("README.md");
+        repo.commit("docs/change.md");
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
 fn pr_lane_docs_only_stays_fast() {
-    let repo = Repo::new();
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
     repo.commit("README.md");
     repo.commit("docs/change.md");
     assert_pr_lane(&repo, "feature", false, true);
@@ -1902,7 +1937,7 @@ fn pr_lane_docs_only_stays_fast() {
 
 #[test]
 fn pr_lane_exact_revert_stays_fast() {
-    let repo = Repo::new();
+    let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
     repo.commit("README.md");
     let target = repo.commit("scripts/check.sh");
     let base = repo.commit("later.md");
@@ -1934,7 +1969,7 @@ fn pr_lane_fake_revert_gets_the_full_suite() {
         ("docs/extra.md", true),
     ];
     for (extra, revert) in cases {
-        let repo = Repo::new();
+        let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
         repo.commit("README.md");
         let target = repo.commit("scripts/check.sh");
         let base = repo.commit("later.md");
