@@ -1920,6 +1920,45 @@ fn pr_lane_exact_revert_stays_fast() {
 }
 
 #[test]
+fn pr_lane_fake_revert_gets_the_full_suite() {
+    // A land/revert-<sha8> branch name alone must never buy the fast lane:
+    // the PR head must be one commit whose tree is exactly `git revert`.
+    let cases: [(&str, bool); 4] = [
+        // No revert at all, just a ONE-WAY change under the recovery name.
+        (".github/workflows/x.yml", false),
+        // The revert, plus a workflow change folded into the same commit.
+        (".github/workflows/x.yml", true),
+        // The revert, but scripts/check.sh comes back with other contents.
+        ("scripts/check.sh", true),
+        // The revert, plus a harmless docs change: still not the exact revert.
+        ("docs/extra.md", true),
+    ];
+    for (extra, revert) in cases {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        let target = repo.commit("scripts/check.sh");
+        let base = repo.commit("later.md");
+        let branch = format!("land/revert-{}", &target[..8]);
+        support::git(&repo.0, &["checkout", "-qb", &branch]);
+        if revert {
+            support::git(&repo.0, &["revert", "--no-edit", &target]);
+        } else {
+            repo.commit(extra);
+        }
+        let file = repo.0.join(extra);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "not the exact revert").unwrap();
+        support::git(&repo.0, &["add", "."]);
+        support::git(&repo.0, &["commit", "-q", "--amend", "--no-edit"]);
+        let commits = support::git(&repo.0, &["rev-list", "--count", &format!("{base}..HEAD")]);
+        assert_eq!(commits.trim(), "1", "{extra}: the PR head is one commit");
+        support::git(&repo.0, &["checkout", "--detach", &base]);
+        support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+        assert_pr_lane(&repo, &branch, true, false);
+    }
+}
+
+#[test]
 fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let repo = Repo::new();
     let main = repo.commit("README.md");
