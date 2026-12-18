@@ -218,6 +218,32 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
 }
 
 #[test]
+fn an_agent_row_drops_an_intent_once_its_ttl_passes() {
+    let mut state = ready();
+    let alice = "claude-code.alice-1234567890";
+    run(
+        &mut state,
+        "plan",
+        Command::IntentSet {
+            ttl_ms: Some(1_000),
+            session_id: alice.into(),
+            paths: vec!["src/a.rs".into()],
+            summary: "update parser".into(),
+        },
+        100,
+    );
+    let intent = |now| {
+        view(&state, now)
+            .agents
+            .into_iter()
+            .find(|row| row.session_id.as_deref() == Some(alice))
+            .and_then(|row| row.intent)
+    };
+    assert_eq!(intent(1_099).as_deref(), Some("update parser"));
+    assert_eq!(intent(1_100), None);
+}
+
+#[test]
 fn a_withdrawn_message_is_shown_as_withdrawn() {
     let mut state = ready();
     let alice = "claude-code.alice-1234567890";
