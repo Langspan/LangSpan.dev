@@ -541,12 +541,14 @@ pub(super) fn remote_worker(
 fn links_to_pass(
     sender: &mpsc::SyncSender<Job>,
     epochs: &LinkEpochs,
-) -> Option<(langspan_core::State, std::collections::BTreeMap<String, u64>)> {
-    let turned_on = epochs.all();
+) -> Option<(
+    langspan_core::State,
+    std::collections::BTreeMap<String, u64>,
+)> {
     let Some(Outcome::Status { state, .. }) = ask(sender, "read".into(), Command::Status) else {
         return None;
     };
-    Some((state, turned_on))
+    Some((state, epochs.all()))
 }
 
 fn record_result(entry: &mut Linked, workspace_id: &str, result: Result<(), RemoteFailure>) {
