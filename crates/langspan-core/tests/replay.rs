@@ -126,6 +126,100 @@ fn the_command_script_writes_the_committed_event_log() {
 }
 
 #[test]
+fn replaying_a_legacy_registration_starts_its_idle_window_at_boot() {
+    let mut state = State::default();
+    for line in [
+        r#"{"type":"booted","generation":1}"#,
+        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/repos/work"}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"booted","generation":2}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":10,"wall_ms":1795000000000}}"#,
+    ] {
+        apply(&mut state, &serde_json::from_str(line).unwrap()).unwrap();
+    }
+    assert_eq!(
+        state.sessions()["alice"].last_contact_wall_ms,
+        1_795_000_000_000
+    );
+    assert!(expiry_events(&state, 10).is_empty());
+}
+
+#[test]
+fn legacy_registration_with_activity_gets_one_idle_window_at_restart() {
+    let mut state = State::default();
+    for line in [
+        r#"{"type":"booted","generation":1}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":10,"wall_ms":1000}}"#,
+        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/repos/work"}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"session_seen","session_id":"alice","at_ms":20,"generation":1}"#,
+        r#"{"type":"booted","generation":2}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":30,"wall_ms":100000000}}"#,
+    ] {
+        apply(&mut state, &serde_json::from_str(line).unwrap()).unwrap();
+    }
+    assert!(expiry_events(&state, 30).is_empty());
+    assert!(expiry_events(&state, 30 + 86_400_000).iter().any(
+        |event| matches!(event, Event::SessionEnded { session_id, .. } if session_id == "alice")
+    ));
+}
+
+#[test]
+fn registration_and_activity_share_an_event_clock_across_snapshot_and_restart() {
+    use langspan_core::{ClockAnchor, SnapshotRecord};
+
+    let day = 86_400_000;
+    for boot_ms in [200, 20_000_000] {
+        let mut state = State::default();
+        apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        let anchor = ClockAnchor {
+            generation: 1,
+            clock_ms: boot_ms,
+            wall_ms: 1_000_000_000,
+        };
+        apply(&mut state, &Event::ClockAnchored { anchor }).unwrap();
+        for (id, command, at_ms) in [
+            (
+                "workspace",
+                r#"{"op":"workspace_register","workspace_id":"w","root":"/work"}"#,
+                10,
+            ),
+            (
+                "register",
+                r#"{"op":"session_register","session_id":"a","workspace_id":"w"}"#,
+                10,
+            ),
+            ("seen", r#"{"op":"session_seen","session_id":"a"}"#, 50_000),
+        ] {
+            let decision = decide(&state, &serde_json::from_str(command).unwrap(), id, at_ms);
+            assert!(!decision.events.is_empty(), "{id}: {decision:?}");
+            for event in decision.events {
+                apply(&mut state, &event).unwrap();
+            }
+        }
+        let bytes = serde_json::to_vec(&SnapshotRecord::of(&state)).unwrap();
+        let mut restored = serde_json::from_slice::<SnapshotRecord>(&bytes)
+            .unwrap()
+            .into_state();
+        for state in [&mut state, &mut restored] {
+            apply(state, &Event::Booted { generation: 2 }).unwrap();
+            let wall_ms = anchor.wall_ms + (50_000 - 10) + day - 1;
+            let next = ClockAnchor {
+                generation: 2,
+                clock_ms: 5,
+                wall_ms,
+            };
+            apply(state, &Event::ClockAnchored { anchor: next }).unwrap();
+            assert!(expiry_events(state, 5).is_empty());
+            assert!(
+                matches!(expiry_events(state, 6).as_slice(), [Event::SessionEnded { session_id, .. }] if session_id == "a")
+            );
+        }
+        assert_eq!(state, restored);
+    }
+}
+
+#[test]
 fn the_event_log_folds_to_the_committed_state() {
     let mut state = State::default();
     for (index, event) in read_log().iter().enumerate() {

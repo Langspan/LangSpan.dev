@@ -141,6 +141,32 @@ concurrency:
 # next one lowers them once main has saved the new cache. A job's limit
 # can't read what the change touches, so the workflow can't do it alone.
 jobs:
+  critical-flows:
+    name: Critical flows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ !inputs.cold }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
+      - id: suite
+        run: bash scripts/ci-changes.sh --critical-only
+      - name: Install tmux for the setup guide
+        run: command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
+      - name: Build the critical flow tests
+        run: cargo test --locked --test setup --test swarm_launch --no-run
+      - name: Run the critical flows
+        env:
+          SUITE: ${{ steps.suite.outputs.critical_flows }}
+        run: time timeout 90s bash "$SUITE"
   lane:
     name: Select check lane
     runs-on: ubuntu-24.04

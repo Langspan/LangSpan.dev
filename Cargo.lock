@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "langspan"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "crossterm",
  "langspan-core",
@@ -696,6 +696,7 @@ dependencies = [
  "langspan-windows",
  "proptest",
  "ratatui",
+ "release-smoke",
  "rmcp",
  "rusqlite",
  "rustix",
@@ -710,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-core"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "proptest",
  "serde",
@@ -719,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-graph"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "tree-sitter",
  "tree-sitter-c",
@@ -738,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-models"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "langspan-core",
  "serde_json",
@@ -747,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-windows"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "tokio",
  "windows-sys",
@@ -1225,6 +1226,13 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "release-smoke"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "rmcp"

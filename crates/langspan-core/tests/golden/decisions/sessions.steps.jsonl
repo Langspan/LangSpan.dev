@@ -42,3 +42,4 @@
 {"name":"remove-app-dry-run","now_ms":7000,"command":{"op":"workspace_remove","workspace_id":"app"}}
 {"name":"remove-app","now_ms":7100,"command":{"op":"workspace_remove","workspace_id":"app","apply":true}}
 {"name":"remove-unknown-workspace","now_ms":7200,"command":{"op":"workspace_remove","workspace_id":"nowhere","apply":true}}
+{"name":"end-removed-session","now_ms":7300,"command":{"op":"end_dead_session","session_id":"claude-code.alice","ended_by":"operator"}}
