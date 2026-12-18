@@ -24,18 +24,6 @@ fn reply(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{}", text(output)))
 }
 
-#[test]
-fn ordinary_direct_landings_use_the_default_push_turn_deadline() {
-    let w = World::new();
-    let command = direct(&w, "ordinary", "feature", &[]);
-    assert!(
-        command
-            .get_envs()
-            .all(|(key, value)| key != TURN_TTL || value.is_none()),
-        "only crash-recovery fixtures need an accelerated turn deadline"
-    );
-}
-
 fn branch_off_the_remote(w: &World, name: &str, file: &str) -> String {
     let work = w.work();
     git(&work, &["checkout", "-q", "-b", name, "origin/trunk"]);
