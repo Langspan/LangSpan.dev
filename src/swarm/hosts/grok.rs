@@ -17,7 +17,7 @@ pub(super) static GROK: Host = Host {
         if program.is_some() {
             grok_hooks(state, env.home.as_deref())?;
         }
-        Ok(program)
+        Ok(program.map(super::Program::new))
     },
     argv: |program, _, _| vec![program.into()],
     lead: Lead {

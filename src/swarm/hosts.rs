@@ -50,8 +50,22 @@ const CLAUDE_LEAD: Lead = Lead {
     notice: "The Claude Code lead starts with built-in tools limited to Bash, Glob, Grep and Read; the mechanism is verified in print mode only, and its effect on MCP tools is unverified. Its shell stays for langspan commands; your Claude Code permissions decide any other command.",
 };
 
+pub(super) struct Program {
+    pub path: PathBuf,
+    pub codex_home: Option<PathBuf>,
+}
+
+impl Program {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            codex_home: None,
+        }
+    }
+}
+
 type Preflight =
-    fn(&str, &Path, &Path, &str, &Env, &mut Vec<String>) -> Result<Option<PathBuf>, crate::Error>;
+    fn(&str, &Path, &Path, &str, &Env, &mut Vec<String>) -> Result<Option<Program>, crate::Error>;
 
 pub(super) struct Host {
     pub(super) id: &'static str,
@@ -76,7 +90,7 @@ pub(super) const CLAUDE: Host = Host {
     joins: Joins::AtLaunch,
     preflight: |binary, state, root, _, env, _| {
         hooked(state, root, env)?;
-        Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
+        Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()).map(Program::new))
     },
     argv: |program, uuid, settings| {
         vec![
@@ -101,18 +115,18 @@ const HOSTS: &[Host] = &[
         verified_versions: &["0.174.0"],
         joins: Joins::AtLaunch,
         preflight: |binary, state, root, workspace, env, _| {
-            let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
-            if let Some(path) = &program {
-                codex_hooks::preflight(
-                    path,
-                    env.home.as_deref(),
-                    root,
-                    state,
-                    workspace,
-                    Instant::now() + env.tmux.call_timeout(),
-                )?;
-            }
-            Ok(program)
+            let Some(path) = tmux::resolve_program(binary, env.tmux.path.as_deref()) else {
+                return Ok(None);
+            };
+            let codex_home = codex_hooks::preflight(
+                &path,
+                env.home.as_deref(),
+                root,
+                state,
+                workspace,
+                Instant::now() + env.tmux.call_timeout(),
+            )?;
+            Ok(Some(Program { path, codex_home }))
         },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
         lead: Lead {
@@ -133,7 +147,7 @@ const HOSTS: &[Host] = &[
             if program.is_some() {
                 agy_hooks(state, root, workspace, env.home.as_deref(), notices)?;
             }
-            Ok(program)
+            Ok(program.map(Program::new))
         },
         argv: |program, _, _| vec![program.into()],
         lead: Lead {
@@ -330,7 +344,7 @@ impl Host {
         workspace: &str,
         env: &Env,
         notices: &mut Vec<String>,
-    ) -> Result<Option<PathBuf>, crate::Error> {
+    ) -> Result<Option<Program>, crate::Error> {
         (self.preflight)(self.binary, state, root, workspace, env, notices)
     }
 
