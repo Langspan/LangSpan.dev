@@ -601,6 +601,8 @@ mod unix {
                 pane.env
                     .push(("LANGSPAN_SWARM_WORKING_LEAD".into(), self.swarm_id.into()));
             }
+            pane.env
+                .push(("LANGSPAN_SWARM_CLI".into(), self.exe.into()));
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
