@@ -159,6 +159,8 @@ jobs:
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
       - id: suite
         run: bash scripts/ci-changes.sh --critical-only
+      - name: Install tmux for the setup guide
+        run: command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
       - name: Build the critical flow tests
         run: cargo test --locked --test setup --test swarm_launch --no-run
       - name: Run the critical flows
