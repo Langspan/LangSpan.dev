@@ -35,7 +35,7 @@ done
     }
 }
 
-fn client(f: &Fixture, step: &str, args: &[&str]) -> String {
+pub(super) fn client(f: &Fixture, step: &str, args: &[&str]) -> String {
     let mut command = std::process::Command::new(f.base.join("tools/tmux"));
     command
         .env("PATH", f.path())

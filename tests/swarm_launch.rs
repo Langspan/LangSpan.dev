@@ -20,6 +20,8 @@ mod codex_host;
 mod codex_replay;
 #[path = "swarm_launch/codex_sandbox.rs"]
 mod codex_sandbox;
+#[path = "critical_flows/session.rs"]
+mod critical_flows;
 #[path = "swarm_launch/end.rs"]
 mod end;
 #[path = "swarm_launch/interruption.rs"]
@@ -102,6 +104,11 @@ impl Fixture {
     }
 
     fn with_state(state_path: &'static str) -> Self {
+        let mut fixture = Self::unstarted(state_path);
+        fixture.start_daemon();
+        fixture
+    }
+    fn unstarted(state_path: &'static str) -> Self {
         let base = support::scratch_dir("lsl");
         let fixture = Self {
             base,
@@ -122,8 +129,6 @@ impl Fixture {
         support::git_fixed_date(&root, &["init", "--quiet", "-b", "main"]);
         support::git_fixed_date(&root, &["add", "."]);
         support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
-        let mut fixture = fixture;
-        fixture.start_daemon();
         fixture.write_fake_claude();
         fixture
     }
@@ -137,7 +142,10 @@ impl Fixture {
         path
     }
     fn start_daemon(&mut self) {
-        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        self.start_daemon_with(Path::new(env!("CARGO_BIN_EXE_langspan")));
+    }
+    fn start_daemon_with(&mut self, binary: &Path) {
+        let mut daemon = Process::new(binary);
         support::in_home(&mut daemon, &self.home())
             .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
