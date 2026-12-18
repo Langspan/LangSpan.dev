@@ -1861,6 +1861,138 @@ fn pull_request_output(repo: &Repo) -> String {
     fs::read_to_string(repo.0.with_extension("github-output")).unwrap()
 }
 
+fn assert_pr_lane(repo: &Repo, branch: &str, one_way: bool, fast: bool) {
+    let output = repo.0.with_extension("github-output");
+    fs::write(&output, "").unwrap();
+    let result = Command::new("bash")
+        .arg(root().join("scripts/ci-changes.sh"))
+        .arg("--lane-only")
+        .current_dir(&repo.0)
+        .env("EVENT", "pull_request")
+        .env("REVERT_BRANCH", branch)
+        .env("GITHUB_OUTPUT", &output)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let written = fs::read_to_string(output).unwrap();
+    assert_eq!(changes_value(&written, "one_way"), one_way.to_string());
+    assert_eq!(changes_value(&written, "fast"), fast.to_string());
+    let workflow = workflow("check.yml");
+    assert!(job(&workflow, "lane").contains("bash scripts/ci-changes.sh --lane-only"));
+    assert!(job(&workflow, "linux").contains("FAST_LANE: ${{ needs.lane.outputs.fast }}"));
+}
+
+fn lane_repo(policy: &str) -> Repo {
+    let repo = Repo::new();
+    fs::create_dir(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/promotion.json"), policy).unwrap();
+    repo
+}
+
+#[test]
+fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
+    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
+        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_uses_base_policy_even_when_the_pr_removes_a_path() {
+    for commit_policy_change in [true, false] {
+        let repo = lane_repo(r#"{"hosted_policy":["release.sh"]}"#);
+        let policy = repo.0.join(".langspan/promotion.json");
+        fs::write(repo.0.join("release.sh"), "original").unwrap();
+        repo.commit("README.md");
+        let shrunk = r#"{"hosted_policy":[]}"#;
+        if commit_policy_change {
+            fs::write(&policy, shrunk).unwrap();
+        }
+        repo.commit("release.sh");
+        // A changed promotion.json itself forces the full lane. Also isolate
+        // the protected path in the diff with the shrunk policy on disk.
+        fs::write(&policy, shrunk).unwrap();
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_missing_or_invalid_base_policy_gets_the_full_suite() {
+    for repo in [Repo::new(), lane_repo("{"), lane_repo("{}")] {
+        repo.commit("README.md");
+        repo.commit("docs/change.md");
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_docs_only_stays_fast() {
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
+    repo.commit("README.md");
+    repo.commit("docs/change.md");
+    assert_pr_lane(&repo, "feature", false, true);
+}
+
+#[test]
+fn pr_lane_exact_revert_stays_fast() {
+    let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
+    repo.commit("README.md");
+    let target = repo.commit("scripts/check.sh");
+    let base = repo.commit("later.md");
+    let branch = format!("land/revert-{}", &target[..8]);
+    support::git(&repo.0, &["checkout", "-qb", &branch]);
+    support::git(&repo.0, &["revert", "--no-edit", &target]);
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, true);
+    support::git(&repo.0, &["checkout", &branch]);
+    repo.commit("extra.md");
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, false);
+}
+
+#[test]
+fn pr_lane_fake_revert_gets_the_full_suite() {
+    // A land/revert-<sha8> branch name alone must never buy the fast lane:
+    // the PR head must be one commit whose tree is exactly `git revert`.
+    let cases: [(&str, bool); 4] = [
+        // No revert at all, just a ONE-WAY change under the recovery name.
+        (".github/workflows/x.yml", false),
+        // The revert, plus a workflow change folded into the same commit.
+        (".github/workflows/x.yml", true),
+        // The revert, but scripts/check.sh comes back with other contents.
+        ("scripts/check.sh", true),
+        // The revert, plus a harmless docs change: still not the exact revert.
+        ("docs/extra.md", true),
+    ];
+    for (extra, revert) in cases {
+        let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
+        repo.commit("README.md");
+        let target = repo.commit("scripts/check.sh");
+        let base = repo.commit("later.md");
+        let branch = format!("land/revert-{}", &target[..8]);
+        support::git(&repo.0, &["checkout", "-qb", &branch]);
+        if revert {
+            support::git(&repo.0, &["revert", "--no-edit", &target]);
+        } else {
+            repo.commit(extra);
+        }
+        let file = repo.0.join(extra);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "not the exact revert").unwrap();
+        support::git(&repo.0, &["add", "."]);
+        support::git(&repo.0, &["commit", "-q", "--amend", "--no-edit"]);
+        let commits = support::git(&repo.0, &["rev-list", "--count", &format!("{base}..HEAD")]);
+        assert_eq!(commits.trim(), "1", "{extra}: the PR head is one commit");
+        support::git(&repo.0, &["checkout", "--detach", &base]);
+        support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+        assert_pr_lane(&repo, &branch, true, false);
+    }
+}
+
 #[test]
 fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let repo = Repo::new();
