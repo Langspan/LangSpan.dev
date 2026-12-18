@@ -718,7 +718,7 @@ fn push_local_agents(
                 state
                     .intents
                     .get(id)
-                    .filter(|i| i.generation == state.generation)
+                    .filter(|i| i.generation == state.generation && i.unexpired(now_ms))
                     .map(|i| &i.summary),
             ),
             editing,
