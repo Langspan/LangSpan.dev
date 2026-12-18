@@ -10,13 +10,11 @@ use std::collections::BTreeSet;
 
 const MENTIONS_PER_QUERY: u32 = crate::graph::MAX_RESULTS;
 
-fn live_intent(state: &State, intent: &langspan_core::Intent, now: u64) -> bool {
-    (intent.expires_at_ms.is_none() || intent.generation == state.generation())
-        && intent.unexpired(now)
-        && state
-            .activity()
-            .get(&intent.session_id)
-            .is_none_or(|activity| !activity.ended)
+fn live_intent(state: &State, intent: &langspan_core::Intent) -> bool {
+    state
+        .activity()
+        .get(&intent.session_id)
+        .is_none_or(|activity| !activity.ended)
         && state
             .session_liveness()
             .get(&intent.session_id)
@@ -32,7 +30,7 @@ fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let intents = state
         .intents()
         .values()
-        .filter(|i| i.workspace_id == workspace_id && live_intent(state, i, now))
+        .filter(|i| i.workspace_id == workspace_id && live_intent(state, i))
         .map(|i| (&i.session_id, &i.paths));
     leases
         .chain(intents)
@@ -129,46 +127,6 @@ mod tests {
     use langspan_core::{LivenessStatus, PlanLive, ProcessIdentity, apply, decide};
 
     #[test]
-    fn live_claims_use_the_renewed_intent_deadline() {
-        let mut state = State::default();
-        let mut record = |command, now| {
-            let decision = decide(&state, &command, "fixture", now);
-            assert!(!decision.events.is_empty(), "{:?}", decision.outcome);
-            for event in decision.events {
-                apply(&mut state, &event).unwrap();
-            }
-        };
-        record(
-            Command::WorkspaceRegister {
-                workspace_id: "w".into(),
-                root: "/work".into(),
-            },
-            0,
-        );
-        record(
-            Command::SessionRegister {
-                workspace_id: "w".into(),
-                session_id: "a".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-        let intent = Command::IntentSet {
-            session_id: "a".into(),
-            paths: vec!["a.rs".into()],
-            summary: "edit".into(),
-            ttl_ms: Some(1000),
-        };
-        record(intent.clone(), 0);
-        record(intent, 500);
-        let claims = live_claims(&state, "w", 1001);
-        assert_eq!(claims.len(), 1);
-        assert_eq!(claims[0].holder, "a");
-        assert!(live_claims(&state, "w", 1501).is_empty());
-    }
-
-    #[test]
     fn plan_releases_an_intent_when_its_session_exits() {
         let mut state = State::default();
         let record = |state: &mut State, command| {
@@ -191,7 +149,6 @@ mod tests {
                 headless: false,
             },
             Command::IntentSet {
-                ttl_ms: None,
                 session_id: "alice".into(),
                 paths: vec![path.into()],
                 summary: "Change API".into(),
