@@ -11,6 +11,34 @@ fn keep() -> String {
     rust_test("k", K)
 }
 
+#[test]
+fn advancing_main_only_flags_tests_removed_on_the_pr() {
+    let repo = ti_support::Repo::new("main");
+    repo.write("tests/pr.rs", &keep());
+    repo.write("tests/main.rs", &rust_test("upstream", K));
+    let fork = repo.commit("common ancestor");
+    repo.git(&["branch", "pr"]);
+    repo.write("tests/main.rs", &rust_test("replacement", A2));
+    repo.commit("replace upstream test");
+    repo.git(&["switch", "pr"]);
+    repo.write("notes.txt", "feature");
+    repo.commit("feature");
+
+    let scan = || repo.checker(&["diff", "--base", "main", "--require-parse"]);
+    let clean = scan();
+    assert_eq!(clean.code, Some(0), "{}", clean.all());
+    assert!(clean.stdout.contains(&fork[..10]), "{}", clean.all());
+
+    repo.git(&["merge", "--no-edit", "main"]);
+    let merged = scan();
+    assert_eq!(merged.code, Some(0), "{}", merged.all());
+    repo.remove("tests/pr.rs");
+    repo.commit("remove feature test");
+    let flagged = scan();
+    assert_eq!(flagged.code, Some(1), "{}", flagged.all());
+    assert!(flagged.stdout.contains("tests/pr.rs"), "{}", flagged.all());
+}
+
 fn support() -> Files {
     files! {"tests/it.rs" => "mod support;\n", "tests/support/mod.rs" => "pub mod a;\npub mod b;\n"}
 }
