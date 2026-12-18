@@ -244,7 +244,7 @@ fn cancelling_the_watchdog_preserves_the_completed_guards_answer() {
     fs::write(
         &startup,
         r#"exec 9>&1
-sleep() {
+function sleep {
   trap 'finish >&9' TERM
   echo ready > "$CLAUDE_PROJECT_DIR/ready"
   read -r -t "$1" blocked <> "$CLAUDE_PROJECT_DIR/hold"
