@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decides what a CI run's change touches, and writes `code` and `dry_runs`
+# Decides what a CI run's change touches, and writes `code`, `one_way` and `dry_runs`
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
 #
@@ -31,6 +31,55 @@
 # A failed git command stops the script (set -e) instead of reading as
 # "nothing changed".
 set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+one_way=false
+policy_available=true
+if [ "$EVENT" = pull_request ]; then
+  one_way=$(python3 -I - <<'PY'
+import json, subprocess, sys
+try:
+    policy = subprocess.check_output(["git", "show", "HEAD^1:.langspan/promotion.json"])
+    paths = json.loads(policy)["hosted_policy"]
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p and "\0" not in p for p in paths):
+        raise ValueError("invalid hosted_policy paths")
+except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+    print("unknown")
+    sys.exit(0)
+diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",
+                       "HEAD^1", "HEAD", "--", ".github/workflows", ".langspan/promotion.json", *paths])
+if diff.returncode not in (0, 1):
+    sys.exit(diff.returncode)
+print("true" if diff.returncode else "false")
+PY
+  )
+  if [ "$one_way" = unknown ]; then
+    one_way=true
+    policy_available=false
+  fi
+fi
+echo "one_way=$one_way" >> "$GITHUB_OUTPUT"
+
+if [ "${1:-}" = --lane-only ]; then
+  fast=true
+  if [ "$one_way" = true ]; then
+    fast=false
+    if [ "$policy_available" = true ] &&
+       [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
+       target=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}") &&
+       [ "$(git rev-list --count 'HEAD^1..HEAD^2')" = 1 ] &&
+       [ "$(git show -s --format=%P HEAD^2)" = "$(git rev-parse HEAD^2^1)" ] &&
+       git rev-list --first-parent HEAD^2^1 | grep -Fx "$target" >/dev/null &&
+       expected=$(git merge-tree --write-tree --merge-base="$target" HEAD^2^1 "$target^1") &&
+       [ "$expected" = "$(git rev-parse 'HEAD^2^{tree}')" ] &&
+       merged=$(git merge-tree --write-tree --merge-base="$target" HEAD^1 "$target^1") &&
+       [ "$merged" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+      fast=true
+    fi
+  fi
+  echo "fast=$fast" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 
 BENCH_PATHS='^benchmarks/
 |^tests/benchmark_harness\.rs$
@@ -79,7 +128,6 @@ if [ -n "$from" ]; then
   fi
 fi
 
-here=$(cd "$(dirname "$0")" && pwd)
 select_mode=full
 select_targets=
 select_filter=
