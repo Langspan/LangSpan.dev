@@ -575,6 +575,16 @@ know, and still read the rest of the page.
 The state at `seq` N is the fold of events 1 to N. A coordinator MAY store
 its state in any form, as long as it answers as this document says.
 
+## Intent leases
+
+With the `intent_lease` capability, `intent_set` and `intent_plan` accept
+an optional unsigned `ttl_ms`. The daemon records `expires_at_ms` on its
+generation's clock. At the deadline the intent stops contributing to plan
+claims, overlaps and briefings. Zero expires immediately. Setting the intent
+again with a fresh request ID renews it from the new decision time.
+Expiry emits no event. Omitting the TTL sets a session-lifetime intent and
+omits the deadline from both the reply and the event.
+
 ## Subscriptions
 
 Capability `subscriptions`

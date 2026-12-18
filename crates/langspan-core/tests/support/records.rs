@@ -309,6 +309,7 @@ impl Intent {
             parts,
         } = self;
         langspan_core::Intent {
+            expires_at_ms: None,
             session_id: session_id.into(),
             workspace_id: workspace_id.into(),
             paths,

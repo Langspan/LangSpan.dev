@@ -149,7 +149,7 @@ fn intent_overlaps(state: &State, me: &Session, intent: &Intent, now_ms: u64) ->
         if let Some(theirs) = state
             .intents
             .get(&peer.session_id)
-            .filter(|i| i.generation == state.generation)
+            .filter(|i| i.generation == state.generation && i.unexpired(now_ms))
         {
             push(
                 OverlapKind::Intent,
@@ -226,12 +226,13 @@ pub(crate) fn decide_intent(
     command: &Command,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let (session_id, paths, summary, plan) = match command {
+    let (session_id, paths, summary, ttl_ms, plan) = match command {
         Command::IntentSet {
             session_id,
             paths,
             summary,
-        } => (session_id, paths, summary, None),
+            ttl_ms,
+        } => (session_id, paths, summary, ttl_ms, None),
         Command::IntentPlan {
             session_id,
             paths,
@@ -239,7 +240,14 @@ pub(crate) fn decide_intent(
             changes,
             reads,
             parts,
-        } => (session_id, paths, summary, Some((changes, reads, parts))),
+            ttl_ms,
+        } => (
+            session_id,
+            paths,
+            summary,
+            ttl_ms,
+            Some((changes, reads, parts)),
+        ),
         _ => return Err(error("internal", "not an intent command")),
     };
     let session = current_session(state, session_id)?;
@@ -257,6 +265,7 @@ pub(crate) fn decide_intent(
         paths: normalized_paths(paths)?,
         summary: summary.clone(),
         generation: state.generation,
+        expires_at_ms: ttl_ms.map(|ttl| now_ms.saturating_add(ttl)),
         changes,
         reads,
         parts,

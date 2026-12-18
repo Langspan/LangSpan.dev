@@ -27,6 +27,7 @@ export interface Session {
 }
 
 export interface Intent {
+  expires_at_ms?: number;
   session_id: string;
   workspace_id: string;
   paths: string[];

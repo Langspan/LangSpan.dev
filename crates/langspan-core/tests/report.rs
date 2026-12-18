@@ -282,6 +282,7 @@ fn a_session_that_ends_with_its_intent_set_leaves_one_open() {
     let (alice, bob) = ("claude-code.alice", "claude-code.bob");
     let mut log = Log::ready(&[alice, bob]);
     let intent = |session: &str, summary: &str| Command::IntentSet {
+        ttl_ms: None,
         session_id: session.into(),
         paths: vec!["src/lib.rs".into()],
         summary: summary.into(),
@@ -340,6 +341,7 @@ fn an_intent_set_before_the_events_read_is_left_open_when_its_session_ends() {
     log.run(
         "i-a",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: alice.into(),
             paths: vec!["src/lib.rs".into()],
             summary: "rework the parser".into(),
@@ -401,6 +403,7 @@ fn a_removed_workspace_ends_its_intents_for_the_report() {
     log.run(
         "i-a",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: alice.into(),
             paths: vec!["src/lib.rs".into()],
             summary: "rework the parser".into(),
@@ -744,6 +747,7 @@ fn a_session_registered_again_elsewhere_keeps_its_earlier_events_in_its_old_work
     log.run(
         "i-a",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: alice.into(),
             paths: vec!["src/lib.rs".into()],
             summary: "rework the parser".into(),
@@ -951,6 +955,7 @@ fn a_session_unknown_to_a_partial_history_is_not_counted_and_the_report_is_parti
     log.run(
         "i-a",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: alice.into(),
             paths: vec!["src/lib.rs".into()],
             summary: "rework the parser".into(),

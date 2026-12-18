@@ -137,6 +137,7 @@ fn build_state(
         run(
             &mut state,
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: sid,
                 paths: vec![format!("src/f{i:02}.rs")],
                 summary: make_text(i, kind, intent_bytes.clamp(16, 1800)),

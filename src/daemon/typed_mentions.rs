@@ -55,7 +55,7 @@ pub(super) fn typed_mentions(
         if let Some(intent) = state
             .intents()
             .get(id)
-            .filter(|intent| intent.generation == state.generation())
+            .filter(|intent| intent.generation == state.generation() && intent.unexpired(now_ms))
         {
             typed |= !intent.parts.is_empty();
             symbols.extend(intent.parts.iter().map(|part| part.symbol.clone()));

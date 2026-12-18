@@ -95,6 +95,8 @@ pub struct Intent {
     pub paths: Vec<String>,
     pub summary: String,
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at_ms: Option<u64>,
     /// Contracts the work changes and reads (ADR 0047, issue #716); older
     /// stored intents have neither.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -105,6 +107,12 @@ pub struct Intent {
     /// of a named symbol (issue #33); older stored intents have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<IntentPart>,
+}
+
+impl Intent {
+    pub fn unexpired(&self, now_ms: u64) -> bool {
+        self.expires_at_ms.is_none_or(|deadline| now_ms < deadline)
+    }
 }
 
 /// Immutable identity of one native tool call. The adapter hashes canonical

@@ -842,14 +842,21 @@ fn intent_command(
     );
     let paths = paths.iter().map(|path| (*path).to_owned()).collect();
     let parts = typed_part(symbols, options)?;
+    let ttl_ms = options
+        .remove("--ttl-ms")
+        .map(|value| value.parse())
+        .transpose()
+        .map_err(|_| "--ttl-ms must be an unsigned integer")?;
     if changes.is_none() && reads.is_none() && parts.is_empty() {
         return Ok(Command::IntentSet {
+            ttl_ms,
             session_id,
             paths,
             summary,
         });
     }
     Ok(Command::IntentPlan {
+        ttl_ms,
         session_id,
         paths,
         summary,

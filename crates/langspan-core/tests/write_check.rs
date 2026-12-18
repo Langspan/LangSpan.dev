@@ -133,6 +133,7 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
         &mut state,
         "i",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: vec!["src/net.rs".into()],
             summary: "make upload take a timeout; not uploads".into(),
