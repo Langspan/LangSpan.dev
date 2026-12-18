@@ -130,10 +130,17 @@ mod retry {
     }
 
     #[test]
-    fn busy_attempts_share_one_deadline_even_after_a_late_wakeup() {
+    fn busy_reader_exhausts_the_original_hook_budget() {
         let start = Instant::now();
         let ms = Duration::from_millis;
-        let by = start + ms(100);
+        let config = crate::hook::Config::new(
+            "state".into(),
+            "demo",
+            "root".into(),
+            crate::install::Vendor::ClaudeCode,
+        );
+        assert_eq!(config.budget, ms(1500));
+        let by = start + config.budget;
         let busy = Response {
             version: crate::protocol::PROTOCOL_VERSION,
             request_id: "busy".into(),
@@ -145,29 +152,30 @@ mod retry {
                 message: "workspace reader busy".into(),
             },
         };
-        for late in [false, true] {
+        for overshoot in [ms(0), ms(178)] {
             let clock = std::cell::Cell::new(start);
-            let mut attempts = Vec::new();
+            let mut attempts = 0;
             let reply = HookDeadline::new(by, true).call_with(
                 false,
                 |deadline| {
                     assert_eq!(deadline, by);
                     assert!(clock.get() < by);
-                    attempts.push(clock.get() - start);
+                    attempts += 1;
                     Ok(busy.clone())
                 },
                 || clock.get(),
                 |next| {
                     assert!(next < by);
-                    clock.set(if late { by + ms(178) } else { next });
+                    clock.set(if next == start + ms(1470) {
+                        by + overshoot
+                    } else {
+                        next
+                    });
                 },
             );
             assert_eq!(reply, Ok(busy.clone()));
-            if late {
-                assert_eq!(attempts, [ms(0)]);
-            } else {
-                assert_eq!(attempts, [ms(0), ms(10), ms(30), ms(70)]);
-            }
+            assert_eq!(attempts, 31);
+            assert_eq!(clock.get() - start, ms(1500) + overshoot);
         }
     }
 }
