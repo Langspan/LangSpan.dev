@@ -487,10 +487,19 @@ impl Store {
         path: &Path,
         wall_ms: Box<dyn Fn() -> u64 + Send>,
     ) -> StoreResult<Self> {
+        Self::open_with_clocks(path, wall_ms, crate::time::clock::now_ms)
+    }
+
+    pub fn open_with_clocks(
+        path: &Path,
+        wall_ms: Box<dyn Fn() -> u64 + Send>,
+        clock_ms: fn() -> u64,
+    ) -> StoreResult<Self> {
         Self::open_with(
             path,
             StoreEnv {
                 wall_ms,
+                clock_ms,
                 faults: &faults::NoFaults,
                 build_version: env!("CARGO_PKG_VERSION"),
             },
@@ -500,6 +509,7 @@ impl Store {
     pub(crate) fn open_with(path: &Path, env: StoreEnv<'_>) -> StoreResult<Self> {
         let StoreEnv {
             wall_ms,
+            clock_ms,
             faults,
             build_version,
         } = env;
@@ -551,7 +561,7 @@ impl Store {
         };
         let anchor = ClockAnchor {
             generation,
-            clock_ms: crate::time::clock::now_ms(),
+            clock_ms: clock_ms(),
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
@@ -2463,6 +2473,7 @@ mod tests {
                     &path,
                     StoreEnv {
                         wall_ms: Box::new(|| 1_000),
+                        clock_ms: || 0,
                         faults: &faults::NoFaults,
                         build_version,
                     },
