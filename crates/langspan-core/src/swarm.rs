@@ -959,44 +959,33 @@ pub(crate) fn apply_swarm(state: &mut State, event: &Event) -> Result<(), CoreEr
 
 /// SessionEnd already identifies the registered member and its workspace.
 pub(crate) fn session_exit(state: &State, session: &Session, now: u64) -> Vec<Event> {
-    session_exits(state, now, |workspace, id| {
-        workspace == session.workspace_id && id == session.session_id
-    })
-}
-
-pub(crate) fn session_exits(
-    state: &State,
-    now: u64,
-    ended: impl Fn(&str, &str) -> bool,
-) -> Vec<Event> {
     let mut events = Vec::new();
-    for swarm in state.swarms.values().filter(|s| !s.stopped) {
-        let mut count = 0;
-        for member in swarm
+    for swarm in state
+        .swarms
+        .values()
+        .filter(|s| !s.stopped && s.workspace_id == session.workspace_id)
+    {
+        if let Some(member) = swarm
             .members
             .iter()
-            .filter(|m| m.live() && ended(&swarm.workspace_id, &m.reservation.session_id))
+            .find(|m| m.live() && m.reservation.session_id == session.session_id)
         {
-            count += 1;
             events.push(Event::SwarmMemberExited {
                 notify_lead: swarm.running() && !member.reservation.lead,
                 reason: Some(SwarmExitReason::SessionEnded),
                 swarm_id: swarm.swarm_id.clone(),
                 member: member.reservation.name.clone(),
             });
-        }
-        if count > 0
-            && swarm.running()
-            && swarm.members.iter().filter(|m| m.live()).count() == count
-        {
-            events.push(swarm.ended_event(
-                SwarmExitReason::AllLeft,
-                Stamp {
-                    generation: state.generation,
-                    at_ms: now,
-                },
-                None,
-            ));
+            if swarm.running() && swarm.members.iter().filter(|m| m.live()).count() == 1 {
+                events.push(swarm.ended_event(
+                    SwarmExitReason::AllLeft,
+                    Stamp {
+                        generation: state.generation,
+                        at_ms: now,
+                    },
+                    None,
+                ));
+            }
         }
     }
     events

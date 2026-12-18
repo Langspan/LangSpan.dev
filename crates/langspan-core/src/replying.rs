@@ -25,7 +25,7 @@ pub(crate) fn apply(state: &mut State, event: &Event) {
         } => {
             state.replying.insert(session_id.clone(), *at_ms);
         }
-        Event::SessionStopped { session_id, .. } | Event::SessionEnded { session_id, .. } => {
+        Event::SessionStopped { session_id, .. } | Event::SessionEnded { session_id } => {
             state.replying.remove(session_id);
         }
         Event::Booted { .. } => state.replying.clear(),

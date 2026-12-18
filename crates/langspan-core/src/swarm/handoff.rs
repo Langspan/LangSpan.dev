@@ -217,7 +217,6 @@ mod tests {
             ]),
         );
         let lead = Session {
-            last_contact_wall_ms: 0,
             session_id: "claude-code.lead".into(),
             workspace_id: "w".into(),
             generation: 1,

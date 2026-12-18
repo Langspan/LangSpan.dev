@@ -216,7 +216,7 @@ pub(crate) fn event_facts(event: &Event) -> (Option<&str>, Option<(u64, u64)>) {
         ),
         Event::LeaseGranted { lease } => (Some(&lease.session_id), None),
         Event::IntentSet { intent } => (Some(&intent.session_id), None),
-        Event::IntentEnded { session_id } | Event::SessionEnded { session_id, .. } => {
+        Event::IntentEnded { session_id } | Event::SessionEnded { session_id } => {
             (Some(session_id), None)
         }
         Event::CheckRecorded { check, .. } => (None, Some((check.recorded_ms, check.generation))),

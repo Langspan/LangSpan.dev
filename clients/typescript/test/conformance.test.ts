@@ -22,22 +22,15 @@ interface Vector {
 const vectors = new URL("../../../docs/protocol/vectors/", import.meta.url);
 const names = readdirSync(vectors).filter((name) => name.endsWith(".json")).sort();
 
-function timeless(value: unknown, unanchoredVector = false, within = ""): unknown {
-  if (Array.isArray(value)) return value.map((item) => timeless(item, unanchoredVector, within));
+function timeless(value: unknown, within = ""): unknown {
+  if (Array.isArray(value)) return value.map((item) => timeless(item, within));
   if (typeof value !== "object" || value === null) return value;
-  if (!unanchoredVector && within === "session") {
-    const contact = "last_contact_wall_ms" in value && value.last_contact_wall_ms;
-    assert.ok(typeof contact === "number" && Number.isSafeInteger(contact) && contact > 0);
-  }
-  const fields = unanchoredVector && within === "session" ? { last_contact_wall_ms: 1, ...value } : value;
   const read = (name: string, field: unknown) =>
     (typeof field === "number" && /^ms_|_ms$/.test(name)) ||
     name === "root" ||
     (within === "liveness" && name === "status");
   return Object.fromEntries(
-    Object.entries(fields).map(([name, field]) => [
-      name, read(name, field) ? `<${name}>` : timeless(field, unanchoredVector, name),
-    ]),
+    Object.entries(value).map(([name, field]) => [name, read(name, field) ? `<${name}>` : timeless(field, name)]),
   );
 }
 
@@ -154,7 +147,7 @@ for (const name of names) {
         const { outcome } = response;
         assert.equal(response.replayed, false, what);
         const expectedReply = reply.type === "conflict" ? { ...reply, semantic_status: "cold" } : reply;
-        assert.deepEqual(timeless(outcome), timeless(expectedReply, true), what);
+        assert.deepEqual(timeless(outcome), timeless(expectedReply), what);
         if (outcome.type === "admitted") {
           leases.set(outcome.lease.lease_id, {
             session_id: outcome.lease.session_id,
@@ -167,7 +160,7 @@ for (const name of names) {
         .map((recorded) => recorded.event)
         .filter((event) => protocol1.includes(event.type));
       const expected = vector.steps.flatMap((step) => step.log.map((recorded) => recorded.event));
-      assert.deepEqual(timeless(appended), timeless(expected, true), `${name}: the log`);
+      assert.deepEqual(timeless(appended), timeless(expected), `${name}: the log`);
     } finally {
       await coordinator.stop();
     }

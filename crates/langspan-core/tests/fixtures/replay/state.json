@@ -724,57 +724,48 @@
     "sessions": {
       "alice": {
         "generation": 1,
-        "last_contact_wall_ms": 1795000000050,
         "session_id": "alice",
         "workspace_id": "work"
       },
       "bob": {
         "generation": 2,
-        "last_contact_wall_ms": 1795000100010,
         "session_id": "bob",
         "workspace_id": "work"
       },
       "claude-code.restart": {
         "generation": 2,
-        "last_contact_wall_ms": 1795000160414,
         "session_id": "claude-code.restart",
         "workspace_id": "work"
       },
       "claude-code.swarm1": {
         "generation": 2,
-        "last_contact_wall_ms": 1795000160402,
         "session_id": "claude-code.swarm1",
         "workspace_id": "work"
       },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "generation": 1,
-        "last_contact_wall_ms": 1795000000020,
         "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
         "workspace_id": "work"
       },
       "codex.worker": {
         "generation": 2,
         "headless": true,
-        "last_contact_wall_ms": 1795000160420,
         "session_id": "codex.worker",
         "workspace_id": "work"
       },
       "dana": {
         "generation": 1,
-        "last_contact_wall_ms": 1795000010304,
         "session_id": "dana",
         "workspace_id": "work"
       },
       "erin": {
         "generation": 1,
-        "last_contact_wall_ms": 1795000000020,
         "session_id": "erin",
         "workspace_id": "tree"
       },
       "woken": {
         "generation": 2,
         "headless": true,
-        "last_contact_wall_ms": 1795000160130,
         "session_id": "woken",
         "workspace_id": "work"
       }

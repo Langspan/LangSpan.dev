@@ -272,7 +272,6 @@ pub(crate) fn plan_strict(
         files,
         &strict_entries,
         Reading {
-            head: None,
             deadline,
             made: None,
             named: None,
@@ -1197,7 +1196,6 @@ pub fn commit_mine(
         let (entries, unread) = journal::entries_and_unread(state_dir, &root);
         let files = changed_files(&root, &head, &named, deadline)?;
         let reading = Reading {
-            head: Some(&head),
             deadline,
             made: None,
             named: Some(&named),
@@ -1313,7 +1311,6 @@ fn finalize_committed(
         })
         .collect();
     let reading = Reading {
-        head: Some(&format!("{commit}^")),
         deadline,
         made: Some(commit),
         named: Some(named),
@@ -1425,7 +1422,6 @@ pub(crate) fn update_shared_index_strict(
     );
     let strict_entries = unadopted_entries(entries);
     let reading = Reading {
-        head: None,
         deadline,
         made: Some(made),
         named: None,
