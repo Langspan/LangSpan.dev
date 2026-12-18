@@ -317,7 +317,7 @@ pub fn since(state: &State, query: &SinceQuery<'_>) -> Option<Since> {
                     );
                 }
             }
-            Event::SessionEnded { session_id }
+            Event::SessionEnded { session_id, .. }
                 if event_workspace(state, &recorded.event) == Some(workspace_id) =>
             {
                 push(omitted, &mut since.sessions_ended, session_id.clone());

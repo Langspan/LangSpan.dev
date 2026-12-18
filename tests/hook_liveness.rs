@@ -485,7 +485,7 @@ fn a_headless_session_ends_with_its_host(
             .then_some(())
             .ok_or_else(|| format!("{name}: {status:?}"))
     });
-    let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
+    let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id, .. } if *session_id == session);
     assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
     let leases = client::full_state(&f.state_dir()).unwrap().leases().clone();
     assert_eq!(

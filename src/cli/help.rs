@@ -95,6 +95,8 @@ Usage: langspan --help
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs
+  session end ID [--session CALLER] --request-id ID
+                                 End an idle session with no live process or lease
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
   intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
                                  --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
