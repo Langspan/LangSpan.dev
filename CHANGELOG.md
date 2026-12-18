@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.64.1](https://github.com/Langspan/LangSpan.dev/compare/v0.64.0...v0.64.1) (2026-12-18)
+
+
+### Bug fixes
+
+* **ci:** run changed binaries' slow_ tests only in the full lane ([#1791](https://github.com/Langspan/LangSpan.dev/issues/1791)) ([bcea8b9](https://github.com/Langspan/LangSpan.dev/commit/bcea8b9b298dec8ed4cff31b6a50ab9c75428e19))
+* **ci:** run the full lane for all ONE-WAY paths ([#1790](https://github.com/Langspan/LangSpan.dev/issues/1790)) ([754abb2](https://github.com/Langspan/LangSpan.dev/commit/754abb2850bfb7d7510e7b1b3af65ede71df21e7))
+* **ci:** treat exact revert/&lt;sha8&gt; PRs like land/revert ones ([#1798](https://github.com/Langspan/LangSpan.dev/issues/1798)) ([bb0c477](https://github.com/Langspan/LangSpan.dev/commit/bb0c477dab411417db95d05838970c9332792788))
+* **conformance:** validate session last_contact_wall_ms against boot and vector anchors ([55022c6](https://github.com/Langspan/LangSpan.dev/commit/55022c6cbadbf0ccc7e5f63278e3ed391de48fb7)), Refs [#1808](https://github.com/Langspan/LangSpan.dev/issues/1808)
+* **freshness:** wait for the published editing lease to clear ([3a95f82](https://github.com/Langspan/LangSpan.dev/commit/3a95f824e20830da5ef14fa44d3975aa379e809f)), Refs [#1796](https://github.com/Langspan/LangSpan.dev/issues/1796)
+* **hook:** order the late admission mark fixture around registration ([b0d1f8b](https://github.com/Langspan/LangSpan.dev/commit/b0d1f8b45529237ce383631b19acb6e08c2cd943)), Refs [#1771](https://github.com/Langspan/LangSpan.dev/issues/1771)
+* **hooks:** preserve the guard answer when cancelling its watchdog ([#1789](https://github.com/Langspan/LangSpan.dev/issues/1789)) ([72ae5a2](https://github.com/Langspan/LangSpan.dev/commit/72ae5a243afcacb3c8c4f85a0b927d29937312be))
+* **plan:** stop listing ended sessions' intents as live claims ([7b18a92](https://github.com/Langspan/LangSpan.dev/commit/7b18a9253714d9b533146b5ba3c21f467ff444ce)), Refs [#1805](https://github.com/Langspan/LangSpan.dev/issues/1805)
+* **recordings:** name the user gui domain for a missing agent ([ade0e57](https://github.com/Langspan/LangSpan.dev/commit/ade0e57ff4a141f1b1385fe70e1d14136008d5f0)), Refs [#1807](https://github.com/Langspan/LangSpan.dev/issues/1807)
+* **recordings:** report a missing LaunchAgent from the launchctl shim ([8950d91](https://github.com/Langspan/LangSpan.dev/commit/8950d912e27bab4c150c2158bd768799ff60959b)), Refs [#1802](https://github.com/Langspan/LangSpan.dev/issues/1802)
+* **sessions:** expire dead sessions and release their claims ([#1786](https://github.com/Langspan/LangSpan.dev/issues/1786)) ([9b9beb0](https://github.com/Langspan/LangSpan.dev/commit/9b9beb0f466dabda72b993c853b59683df6b5f7e))
+* **sessions:** preserve the idle interval across replay and restart ([#1799](https://github.com/Langspan/LangSpan.dev/issues/1799)) ([a77722f](https://github.com/Langspan/LangSpan.dev/commit/a77722f32ad7ee072da4c92b32358e6d2458b51e)), Refs [#1773](https://github.com/Langspan/LangSpan.dev/issues/1773)
+* **swarm:** accept a HOME under /tmp on macOS (/private/tmp) ([91a6c55](https://github.com/Langspan/LangSpan.dev/commit/91a6c551bc5ba136e09ad02587d80a0b131e73e4)), Refs [#1783](https://github.com/Langspan/LangSpan.dev/issues/1783)
+* **swarm:** workers run the launcher's own langspan binary ([#1784](https://github.com/Langspan/LangSpan.dev/issues/1784)) ([6d877d4](https://github.com/Langspan/LangSpan.dev/commit/6d877d46950dc5930b3e0176f70abfaa01011dba))
+* **test:** verify busy hook retry spacing on a controlled clock ([#1788](https://github.com/Langspan/LangSpan.dev/issues/1788)) ([8d0c431](https://github.com/Langspan/LangSpan.dev/commit/8d0c43196981738d201872795a6e4c161024c1a4)), Refs [#1565](https://github.com/Langspan/LangSpan.dev/issues/1565)
+* **tui:** remove the color argument Palette::ink ignored ([ed801d7](https://github.com/Langspan/LangSpan.dev/commit/ed801d7909258298da4f0e14066a813a627f85ac)), Refs [#1774](https://github.com/Langspan/LangSpan.dev/issues/1774)
+
+
+### Reverts
+
+* [#1786](https://github.com/Langspan/LangSpan.dev/issues/1786) broke main's full suite (replay determinism) ([#1794](https://github.com/Langspan/LangSpan.dev/issues/1794)) ([253d122](https://github.com/Langspan/LangSpan.dev/commit/253d122842db80f35c89f201e992b15cd1faec4f))
+
 ## [0.64.0](https://github.com/Langspan/LangSpan.dev/compare/v0.63.0...v0.64.0) (2026-12-18)
 
 
