@@ -319,6 +319,7 @@ fn check_symbols(
                 i.session_id != session.as_str()
                     && i.workspace_id == request.workspace_id
                     && i.generation == state.generation
+                    && i.unexpired(now_ms)
                     && names_word(&i.summary, name)
             })
             .map(|i| i.session_id.clone())
