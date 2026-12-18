@@ -235,7 +235,7 @@ if [ "$lane" = fast ] && [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
   changed_report="${CARGO_TARGET_DIR:-target}/nextest/$NEXTEST_PROFILE/junit.xml"
   rm -f "$changed_report"
   for id in ${LANGSPAN_CHANGED_BINARIES:-}; do
-    set -- "$@" --test "${id##*::}" -E "binary_id(=$id)"
+    set -- "$@" --test "${id##*::}" -E "binary_id(=$id) - test(/(^|::)slow_/)"
   done
 fi
 sh "$policy_scripts/test-foreign-home.sh" "$@" || tests=$?
@@ -250,6 +250,7 @@ if [ -n "$changed_report" ]; then
   NEXTEST_USER_CONFIG_FILE=none python3 - "$changed_report" "$@" <<'PY'
 import json
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -261,24 +262,33 @@ ran = {
 }
 missing = set(os.environ["LANGSPAN_CHANGED_BINARIES"].split()) - ran
 
-def listed(*extra):
+def suites(*extra):
     args = ["cargo", "nextest", "list", "--workspace", "--locked", "--message-format", "json"]
-    suites = json.loads(subprocess.check_output([*args, *sys.argv[2:], *extra]))["rust-suites"]
-    return {binary for binary, suite in suites.items()
+    return json.loads(subprocess.check_output([*args, *sys.argv[2:], *extra]))["rust-suites"]
+
+def listed(listing):
+    return {binary for binary, suite in listing.items()
             if any(case["filter-match"]["status"] == "matches" for case in suite["testcases"].values())}
 
+def all_slow(suite):
+    names = [name for name, case in suite["testcases"].items() if not case.get("ignored")]
+    return bool(names) and all(re.search(r"(^|::)slow_", name) for name in names)
+
 if missing:
-    runnable = listed()
-    ignored_only = (missing - runnable) & listed("--run-ignored", "only")
-    for binary in sorted(ignored_only):
-        message = f"selected, all tests ignored: {binary}"
-        print(message)
-        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(summary, "a", encoding="utf-8") as file:
-                print(message, file=file)
-    for binary in sorted(missing - ignored_only):
+    listing = suites()
+    runnable = listed(listing)
+    ignored_only = (missing - runnable) & listed(suites("--run-ignored", "only"))
+    slow_only = {b for b in missing - runnable - ignored_only if b in listing and all_slow(listing[b])}
+    for kind, binaries in (("ignored", ignored_only), ("slow", slow_only)):
+        for binary in sorted(binaries):
+            message = f"selected, all tests {kind}: {binary}"
+            print(message)
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(summary, "a", encoding="utf-8") as file:
+                    print(message, file=file)
+    for binary in sorted(missing - ignored_only - slow_only):
         print(f"changed test binary {binary} selected but 0 tests run", file=sys.stderr)
-    sys.exit(bool(missing - ignored_only))
+    sys.exit(bool(missing - ignored_only - slow_only))
 PY
 fi
 if [ "$lane" = fast ]; then
