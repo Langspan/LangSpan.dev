@@ -189,6 +189,8 @@ impl Session {
         } = self;
         langspan_core::Session {
             session_id: session_id.into(),
+            last_contact_wall_ms: 0,
+            contact_origin_ms: None,
             workspace_id: workspace_id.into(),
             generation,
             parent,
