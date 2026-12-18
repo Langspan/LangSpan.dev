@@ -45,6 +45,7 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
                 fs::rename(&staged_fifo, &fifo).unwrap();
             }
             if matches!(request.command, Command::AdmitTool { .. }) {
+                assert!(!mark_before_admission.exists());
                 let returned = resume.recv_timeout(Duration::from_secs(5));
                 assert!(matches!(response.outcome, Outcome::Admitted { .. }));
                 let _release = fs::OpenOptions::new()
