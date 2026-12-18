@@ -32,6 +32,9 @@
 # "nothing changed".
 set -eu
 
+echo "critical_flows=tests/critical_flows/run.sh" >> "$GITHUB_OUTPUT"
+if [ "${1:-}" = --critical-only ]; then exit 0; fi
+
 here=$(cd "$(dirname "$0")" && pwd)
 one_way=false
 policy_available=true
