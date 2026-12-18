@@ -18,6 +18,46 @@ fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn recording_path_resolves_launchctl_to_the_logging_shim() {
+    let demo = read("docs/assets/recordings/demo.sh");
+    let setup = &demo[demo.find("home=\"$base/home\"").unwrap()..demo.find("git init").unwrap()];
+    let probe = r#"
+set -eu
+repo=$PWD
+base=$(mktemp -d)
+trap 'rm -rf "$base"' EXIT
+target=$base
+tmux_bin=/bin/sh
+"#
+    .to_owned()
+        + setup
+        + r#"
+resolved=$(command -v launchctl || true)
+if [[ "$resolved" != "$base/bin/launchctl" ]]; then
+    echo "recording PATH resolved launchctl to '${resolved:-missing}'" >&2
+    exit 1
+fi
+cmp "$resolved" "$repo/docs/assets/recordings/launchctl.sh"
+for op in bootstrap bootout print kickstart enable; do
+    launchctl "$op" demo
+    printf '%s demo\n' "$op" >> "$base/expected"
+done
+diff "$base/expected" "$HOME/launchctl.log"
+"#;
+    let output = Command::new("bash")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["-c", &probe])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// The words a reader sees: HTML tags, link targets and badge lines removed.
 fn rendered_words(markdown: &str) -> Vec<String> {
     let mut text = String::new();
