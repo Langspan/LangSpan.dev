@@ -499,9 +499,7 @@ pub(super) fn remote_worker(
     let mut linked = std::collections::BTreeMap::<String, Linked>::new();
     loop {
         crate::process::bounded::wait_for_deadline(Instant::now() + pass);
-        let turned_on = epochs.all();
-        let Some(Outcome::Status { state, .. }) = ask(&sender, "read".into(), Command::Status)
-        else {
+        let Some((state, turned_on)) = links_to_pass(&sender, &epochs) else {
             continue;
         };
         linked.retain(|workspace_id, _| state.remote_links().contains_key(workspace_id));
@@ -538,6 +536,19 @@ pub(super) fn remote_worker(
             record_result(entry, workspace_id, result);
         }
     }
+}
+
+fn links_to_pass(
+    sender: &mpsc::SyncSender<Job>,
+    epochs: &LinkEpochs,
+) -> Option<(
+    langspan_core::State,
+    std::collections::BTreeMap<String, u64>,
+)> {
+    let Some(Outcome::Status { state, .. }) = ask(sender, "read".into(), Command::Status) else {
+        return None;
+    };
+    Some((state, epochs.all()))
 }
 
 fn record_result(entry: &mut Linked, workspace_id: &str, result: Result<(), RemoteFailure>) {
@@ -718,6 +729,35 @@ mod tests {
         assert!(
             entry.baselines.is_empty(),
             "the link was turned off and on again between two passes, so Alice's old sequence must not count as a baseline"
+        );
+    }
+
+    #[test]
+    fn a_link_turned_on_while_the_pass_reads_status_is_passed_under_its_new_epoch() {
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<super::Job>(1);
+        let epochs = super::LinkEpochs::default();
+        let owner_epochs = epochs.clone();
+        let owner = std::thread::spawn(move || {
+            let job = receiver.recv().unwrap();
+            owner_epochs.turned_on("app");
+            let _ = job.reply.send(langspan_core::Response {
+                version: langspan_core::PROTOCOL_VERSION,
+                request_id: job.request.request_id.clone(),
+                replayed: false,
+                generation: 1,
+                lease_valid: None,
+                outcome: langspan_core::Outcome::Status {
+                    state: langspan_core::State::default(),
+                    summary: None,
+                },
+            });
+        });
+        let (_, turned_on) = super::links_to_pass(&sender, &epochs).unwrap();
+        owner.join().unwrap();
+        assert_eq!(
+            turned_on.get("app"),
+            Some(&1),
+            "the status shows the enable, so its pass must run under that enable's epoch; under the older one the next pass drops the baselines this pass reads"
         );
     }
 
