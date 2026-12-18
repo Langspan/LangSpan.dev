@@ -151,7 +151,7 @@ pub fn briefing_stats(workspace_id: &WorkspaceId, events: &[RecordedEvent]) -> B
                     }
                 }
             }
-            Event::SessionEnded { session_id, .. } => {
+            Event::SessionEnded { session_id } => {
                 if let Some(run) = runs.remove(session_id.as_str()) {
                     settled.insert(session_id, run);
                 }

@@ -416,7 +416,7 @@ cases! {
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
         SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt, RecordUsage,
+        SetPresence, SessionStop, SessionEnd, Adopt, RecordUsage,
     ],
     "admission" => [
         IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,

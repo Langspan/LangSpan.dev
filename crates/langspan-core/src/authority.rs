@@ -151,7 +151,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObservePresence { .. }
         | Command::SetPresence { .. }
         | Command::SessionEnd { .. }
-        | Command::EndDeadSession { .. }
         | Command::SessionStop { .. }
         | Command::ObserveToolBatch { .. }
         | Command::Brief { .. }

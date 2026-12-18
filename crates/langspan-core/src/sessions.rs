@@ -9,7 +9,6 @@
 
 pub(crate) mod activity;
 mod adoptable;
-pub(crate) mod lifecycle;
 pub(crate) mod process;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,8 +41,6 @@ pub struct Workspace {
 #[serde(deny_unknown_fields)]
 pub struct Session {
     pub session_id: String,
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub last_contact_wall_ms: u64,
     pub workspace_id: String,
     pub generation: u64,
     /// The session that started this one, for a host subagent: it shares the
@@ -887,7 +884,6 @@ pub(crate) fn decide_session_register(
     workspace_id: &String,
     parent: &Option<String>,
     headless: &bool,
-    now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = Session {
         session_id: session_id.clone(),
@@ -895,14 +891,6 @@ pub(crate) fn decide_session_register(
         generation: state.generation,
         parent: parent.clone(),
         headless: *headless,
-        last_contact_wall_ms: state
-            .sessions
-            .get(session_id)
-            .filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation)
-            .map_or_else(
-                || state.clock_anchor.map_or(0, |anchor| anchor.wall(now_ms)),
-                |old| old.last_contact_wall_ms,
-            ),
     };
     validate_session_registration(state, &session)?;
     let events = if state.sessions.get(session_id) == Some(&session) {
@@ -1212,7 +1200,6 @@ pub(crate) fn decide_session_end(
     let mut events = if ending || state.intents.contains_key(session_id) {
         vec![Event::SessionEnded {
             session_id: session_id.clone(),
-            ended_by: None,
         }]
     } else {
         Vec::new()
@@ -1481,14 +1468,7 @@ pub(crate) fn apply_presence_set(
     Ok(())
 }
 
-pub(crate) fn apply_session_ended(
-    state: &mut State,
-    session_id: &String,
-    ended_by: Option<&str>,
-) -> Result<(), CoreError> {
-    if let Some(actor) = ended_by {
-        validate_id(actor, "ending session")?;
-    }
+pub(crate) fn apply_session_ended(state: &mut State, session_id: &String) -> Result<(), CoreError> {
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
     state.intents.remove(session_id);
