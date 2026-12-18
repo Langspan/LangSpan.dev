@@ -11,7 +11,7 @@ use std::{
 };
 
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
-const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
+const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
 enum Joins {
     AtLaunch,
@@ -471,7 +471,7 @@ mod tests {
                     .last()
                     .unwrap()
                     .to_string_lossy()
-                    .contains("langspan brief SESSION --wait"),
+                    .contains("\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait"),
                 "{}",
                 host.id
             );
