@@ -1,8 +1,29 @@
 use super::*;
 
 #[test]
+fn installed_guide_skips_when_tmux_is_unavailable() {
+    let mut command = Process::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "critical_flows::installed_guide_connects_first_agent_and_lands_its_commit",
+            "--nocapture",
+        ])
+        .env("PATH", "/dev/null")
+        .env_remove("LANGSPAN_REQUIRE_TOOLS");
+    let out = support::run_step("guide without tmux", Duration::from_secs(5), command);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("skipped: tmux 3.2 or later"),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn installed_guide_connects_first_agent_and_lands_its_commit() {
-    assert!(require_tmux());
+    if !require_tmux() {
+        return;
+    }
     let mut f = Fixture::unstarted("home/.local/state/langspan");
     let binary = release_smoke::packaged::install_binary(
         &f.base,
