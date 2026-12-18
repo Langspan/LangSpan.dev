@@ -4,7 +4,6 @@
 
 use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
-#[cfg(test)]
 use langspan_core::NOTICE_DEPENDENTS;
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
 use std::time::Instant;
@@ -93,40 +92,61 @@ pub(in crate::daemon) fn peer_callers(
         .filter(|(_, registration)| registration.root.is_dir())
         .take(MAX_CALLER_WORKTREES)
     {
-        let (found, coverage) = graph.with_coverage(&registration, |graph| {
-            let mut found = Vec::new();
+        if !graph.has_inflight_callers(&registration, renamed)? {
+            continue;
+        }
+        let Some(dirty) = crate::git::observer::worktree_changes(
+            &registration.root,
+            &repo.repository_id,
+            deadline,
+        ) else {
+            continue;
+        };
+        if dirty.is_empty() {
+            continue;
+        }
+        let (candidates, coverage) = graph.with_coverage(&registration, |graph| {
             if !graph.has_inflight_callers(&registration, renamed)? {
-                return Ok(found);
+                return Ok(Vec::new());
             }
-            let Some(dirty) = crate::git::observer::worktree_changes(
-                &registration.root,
-                &repo.repository_id,
-                deadline,
-            ) else {
-                return Ok(found);
-            };
-            if dirty.is_empty() {
-                return Ok(found);
-            }
-            for name in renamed {
-                let paths = graph.inflight_mentioning(&registration, name, &dirty, deadline)?;
-                if !paths.is_empty() {
-                    found.push((name.clone(), paths));
-                }
-            }
-            Ok(found)
+            renamed
+                .iter()
+                .map(|name| Ok((name, graph.caller_candidates(&registration, name, &dirty)?)))
+                .collect()
         })?;
         if !coverage.scanned {
             continue;
         }
         let worktree = registration.root.to_string_lossy().into_owned();
         let sessions = langspan_core::live_sessions(state, other);
-        callers.extend(found.into_iter().map(|(name, paths)| PeerCallers {
-            name,
-            worktree: worktree.clone(),
-            sessions: sessions.clone(),
-            paths,
-        }));
+        for (name, files) in candidates {
+            let paths: Vec<_> = files
+                .into_iter()
+                .take_while(|_| Instant::now() < deadline)
+                .filter_map(|(path, digest)| {
+                    let (current, bytes) = crate::git::observer::regular_content(
+                        &registration.root,
+                        &path,
+                        langspan_graph::MAX_SOURCE_BYTES,
+                        deadline,
+                    )?;
+                    (current == digest
+                        || langspan_graph::Language::for_path(&path)
+                            .and_then(|lang| langspan_graph::extract(lang, &bytes).ok())
+                            .is_some_and(|graph| graph.references.iter().any(|r| r.name == *name)))
+                    .then_some(path)
+                })
+                .take(NOTICE_DEPENDENTS)
+                .collect();
+            if !paths.is_empty() {
+                callers.push(PeerCallers {
+                    name: name.clone(),
+                    worktree: worktree.clone(),
+                    sessions: sessions.clone(),
+                    paths,
+                });
+            }
+        }
     }
     Ok(within_budget(callers))
 }

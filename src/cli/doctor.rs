@@ -610,7 +610,7 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
         (
             false,
             format!(
-                "Source index: {size} on disk, above the {} GiB budget. The coordinator forgets removed workspaces and compacts the file once a day; to reclaim the space now, stop the coordinator and delete {}: it is rebuilt from the working trees.",
+                "Source index: {size} on disk, above the advisory {} GiB budget. Indexing continues. The coordinator forgets removed workspaces and checks for free space to compact daily. To reclaim the space now, stop the coordinator and delete {}. It is rebuilt from the working trees.",
                 BUDGET >> 30,
                 path.display()
             ),
