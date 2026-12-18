@@ -5,7 +5,7 @@
 <ESC>[2m╰────────────────────╯<ESC>[m
 
 <ESC>[2m> <ESC>[m/why Nobody
-<ESC>[2mNo agent named Nobody<ESC>[m
+<ESC>[38;2;216;120;89m◆ <ESC>[39;2mNo agent named Nobody<ESC>[m
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mStart an agent in this folder, or /swarm a goal<ESC>[68C│

@@ -276,7 +276,7 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             &home,
             size,
             &[
-                ("⏺ Breaking change prevented", ""),
+                ("◆ Breaking change prevented", ""),
                 ("◆ langspan 1 working", QUIT),
             ],
         );

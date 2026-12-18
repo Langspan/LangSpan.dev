@@ -79,6 +79,9 @@ impl Grid {
             if line.contains('⏺') {
                 assert!(line.starts_with("⏺ "), "{name}: {line}");
             }
+            if line.contains('◆') && !line.starts_with('│') && row != status {
+                assert!(line.starts_with("◆ "), "{name}: {line}");
+            }
             if line.contains('⎿') {
                 assert!(line.starts_with("  ⎿  "), "{name}: {line}");
             }
