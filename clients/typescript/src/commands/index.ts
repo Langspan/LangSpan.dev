@@ -152,7 +152,6 @@ import type {
   ObservePresenceCommand,
   SetPresenceCommand,
   SessionEndCommand,
-  EndDeadSessionCommand,
   SessionStopCommand,
   ObserveToolBatchCommand,
   BriefCommand,
@@ -196,7 +195,6 @@ export const OPS = [
   "dashboard",
   "decide",
   "decisions",
-  "end_dead_session",
   "events",
   "examples",
   "flaky_tests",
@@ -451,7 +449,6 @@ export type Command =
   | ObservePresenceCommand
   | SetPresenceCommand
   | SessionEndCommand
-  | EndDeadSessionCommand
   | SessionStopCommand
   | ObserveToolBatchCommand
   | BriefCommand

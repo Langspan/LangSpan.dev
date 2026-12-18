@@ -77,24 +77,6 @@ struct Run {
 }
 
 #[test]
-fn expiry_of_both_members_ends_the_swarm() {
-    let mut r = Run::default();
-    r.workspace("w");
-    r.ok(start("s1", "w", 2), 0, 1);
-    for n in 1..=2 {
-        r.register(n, "w");
-        r.ok(started(n), 1, 1);
-        r.ok(attach(n), 2, 1);
-        r.ok(json!({"op":"session_seen", "session_id":id(n)}), 3, 1);
-    }
-    let now = 3 + 24 * 60 * 60 * 1000;
-    for event in langspan_core::expiry_events(&r.state, now) {
-        apply(&mut r.state, &event).unwrap();
-    }
-    assert_eq!(r.dashboard(now)["swarms"][0]["ended"]["reason"], "all_left");
-}
-
-#[test]
 fn ended_run_clears_the_departed_leads_wait() {
     let mut r = Run::default();
     r.workspace("w");

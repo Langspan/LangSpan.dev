@@ -502,7 +502,6 @@ fn whole_owner(
     me: &str,
     current: Option<&FileState>,
     path: Option<&journal::FileLines<'_>>,
-    baseline: Option<u64>,
 ) -> Owner {
     let Some(path) = path else {
         return Owner::Nobody;
@@ -510,7 +509,7 @@ fn whole_owner(
     let latest = current.and_then(|current| {
         path.versions
             .iter()
-            .filter(|(at, _, after)| *after == current && baseline.is_none_or(|base| *at >= base))
+            .filter(|(_, _, after)| *after == current)
             .max_by_key(|(at, _, _)| *at)
     });
     match latest {
@@ -557,7 +556,6 @@ const MAX_MOVES: usize = 256;
 /// How one attribution reads Git: deadline, commit just made by `commit --mine`, and named paths.
 #[derive(Clone, Copy)]
 pub(super) struct Reading<'a> {
-    pub(super) head: Option<&'a str>,
     pub(super) deadline: Instant,
     pub(super) made: Option<&'a str>,
     /// Files named in `commit --mine PATH...`: unowned lines count as own when no peer edited (#685).
@@ -746,53 +744,13 @@ pub(super) fn file_owners(
         .is_ok_and(|m| m.len() > journal::MAX_FILE_BYTES);
     let unknown_own = path.is_some_and(|p| p.unknown.iter().any(|s| is_own(me, s)));
     if file.whole || oversize || unknown_own {
-        let head = path
-            .filter(|p| p.versions.iter().any(|(_, s, _)| !is_own(me, s)))
-            .and(reading.head)
-            .and_then(|oid| journal::head_state(root, &file.path, Some(oid), reading.deadline));
-        let baseline = path
+        let others: BTreeSet<String> = path
             .into_iter()
             .flat_map(|p| &p.versions)
-            .filter(|(_, _, after)| Some(*after) == head.as_ref())
-            .map(|(at, _, _)| *at)
-            .max();
-        let mut owner = whole_owner(me, current(root, &file.path).as_ref(), path, baseline);
-        let comparable = owner == Owner::Own
-            && head.is_some()
-            && !file.whole
-            && !file.mode_change
-            && !file.hunks.is_empty();
-        let keys = |side: fn(&Hunk) -> &Vec<String>| -> BTreeSet<&str> {
-            file.hunks
-                .iter()
-                .flat_map(side)
-                .map(String::as_str)
-                .collect()
-        };
-        let added = keys(|h| &h.added);
-        let removed = keys(|h| &h.removed);
-        let mut history = None;
-        let others: BTreeSet<String> = entries
-            .iter()
-            .filter(|e| e.path == file.path && !is_own(me, &e.session_id))
-            .filter(|e| {
-                (e.partial || Some(&e.after) != head.as_ref())
-                    && baseline.is_none_or(|base| e.at_ms >= base)
-            })
-            .filter(|e| {
-                !comparable
-                    || e.partial
-                    || e.lines.as_ref().is_none_or(|lines| {
-                        (lines.added.is_empty() && lines.removed.is_empty())
-                            || lines.added.iter().any(|k| added.contains(k.as_str()))
-                            || lines.removed.iter().any(|k| removed.contains(k.as_str()))
-                    })
-                    || !history
-                        .get_or_insert_with(|| committed_versions(root, &file.path, reading))
-                        .contains(&e.after)
-            })
-            .map(|e| e.session_id.clone())
+            .filter(|(_, s, _)| !is_own(me, s))
+            .map(|(_, s, _)| (*s).to_owned())
             .collect();
+        let mut owner = whole_owner(me, current(root, &file.path).as_ref(), path);
         if owner == Owner::Own && !others.is_empty() {
             owner = Owner::Unknown(
                 "another session also changed this file, and its lines cannot be told apart",
@@ -863,38 +821,6 @@ pub(super) fn file_owners(
         foreign,
         whole: false,
     }
-}
-
-fn committed_versions(root: &Path, path: &str, reading: Reading) -> Vec<FileState> {
-    let deadline = reading.deadline;
-    let Some(head) = reading.head else {
-        return Vec::new();
-    };
-    let Ok(bytes) = git_bounded(
-        root,
-        &[
-            "--literal-pathspecs",
-            "log",
-            "--no-show-signature",
-            "--no-notes",
-            "--first-parent",
-            "-32",
-            "--format=%H",
-            head,
-            "--",
-            path,
-        ],
-        None,
-        deadline,
-        4096,
-    ) else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&bytes)
-        .lines()
-        .take_while(|_| Instant::now() < deadline)
-        .filter_map(|commit| journal::head_state(root, path, Some(commit), deadline))
-        .collect()
 }
 
 /// Whether `session`, or an ancestor session it is a subagent of, is live.

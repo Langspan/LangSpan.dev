@@ -127,7 +127,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {"$ref": "#/$defs/id"},
-        "last_contact_wall_ms": {"$ref": "#/$defs/count"},
         "workspace_id": {"$ref": "#/$defs/id"},
         "generation": {"$ref": "#/$defs/count"},
         "parent": {"$ref": "#/$defs/id"},

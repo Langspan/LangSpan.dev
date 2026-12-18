@@ -649,7 +649,6 @@ mod tests {
         use crate::{LookedPath, TouchedPath, activity_mut};
         let mut state = State::default();
         let parent = Session {
-            last_contact_wall_ms: 0,
             session_id: "p".into(),
             workspace_id: "w".into(),
             generation: 1 << 16,
@@ -657,7 +656,6 @@ mod tests {
             headless: false,
         };
         let child = Session {
-            last_contact_wall_ms: 0,
             session_id: "c".into(),
             workspace_id: "w".into(),
             generation: 1 << 16,

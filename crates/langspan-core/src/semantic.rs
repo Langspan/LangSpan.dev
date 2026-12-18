@@ -247,7 +247,7 @@ impl SemanticClaims {
                     .retain(|_, lease| lease.workspace != *workspace_id);
             }
             Event::Booted { .. } => self.by_lease.clear(),
-            Event::SessionEnded { session_id, .. } => {
+            Event::SessionEnded { session_id } => {
                 self.by_lease.retain(|_, held| &held.session != session_id)
             }
             Event::SessionResumed { liveness, .. } => {
