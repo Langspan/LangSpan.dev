@@ -108,6 +108,7 @@ impl Fixture {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .stdin(Stdio::piped())
+            .env("LANGSPAN_TEST_HOST_PID", "")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -851,6 +852,68 @@ fn a_session_whose_changes_are_all_its_own_commits_normally() {
 }
 
 #[test]
+fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
+    use langspan::store::Store;
+    use langspan_core::{Command, Outcome};
+
+    let deadline = 24 * 60 * 60 * 1000;
+    for age in [deadline - 1, deadline] {
+        let mut f = Fixture::new();
+        let path = "src/api.rs";
+        fs::create_dir(f.work().join("src")).unwrap();
+        f.write(ALICE, "alice-write", path, "fn api() {}\n");
+        let mut daemon = f.child.take().unwrap();
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+
+        let mut store = Store::open(&f.state().join("state.sqlite3")).unwrap();
+        let alice = format!("claude-code.{ALICE}");
+        assert!(!store.state().session_liveness().contains_key(&alice));
+        let start = 1_234;
+        for (id, command) in [
+            (
+                "register-alice",
+                Command::SessionRegister {
+                    session_id: alice.clone(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: false,
+                },
+            ),
+            (
+                "intent-alice",
+                Command::IntentSet {
+                    session_id: alice,
+                    paths: vec![path.into()],
+                    summary: "update api".into(),
+                },
+            ),
+        ] {
+            let result = store.execute(id, &command, &command, start).unwrap();
+            assert!(
+                !matches!(result.outcome, Outcome::Error { .. }),
+                "{result:?}"
+            );
+        }
+        store.maintain(start + age).unwrap();
+        drop(store);
+        f.start_daemon();
+        let run = f.bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");
+        if age < deadline {
+            assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
+            let reason = run.reason.unwrap();
+            assert!(reason.contains(ALICE) && reason.contains(path), "{reason}");
+        } else {
+            assert!(run.reason.is_none(), "{run:?}");
+            assert!(
+                run.detail.contains("no live session's uncommitted file"),
+                "{run:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_ended_sessions_uncommitted_changes_do_not_hold_a_commit() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
@@ -1559,6 +1622,39 @@ fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
         text.contains(&format!("long.txt (claude-code.{BOB})")),
         "{text}"
     );
+}
+
+#[test]
+fn whole_file_attribution_excludes_the_foreign_version_in_head() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
+    git(&f.work(), &["commit", "-qm", "Bob", "--", "a.txt"]);
+    f.edit_unseen(ALICE, "alice", "a.txt", "alpha", "by Alice");
+    let output = f.commit_mine(ALICE, "Alice");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:a.txt"]),
+        "by Alice\nby Bob\n"
+    );
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob", "shared.txt", "line 2\n", "by Bob\n");
+    git(&f.work(), &["commit", "-qm", "Bob", "--", "shared.txt"]);
+    let updated = f.read("shared.txt").replace("line 9\n", "another commit\n");
+    fs::write(f.work().join("shared.txt"), updated).unwrap();
+    git(&f.work(), &["commit", "-qm", "later", "--", "shared.txt"]);
+    f.edit_unseen(ALICE, "alice", "shared.txt", "line 19\n", "by Alice\n");
+    let output = f.commit_mine(ALICE, "Alice");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        f.read("shared.txt")
+    );
+    assert_eq!(f.status(), "");
 }
 
 #[test]
