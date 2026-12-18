@@ -132,6 +132,7 @@ fn replaying_a_legacy_registration_starts_its_idle_window_at_boot() {
         r#"{"type":"booted","generation":1}"#,
         r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/repos/work"}}"#,
         r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"intent_set","intent":{"session_id":"alice","workspace_id":"work","paths":["src/api.rs"],"summary":"update API","generation":1}}"#,
         r#"{"type":"booted","generation":2}"#,
         r#"{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":10,"wall_ms":1795000000000}}"#,
     ] {
@@ -142,6 +143,16 @@ fn replaying_a_legacy_registration_starts_its_idle_window_at_boot() {
         1_795_000_000_000
     );
     assert!(expiry_events(&state, 10).is_empty());
+    let deadline = 10 + 86_400_000;
+    assert!(expiry_events(&state, deadline - 1).is_empty());
+    assert!(state.intents().contains_key("alice"));
+    let events = expiry_events(&state, deadline);
+    assert!(
+        matches!(events.as_slice(), [Event::SessionEnded { session_id, .. }] if session_id == "alice")
+    );
+    apply(&mut state, &events[0]).unwrap();
+    assert!(!state.intents().contains_key("alice"));
+    assert!(expiry_events(&state, deadline).is_empty());
 }
 
 #[test]
