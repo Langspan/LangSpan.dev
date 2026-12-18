@@ -939,9 +939,13 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
   starts and once a day after, and compacts the file (`VACUUM`, then a
   truncating log checkpoint) when a fifth or more of its pages are free. It
   forgets nothing when no workspace is listed. `langspan doctor` reports the
-  file's size with its log, and says so when it passes 2 GiB; the file is then
-  safe to delete with the coordinator stopped, since it is rebuilt from the
-  working trees.
+  combined database and WAL size. The 2 GiB budget is advisory. Indexing
+  continues above it. The writer requests a truncating checkpoint after each
+  completed update or applied import. If a reader pins the WAL, the writer
+  retries before the next batch and defers that batch while the WAL is busy.
+  The 64 MiB journal size limit applies when SQLite reuses the WAL. A single
+  batch can exceed it. The index can be deleted with the coordinator stopped
+  and rebuilt from the working trees.
 
 ### Rust enum variants and assertion operands
 

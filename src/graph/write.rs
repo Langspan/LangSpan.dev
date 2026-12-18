@@ -136,6 +136,7 @@ impl Index {
         connection.busy_timeout(std::time::Duration::from_millis(250))?;
         let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
+        connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA {
             let tx = connection.transaction()?;
@@ -258,6 +259,7 @@ impl Index {
         tx.commit()?;
         Ok(Self {
             connection,
+            checkpoint_pending: false,
             files_per_pass: FILES_PER_PASS,
         })
     }
@@ -276,6 +278,7 @@ impl Index {
         connection.busy_timeout(std::time::Duration::from_millis(100))?;
         Ok(Self {
             connection,
+            checkpoint_pending: false,
             files_per_pass: FILES_PER_PASS,
         })
     }
@@ -777,6 +780,7 @@ impl Index {
             }
         };
         if apply {
+            self.retry_checkpoint()?;
             self.start_again_at(ws, &of.root, of.revision)?;
         }
         let held: BTreeSet<String> = if self.indexed_as(ws, &of.root, of.revision)? {
@@ -836,6 +840,7 @@ impl Index {
         }
         if apply {
             tx.commit()?;
+            self.checkpoint_after_batch();
         }
         Ok(counts)
     }
