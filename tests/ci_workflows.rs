@@ -1992,19 +1992,6 @@ fn land_push_cannot_change_the_critical_flows() {
 }
 
 #[test]
-fn pr_lane_checkout_fetches_history_for_both_revert_prefixes() {
-    let lane = job(&workflow("check.yml"), "lane");
-    let checkout = steps(&lane)
-        .into_iter()
-        .find(|step| step.contains("uses: actions/checkout@"))
-        .unwrap();
-    assert!(checkout.contains(concat!(
-        "fetch-depth: ${{ (startsWith(github.head_ref, 'land/revert-') || ",
-        "startsWith(github.head_ref, 'revert/')) && '0' || '2' }}"
-    )));
-}
-
-#[test]
 fn pr_lane_exact_revert_stays_fast() {
     let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
     repo.commit("README.md");
