@@ -115,6 +115,9 @@ impl Index {
         of: &crate::ids::registration::Registration,
         names: &[String],
     ) -> Result<bool, Failure> {
+        if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
+            return Ok(false);
+        }
         self.query_one(
             "SELECT EXISTS(SELECT 1 FROM inflight_files f WHERE f.workspace_id = ?1
              AND EXISTS(SELECT 1 FROM refs r WHERE r.workspace_id = f.workspace_id
@@ -124,16 +127,21 @@ impl Index {
         )
     }
 
+    pub(crate) fn data_version(&self) -> Result<i64, Failure> {
+        self.query_one("PRAGMA data_version", [], |row| row.get(0))
+    }
+
     pub(crate) fn caller_candidates(
         &self,
         of: &crate::ids::registration::Registration,
         name: &str,
-        dirty: &BTreeSet<String>,
+        dirty: &[&String],
     ) -> Result<Vec<(String, String)>, Failure> {
         self.query_all(
-            "SELECT DISTINCT refs.path, files.digest FROM refs JOIN files USING(workspace_id, path)
-             WHERE refs.workspace_id = ?1 AND refs.name = ?2
-             AND refs.path IN (SELECT value FROM json_each(?3)) ORDER BY refs.path",
+            "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
+             WHERE f.workspace_id = ?1 AND f.path = d.value
+             AND EXISTS (SELECT 1 FROM refs r WHERE r.workspace_id = ?1
+                         AND r.name = ?2 AND r.path = f.path) ORDER BY f.path",
             params![of.workspace_id, name, serde_json::to_string(dirty)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
