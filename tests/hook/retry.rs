@@ -227,8 +227,16 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
         }
         Some(client::call(&f.state_dir(), request).unwrap())
     });
-    if attempts.len() < 2 {
-        assert!(started.elapsed() >= Duration::from_millis(BUDGET_MS - 100));
+    let elapsed = started.elapsed();
+    let (budget, slack) = (Duration::from_millis(BUDGET_MS), Duration::from_millis(100));
+    assert!(elapsed >= budget - slack, "{elapsed:?}");
+    let first = attempts.first().expect("a registration").0;
+    if first - started < budget - slack {
+        assert!(attempts.len() >= 2, "{:?}", first - started);
+    }
+    for (at, _) in &attempts {
+        let late = *at - first;
+        assert!(late <= budget + slack, "{late:?}");
     }
     assert_eq!((run.code, run.stdout.as_str()), (0, ""));
     assert!(matches!(run.coverage.as_str(), "unavailable" | "timeout"));
