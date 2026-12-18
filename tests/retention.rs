@@ -49,7 +49,7 @@ impl Wall {
     }
     fn open(&self, path: &Path) -> Store {
         let wall = self.0.clone();
-        Store::open_with_clocks(path, Box::new(move || wall.load(Ordering::Relaxed)), || 0).unwrap()
+        Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
     }
 }
 

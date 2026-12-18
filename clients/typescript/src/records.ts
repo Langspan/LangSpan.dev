@@ -18,6 +18,8 @@ export interface Workspace {
 
 export interface Session {
   session_id: string;
+  last_contact_wall_ms?: number;
+  contact_origin_ms?: number;
   workspace_id: string;
   generation: number;
   parent?: string;

@@ -1096,6 +1096,8 @@ mod tests {
                             Outcome::Session {
                                 session: langspan_core::Session {
                                     session_id: session_id.clone(),
+                                    last_contact_wall_ms: 0,
+                                    contact_origin_ms: None,
                                     workspace_id: workspace_id.clone(),
                                     generation: 1,
                                     parent: None,

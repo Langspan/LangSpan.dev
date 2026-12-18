@@ -254,6 +254,7 @@ pub fn status_mine(
     let staged = staged_paths(&root, deadline)?;
     let claims = journal::by_file(&entries);
     let reading = Reading {
+        head: Some(&head),
         deadline,
         made: None,
         named: None,

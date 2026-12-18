@@ -98,6 +98,30 @@ credited to it, and nothing else can take them: `status --mine` and
 `langspan adopt SESSION` and the MCP tool `langspan_adopt` move them,
 explicitly:
 
+A session without a bound process expires after 24 hours without activity
+once its last live admission ends. Registration starts the idle clock. A
+heartbeat or recorded activity advances it. At restart the coordinator
+uses the logged clock anchor to carry that time across generations. If
+registration uses a clock reading earlier than the generation anchor,
+the registration event pairs that reading with the generation's starting
+wall time. Activity and expiry then use elapsed time from registration.
+The snapshot preserves this pair until the next boot. For legacy
+state with no usable timestamp it grants a fresh interval. A process with
+an inconclusive probe retains its protection.
+
+`langspan session end ID --request-id REQUEST` can end an idle session
+after the 30-minute activity window. A live admission or a process whose
+exit is unverified prevents the operation. The end event records the
+caller (an explicit `--session`, the detected session, or `operator`).
+Automatic expiry records `coordinator`. Both release the session's intent
+and allow another session to adopt its journaled work.
+
+Whole-file attribution compares journaled versions with the file in HEAD.
+A matching version establishes a baseline for earlier writes. For text,
+a foreign version found in recent first-parent history can also be set
+aside when its recorded lines are absent from the diff. Incomplete reads
+and unresolved foreign changes keep the refusal.
+
 - The core decides. `Adopt { session_id, from }` is refused unless `from`
   is a registered session of the adopter's workspace that has ended (an
   end report, or its process known to have exited; the same test as "not
