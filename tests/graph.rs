@@ -18,6 +18,101 @@ use support::git;
 
 const WAIT: Duration = Duration::from_secs(60);
 
+fn add_event_history(world: &mut World) {
+    world.stop_daemon();
+    {
+        let path = world.base.join("state/state.sqlite3");
+        let (_, state) = langspan::store::rebuild::state_at(&path, None).unwrap();
+        let snapshot = serde_json::to_string(&langspan_core::SnapshotRecord::of(&state)).unwrap();
+        let mut db = rusqlite::Connection::open(path).unwrap();
+        let tx = db.transaction().unwrap();
+        let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
+        let mut head: String = tx.query_row(latest, [], |r| r.get(0)).unwrap();
+        let loaded = "SELECT event_json FROM events WHERE json_extract(event_json, '$.type') = 'conflict_table_loaded' LIMIT 1";
+        let event: String = tx.query_row(loaded, [], |r| r.get(0)).unwrap();
+        let mut insert = tx
+            .prepare("INSERT INTO events(event_json, digest) VALUES (?1, ?2)")
+            .unwrap();
+        for _ in 0..2_000_000 {
+            head = langspan::store::chain::link(&head, &event);
+            insert.execute([&event, &head]).unwrap();
+        }
+        drop(insert);
+        tx.execute(
+            "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
+             SELECT max(seq), ?1, 0, 0 FROM events",
+            [snapshot],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    world.start_daemon();
+}
+
+#[test]
+fn doctor_answers_while_the_coordinator_indexes() {
+    let paths: Vec<_> = (0..2048).map(|n| format!("src/m{n}.rs")).collect();
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| (path.as_str(), "pub fn sample() {}\n"))
+        .collect();
+    let mut world = World::with_files(
+        vec![("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "64".into())],
+        &files,
+    );
+    add_event_history(&mut world);
+    world.wait_for("an indexing batch", "symbol", "sample", |answer| {
+        let coverage = &answer["coverage"];
+        coverage["indexable_files"] == files.len()
+            && coverage["current_files"]
+                .as_u64()
+                .is_some_and(|n| n >= 256 && n < files.len() as u64)
+    });
+    assert_eq!(world.cli(&["status"]).0, 0);
+    let mut doctor = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut doctor, &world.base)
+        .current_dir(world.work())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(world.base.join("state"))
+        .args(["doctor", "--json"]);
+    let start = Instant::now();
+    let output = doctor.output().unwrap();
+    let elapsed = start.elapsed();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let findings = report["findings"].as_array().unwrap();
+    let finding = |prefix: &str| {
+        findings
+            .iter()
+            .find(|f| f["detail"].as_str().unwrap().starts_with(prefix))
+            .unwrap_or_else(|| panic!("missing {prefix}"))
+    };
+    let chain = finding("Event log:");
+    eprintln!("doctor returned in {elapsed:?}; {chain}");
+    assert!(elapsed < Duration::from_secs(5), "doctor took {elapsed:?}");
+    assert_eq!(finding("Coordinator reachable")["ok"], true);
+    assert!(
+        finding("Workspace app: index holds")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("of 2048 supported source files")
+    );
+    let detail = chain["detail"].as_str().unwrap();
+    let expected = if chain["ok"].as_bool().unwrap() {
+        "events chained, head"
+    } else {
+        "source indexing is incomplete"
+    };
+    assert!(
+        detail.contains(expected) && detail.contains("langspan events verify"),
+        "{detail}"
+    );
+    let (code, text) = world.cli(&["events", "verify", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let verified: Value = serde_json::from_str(&text).unwrap();
+    assert!(verified["events"].as_u64().unwrap() >= 2_000_000, "{text}");
+}
+
 fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
     let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
     let deadline = Instant::now() + WAIT;

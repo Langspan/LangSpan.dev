@@ -288,7 +288,9 @@ hooks.
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to
-look at. LangSpan sends the head nowhere.
+look at. While source indexing is incomplete, doctor gives the chain check one
+second and reports when it runs out of time.
+Run `langspan events verify` for the full result. LangSpan sends the head nowhere.
 
 ### Replay the log
 

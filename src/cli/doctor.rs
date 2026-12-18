@@ -111,6 +111,7 @@ pub fn findings(
         ),
     );
     let mut in_use: Option<InUse> = None;
+    let mut index_pending = false;
     let mut running: Option<(String, u32)> = None;
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
     let coordinator_state = match crate::ipc::client::status_with(
@@ -177,13 +178,11 @@ pub fn findings(
                         .into(),
                 );
             }
-            for (ok, text) in workspace_status_findings(state_dir, &state) {
-                note(ok, text);
-            }
+            index_pending = workspace_status_findings(state_dir, &state, &mut note);
             Some(state)
         }
     };
-    if let Some((ok, text)) = event_log_finding(state_dir) {
+    if let Some((ok, text)) = event_log_finding(state_dir, index_pending) {
         note(ok, text);
     }
     if let Some((ok, text)) = store_writers_finding(state_dir) {
@@ -439,13 +438,13 @@ fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
 }
 
 /// Per-workspace coordinator status findings: directory existence, scan state,
-/// index coverage and remote publication.
+/// index coverage and remote publication. Returns whether indexing is pending.
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
-) -> Vec<(bool, String)> {
-    let mut out = Vec::new();
-    let mut note = |ok: bool, text: String| out.push((ok, text));
+    mut note: impl FnMut(bool, String),
+) -> bool {
+    let mut index_pending = false;
     for workspace in state.workspaces().values() {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
@@ -507,6 +506,7 @@ fn workspace_status_findings(
             },
         ) {
             let behind = coverage.indexable_files - coverage.current_files;
+            index_pending |= behind > 0 || coverage.scan_running || !coverage.scanned;
             note(
                 behind == 0,
                 format!(
@@ -563,7 +563,7 @@ fn workspace_status_findings(
             );
         }
     }
-    out
+    index_pending
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
@@ -651,13 +651,23 @@ fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> 
 /// head digest, for a person to write down elsewhere, or the first event
 /// that no longer checks. Read from the store file, beside the coordinator
 /// or without it. Nothing when no coordinator has made a store here yet.
-fn event_log_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+fn event_log_finding(state_dir: &std::path::Path, index_pending: bool) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
         return None;
     }
-    Some(match crate::store::chain::verify(&path) {
-        Ok(verdict) => match &verdict.head {
+    let verification = if index_pending {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        crate::store::chain::verify_until(&path, deadline)
+    } else {
+        crate::store::chain::verify(&path).map(Some)
+    };
+    Some(match verification {
+        Ok(None) => (
+            false,
+            "Event log: source indexing is incomplete and chain verification exceeded doctor's time limit. Run `langspan events verify` to check the full chain and see its head digest.".into(),
+        ),
+        Ok(Some(verdict)) => match &verdict.head {
             Some(head) if verdict.unchained > 0 => (
                 true,
                 format!(
