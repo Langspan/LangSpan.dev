@@ -199,10 +199,6 @@ fn busy_reader_exhausts_the_original_hook_budget() {
             reply.detail
         );
         assert!(
-            elapsed <= Duration::from_millis(BUDGET_MS + 100),
-            "{elapsed:?}"
-        );
-        assert!(
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );

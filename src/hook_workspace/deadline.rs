@@ -128,4 +128,54 @@ mod retry {
             assert!(elapsed <= Duration::from_millis(100), "{elapsed:?}");
         }
     }
+
+    #[test]
+    fn busy_reader_exhausts_the_original_hook_budget() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let config = crate::hook::Config::new(
+            "state".into(),
+            "demo",
+            "root".into(),
+            crate::install::Vendor::ClaudeCode,
+        );
+        assert_eq!(config.budget, ms(1500));
+        let by = start + config.budget;
+        let busy = Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: "busy".into(),
+            replayed: false,
+            generation: 0,
+            lease_valid: None,
+            outcome: Outcome::Error {
+                code: ErrorCode::CoordinationUnavailable.as_str().into(),
+                message: "workspace reader busy".into(),
+            },
+        };
+        for overshoot in [ms(0), ms(178)] {
+            let clock = std::cell::Cell::new(start);
+            let mut attempts = 0;
+            let reply = HookDeadline::new(by, true).call_with(
+                false,
+                |deadline| {
+                    assert_eq!(deadline, by);
+                    assert!(clock.get() < by);
+                    attempts += 1;
+                    Ok(busy.clone())
+                },
+                || clock.get(),
+                |next| {
+                    assert!(next < by);
+                    clock.set(if next == start + ms(1470) {
+                        by + overshoot
+                    } else {
+                        next
+                    });
+                },
+            );
+            assert_eq!(reply, Ok(busy.clone()));
+            assert_eq!(attempts, 31);
+            assert_eq!(clock.get() - start, ms(1500) + overshoot);
+        }
+    }
 }
