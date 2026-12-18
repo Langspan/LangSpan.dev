@@ -10,6 +10,7 @@ ln -s "$target/release/langspan" "$base/bin/langspan"
 ln -s "$tmux_bin" "$base/bin/tmux"
 cp "$repo/docs/assets/recordings/stand-in.sh" "$base/bin/claude"
 chmod +x "$base/bin/claude"
+install -m 755 "$repo/docs/assets/recordings/launchctl.sh" "$base/bin/launchctl" || exit 1
 printf '{}\n' > "$home/.claude.json"
 for name in $(compgen -e); do
   case "$name" in CLAUDE*|CODEX*|LANGSPAN*|TMUX*|XDG_*) unset "$name" ;; esac
