@@ -124,41 +124,19 @@ impl Index {
         )
     }
 
-    pub(crate) fn inflight_mentioning(
+    pub(crate) fn caller_candidates(
         &self,
         of: &crate::ids::registration::Registration,
         name: &str,
         dirty: &BTreeSet<String>,
-        deadline: Instant,
-    ) -> Result<Vec<String>, Failure> {
-        let mut stmt = self.connection.prepare_cached(
+    ) -> Result<Vec<(String, String)>, Failure> {
+        self.query_all(
             "SELECT DISTINCT refs.path, files.digest FROM refs JOIN files USING(workspace_id, path)
              WHERE refs.workspace_id = ?1 AND refs.name = ?2
              AND refs.path IN (SELECT value FROM json_each(?3)) ORDER BY refs.path",
-        )?;
-        let mut rows = stmt.query(params![
-            of.workspace_id,
-            name,
-            serde_json::to_string(dirty)?
-        ])?;
-        let mut paths = Vec::new();
-        while paths.len() < langspan_core::NOTICE_DEPENDENTS
-            && Instant::now() < deadline
-            && let Some(row) = rows.next()?
-        {
-            let path: String = row.get(0)?;
-            let digest: String = row.get(1)?;
-            if let Some((current, bytes)) =
-                crate::git::observer::regular_content(&of.root, &path, MAX_SOURCE_BYTES, deadline)
-                && (current == digest
-                    || Language::for_path(&path)
-                        .and_then(|lang| langspan_graph::extract(lang, &bytes).ok())
-                        .is_some_and(|graph| graph.references.iter().any(|r| r.name == name)))
-            {
-                paths.push(path);
-            }
-        }
-        Ok(paths)
+            params![of.workspace_id, name, serde_json::to_string(dirty)?],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
     }
 
     /// Files mentioning `name` or importing `name` or `module_name(path)`,

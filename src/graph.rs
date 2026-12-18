@@ -25,6 +25,7 @@ pub const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
     connection: Connection,
+    checkpoint_pending: bool,
     /// `FILES_PER_PASS`, except where a test sets another.
     files_per_pass: usize,
 }
@@ -98,6 +99,7 @@ impl Index {
         now_ms: u64,
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
+        self.retry_checkpoint()?;
         self.start_again_at(workspace_id, root, revision)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
         type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -332,6 +334,7 @@ impl Index {
             }
         }
         self.update_inflight(workspace_id, root, scan, pass, deadline)?;
+        self.checkpoint_after_batch();
         for notice in &mut notices {
             notice.pass = pass;
         }
@@ -394,6 +397,39 @@ mod review_regressions {
         index
             .update("w", &dir.0, 0, &scan, now_ms, Instant::now() + budget)
             .unwrap()
+    }
+
+    #[test]
+    fn indexing_reclaims_the_wal_between_reader_snapshots() {
+        let (dir, mut writer) = setup("batch-wal");
+        let path = dir.0.join("graph.sqlite3");
+        let wal = dir.0.join("graph.sqlite3-wal");
+        let reader = Index::open_reader(&path).unwrap();
+        pass(&dir, &mut writer, &[CALLER]);
+        for round in 0..8 {
+            let snapshot = reader.connection.unchecked_transaction().unwrap();
+            let symbols = reader.symbol("w", "upload", 10).unwrap();
+            assert!(symbols.is_empty());
+            pass(&dir, &mut writer, &[UPLOAD, CALLER]);
+            let pinned = fs::metadata(&wal).unwrap().len();
+            assert!(pinned > 0);
+            assert!(reader.symbol("w", "upload", 10).unwrap().is_empty());
+            let deferred = writer.update(
+                "w",
+                &dir.0,
+                0,
+                &ScanView::default(),
+                NOW,
+                Instant::now() + Duration::from_secs(10),
+            );
+            let error = deferred.unwrap_err().to_string();
+            assert!(error.contains("checkpoint is busy"), "{error}");
+            assert_eq!(fs::metadata(&wal).unwrap().len(), pinned);
+            snapshot.commit().unwrap();
+            assert_eq!(reader.symbol("w", "upload", 10).unwrap().len(), 1);
+            pass(&dir, &mut writer, &[CALLER]);
+            assert_eq!(fs::metadata(&wal).unwrap().len(), 0, "batch {round}");
+        }
     }
 
     /// Workspace `w` at `root`, never moved or removed: what `pass` indexes.
