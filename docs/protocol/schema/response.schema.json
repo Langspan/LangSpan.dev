@@ -22,6 +22,7 @@
         {"$ref": "#/$defs/workspace"},
         {"$ref": "#/$defs/session"},
         {"$ref": "#/$defs/session_liveness"},
+        {"$ref": "#/$defs/intent"},
         {"$ref": "#/$defs/admitted"},
         {"$ref": "#/$defs/conflict"},
         {"$ref": "#/$defs/stale_base"},
@@ -58,6 +59,16 @@
       "properties": {
         "type": {"const": "session_liveness"},
         "liveness": {"$ref": "common.schema.json#/$defs/liveness"}
+      }
+    },
+    "intent": {
+      "type": "object",
+      "required": ["type", "intent"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "intent"},
+        "intent": {"$ref": "common.schema.json#/$defs/intent"},
+        "overlaps": {"type": "object"}
       }
     },
     "admitted": {

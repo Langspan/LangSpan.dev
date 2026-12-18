@@ -527,6 +527,7 @@ fn without_a_task_line_a_prompt_sharing_a_peers_first_lines_is_summarised_where_
         &Request::new(
             "intent",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: format!("claude-code.{second}"),
                 paths: vec!["src/c.rs".into()],
                 summary: "make uploads resumable".into(),

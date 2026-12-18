@@ -39,6 +39,7 @@ pub(super) fn task_key(peer: &PeerWork) -> Option<u64> {
 /// when the peer ends; a changed task has a key of its own.
 pub(super) fn keep_told(
     state: &State,
+    now_ms: u64,
     session_id: &str,
     told: &BTreeSet<u64>,
     mut keys: Vec<u64>,
@@ -55,7 +56,11 @@ pub(super) fn keep_told(
             continue;
         }
         let line = task(
-            state.intents.get(id).map(|intent| intent.summary.as_str()),
+            state
+                .intents
+                .get(id)
+                .filter(|i| i.unexpired(now_ms))
+                .map(|intent| intent.summary.as_str()),
             activity.and_then(|activity| activity.summary.as_deref()),
         );
         let line = line.map(|line| peer_task_key(&peer.session_id, line));

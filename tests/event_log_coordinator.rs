@@ -123,6 +123,7 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
         (
             "i",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "claude-code.alice".into(),
                 paths: vec!["src/api.rs".into()],
                 summary: "change the session handler".into(),

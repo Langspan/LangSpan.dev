@@ -89,7 +89,7 @@ pub(crate) fn work_paths(
     if let Some(intent) = state
         .intents
         .get(id)
-        .filter(|intent| intent.generation == state.generation)
+        .filter(|intent| intent.generation == state.generation && intent.unexpired(now_ms))
     {
         all.extend(intent.paths.iter().cloned());
     }

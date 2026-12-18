@@ -132,6 +132,7 @@ impl World {
                 headless: false,
             });
             self.call(Command::IntentSet {
+                ttl_ms: None,
                 session_id,
                 paths: vec![format!("src/{index:02}.rs")],
                 summary: escaping(2000),

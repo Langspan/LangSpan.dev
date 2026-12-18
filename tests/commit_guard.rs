@@ -883,6 +883,7 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
             (
                 "intent-alice",
                 Command::IntentSet {
+                    ttl_ms: None,
                     session_id: alice,
                     paths: vec![path.into()],
                     summary: "update api".into(),

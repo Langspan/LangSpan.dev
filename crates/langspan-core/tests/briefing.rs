@@ -93,6 +93,23 @@ fn names(briefing: &Briefing) -> Vec<&str> {
 }
 
 #[test]
+fn briefings_stop_showing_a_peer_whose_only_work_was_a_leased_plan() {
+    let mut state = ready();
+    let plan = Command::IntentPlan {
+        session_id: "bob".into(),
+        paths: vec!["src/a.rs".into()],
+        summary: "update parser".into(),
+        changes: vec!["parser".into()],
+        reads: vec![],
+        parts: vec![],
+        ttl_ms: Some(1000),
+    };
+    ok(run(&mut state, "plan", plan, 100));
+    assert_eq!(names(&brief(&mut state, "alice", "before", 1099)), ["bob"]);
+    assert!(names(&brief(&mut state, "alice", "after", 1100)).is_empty());
+}
+
+#[test]
 fn a_briefing_names_only_related_sessions_with_current_work() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
@@ -287,6 +304,7 @@ fn current_admissions_intents_and_prompt_summaries_are_reported() {
         &mut state,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "carol".into(),
             paths: vec!["docs/plan.md".into()],
             summary: "plan".into(),
@@ -413,6 +431,7 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
             &mut state,
             &format!("i-{session}"),
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: session.clone(),
                 paths: vec![long(0)],
                 summary: "s".repeat(2048),
@@ -528,6 +547,7 @@ fn erin_leaves_the_largest_trail(state: &mut State) {
         state,
         "i-erin",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "erin".into(),
             paths: vec![path(300)],
             summary: "\"".repeat(2048),
@@ -853,6 +873,7 @@ fn a_parent_sees_its_subagents_files_but_not_their_task_lines() {
         &mut state,
         "child-intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice.a1".into(),
             paths: vec!["src/plan.rs".into()],
             summary: "what the parent asked for".into(),
@@ -1075,6 +1096,7 @@ fn a_task_pointing_at_a_peers_edits_admissions_or_intent_is_told_to_both() {
         &mut state,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "alice".into(),
             paths: vec!["src/declared.rs".into()],
             summary: "plan".into(),
@@ -1692,6 +1714,7 @@ fn a_declared_intent_replaces_the_prompt_summary_in_a_briefing() {
         &mut state,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "bob".into(),
             paths: vec!["src/session.rs".into()],
             summary: "refresh the session handler".into(),

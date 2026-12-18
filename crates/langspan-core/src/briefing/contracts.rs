@@ -2,19 +2,14 @@
 //! which contracts its intent changes or reads that the asking session's
 //! intent changes or reads. Each contract is told once per peer. Advisory.
 
-use crate::{Intent, PeerWork, Session, State};
+use crate::{Intent, PeerWork};
 
 /// The contracts `theirs` meets `mine` on, as the peer's line names them:
 /// those it changes, then those it only reads. Empty without both intents.
 pub(super) fn meetings(
-    state: &State,
-    me: &Session,
+    mine: Option<&Intent>,
     theirs: Option<&Intent>,
 ) -> (Vec<String>, Vec<String>) {
-    let mine = state
-        .intents
-        .get(&me.session_id)
-        .filter(|intent| intent.generation == state.generation);
     let (Some(mine), Some(theirs)) = (mine, theirs) else {
         return (Vec::new(), Vec::new());
     };

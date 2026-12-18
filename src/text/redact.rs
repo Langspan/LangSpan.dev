@@ -671,6 +671,7 @@ mod tests {
                 line_digests: Vec::new(),
             },
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "s".into(),
                 paths: vec![],
                 summary: secret.into(),

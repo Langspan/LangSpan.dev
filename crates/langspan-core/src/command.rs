@@ -166,6 +166,8 @@ pub enum Command {
     },
     IntentSet {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_ms: Option<u64>,
         paths: Vec<String>,
         summary: String,
     },
@@ -173,6 +175,8 @@ pub enum Command {
     /// reads (capability `intent_contracts`, ADR 0047, issue #716).
     IntentPlan {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_ms: Option<u64>,
         paths: Vec<String>,
         summary: String,
         #[serde(default)]

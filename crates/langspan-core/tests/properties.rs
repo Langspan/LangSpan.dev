@@ -365,6 +365,7 @@ impl Run {
                 })
             }
             Step::Intent { session, paths } => self.decide(Command::IntentSet {
+                ttl_ms: None,
                 session_id: SESSIONS[session].0.into(),
                 paths: chosen(paths),
                 summary: "change the parser".into(),

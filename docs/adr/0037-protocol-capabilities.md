@@ -54,6 +54,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) | none |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |
+| `intent_lease` | Optional `ttl_ms` on `intent_set` and `intent_plan`, and `expires_at_ms` on their intent records. Renew by declaring the intent with a new request ID. | none |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
 | `interface_calls` | `admit_tool`'s `called`: the names a tool write calls, so a write calling a name another session's interface notice changed is held once, as a write to a listed file is, before any scan lists the file (issue #917) | none |
 | `interface_held` | the `interface_held` outcome of `admit_tool` and the `admission` delivery of an `interface_notices_told` event: a tool write held once because it is to a file another session's interface notice lists, and its session was not yet told (issue #881) | none |

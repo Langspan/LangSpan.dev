@@ -44,6 +44,51 @@ fn meets(reference: &str, value: &Value, what: &str) {
     }
 }
 
+#[test]
+fn intent_lease_schema_and_capability_agree_with_the_wire() {
+    let mut response: Response =
+        serde_json::from_str(include_str!("../fixtures/intent-outcome-v10.json")).unwrap();
+    let old = Capabilities::negotiate(10, None);
+    let langspan_core::Outcome::Intent { intent, .. } = &mut response.outcome else {
+        panic!("expected intent fixture");
+    };
+    intent.expires_at_ms = Some(1500);
+    for op in ["intent_set", "intent_plan"] {
+        let mut wire = json!({"version":10,"request_id":"set","command":{
+            "op":op,"session_id":"s","paths":["a.rs"],"summary":"edit"
+        }});
+        meets("request.schema.json", &wire, op);
+        wire["command"]["ttl_ms"] = json!(1000);
+        meets("request.schema.json", &wire, op);
+        let request: Request = serde_json::from_value(wire.clone()).unwrap();
+        assert!(langspan::protocol::fits_with(
+            Capabilities::OWN,
+            &request.command
+        ));
+        let contracts_only = Capabilities::negotiate(10, Some(&["intent_contracts".into()]));
+        assert!(!langspan::protocol::fits_with(
+            contracts_only,
+            &request.command
+        ));
+        wire["command"]["ttl_ms"] = json!("1000");
+        assert!(schemas().check("request.schema.json", &wire).is_err());
+    }
+    for (caps, expected) in [(old, None), (Capabilities::OWN, Some(1500))] {
+        let line = encode_with(caps, None, &response).unwrap();
+        let wire: Value = serde_json::from_slice(&line).unwrap();
+        meets("response.schema.json", &wire, "intent response");
+        meets(
+            "event.schema.json",
+            &json!({"type":"intent_set","intent":wire["outcome"]["intent"]}),
+            "intent event",
+        );
+        assert_eq!(
+            wire["outcome"]["intent"]["expires_at_ms"].as_u64(),
+            expected
+        );
+    }
+}
+
 /// Fold `events` into `state` as entries of the log after `log`, checking
 /// each against the event schema.
 fn record(state: &mut State, log: &mut Vec<RecordedEvent>, events: Vec<Event>, what: &str) {

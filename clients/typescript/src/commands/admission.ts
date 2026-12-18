@@ -14,6 +14,7 @@ import type { GitTroubleKind, GitVerb, IntentPart } from "../records.ts";
 
 export interface IntentSetCommand {
   op: "intent_set";
+  ttl_ms?: number;
   session_id: string;
   paths: string[];
   summary: string;
@@ -22,6 +23,7 @@ export interface IntentSetCommand {
 /** `intent_set` that also names contracts; capability `intent_contracts`. */
 export interface IntentPlanCommand {
   op: "intent_plan";
+  ttl_ms?: number;
   session_id: string;
   paths: string[];
   summary: string;

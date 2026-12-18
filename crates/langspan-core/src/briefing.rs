@@ -407,7 +407,7 @@ fn brief(
         let intent = state
             .intents
             .get(&peer.session_id)
-            .filter(|intent| intent.generation == state.generation);
+            .filter(|intent| intent.generation == state.generation && intent.unexpired(now_ms));
         let targets = prompt_targets(&peer.session_id);
         let mut edited: BTreeSet<String> = editing.iter().cloned().collect();
         edited.extend(activity.into_iter().flat_map(|activity| {
@@ -447,12 +447,15 @@ fn brief(
         let last_ms = activity.map(SessionActivity::last_seen_ms).unwrap_or(0);
         let relation = relation(me, peer);
         let task_known = relation == Some(PeerRelation::Subagent);
+        let mine = state
+            .intents
+            .get(&me.session_id)
+            .filter(|i| i.generation == state.generation && i.unexpired(now_ms));
         let (contract_changes, contract_reads) =
-            contracts::meetings(state, me, intent.filter(|_| !task_known));
+            contracts::meetings(mine, intent.filter(|_| !task_known));
         let (predicted, prediction_unavailable) = if task_known {
             (Vec::new(), false)
         } else {
-            let mine = state.intents.get(&me.session_id);
             typed::predict(state, me, (mine, intent), peer, typed, now_ms)
         };
         if task_known && editing.is_empty() && recent.is_empty() {
@@ -1490,7 +1493,7 @@ pub(crate) fn decide_brief(
     let told: BTreeSet<u64> = activity
         .map(|activity| activity.told.iter().copied().collect())
         .unwrap_or_default();
-    let keys = same_task::keep_told(state, session_id, &told, briefing_keys(&full.0));
+    let keys = same_task::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0));
     let (mut briefing, told_next, shown) = if *changes_only {
         let since = activity.map_or(0, |activity| activity.told_at_ms);
         // The session read or edited `path` after it was last told:

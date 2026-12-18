@@ -707,6 +707,7 @@ fn restart_retains_history_and_intent_but_never_revives_a_grant() {
             &mut store,
             "intent",
             Command::IntentSet {
+                ttl_ms: None,
                 session_id: "session".into(),
                 paths: vec!["src/api.rs".into()],
                 summary: "update API".into(),
@@ -878,6 +879,7 @@ fn receipt_failure_rolls_back_events_and_does_not_publish_state() {
     let before = store.state().clone();
     let events_before = event_count(&connection);
     let command = Command::IntentSet {
+        ttl_ms: None,
         session_id: "session".into(),
         paths: vec!["src/api.rs".into()],
         summary: "atomic write".into(),
@@ -932,6 +934,7 @@ fn read_requests_are_current_uncached_and_event_cursors_are_bounded() {
         &mut store,
         "intent",
         Command::IntentSet {
+            ttl_ms: None,
             session_id: "session".into(),
             paths: vec!["src/api.rs".into()],
             summary: "new activity".into(),

@@ -32,6 +32,7 @@ fn probe(status: &str, pid: u32, start: &str) -> Command {
 fn idle_pidless_session_expires_and_releases_intent() {
     let mut state = ready();
     let intent = Command::IntentSet {
+        ttl_ms: None,
         session_id: "alice".into(),
         paths: vec!["src/api.rs".into()],
         summary: "update api".into(),
