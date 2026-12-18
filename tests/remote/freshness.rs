@@ -24,6 +24,29 @@ fn names_in_current_generation(state: &Value) -> Vec<String> {
         .collect()
 }
 
+fn published_completed_edit(publication: &Value, file: &str) -> bool {
+    publication["work"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|work| {
+            work["recent"]
+                .as_array()
+                .is_some_and(|paths| paths.iter().any(|p| p == file))
+                && work["editing"]
+                    .as_array()
+                    .is_some_and(|paths| paths.iter().all(|p| p != file))
+        })
+}
+
+#[test]
+fn a_recent_write_with_a_live_editing_lease_is_not_a_completed_publication() {
+    let file = "src/api.rs";
+    let publication = |editing: Value| json!({"work": [{"recent": [file], "editing": editing}]});
+    assert!(!published_completed_edit(&publication(json!([file])), file));
+    assert!(published_completed_edit(&publication(json!([])), file));
+}
+
 pub(super) fn edit_and_wait_for_the_publish_pass(
     w: &World,
     developer: &Developer,
@@ -34,22 +57,11 @@ pub(super) fn edit_and_wait_for_the_publish_pass(
     assert_eq!(developer.edits(session, &call, file, "t"), "admitted");
     let participant = developer.participant();
     support::wait_until(
-        &format!("{}'s publication listing {file}", developer.name),
+        &format!("{}'s publication after completing {file}", developer.name),
         WAIT,
         || {
-            hub_publication(&w.hub(), &participant).is_some_and(|publication| {
-                publication["work"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|work| {
-                        work["recent"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .any(|p| p == file)
-                    })
-            })
+            hub_publication(&w.hub(), &participant)
+                .is_some_and(|publication| published_completed_edit(&publication, file))
         },
     );
 }
