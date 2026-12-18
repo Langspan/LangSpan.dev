@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.65.0](https://github.com/Langspan/LangSpan.dev/compare/v0.64.1...v0.65.0) (2026-12-18)
+
+
+### Features
+
+* **intents:** optional lease on intents so claims expire unless renewed ([13f12e1](https://github.com/Langspan/LangSpan.dev/commit/13f12e10582cacbf0da86decf3e6163f6d9be8d1)), Refs [#1809](https://github.com/Langspan/LangSpan.dev/issues/1809)
+* **tui:** align streamed output and show interruptible activity ([#1821](https://github.com/Langspan/LangSpan.dev/issues/1821)) ([a17ffac](https://github.com/Langspan/LangSpan.dev/commit/a17ffacf53e27e2fd1ee71ca39d8688bcde54444))
+
+
+### Bug fixes
+
+* **ci:** fetch full history for revert lane verification ([#1817](https://github.com/Langspan/LangSpan.dev/issues/1817)) ([1474ee8](https://github.com/Langspan/LangSpan.dev/commit/1474ee8c8da09ea0b0a1f872eaa280a0dbf71fe2))
+
+
+### Reverts
+
+* test(ci): [fire-drill] intentional red main on a ONE-WAY path 20261218-124309 ([#1811](https://github.com/Langspan/LangSpan.dev/issues/1811)) (main red) ([#1815](https://github.com/Langspan/LangSpan.dev/issues/1815)) ([0a2044a](https://github.com/Langspan/LangSpan.dev/commit/0a2044ab1f4a216489e0b62974bd9c7ea40adf8b))
+
 ## [0.64.1](https://github.com/Langspan/LangSpan.dev/compare/v0.64.0...v0.64.1) (2026-12-18)
 
 
