@@ -1861,6 +1861,64 @@ fn pull_request_output(repo: &Repo) -> String {
     fs::read_to_string(repo.0.with_extension("github-output")).unwrap()
 }
 
+fn assert_pr_lane(repo: &Repo, branch: &str, one_way: bool, fast: bool) {
+    let output = repo.0.with_extension("github-output");
+    fs::write(&output, "").unwrap();
+    let result = Command::new("bash")
+        .arg(root().join("scripts/ci-changes.sh"))
+        .arg("--lane-only")
+        .current_dir(&repo.0)
+        .env("EVENT", "pull_request")
+        .env("REVERT_BRANCH", branch)
+        .env("GITHUB_OUTPUT", &output)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let written = fs::read_to_string(output).unwrap();
+    assert_eq!(changes_value(&written, "one_way"), one_way.to_string());
+    assert_eq!(changes_value(&written, "fast"), fast.to_string());
+    let workflow = workflow("check.yml");
+    assert!(job(&workflow, "lane").contains("bash scripts/ci-changes.sh --lane-only"));
+    assert!(job(&workflow, "linux").contains("FAST_LANE: ${{ needs.lane.outputs.fast }}"));
+}
+
+#[test]
+fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
+    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_docs_only_stays_fast() {
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("docs/change.md");
+    assert_pr_lane(&repo, "feature", false, true);
+}
+
+#[test]
+fn pr_lane_exact_revert_stays_fast() {
+    let repo = Repo::new();
+    repo.commit("README.md");
+    let target = repo.commit("scripts/check.sh");
+    let base = repo.commit("later.md");
+    let branch = format!("land/revert-{}", &target[..8]);
+    support::git(&repo.0, &["checkout", "-qb", &branch]);
+    support::git(&repo.0, &["revert", "--no-edit", &target]);
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, true);
+    support::git(&repo.0, &["checkout", &branch]);
+    repo.commit("extra.md");
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, false);
+}
+
 #[test]
 fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let repo = Repo::new();
