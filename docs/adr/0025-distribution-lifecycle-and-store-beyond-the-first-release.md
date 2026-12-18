@@ -424,7 +424,10 @@ and the head in `doctor` are built
   chain; `events verify` does.
 - **The head in `doctor`.** `doctor` prints `Event log: N events chained,
   head DIGEST`, so a person can write it down elsewhere, or reports where the
-  chain breaks as a problem. LangSpan sends the head nowhere.
+  chain breaks as a problem. While source indexing is incomplete, doctor gives
+  verification one second. If it runs out of time, it reports an incomplete
+  check and directs the operator to `langspan events verify` for the full result.
+  LangSpan sends the head nowhere.
 - **Tests.** An integration test runs the coordinator binary over its socket,
   across a restart, and compares the records it answers `status --all` with
   after each command against the replay at that sequence; a property test
