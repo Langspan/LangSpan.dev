@@ -213,6 +213,46 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
     assert_eq!(blind.paths.len(), 1);
 }
 
+#[test]
+fn a_peer_intent_whose_lease_expired_is_not_listed_for_the_symbol() {
+    let mut state = ready();
+    notice(
+        &mut state,
+        "n1",
+        "src/net.rs",
+        "alice",
+        1_000,
+        vec![changed("upload", "signature_changed", OLD, Some(NEW))],
+    );
+    run(
+        &mut state,
+        "i",
+        Command::IntentSet {
+            ttl_ms: Some(60_000),
+            session_id: "alice".into(),
+            paths: vec!["src/net.rs".into()],
+            summary: "make upload take a timeout".into(),
+        },
+        1_000,
+    );
+    let asked = request(&state, "bob", &["src/main.rs"], &["upload"]);
+    let index = [definition("src/net.rs", "upload", NEW, Some(vec![]))];
+    let intents_at = |now: u64| {
+        let check = write_check(
+            &state,
+            "bob",
+            &asked,
+            &no_paths(&asked),
+            Some(&read_all(&index)),
+            now,
+        );
+        assert_eq!(check.symbols.len(), 1, "{check:?}");
+        check.symbols[0].intents.clone()
+    };
+    assert_eq!(intents_at(1_000 + 59_999), ["alice"]);
+    assert!(intents_at(1_000 + 60_000).is_empty());
+}
+
 /// Roadmap D7's rename records meet B26's answers: a rename with its
 /// evidence and old name is still a rename away from the old name, while a
 /// definition that moved with its whole file, exported or not, is neither
