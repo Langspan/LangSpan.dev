@@ -88,7 +88,7 @@ fn only_a_witnessed_incarnation_ends_once_including_across_restart() {
                     .events
                     .iter()
                     .filter(|event| {
-                        matches!(event, Event::SessionEnded { session_id, .. } if session_id == "alice")
+                        matches!(event, Event::SessionEnded { session_id } if session_id == "alice")
                     })
                     .count();
                 assert_eq!(

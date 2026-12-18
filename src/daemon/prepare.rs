@@ -688,7 +688,6 @@ mod tests {
                 key: id.into(),
                 session: langspan_core::Session {
                     session_id: id.into(),
-                    last_contact_wall_ms: 0,
                     workspace_id: id.into(),
                     generation: 0,
                     parent: None,
