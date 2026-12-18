@@ -297,31 +297,7 @@ fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {
     fs::remove_dir_all(home).unwrap();
 }
 
-#[test]
-fn bare_langspan_lands_in_the_interface_after_the_guide() {
-    let base = Base::scratch();
-    let home = base.join("home");
-    let shown = inline_run(
-        &home,
-        &base,
-        &[],
-        &[
-            ("Connect them?", "\r"),
-            ("◆ Connected", ""),
-            (INTERFACE, QUIT),
-        ],
-    );
-    assert!(
-        home.join(".claude/settings.json").is_file(),
-        "{shown}"
-    );
-    let (guide, interface) = shown.split_once("◆ Connected").expect(&shown);
-    assert!(!guide.contains("More actions"), "{shown}");
-    assert!(interface.contains("LangSpan"), "{shown}");
-    assert!(interface.contains(INTERFACE), "{shown}");
-    assert!(interface.contains("No agents yet"), "{shown}");
-    fs::remove_dir_all(base).unwrap();
-}
+include!("../critical_flows/guide.rs");
 
 #[test]
 fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
