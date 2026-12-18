@@ -311,7 +311,10 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
             (INTERFACE, QUIT),
         ],
     );
-    assert!(home.join(".claude/settings.json").is_file(), "{shown}");
+    assert!(
+        home.join(".claude/settings.json").is_file(),
+        "{shown}"
+    );
     let (guide, interface) = shown.split_once("⏺ Connected").expect(&shown);
     assert!(!guide.contains("More actions"), "{shown}");
     assert!(interface.contains("LangSpan"), "{shown}");
