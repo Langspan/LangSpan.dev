@@ -1970,6 +1970,12 @@ fn pr_lane_exact_revert_stays_fast() {
     support::git(&repo.0, &["checkout", "--detach", &base]);
     support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
     assert_pr_lane(&repo, &branch, true, true);
+    support::git(&repo.0, &["tag", "1786-replay", &target]);
+    assert_pr_lane(&repo, "revert/1786-replay", true, false);
+    assert_pr_lane(&repo, &format!("revert/{}", &target[..7]), true, false);
+    assert_pr_lane(&repo, &format!("revert/{}", &target[..9]), true, false);
+    assert_pr_lane(&repo, &format!("revert/{}", &target[..8]), true, true);
+    assert_pr_lane(&repo, &format!("revert/{}-r2", &target[..8]), true, true);
     support::git(&repo.0, &["checkout", &branch]);
     repo.commit("extra.md");
     support::git(&repo.0, &["checkout", "--detach", &base]);
@@ -2013,6 +2019,7 @@ fn pr_lane_fake_revert_gets_the_full_suite() {
         support::git(&repo.0, &["checkout", "--detach", &base]);
         support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
         assert_pr_lane(&repo, &branch, true, false);
+        assert_pr_lane(&repo, &format!("revert/{}", &target[..8]), true, false);
     }
 }
 
