@@ -1900,6 +1900,29 @@ fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
 }
 
 #[test]
+fn pr_lane_covers_every_static_one_way_path_in_content() {
+    let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
+    let (_, paths) = guard.split_once("one_way=(\n").unwrap();
+    let (paths, _) = paths
+        .trim_start()
+        .strip_prefix("\"${hosted_policy[@]}\"")
+        .unwrap()
+        .split_once(')')
+        .unwrap();
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
+    repo.commit("README.md");
+    for path in paths.split_whitespace() {
+        let changed = if root().join(path).is_dir() {
+            format!("{path}/probe.md")
+        } else {
+            path.to_owned()
+        };
+        repo.commit(&changed);
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
 fn pr_lane_uses_base_policy_even_when_the_pr_removes_a_path() {
     for commit_policy_change in [true, false] {
         let repo = lane_repo(r#"{"hosted_policy":["release.sh"]}"#);
