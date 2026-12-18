@@ -48,6 +48,7 @@ jobs:
             .github/workflows/npm-publish.yml
             .github/workflows/release-build.yml
             tools/release-smoke
+            tests/critical_flows
             packaging/npm/stage.js
             packaging/npm/install.js
             packaging/npm/test/package.test.js

@@ -734,15 +734,8 @@ pub fn two_sessions_verdict(demo: &str) -> Result<String, String> {
     )
 }
 
-pub fn run(options: &Options) -> Outcome {
-    let started = Instant::now();
-    let mut outcome = Outcome {
-        steps: Vec::new(),
-        base: PathBuf::new(),
-        error: None,
-    };
-    let prepared = scratch_base().and_then(|base| {
-        outcome.base = base.clone();
+impl Smoke {
+    fn new(base: PathBuf) -> Result<Self, String> {
         let home = base.join("home");
         private_dir(&home)?;
         private_dir(&base.join("tmp"))?;
@@ -769,6 +762,30 @@ pub fn run(options: &Options) -> Outcome {
             tarball: PathBuf::new(),
             daemon: None,
         })
+    }
+}
+
+pub fn install_binary(base: &Path, binary: &Path, source: &Path) -> Result<PathBuf, String> {
+    let mut smoke = Smoke::new(base.to_owned())?;
+    smoke.stage_binary(binary, source)?;
+    smoke.check_tarball()?;
+    smoke.install()?;
+    smoke.version()?;
+    Ok(smoke
+        .home
+        .join(".npm-global/lib/node_modules/langspan/vendor/langspan"))
+}
+
+pub fn run(options: &Options) -> Outcome {
+    let started = Instant::now();
+    let mut outcome = Outcome {
+        steps: Vec::new(),
+        base: PathBuf::new(),
+        error: None,
+    };
+    let prepared = scratch_base().and_then(|base| {
+        outcome.base = base.clone();
+        Smoke::new(base)
     });
     let mut smoke = match prepared {
         Ok(smoke) => smoke,
