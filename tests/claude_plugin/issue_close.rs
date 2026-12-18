@@ -225,6 +225,47 @@ fn stand_ins(project: &Path, grep: &str, cat: &str) -> String {
 }
 
 #[test]
+fn cancelling_the_watchdog_preserves_the_completed_guards_answer() {
+    let project = support::scratch_dir("ls-issue-close-watchdog");
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .args([project.join("ready"), project.join("hold")])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(
+        project.join("scripts/gate-checks.sh"),
+        "read -r ready < \"$CLAUDE_PROJECT_DIR/ready\"\nprintf probe\n",
+    )
+    .unwrap();
+    let startup = project.join("startup.sh");
+    fs::write(
+        &startup,
+        r#"exec 9>&1
+function sleep {
+  trap 'finish >&9' TERM
+  echo ready > "$CLAUDE_PROJECT_DIR/ready"
+  read -r -t "$1" blocked <> "$CLAUDE_PROJECT_DIR/hold"
+}
+kill() {
+  builtin kill "$@" || return
+  if [ -n "${timer:-}" ]; then wait "$timer" || :; fi
+}
+"#,
+    )
+    .unwrap();
+    let (answer, _) = wrapper(
+        &project,
+        &bash_event("gh issue close 5"),
+        &[("BASH_ENV", startup.to_str().unwrap())],
+    );
+    assert_eq!(answer, "probe");
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
 fn the_hook_wrapper_denies_when_a_tool_it_runs_fails() {
     let project = support::scratch_dir("ls-issue-close-tools");
     fs::create_dir_all(project.join("scripts")).unwrap();
