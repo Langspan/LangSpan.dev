@@ -851,6 +851,68 @@ fn a_session_whose_changes_are_all_its_own_commits_normally() {
 }
 
 #[test]
+fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
+    use langspan::store::Store;
+    use langspan_core::{Command, Outcome};
+
+    let deadline = 24 * 60 * 60 * 1000;
+    for age in [deadline - 1, deadline] {
+        let mut f = Fixture::new();
+        let path = "src/api.rs";
+        fs::create_dir(f.work().join("src")).unwrap();
+        f.write(ALICE, "alice-write", path, "fn api() {}\n");
+        let mut daemon = f.child.take().unwrap();
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+
+        let mut store = Store::open(&f.state().join("state.sqlite3")).unwrap();
+        let alice = format!("claude-code.{ALICE}");
+        assert!(!store.state().session_liveness().contains_key(&alice));
+        let start = store.state().clock_anchor().unwrap().clock_ms;
+        for (id, command) in [
+            (
+                "register-alice",
+                Command::SessionRegister {
+                    session_id: alice.clone(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: false,
+                },
+            ),
+            (
+                "intent-alice",
+                Command::IntentSet {
+                    session_id: alice,
+                    paths: vec![path.into()],
+                    summary: "update api".into(),
+                },
+            ),
+        ] {
+            let result = store.execute(id, &command, &command, start).unwrap();
+            assert!(
+                !matches!(result.outcome, Outcome::Error { .. }),
+                "{result:?}"
+            );
+        }
+        store.maintain(start + age).unwrap();
+        drop(store);
+        f.start_daemon();
+        let run = f.bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");
+        if age < deadline {
+            assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
+            let reason = run.reason.unwrap();
+            assert!(reason.contains(ALICE) && reason.contains(path), "{reason}");
+        } else {
+            assert!(run.reason.is_none(), "{run:?}");
+            assert!(
+                run.detail.contains("no live session's uncommitted file"),
+                "{run:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_ended_sessions_uncommitted_changes_do_not_hold_a_commit() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
