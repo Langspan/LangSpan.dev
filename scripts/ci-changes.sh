@@ -72,8 +72,8 @@ if [ "${1:-}" = --lane-only ]; then
   if [ "$one_way" = true ]; then
     fast=false
     if [ "$policy_available" = true ] &&
-       [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
-       target=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}") &&
+       [[ ${REVERT_BRANCH:-} =~ ^(land/revert-|revert/)([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
+       target=$(git rev-parse --verify "${BASH_REMATCH[2]}^{commit}") &&
        [ "$(git rev-list --count 'HEAD^1..HEAD^2')" = 1 ] &&
        [ "$(git show -s --format=%P HEAD^2)" = "$(git rev-parse HEAD^2^1)" ] &&
        git rev-list --first-parent HEAD^2^1 | grep -Fx "$target" >/dev/null &&
