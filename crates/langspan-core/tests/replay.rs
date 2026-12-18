@@ -145,6 +145,26 @@ fn replaying_a_legacy_registration_starts_its_idle_window_at_boot() {
 }
 
 #[test]
+fn legacy_registration_with_activity_gets_one_idle_window_at_restart() {
+    let mut state = State::default();
+    for line in [
+        r#"{"type":"booted","generation":1}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":10,"wall_ms":1000}}"#,
+        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/repos/work"}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"session_seen","session_id":"alice","at_ms":20,"generation":1}"#,
+        r#"{"type":"booted","generation":2}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":30,"wall_ms":100000000}}"#,
+    ] {
+        apply(&mut state, &serde_json::from_str(line).unwrap()).unwrap();
+    }
+    assert!(expiry_events(&state, 30).is_empty());
+    assert!(expiry_events(&state, 30 + 86_400_000).iter().any(
+        |event| matches!(event, Event::SessionEnded { session_id, .. } if session_id == "alice")
+    ));
+}
+
+#[test]
 fn the_event_log_folds_to_the_committed_state() {
     let mut state = State::default();
     for (index, event) in read_log().iter().enumerate() {

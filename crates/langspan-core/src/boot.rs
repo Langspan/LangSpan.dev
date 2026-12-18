@@ -26,7 +26,8 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
     }
     if let Some(anchor) = state.clock_anchor {
         for session in state.sessions.values_mut() {
-            if let Some(activity) = state.activity.get(&session.session_id)
+            if session.last_contact_wall_ms != 0
+                && let Some(activity) = state.activity.get(&session.session_id)
                 && activity.generation == anchor.generation
             {
                 session.last_contact_wall_ms = session

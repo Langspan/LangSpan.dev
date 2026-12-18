@@ -31,6 +31,7 @@ impl Faults for NoFaults {
 
 pub(crate) struct StoreEnv<'a> {
     pub(crate) wall_ms: Box<dyn Fn() -> u64 + Send>,
+    pub(crate) clock_ms: fn() -> u64,
     pub(crate) faults: &'a dyn Faults,
     pub(crate) build_version: &'a str,
 }
