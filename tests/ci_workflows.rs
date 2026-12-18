@@ -141,7 +141,8 @@ const HOSTED_PUBLISH: [&str; 15] = [
     ".github/latest-train/gates.sh",
 ];
 
-const HOSTED_GATE: [&str; 22] = [
+const HOSTED_GATE: [&str; 23] = [
+    "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
@@ -1956,6 +1957,38 @@ fn pr_lane_docs_only_stays_fast() {
     repo.commit("README.md");
     repo.commit("docs/change.md");
     assert_pr_lane(&repo, "feature", false, true);
+}
+
+#[test]
+fn docs_only_pr_still_selects_the_critical_flows() {
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
+    let base = repo.commit("README.md");
+    let head = repo.commit("docs/change.md");
+    assert_eq!(repo.decide("pull_request", &base, &head).0, "false");
+    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+    assert_eq!(
+        changes_value(&output, "critical_flows"),
+        "tests/critical_flows/run.sh"
+    );
+}
+
+#[test]
+fn land_push_cannot_change_the_critical_flows() {
+    let repo = Repo::new();
+    let base = repo.commit("README.md");
+    git_ok(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
+    repo.commit("tests/critical_flows/session.rs");
+    let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
+    let output = Command::new("bash")
+        .args(["-c", &guard])
+        .current_dir(&repo.0)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "tests/critical_flows/session.rs"
+    );
 }
 
 #[test]
@@ -4558,7 +4591,7 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         .expect("check.sh audits tools/gate-checks/Cargo.lock in its portable block");
     assert!(real < tool && tool < portable.find("\nfi\n").unwrap());
     assert!(
-        read("Cargo.toml").contains("exclude = [\"tools/gate-checks\"]"),
+        read("Cargo.toml").contains("exclude = [\"tools/gate-checks\", \"tools/release-smoke\"]"),
         "tools/gate-checks joined the workspace; drop its separate checks"
     );
 }
@@ -4798,7 +4831,7 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     let toolchain = "-${{ hashFiles('rust-toolchain.toml') }}-";
     let lockfile = "${{ hashFiles('Cargo.lock') }}";
     for (name, keys) in [
-        ("check.yml", 3),
+        ("check.yml", 4),
         ("macos-postmerge.yml", 1),
         ("bench.yml", 1),
         ("typescript-client.yml", 1),
