@@ -84,10 +84,6 @@ For a single event, run `langspan watch --ndjson --max-lines 1`.
 
 ## Start a swarm
 
-<img alt="Claude Code and Codex panes" src="docs/assets/recordings/start-a-swarm.gif" width="640">
-
-`/swarm` starts Claude Code and Codex. The control pane shows who's working.
-
 A swarm has a lead agent plus up to three others.
 
 1. Run `langspan`. After “Found Claude Code and Codex”, answer **Connect them?** with **1. Yes, connect them**.
