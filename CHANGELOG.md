@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.64.0](https://github.com/Langspan/LangSpan.dev/compare/v0.63.0...v0.64.0) (2026-12-18)
+
+
+### Features
+
+* **tui:** exit with /quit, /exit, Ctrl-D or a second Ctrl-C ([#1682](https://github.com/Langspan/LangSpan.dev/issues/1682)) ([bfe994f](https://github.com/Langspan/LangSpan.dev/commit/bfe994f4328bb82f1aad9a0c841d518009dad051))
+* **tui:** place the input directly after the transcript ([cffaf4f](https://github.com/Langspan/LangSpan.dev/commit/cffaf4fa264cca7ebaf3570cf6dcf25af2882e8f)), Refs [#1695](https://github.com/Langspan/LangSpan.dev/issues/1695)
+* **tui:** place the input directly after the transcript (re-land with setup guide fix) ([954b03d](https://github.com/Langspan/LangSpan.dev/commit/954b03d8e62a7f22239eeaeb6fd935263ab0d487)), Refs [#1764](https://github.com/Langspan/LangSpan.dev/issues/1764)
+* **tui:** preserve shell history and show a welcome card on launch ([daf3d55](https://github.com/Langspan/LangSpan.dev/commit/daf3d551d6399b8626db9f2eec844f6da4823cf5)), Refs [#1691](https://github.com/Langspan/LangSpan.dev/issues/1691)
+
+
+### Bug fixes
+
+* **bench:** allow the owned function span in same-file trials ([#1679](https://github.com/Langspan/LangSpan.dev/issues/1679)) ([e51543a](https://github.com/Langspan/LangSpan.dev/commit/e51543abaa035553b10ab3643989b04549138dd6))
+* **bench:** score committed callers when replay diverges ([#1683](https://github.com/Langspan/LangSpan.dev/issues/1683)) ([c089abd](https://github.com/Langspan/LangSpan.dev/commit/c089abda3b0f55d7205d3fddbfb72934f2f0fcae))
+* **ci:** fast lane selects setup and tui_matrix when the launch path changes ([937f3cc](https://github.com/Langspan/LangSpan.dev/commit/937f3cc898f8a139f9fd03f0e38ff3e3ba6079d0)), Refs [#1756](https://github.com/Langspan/LangSpan.dev/issues/1756)
+* **ci:** report all-ignored changed test binaries instead of failing the fast lane ([#1769](https://github.com/Langspan/LangSpan.dev/issues/1769)) ([2cbac0a](https://github.com/Langspan/LangSpan.dev/commit/2cbac0acd8dd033f6bb7626da70124844409d11a)), Refs [#1747](https://github.com/Langspan/LangSpan.dev/issues/1747)
+* **ci:** run changed test binaries in the fast lane and fail when they run no tests ([#1744](https://github.com/Langspan/LangSpan.dev/issues/1744)) ([d409b5f](https://github.com/Langspan/LangSpan.dev/commit/d409b5f2e606b9f2dd4214168c4f9961dfe248e1))
+* **coordinator:** keep held edits during host permission prompts ([#1703](https://github.com/Langspan/LangSpan.dev/issues/1703)) ([151e6bf](https://github.com/Langspan/LangSpan.dev/commit/151e6bfdf9a811dff353e952a9b715822098f713))
+* **core:** use the default retry delay for permission-held symbols ([#1710](https://github.com/Langspan/LangSpan.dev/issues/1710)) ([20f56e6](https://github.com/Langspan/LangSpan.dev/commit/20f56e63a729b19364b91c94052a97d85c70b81f))
+* **gate-checks:** treat a zero push base as no base ([#1708](https://github.com/Langspan/LangSpan.dev/issues/1708)) ([b645c35](https://github.com/Langspan/LangSpan.dev/commit/b645c354146ff4542128bac6009cd00816a5dd77))
+* **hook:** admit tool writes under the session's own lease ([#1697](https://github.com/Langspan/LangSpan.dev/issues/1697)) ([5b6f296](https://github.com/Langspan/LangSpan.dev/commit/5b6f296ac58990f7e3a3e027102f3bd0e731c66f))
+* **hooks:** answer PostToolUseFailure with its own event name ([#1729](https://github.com/Langspan/LangSpan.dev/issues/1729)) ([11f7789](https://github.com/Langspan/LangSpan.dev/commit/11f77899ed3287988831c574af1bda1ecd9a1ec4))
+* **install:** pin an empty network domain list in the Codex profile ([4630c60](https://github.com/Langspan/LangSpan.dev/commit/4630c60ffa6d33bc01fabb52f5e5bce119d9eb03)), Refs [#1722](https://github.com/Langspan/LangSpan.dev/issues/1722)
+* **landing:** count only the onto branch's push run in promotion postsubmit ([#1735](https://github.com/Langspan/LangSpan.dev/issues/1735)) ([e161d5d](https://github.com/Langspan/LangSpan.dev/commit/e161d5d0fb9d9cabf40a82e44b8bcb4eebf639cd))
+* **landing:** count reply latency toward the renewal interval ([#1685](https://github.com/Langspan/LangSpan.dev/issues/1685)) ([f59c7b4](https://github.com/Langspan/LangSpan.dev/commit/f59c7b47f3b047195b259964fbfc93aa1a60d7e5))
+* **live-terminal:** wait for the status line's current copy while navigating ([b2cbab0](https://github.com/Langspan/LangSpan.dev/commit/b2cbab08d1339ee127b857d71cd7e053c7502e9d)), Refs [#1739](https://github.com/Langspan/LangSpan.dev/issues/1739)
+* **setup:** allow the coordinator socket in a read-only Codex profile ([#1700](https://github.com/Langspan/LangSpan.dev/issues/1700)) ([102850b](https://github.com/Langspan/LangSpan.dev/commit/102850bed522391263038434b228f5eb080d9bf4))
+* **setup:** clear a resolved Codex trust failure when the plan leaves trust out ([e14562f](https://github.com/Langspan/LangSpan.dev/commit/e14562f9f1dbf0e42ae57b70618c9ee8e87fae92)), Refs [#1745](https://github.com/Langspan/LangSpan.dev/issues/1745)
+* **setup:** clear Codex's recorded trust failure when Codex finds no untrusted hooks ([58ef641](https://github.com/Langspan/LangSpan.dev/commit/58ef641c600ecc27fa381b491e674df0cdb0cc4d)), Refs [#1740](https://github.com/Langspan/LangSpan.dev/issues/1740)
+* **setup:** explain Codex trust gaps instead of reprompting empty plans ([fa8be6a](https://github.com/Langspan/LangSpan.dev/commit/fa8be6af0ecec39ad2e428a5f1cd167654b676f9)), Refs [#1737](https://github.com/Langspan/LangSpan.dev/issues/1737)
+* **setup:** measure kept rows with the rendered cell width ([066d34f](https://github.com/Langspan/LangSpan.dev/commit/066d34ffef96cbb7dce545ab6c1bb9802b93dfda)), Refs [#1772](https://github.com/Langspan/LangSpan.dev/issues/1772)
+* **setup:** preserve the client socket path in Codex profiles ([#1723](https://github.com/Langspan/LangSpan.dev/issues/1723)) ([b5b204b](https://github.com/Langspan/LangSpan.dev/commit/b5b204b3547ea9b2f4b9e281199ecd709a0adca8))
+* **setup:** protect another state directory's LaunchAgent ([#1689](https://github.com/Langspan/LangSpan.dev/issues/1689)) ([672a966](https://github.com/Langspan/LangSpan.dev/commit/672a96623307d7b490a78f532c7e6990e9b86643))
+* **setup:** retry Codex trust once its config or hooks change ([#1741](https://github.com/Langspan/LangSpan.dev/issues/1741)) ([77e089b](https://github.com/Langspan/LangSpan.dev/commit/77e089b1fa3bb62b89639aa0c0816dc126f5ac30))
+* **setup:** rewrap kept transcript rows when the terminal gets narrower ([a93c3a0](https://github.com/Langspan/LangSpan.dev/commit/a93c3a0afcae4634226180edfd735f79beb20394)), Refs [#1768](https://github.com/Langspan/LangSpan.dev/issues/1768)
+* **setup:** show the Codex hook trust step in the plan before asking ([e0deaca](https://github.com/Langspan/LangSpan.dev/commit/e0deacad506310216f1a46d3e422ed769d977f1e)), Refs [#1736](https://github.com/Langspan/LangSpan.dev/issues/1736)
+* **setup:** trust LangSpan's own Codex hooks during setup --yes ([#1730](https://github.com/Langspan/LangSpan.dev/issues/1730)) ([95b18fe](https://github.com/Langspan/LangSpan.dev/commit/95b18fe1603004bb14b03552c6c413b78e2cf736))
+* **swarm:** acknowledge the assignment brief --wait returns ([#1718](https://github.com/Langspan/LangSpan.dev/issues/1718)) ([dd891ae](https://github.com/Langspan/LangSpan.dev/commit/dd891ae6b8dfba0e578817f170f1331ed5b96d96))
+* **swarm:** keep the brief --wait ack request id within the cap ([#1726](https://github.com/Langspan/LangSpan.dev/issues/1726)) ([c7eb406](https://github.com/Langspan/LangSpan.dev/commit/c7eb406f857e3083e81fec5d0987f1a140a01997))
+* **swarm:** keep waiting for an assignment until the worker joins ([#1719](https://github.com/Langspan/LangSpan.dev/issues/1719)) ([a39f4ab](https://github.com/Langspan/LangSpan.dev/commit/a39f4ab9b03ffd2dcc140e73d5dc3d86602d4bf4))
+* **swarm:** keep window title updates best-effort ([#1693](https://github.com/Langspan/LangSpan.dev/issues/1693)) ([fc1b2f0](https://github.com/Langspan/LangSpan.dev/commit/fc1b2f0328284debea1411927b3d8c53ad8df19d))
+* **swarm:** print the waited assignment before acking it ([#1727](https://github.com/Langspan/LangSpan.dev/issues/1727)) ([3de0c41](https://github.com/Langspan/LangSpan.dev/commit/3de0c410108c83c2a35919614f15c74a4169548b))
+* **swarm:** prompt workers only when the swarm starts with a goal ([a40c9b1](https://github.com/Langspan/LangSpan.dev/commit/a40c9b1d29de8753385a9ed5638aade51da7dbe6)), Refs [#1720](https://github.com/Langspan/LangSpan.dev/issues/1720)
+* **swarm:** start the lead on the goal and prompt Codex workers ([#1690](https://github.com/Langspan/LangSpan.dev/issues/1690)) ([05c95af](https://github.com/Langspan/LangSpan.dev/commit/05c95af90825b8dc2220c4520f08f52cba21b0a4))
+* **swarm:** start workers on assignments from the lead ([#1698](https://github.com/Langspan/LangSpan.dev/issues/1698)) ([2059691](https://github.com/Langspan/LangSpan.dev/commit/20596915bd06600b980779dba66b3d6759136e6a))
+* **test:** observe PTY readiness with a stalled coordinator ([c8d7c42](https://github.com/Langspan/LangSpan.dev/commit/c8d7c42ea2de31ce5bdb9a9c190d70bf5685ede1)), Refs [#1770](https://github.com/Langspan/LangSpan.dev/issues/1770)
+* **tui:** clear the swarm header held count after release ([#1728](https://github.com/Langspan/LangSpan.dev/issues/1728)) ([dc2da48](https://github.com/Langspan/LangSpan.dev/commit/dc2da488951ec308b2e7d92d1898c83dd6784d19))
+* **tui:** count a joined lane that shows the working mark ([2c8d867](https://github.com/Langspan/LangSpan.dev/commit/2c8d867eecfeeff12651076fe63f341bd64db61b)), Refs [#1717](https://github.com/Langspan/LangSpan.dev/issues/1717)
+* **tui:** count joined Antigravity members with activity labels ([#1715](https://github.com/Langspan/LangSpan.dev/issues/1715)) ([00ee957](https://github.com/Langspan/LangSpan.dev/commit/00ee957b0bb8cd825198df73a8a1bf4b38bf8f1a))
+* **tui:** count working swarm members from their displayed state ([#1692](https://github.com/Langspan/LangSpan.dev/issues/1692)) ([f731bc3](https://github.com/Langspan/LangSpan.dev/commit/f731bc390c297afc92d95b5bcd12e43e97f0721a))
+* **tui:** Ctrl-D with a draft never inserts text ([#1731](https://github.com/Langspan/LangSpan.dev/issues/1731)) ([42c093f](https://github.com/Langspan/LangSpan.dev/commit/42c093fff1bad8ddb22825873640eb9a6e460641))
+* **tui:** keep the input placeholder readable at narrow widths ([701771f](https://github.com/Langspan/LangSpan.dev/commit/701771fe49c2d4b583a6a58f6831ae0af2d35db0)), Refs [#1699](https://github.com/Langspan/LangSpan.dev/issues/1699)
+* **tui:** keep the prompt draft unchanged on Ctrl-D and other Ctrl keys ([#1716](https://github.com/Langspan/LangSpan.dev/issues/1716)) ([f71d80e](https://github.com/Langspan/LangSpan.dev/commit/f71d80e23e2cec2d799e0fe9b910abf24f8ed0f1))
+* **tui:** match the brand accent to the terminal color depth ([04f0407](https://github.com/Langspan/LangSpan.dev/commit/04f04072add8d8500c821415ed4174c35e879f48)), Refs [#1757](https://github.com/Langspan/LangSpan.dev/issues/1757)
+* **tui:** name only supported hosts in setup and help ([#1681](https://github.com/Langspan/LangSpan.dev/issues/1681)) ([9f4de73](https://github.com/Langspan/LangSpan.dev/commit/9f4de7389f9e2731651f01b07fdae3077a496f18))
+* **tui:** name the real exits in the shortcuts help ([#1714](https://github.com/Langspan/LangSpan.dev/issues/1714)) ([891b857](https://github.com/Langspan/LangSpan.dev/commit/891b8574b043e49f5958cd72e3015e05aa716f7c))
+* **tui:** open setup without folder name when cwd is unavailable ([98e360f](https://github.com/Langspan/LangSpan.dev/commit/98e360f50a9a111c14b885170712f8bf1de06c87)), Refs [#1755](https://github.com/Langspan/LangSpan.dev/issues/1755)
+
+
+### Reverts
+
+* feat(tui): place the input directly after the transcript (main red) ([90938cf](https://github.com/Langspan/LangSpan.dev/commit/90938cf66dbb37d1c93c62d152e01b51902756c0))
+* test(ci): [fire-drill] intentional red main 20261217-114929 (main red) ([81b8ce1](https://github.com/Langspan/LangSpan.dev/commit/81b8ce131a5cc90946af306fc8104dc59fa46af5))
+* test(ci): [fire-drill] intentional red main 20261217-134251 (main red) ([a87d318](https://github.com/Langspan/LangSpan.dev/commit/a87d318411351a161c81eeb3ad4a2a1df3d140e3))
+
 ## [0.63.0](https://github.com/Langspan/LangSpan.dev/compare/v0.62.0...v0.63.0) (2026-12-16)
 
 
