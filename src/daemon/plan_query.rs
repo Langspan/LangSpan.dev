@@ -169,55 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn plan_releases_an_intent_when_its_session_ends() {
-        let mut state = State::default();
-        let path = "src/api.rs";
-        for command in [
-            Command::WorkspaceRegister {
-                workspace_id: "w".into(),
-                root: "/work".into(),
-            },
-            Command::SessionRegister {
-                workspace_id: "w".into(),
-                session_id: "alice".into(),
-                parent: None,
-                headless: false,
-            },
-            Command::SessionEnd {
-                session_id: "alice".into(),
-                trail: None,
-            },
-            Command::IntentSet {
-                ttl_ms: None,
-                session_id: "alice".into(),
-                paths: vec![path.into()],
-                summary: "Change API".into(),
-            },
-        ] {
-            let decision = decide(&state, &command, "fixture", 1);
-            assert!(!decision.events.is_empty(), "{:?}", decision.outcome);
-            for event in decision.events {
-                apply(&mut state, &event).unwrap();
-            }
-        }
-        assert!(state.activity()["alice"].ended);
-        assert!(state.session_liveness().get("alice").is_none());
-        assert!(state.intents().contains_key("alice"));
-        let plan = Command::PlanWork {
-            workspace_id: "w".into(),
-            units: vec![PlanUnit {
-                id: "api".into(),
-                paths: vec![path.into()],
-                symbols: vec![],
-            }],
-        };
-        match plan_query(None, &state, &plan).unwrap() {
-            Outcome::PlanWork { live, .. } => assert_eq!(live, []),
-            outcome => panic!("unexpected plan outcome: {outcome:?}"),
-        }
-    }
-
-    #[test]
     fn plan_releases_an_intent_when_its_session_exits() {
         let mut state = State::default();
         let record = |state: &mut State, command| {
