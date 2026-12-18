@@ -48,7 +48,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "release a.rs --session s1",
     "gate status",
     "session start s1 w --request-id r1",
-    "session end s1 --request-id r1",
     "session attach-pid s1 PID --request-id r1",
     "intent set s1 a.rs --request-id r1",
     "intent end s1 --request-id r1",
