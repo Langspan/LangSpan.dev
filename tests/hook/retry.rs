@@ -177,6 +177,38 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
 }
 
 #[test]
+fn busy_reader_exhausts_the_original_hook_budget() {
+    let mut f = Fixture::new();
+    start_with_reader_gate(&mut f);
+    let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
+    let config = langspan::hook::Config::new(
+        f.state_dir(),
+        "demo",
+        f.root(),
+        langspan::install::Vendor::ClaudeCode,
+    );
+    assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
+    with_full_reader(&f, |release| {
+        let start = Instant::now();
+        let deadline = start + config.budget;
+        let reply = langspan::hook::claude_code::run_until(event.as_bytes(), &config, deadline);
+        let elapsed = start.elapsed();
+        release();
+        eprintln!(
+            "busy hook elapsed {elapsed:?} for {BUDGET_MS} ms budget: {}",
+            reply.detail
+        );
+        assert!(
+            elapsed >= Duration::from_millis(BUDGET_MS - 100),
+            "{elapsed:?}"
+        );
+        assert!(reply.stdout.is_empty());
+        assert!(matches!(reply.coverage, "unavailable" | "timeout"));
+    });
+    assert_eq!(granted(&f.events()), 0);
+}
+
+#[test]
 fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
     let mut f = Fixture::new();
     f.start();
