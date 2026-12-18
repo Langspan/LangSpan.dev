@@ -53,16 +53,19 @@ fn a_cli_goal_starts_both_workers_on_the_leads_assignments() {
     let worker = f.root().join("begin-assignment");
     let binary = env!("CARGO_BIN_EXE_langspan");
     support::write_executable(
+        f.base.join("bin/langspan"),
+        "#!/bin/sh\necho 'langspan 0.63.0: unknown option --wait' >&2\nexit 2\n",
+    );
+    support::write_executable(
         &worker,
-        format!(
-            r#"#!/bin/sh
-case "$2" in *"langspan brief SESSION --wait"*) ;; *) exit 1;; esac
+        r#"#!/bin/sh
+command=$(printf '%s\n' "$2" | cut -d '`' -f 2)
+case "$command" in *' brief SESSION --wait') ;; *) exit 1;; esac
 printf '%s\n' "$1" > "$LANGSPAN_SWARM_MEMBER.ready"
-"{binary}" brief "$1" --wait > "$LANGSPAN_SWARM_MEMBER.brief" || exit 2
+sh -c "${command% SESSION --wait} \"\$1\" --wait" sh "$1" > "$LANGSPAN_SWARM_MEMBER.brief" 2>&1 || exit 2
 grep -F "update $LANGSPAN_SWARM_MEMBER" "$LANGSPAN_SWARM_MEMBER.brief" || exit 3
 printf 'started %s\n' "$1" > "$LANGSPAN_SWARM_MEMBER.work"
-"#
-        ),
+"#,
     );
     let script = format!(
         r#"#!/bin/sh
@@ -107,7 +110,11 @@ read -r line"#,
                 .map_err(|e| e.to_string())?;
             let work = fs::read_to_string(f.root().join(format!("{member}.work")))
                 .map_err(|e| e.to_string())?;
-            (work == format!("started {id}")).then_some(()).ok_or(work)
+            (work == format!("started {id}"))
+                .then_some(())
+                .ok_or_else(|| {
+                    fs::read_to_string(f.root().join(format!("{member}.brief"))).unwrap_or(work)
+                })
         });
     }
     assert_eq!(
