@@ -2017,6 +2017,19 @@ fn pr_lane_exact_revert_stays_fast() {
 }
 
 #[test]
+fn pr_lane_checkout_fetches_history_for_both_revert_prefixes() {
+    let lane = job(&workflow("check.yml"), "lane");
+    let checkout = steps(&lane)
+        .into_iter()
+        .find(|step| step.contains("uses: actions/checkout@"))
+        .unwrap();
+    assert!(checkout.contains(concat!(
+        "fetch-depth: ${{ (startsWith(github.head_ref, 'land/revert-') || ",
+        "startsWith(github.head_ref, 'revert/')) && '0' || '2' }}"
+    )));
+}
+
+#[test]
 fn pr_lane_fake_revert_gets_the_full_suite() {
     // A land/revert-<sha8> branch name alone must never buy the fast lane:
     // the PR head must be one commit whose tree is exactly `git revert`.
