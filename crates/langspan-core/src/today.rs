@@ -504,7 +504,11 @@ fn open(state: &State, workspace_id: Option<&str>, now_ms: u64) -> TodayOpen {
         state
             .intents
             .values()
-            .filter(|intent| ours(&intent.workspace_id))
+            .filter(|intent| {
+                ours(&intent.workspace_id)
+                    && (intent.expires_at_ms.is_none() || intent.generation == state.generation)
+                    && intent.unexpired(now_ms)
+            })
             .map(|intent| OpenIntent {
                 session_id: intent.session_id.clone(),
                 summary: cut(&intent.summary, TODAY_TEXT),
