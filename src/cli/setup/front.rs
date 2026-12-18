@@ -860,11 +860,11 @@ mod tests {
             session.tick();
         }
         let shown = card(&session);
-        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
+        assert!(shown.contains("◆ Connecting Codex"), "{shown}");
         assert!(shown.contains(&status("Codex", true, false)), "{shown}");
         gate.send(()).unwrap();
-        let shown = tick_until_printed(&mut session, "⏺ Connected Codex");
-        assert!(shown.contains("⏺ Connected Codex"), "{shown}");
+        let shown = tick_until_printed(&mut session, "◆ Connected Codex");
+        assert!(shown.contains("◆ Connected Codex"), "{shown}");
         assert!(!card(&session).contains("Connecting"), "{shown}");
     }
 
@@ -898,10 +898,10 @@ mod tests {
         assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
         session.tick();
         let shown = card(&session);
-        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
+        assert!(shown.contains("◆ Connecting Codex"), "{shown}");
         gate.send(()).unwrap();
-        let shown = tick_until_printed(&mut session, "⏺ Connected Codex");
-        assert!(shown.contains("⏺ Connected Codex"), "{shown}");
+        let shown = tick_until_printed(&mut session, "◆ Connected Codex");
+        assert!(shown.contains("◆ Connected Codex"), "{shown}");
     }
 
     #[test]
@@ -948,10 +948,10 @@ mod tests {
         session.tick();
         let shown = card(&session);
         assert!(shown.contains(&status("Codex", true, false)), "{shown}");
-        assert!(!printed(&mut session).contains("⏺ Connected"), "{shown}");
+        assert!(!printed(&mut session).contains("◆ Connected"), "{shown}");
         assert!(matches!(session.key(press_enter()), Effect::Stay));
         let shown = card(&session);
-        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
+        assert!(shown.contains("◆ Connecting Codex"), "{shown}");
         gate.send(()).unwrap();
         let shown = tick_until(&mut session, "Background sync stopped.");
         assert!(shown.contains("Background sync stopped."), "{shown}");
@@ -982,8 +982,8 @@ mod tests {
         assert_eq!(missing, vec![(2, 0)]);
         session.installed(&missing, note_for(&missing, &[2], None, &home, None));
         let shown = printed(&mut session);
-        assert!(shown.contains("⏺ Nothing was connected"), "{shown}");
-        assert!(!shown.contains("⏺ Connected"), "{shown}");
+        assert!(shown.contains("◆ Nothing was connected"), "{shown}");
+        assert!(!shown.contains("◆ Connected"), "{shown}");
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
 
         write_grok_hooks(&home.home);
@@ -1002,7 +1002,7 @@ mod tests {
             ),
         );
         let shown = printed(&mut session);
-        assert!(shown.contains("⏺ Connected Grok Build"), "{shown}");
+        assert!(shown.contains("◆ Connected Grok Build"), "{shown}");
         assert!(
             shown.contains("Background sync is turned off, so these tools are not ready."),
             "{shown}"
@@ -1022,8 +1022,8 @@ mod tests {
         assert_eq!(missing, vec![(0, 0), (2, 0)]);
         session.installed(&missing, note_for(&missing, &chosen, None, &home, None));
         let shown = printed(&mut session);
-        assert!(shown.contains("⏺ Nothing was connected"), "{shown}");
-        assert!(!shown.contains("⏺ Connected"), "{shown}");
+        assert!(shown.contains("◆ Nothing was connected"), "{shown}");
+        assert!(!shown.contains("◆ Connected"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
 
@@ -1034,7 +1034,7 @@ mod tests {
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(&grok_only, note_for(&grok_only, &chosen, None, &home, None));
         let shown = printed(&mut session);
-        assert!(shown.contains("⏺ Connected Grok Build"), "{shown}");
+        assert!(shown.contains("◆ Connected Grok Build"), "{shown}");
         assert!(!shown.contains("Connected Claude Code"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(!shown.contains("Grok Build was not saved."), "{shown}");
@@ -1090,7 +1090,7 @@ mod tests {
             note_for(&claude_saved, &chosen, None, &home, None),
         );
         let shown = printed(&mut session);
-        assert!(shown.contains("⏺ Connected Claude Code"), "{shown}");
+        assert!(shown.contains("◆ Connected Claude Code"), "{shown}");
         assert!(
             !shown.contains("Connected Claude Code and Grok Build"),
             "{shown}"

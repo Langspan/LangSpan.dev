@@ -1,0 +1,19 @@
+╭────────────────────╮
+│ ◆ LangSpan         │
+│ sample-repo        │
+│ /help for commands │
+╰────────────────────╯
+
+> /aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  aaa
+◆ Unknown command
+  /aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  aaa · Type / for commands
+
+> /status
+  No agents yet
+◆ Running · 0s · esc to interrupt
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ > Start an agent in this folder, or /swarm a goal                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  LangSpan's coordinator is not running · /doctor checks it    ? for shortcuts

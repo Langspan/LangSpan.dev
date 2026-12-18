@@ -307,6 +307,19 @@ pub(crate) fn run_configured(
     run(&mut command, deadline, stdout, stderr)
 }
 
+pub(crate) fn run_configured_cancellable(
+    program: impl AsRef<std::ffi::OsStr>,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+    cancel: &AtomicBool,
+    configure: impl FnOnce(&mut Command),
+) -> Result<BoundedOutput, RunError> {
+    let mut command = Command::new(program);
+    configure(&mut command);
+    execute(&mut command, deadline, stdout, stderr, false, Some(cancel))
+}
+
 /// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
 pub(crate) fn run(
     command: &mut Command,
@@ -424,7 +437,10 @@ fn execute(
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
         let status = match status {
             Some(status) => Some(status),
-            None => wait_until(&mut child, deadline)?,
+            None => poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
+                child.try_wait()
+            })
+            .map_err(RunError::Wait)?,
         };
         Ok(match status {
             Some(status) => BoundedOutput::Exited {

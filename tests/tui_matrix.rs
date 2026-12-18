@@ -593,7 +593,7 @@ mod story {
         let answer = rows.get(start..prompt.checked_sub(1)?)?;
         answer
             .first()?
-            .starts_with('⏺')
+            .starts_with('◆')
             .then(|| (answer.len(), answer.join("\n")))
     }
 
@@ -601,7 +601,7 @@ mod story {
     fn an_answer_counts_every_row_after_its_command() {
         let rows = [
             "> /why Codex",
-            "⏺ Codex must reread src/",
+            "◆ Codex must reread src/",
             "aaaa",
             "aaaa.css:",
             "it changed since its last read.",
@@ -900,8 +900,8 @@ mod story {
             "{shown}"
         );
         assert!(!shown.contains("f1e66ebf"), "{shown}");
-        assert!(!shown.contains("⏺ Codex working on"), "{shown}");
-        assert!(!shown.contains("⏺ Claude Code is waiting"), "{shown}");
+        assert!(!shown.contains("◆ Codex working on"), "{shown}");
+        assert!(!shown.contains("◆ Claude Code is waiting"), "{shown}");
         assert!(!shown.contains("resumed on src/other.css"), "{shown}");
         daemon.stop();
     }

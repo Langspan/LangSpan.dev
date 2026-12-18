@@ -158,7 +158,7 @@ fn a_swarm_without_a_launch_target_says_why() {
         .expect("launch error shown")
         .to_owned();
     let shown = printed(&mut session);
-    assert!(shown.contains("⏺ Could not start a swarm"), "{shown}");
+    assert!(shown.contains("◆ Could not start a swarm"), "{shown}");
     assert!(shown.contains(&error), "{shown}");
     assert_plain(&shown);
 }
@@ -182,7 +182,7 @@ fn a_failed_launch_prints_the_error() {
         .expect("launch error shown")
         .to_owned();
     let shown = printed(&mut session);
-    assert!(shown.contains("⏺ Could not start a swarm"), "{shown}");
+    assert!(shown.contains("◆ Could not start a swarm"), "{shown}");
     assert!(shown.contains(&error), "{shown}");
 }
 
@@ -214,7 +214,7 @@ fn a_started_swarm_is_printed_in_the_transcript() {
     assert_eq!(session.app.launch_error(), None);
     assert_eq!(
         printed(&mut session),
-        "\n> /swarm Ship it\n⏺ Swarm started\n  ⎿  Ship it"
+        "\n> /swarm Ship it\n◆ Swarm started\n  ⎿  Ship it"
     );
 }
 
@@ -344,7 +344,7 @@ fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
     loop {
         session.tick();
         let shown = printed(&mut session);
-        if shown.contains("⏺ Connected Codex") {
+        if shown.contains("◆ Connected Codex") {
             break;
         }
         assert!(Instant::now() < deadline, "install did not finish");
@@ -415,7 +415,7 @@ fn a_second_swarm_waits_while_the_first_starts() {
     release.send(None).expect("release");
     settle(&mut session);
     assert_eq!(session.app.launch_error(), None);
-    assert!(printed(&mut session).contains("⏺ Swarm started"));
+    assert!(printed(&mut session).contains("◆ Swarm started"));
 }
 
 #[cfg(not(windows))]
@@ -640,7 +640,7 @@ proptest::proptest! {
         steps in proptest::collection::vec(step(), 1..48),
     ) {
         let (app, _) = recorded(App { fixture, ..App::default() });
-        let mut session = Session::with_app(app).with_runner(Arc::new(|_: &[String]| {
+        let mut session = Session::with_app(app).with_runner(Arc::new(|_: &[String], _| {
             crate::tui::shell::Item::new(crate::tui::shell::Tone::Plain, "ran")
         }));
         let mut columns = 80u16;
