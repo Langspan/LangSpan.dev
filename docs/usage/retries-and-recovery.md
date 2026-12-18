@@ -198,6 +198,7 @@ upgrade the client to read them all.
 | 0.61.0 | 115 | none |
 | 0.62.0 | 115 | none |
 | 0.63.0 | 116 | adds `headless_member_joined` |
+| 0.64.0 | 116 | none |
 
 <!-- end generated -->
 
