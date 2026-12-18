@@ -698,10 +698,10 @@ fn proposed_queue_requires_linux_workflows_and_content_without_the_trunk_hold() 
     let checks = params("required_status_checks")["required_status_checks"]
         .as_array()
         .unwrap();
-    for required in ["Linux", "Workflows", "Content"] {
+    for required in ["Linux", "Critical flows", "Workflows", "Content"] {
         assert!(checks.iter().any(|check| check["context"] == required));
     }
-    assert_eq!(checks.len(), 3, "{checks:?}");
+    assert_eq!(checks.len(), 4, "{checks:?}");
     assert_eq!(params("merge_queue")["merge_method"], "SQUASH");
     assert_eq!(params("merge_queue")["grouping_strategy"], "ALLGREEN");
     assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
