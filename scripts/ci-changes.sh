@@ -35,8 +35,6 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 one_way=false
 if [ "$EVENT" = pull_request ]; then
-  # Workflows select the required checks. The other protected paths come
-  # from the hosted policy; changing the policy itself also runs the suite.
   one_way=$(python3 -I - "$here/../.langspan/promotion.json" <<'PY'
 import json, subprocess, sys
 with open(sys.argv[1]) as policy:
@@ -55,8 +53,6 @@ if [ "${1:-}" = --lane-only ]; then
   fast=true
   if [ "$one_way" = true ]; then
     fast=false
-    # A red-main branch names the offending commit. Reconstruct its exact
-    # revert on the PR parent and check the tree, including file modes.
     if [[ ${REVERT_BRANCH:-} =~ ^land/revert-([0-9a-f]{8})(-r[0-9]+)?$ ]] &&
        target=$(git rev-parse --verify "${BASH_REMATCH[1]}^{commit}") &&
        [ "$(git rev-list --count 'HEAD^1..HEAD^2')" = 1 ] &&
