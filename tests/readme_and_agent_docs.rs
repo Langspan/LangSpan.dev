@@ -58,6 +58,28 @@ diff "$base/expected" "$HOME/launchctl.log"
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn recording_launchctl_print_reports_the_missing_agent_like_launchctl() {
+    let probe = r#"
+set -u
+HOME=$(mktemp -d)
+trap 'rm -rf "$HOME"' EXIT
+sh docs/assets/recordings/launchctl.sh print gui/501/dev.langspan.coordinator
+"#;
+    let output = Command::new("bash")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["-c", probe])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(113), "{said}");
+    assert!(
+        said.contains("Could not find service \"dev.langspan.coordinator\" in domain"),
+        "{said}"
+    );
+}
+
 /// The words a reader sees: HTML tags, link targets and badge lines removed.
 fn rendered_words(markdown: &str) -> Vec<String> {
     let mut text = String::new();
