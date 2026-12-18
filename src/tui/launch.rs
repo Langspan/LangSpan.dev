@@ -1,4 +1,9 @@
-use std::sync::mpsc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use langspan_core::DashboardEvent;
@@ -9,6 +14,12 @@ use super::model::{App, SetupRunner, State};
 use super::onboarding::{Onboarding, Outcome, Phase, TOOLS, joined};
 use super::shell::{self, COMMANDS, Item, Tone, View};
 use super::slash::{self, Open, Run, Slash};
+
+struct Pending {
+    result: mpsc::Receiver<Item>,
+    started: Instant,
+    cancel: Option<Arc<AtomicBool>>,
+}
 
 pub(crate) struct Session {
     pub(crate) app: App,
@@ -21,7 +32,8 @@ pub(crate) struct Session {
     pub(crate) input: String,
     help: bool,
     items: Vec<Item>,
-    pending: Vec<mpsc::Receiver<Item>>,
+    pending: Vec<Pending>,
+    animate: bool,
     run: Option<Run>,
     opener: Option<Open>,
     pick: Option<Pick>,
@@ -85,6 +97,7 @@ impl Session {
             help: false,
             items: Vec::new(),
             pending: Vec::new(),
+            animate: std::env::var_os("LANGSPAN_NO_ANIMATION").is_none(),
             run: None,
             opener: None,
             pick: None,
@@ -180,7 +193,7 @@ impl Session {
         self.app.on_tick();
         self.items.append(&mut self.app.said);
         let mut done = Vec::new();
-        self.pending.retain(|rx| match rx.try_recv() {
+        self.pending.retain(|job| match job.result.try_recv() {
             Ok(item) => {
                 done.push(item);
                 false
@@ -193,8 +206,8 @@ impl Session {
 
     #[cfg(test)]
     pub(crate) fn settle(&mut self) {
-        for rx in std::mem::take(&mut self.pending) {
-            if let Ok(item) = rx.recv() {
+        for job in std::mem::take(&mut self.pending) {
+            if let Ok(item) = job.result.recv() {
                 self.items.push(item);
             }
         }
@@ -287,9 +300,10 @@ impl Session {
 
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
         self.columns = columns;
+        let palette = self.app.palette;
         std::mem::take(&mut self.items)
             .iter()
-            .flat_map(|item| shell::item_lines(item, columns))
+            .flat_map(|item| shell::item_lines(item, columns, palette))
             .collect()
     }
 
@@ -297,6 +311,9 @@ impl Session {
         let view = View {
             app: &self.app,
             input: &self.input,
+            activity: self
+                .foreground()
+                .map(|at| (self.pending[at].started.elapsed(), self.animate)),
             help: self.help,
             armed: self.armed,
             setup: self.card.as_ref().map(|card| (card, self.choosing)),
@@ -336,6 +353,10 @@ impl Session {
             .unwrap_or_default()
     }
 
+    fn foreground(&self) -> Option<usize> {
+        self.pending.iter().rposition(|job| job.cancel.is_some())
+    }
+
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
         let quit_prompt = self.card.is_none()
             && self.install.is_none()
@@ -364,6 +385,22 @@ impl Session {
         }
         if self.card.is_some() {
             return self.setup_key(key.code);
+        }
+        if key.code == KeyCode::Esc
+            && let Some(at) = self.foreground()
+        {
+            let job = self.pending.remove(at);
+            match job.result.try_recv() {
+                Ok(item) => self.items.push(item),
+                Err(mpsc::TryRecvError::Empty) => {
+                    if let Some(cancel) = job.cancel {
+                        cancel.store(true, Ordering::Release);
+                    }
+                    self.items.push(Item::new(Tone::Hint, "Interrupted"));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+            return Effect::Stay;
         }
         if matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Effect::Stay;
@@ -482,7 +519,7 @@ impl Session {
             (Some((swarm, pane)), Some(open)) if hold => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("Open {label}")));
-                self.background(move || open(&swarm, &pane));
+                self.background(None, move || open(&swarm, &pane));
             }
             _ => {
                 self.items
@@ -534,10 +571,15 @@ impl Session {
                 .push(Item::new(Tone::Bad, "Commands are not available here"));
             return;
         };
-        self.background(move || run(&args));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.background(Some(Arc::clone(&cancel)), move || run(&args, &cancel));
     }
 
-    fn background(&mut self, work: impl FnOnce() -> Item + Send + 'static) {
+    fn background(
+        &mut self,
+        cancel: Option<Arc<AtomicBool>>,
+        work: impl FnOnce() -> Item + Send + 'static,
+    ) {
         let (tx, rx) = mpsc::channel();
         let started = std::thread::Builder::new()
             .name("langspan-tui-command".into())
@@ -545,7 +587,11 @@ impl Session {
                 let _ = tx.send(work());
             });
         match started {
-            Ok(_) => self.pending.push(rx),
+            Ok(_) => self.pending.push(Pending {
+                result: rx,
+                started: Instant::now(),
+                cancel,
+            }),
             Err(error) => self.items.push(Item::new(Tone::Bad, error.to_string())),
         }
     }

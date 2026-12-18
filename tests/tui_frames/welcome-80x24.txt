@@ -3,8 +3,9 @@
 │ sample-repo        │
 │ /help for commands │
 ╰────────────────────╯
-⏺ No AI coding tools found
+◆ No AI coding tools found
   ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan
+     again.
 
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────╮

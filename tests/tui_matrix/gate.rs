@@ -97,7 +97,7 @@ fn matrix(rows: u16, cols: u16, theme: &str) {
     let lines: Vec<_> = grid.parser.screen().rows(0, 80).collect();
     let at = lines
         .iter()
-        .rposition(|s| s.trim_end() == "⏺ Claude Code working on")
+        .rposition(|s| s.trim_end() == "◆ Claude Code working on")
         .unwrap();
     let mut rendered = String::new();
     for row in &lines[at + 1..] {
