@@ -3,11 +3,12 @@ mod main_red;
 use crate::proc;
 use main_red::{MAIN_RED_SECONDS, MainRed};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Arc;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const TOTAL: u64 = 59;
@@ -411,19 +412,57 @@ fn running() -> String {
         .collect()
 }
 
+static OUTPUT: Mutex<()> = Mutex::new(());
+
+fn emit(to_stderr: bool, line: &[u8]) {
+    let _held = OUTPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = if to_stderr {
+        std::io::stderr().lock().write_all(line)
+    } else {
+        let mut out = std::io::stdout().lock();
+        out.write_all(line).and_then(|()| out.flush())
+    };
+}
+
+fn forward(source: impl Read + Send + 'static, to_stderr: bool) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(source);
+        let mut line = Vec::new();
+        while reader
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            emit(to_stderr, &line);
+            line.clear();
+        }
+    })
+}
+
 fn run_lane(steps: &Lane) -> Result<(), String> {
     for (seconds, argv) in steps {
         let step = argv.join(" ");
         let utc = utc_now();
-        println!("land-gate: {utc} {step} (limit {seconds}s)");
+        emit(
+            false,
+            format!("land-gate: {utc} {step} (limit {seconds}s)\n").as_bytes(),
+        );
         let start = Instant::now();
-        let mut child = match Command::new(&argv[0]).args(&argv[1..]).spawn() {
+        let spawned = Command::new(&argv[0])
+            .args(&argv[1..])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(format!("No such file or directory: '{}'", argv[0]));
             }
             Err(error) => return Err(format!("{}: {error}", argv[0])),
         };
+        let forwarders = [
+            child.stdout.take().map(|out| forward(out, false)),
+            child.stderr.take().map(|err| forward(err, true)),
+        ];
         let deadline = start + Duration::from_secs(*seconds);
         let status = loop {
             match child.try_wait() {
@@ -435,17 +474,25 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
                 Err(error) => return Err(format!("{step}: {error}")),
             }
         };
+        for forwarder in forwarders.into_iter().flatten() {
+            let _ = forwarder.join();
+        }
         if !status.success() {
             if argv.iter().any(|arg| arg.contains("tolerant_responses")) {
-                eprintln!(
-                    "land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path."
+                emit(
+                    true,
+                    b"land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path.\n",
                 );
             }
             return Err(format!("{step} failed ({status})"));
         }
-        println!(
-            "land-gate: {step} passed in {:.2}s",
-            start.elapsed().as_secs_f64()
+        emit(
+            false,
+            format!(
+                "land-gate: {step} passed in {:.2}s\n",
+                start.elapsed().as_secs_f64()
+            )
+            .as_bytes(),
         );
     }
     Ok(())
