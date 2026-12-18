@@ -2242,6 +2242,7 @@ echo '{"rust-suites":{
   "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
   "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
+  "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
   "langspan::empty":{"testcases":{}}
 }}'
 exit "${result:-0}"
@@ -2318,6 +2319,32 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
             .any(|line| line == message)
     );
     assert_eq!(fs::read_to_string(summary).unwrap().trim(), message);
+}
+
+#[test]
+fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
+    let dir = temp_dir("all-slow-summary");
+    let summary = dir.join("check-summary");
+    let (out, _) = run_fast_check(
+        "changed-all-slow",
+        &[
+            (
+                "LANGSPAN_CHANGED_BINARIES",
+                "langspan::live_terminal langspan::slow_only",
+            ),
+            ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let message = "selected, all tests slow: langspan::slow_only";
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|line| line == message),
+        "{out:?}"
+    );
+    assert_eq!(fs::read_to_string(&summary).unwrap().trim(), message);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
