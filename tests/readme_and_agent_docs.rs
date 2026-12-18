@@ -40,10 +40,12 @@ if [[ "$resolved" != "$base/bin/launchctl" ]]; then
     exit 1
 fi
 cmp "$resolved" "$repo/docs/assets/recordings/launchctl.sh"
-for op in bootstrap bootout print kickstart enable; do
+for op in bootstrap bootout kickstart enable; do
     launchctl "$op" demo
     printf '%s demo\n' "$op" >> "$base/expected"
 done
+if launchctl print demo; then exit 1; fi
+printf 'print demo\n' >> "$base/expected"
 diff "$base/expected" "$HOME/launchctl.log"
 "#;
     let output = Command::new("bash")
