@@ -387,6 +387,9 @@ impl Session {
             return self.setup_key(key.code);
         }
         if key.code == KeyCode::Esc
+            && self.input.is_empty()
+            && !self.help
+            && self.pick.is_none()
             && let Some(at) = self.foreground()
         {
             let job = self.pending.remove(at);

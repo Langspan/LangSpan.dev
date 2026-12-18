@@ -416,6 +416,55 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
 }
 
 #[test]
+fn esc_clears_a_draft_and_closes_help_before_it_interrupts_a_running_command() {
+    let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = Arc::clone(&stopped);
+    let mut session = Session::with_app(App::default()).with_runner(Arc::new(
+        move |_: &[String], cancel: &std::sync::atomic::AtomicBool| {
+            while !cancel.load(std::sync::atomic::Ordering::Acquire) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            seen.store(true, std::sync::atomic::Ordering::Release);
+            Item::new(Tone::Plain, "ran")
+        },
+    ));
+    for c in "/status".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    press(&mut session, KeyCode::Enter);
+    let help_shown = |session: &Session| {
+        live(session, 80)
+            .iter()
+            .any(|row| row.trim_start().starts_with("/status"))
+    };
+    press(&mut session, KeyCode::Char('x'));
+    press(&mut session, KeyCode::Esc);
+    assert!(session.input.is_empty());
+    press(&mut session, KeyCode::Char('?'));
+    assert!(help_shown(&session));
+    press(&mut session, KeyCode::Esc);
+    assert!(!help_shown(&session));
+    let shown = printed(&mut session);
+    assert!(
+        !shown.iter().any(|row| row.contains("Interrupted")),
+        "{shown:#?}"
+    );
+    press(&mut session, KeyCode::Esc);
+    let shown = printed(&mut session);
+    assert!(
+        shown.iter().any(|row| row.contains("Interrupted")),
+        "{shown:#?}"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !stopped.load(std::sync::atomic::Ordering::Acquire)
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::yield_now();
+    }
+    assert!(stopped.load(std::sync::atomic::Ordering::Acquire));
+}
+
+#[test]
 fn moving_and_failed_worker_marks_use_the_terminal_foreground() {
     let mut app = named(&[
         ("Claude Code", "claude-code.one", State::Moving),
