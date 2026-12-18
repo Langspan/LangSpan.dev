@@ -21,7 +21,7 @@ pub(super) static GROK: Host = Host {
     },
     argv: |program, _, _| vec![program.into()],
     lead: Lead {
-        argv: &[],
+        denied_tools: &[],
         notice: "LangSpan can't remove a Grok Build lead's edit and shell tools: no Grok setting that removes them is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.",
     },
 };
@@ -176,6 +176,7 @@ mod tests {
                 Path::new("."),
                 Path::new("settings"),
                 Some(launcher),
+                "",
             )
             .unwrap()
             .1

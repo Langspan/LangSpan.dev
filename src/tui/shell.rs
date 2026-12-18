@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Color, Style, Stylize},
+    style::{Style, Stylize},
     text::{Line, Span},
 };
 
@@ -7,17 +7,44 @@ use super::model::{App, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) const LIVE_HEIGHT: u16 = 12;
+pub(crate) const LIVE_HEIGHT: u16 = 13;
+pub(crate) fn welcome(buffer: &mut ratatui::buffer::Buffer, folder: &str, palette: Palette) {
+    use ratatui::widgets::{Block, Padding, Paragraph, Widget};
+
+    let hint = "/help for commands";
+    let room = usize::from(buffer.area.width.saturating_sub(4)).min(48);
+    let folder = truncate_start(folder, room);
+    let mut area = buffer.area;
+    area.width = area.width.min((width(&folder).max(hint.len()) + 4) as u16);
+    let mut lines = vec![Line::from(vec![
+        Span::styled("◆ ", palette.accent()),
+        Span::raw("LangSpan").bold(),
+    ])];
+    if !folder.is_empty() {
+        lines.push(Line::from(folder));
+    }
+    lines.push(Line::from(hint).dim());
+    Paragraph::new(lines)
+        .block(
+            Block::bordered()
+                .border_type(ratatui::widgets::BorderType::Rounded)
+                .border_style(Style::default().dim())
+                .padding(Padding::horizontal(1)),
+        )
+        .render(area, buffer);
+}
+
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
 const SHORTCUTS: &str = "? for shortcuts";
-const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl+C quit";
-pub(crate) const COMMANDS: [(&str, &str); 6] = [
+const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl-C twice or Ctrl-D on empty exit";
+pub(crate) const COMMANDS: [(&str, &str); 7] = [
     ("/why", "why an agent is waiting, with the evidence"),
     ("/swarm", "start agents on a goal: /swarm add dark mode"),
     ("/status", "every agent, one line each"),
     ("/stop", "stop the running swarm"),
     ("/connect", "connect another AI tool in this folder"),
     ("/doctor", "check hooks and the background service"),
+    ("/quit", "exit LangSpan"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +84,7 @@ pub(crate) struct View<'a> {
     pub(crate) app: &'a App,
     pub(crate) input: &'a str,
     pub(crate) help: bool,
+    pub(crate) armed: bool,
     pub(crate) setup: Option<(&'a Onboarding, bool)>,
     pub(crate) menu: Option<usize>,
     pub(crate) agent: Option<usize>,
@@ -115,17 +143,7 @@ pub(crate) fn labels(workers: &[Worker]) -> Vec<String> {
         .collect()
 }
 
-fn ink(tone: Tone) -> Option<Color> {
-    match tone {
-        Tone::Warn => Some(Color::Yellow),
-        Tone::Alert => Some(Color::Magenta),
-        Tone::Good => Some(Color::Green),
-        Tone::Bad => Some(Color::Red),
-        Tone::Plain | Tone::Echo | Tone::Hint => None,
-    }
-}
-
-pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Line<'static>> {
+pub(crate) fn item_lines(item: &Item, columns: u16) -> Vec<Line<'static>> {
     let room = usize::from(columns);
     let mut lines = Vec::new();
     match item.tone {
@@ -137,15 +155,14 @@ pub(crate) fn item_lines(item: &Item, columns: u16, palette: Palette) -> Vec<Lin
             ]));
         }
         Tone::Hint => lines.push(Line::from(truncate_end(&item.head, room)).dim()),
-        tone => {
-            let color = palette.ink(ink(tone).or(Some(Color::Cyan)));
+        _ => {
             for (at, row) in wrap(&item.head, room.saturating_sub(2))
                 .into_iter()
                 .enumerate()
             {
                 lines.push(Line::from(vec![
-                    Span::styled(if at == 0 { "⏺ " } else { "  " }, color),
-                    Span::styled(row, palette.ink(ink(tone))),
+                    Span::raw(if at == 0 { "⏺ " } else { "  " }),
+                    Span::raw(row),
                 ]));
             }
         }
@@ -212,7 +229,7 @@ fn agents_row(
         spans.push(Span::raw(before).dim());
     }
     for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
-        let (mark, word, color) = worker.state.mark();
+        let (mark, word) = worker.state.mark();
         let mut what = match (worker.state, worker.display_file()) {
             (State::Moving, "") => "working".to_owned(),
             (State::Moving, file) => file.to_owned(),
@@ -230,12 +247,16 @@ fn agents_row(
         }
         let cost = named + width(&what);
         if used + cost + more > room {
+            if picked == Some(shown) && start == shown {
+                let name = truncate_end(&name, room.saturating_sub(1));
+                return (vec![Span::raw(" "), Span::raw(name).reversed()], shown + 1);
+            }
             spans.push(Span::raw(format!("  +{rest} more")).dim());
             return (spans, shown);
         }
         used += cost;
         spans.push(Span::raw("  "));
-        spans.push(Span::styled(format!("{mark} "), app.palette.ink(color)));
+        spans.push(Span::raw(format!("{mark} ")));
         let name = Span::raw(format!("{name} "));
         spans.push(match picked == Some(shown) {
             true => name.reversed(),
@@ -249,16 +270,19 @@ fn agents_row(
 fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let inner = usize::from(columns).saturating_sub(2);
     let border = Style::default().dim();
+    let room = inner.saturating_sub(3);
     let (text, style) = match view.input {
-        "" if view.app.data().workers.is_empty() => (
-            "Start an agent in this folder, or /swarm a goal".to_owned(),
-            Style::default().dim(),
-        ),
-        "" => (FREE_TEXT.to_owned(), Style::default().dim()),
-        typed => (typed.to_owned(), Style::default()),
+        "" => {
+            let placeholder = if view.app.data().workers.is_empty() {
+                "Start an agent in this folder, or /swarm a goal"
+            } else {
+                FREE_TEXT
+            };
+            (truncate_end(placeholder, room), Style::default().dim())
+        }
+        typed => (truncate_start(typed, room), Style::default()),
     };
-    let text = truncate_start(&text, inner.saturating_sub(3));
-    let pad = inner.saturating_sub(3 + width(&text));
+    let pad = room.saturating_sub(width(&text));
     vec![
         Line::styled(format!("╭{}╮", "─".repeat(inner)), border),
         Line::from(vec![
@@ -272,9 +296,11 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     ]
 }
 
-fn status_line(app: &App, columns: u16) -> Line<'static> {
+fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
     let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
-    let left = if app.unavailable {
+    let left = if armed {
+        truncate_end("Press Ctrl-C again to exit", room)
+    } else if app.unavailable {
         truncate_end(
             "LangSpan's coordinator is not running · /doctor checks it",
             room,
@@ -290,8 +316,8 @@ fn status_line(app: &App, columns: u16) -> Line<'static> {
         )
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = match app.unavailable || app.summary().needs_human > 0 {
-        true => app.palette.ink(Some(Color::Magenta)),
+    let tone = match armed || (!app.unavailable && app.summary().needs_human > 0) {
+        true => app.palette.accent(),
         false => Style::default().dim(),
     };
     Line::from(vec![
@@ -334,12 +360,7 @@ pub(crate) fn setup_lines(
     choosing: bool,
     palette: Palette,
 ) -> Vec<Line<'static>> {
-    let bullet = |text: String, color: Option<Color>| {
-        Line::from(vec![
-            Span::styled("⏺ ", palette.ink(color.or(Some(Color::Cyan)))),
-            Span::styled(text, palette.ink(color)),
-        ])
-    };
+    let bullet = |text: String| Line::from(format!("⏺ {text}"));
     let names = |ids: Vec<usize>| {
         joined(
             ids.into_iter()
@@ -349,18 +370,18 @@ pub(crate) fn setup_lines(
     };
     let mut lines = Vec::new();
     if setup.tools.is_empty() {
-        lines.push(bullet("No AI coding tools found".into(), None));
-        let all = joined(TOOLS.iter().map(|t| t.0).collect()).replace(", and", ", or");
-        lines.push(Line::from(format!("  ⎿  Install {all}, then open LangSpan again.")).dim());
+        lines.push(bullet("No AI coding tools found".into()));
+        lines.push(
+            Line::from("  ⎿  Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.").dim(),
+        );
         return lines;
     }
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
     match setup.phase {
         Phase::Approve => {
-            lines.push(bullet(format!("Found {found}"), None));
+            lines.push(bullet(format!("Found {found}")));
             if let Some(fault) = &setup.fault {
-                lines
-                    .push(Line::from(format!("  ⎿  {fault}")).style(palette.ink(Some(Color::Red))));
+                lines.push(Line::from(format!("  ⎿  {fault}")));
             }
             lines.push(Line::default());
             lines.push(Line::from("  Connect them?").bold());
@@ -382,10 +403,7 @@ pub(crate) fn setup_lines(
             }
         }
         Phase::Connecting | Phase::Done => {
-            lines.push(bullet(
-                format!("Connecting {}", names(setup.chosen_ids())),
-                None,
-            ));
+            lines.push(bullet(format!("Connecting {}", names(setup.chosen_ids()))));
             for tool in setup.chosen_ids() {
                 let name = TOOLS.get(tool).map_or("", |t| t.0);
                 let reached = setup.reached.get(tool).copied().unwrap_or(0);
@@ -415,7 +433,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    lines.push(status_line(view.app, columns));
+    lines.push(status_line(view.app, view.armed, columns));
     lines
 }
 

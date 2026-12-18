@@ -675,6 +675,25 @@ fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
     assert_eq!(quiet.stdout, "", "unchanged news is not repeated");
 }
 
+#[test]
+fn news_after_a_failed_bash_call_answers_the_failure_event_claude_code_sent() {
+    let mut f = Fixture::new();
+    f.start_observed();
+    f.prompt("claude-code", ALICE, "run the tests", &[]);
+    f.codex_edit(BOB, "bob-1", &f.root(), "a.txt", false);
+    let input = json!({"command": "false", "description": "fail"});
+    claude_tool(&f, "PreToolUse", "Bash", ALICE, "a1", input.clone());
+    let event = json!({
+        "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Bash", "tool_use_id": "a1", "tool_input": input,
+        "error": "Exit code 1\n", "is_interrupt": false,
+    });
+    let post = f.run("claude-code", &f.root(), &[], &event);
+    let context = post.context.expect("the change arrives mid-turn");
+    assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
+    assert_eq!(post.event_name.as_deref(), Some("PostToolUseFailure"));
+}
+
 /// Issue #686: in one checkout, a peer's finished edit to a file this
 /// session created arrives at this session's next tool call. A real daemon
 /// and real hooks: the order of the two sessions' calls is what is verified.

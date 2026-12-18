@@ -4,7 +4,6 @@ use std::{
 };
 
 use langspan_core::StateSummary;
-use ratatui::style::Color;
 
 use super::{
     fixtures,
@@ -35,15 +34,15 @@ pub enum State {
 }
 
 impl State {
-    pub fn mark(self) -> (char, &'static str, Option<Color>) {
+    pub fn mark(self) -> (char, &'static str) {
         match self {
-            Self::Moving => ('●', "moving", Some(Color::Green)),
-            Self::Waiting => ('◐', "waiting", Some(Color::Yellow)),
-            Self::Soaking => ('◷', "soaking", Some(Color::Yellow)),
-            Self::Hold => ('!', "needs your OK", Some(Color::Magenta)),
-            Self::Failed => ('✗', "failed", Some(Color::Red)),
-            Self::Settled => ('✓', "settled", None),
-            Self::Stalled => ('■', "stalled", Some(Color::Red)),
+            Self::Moving => ('●', "moving"),
+            Self::Waiting => ('◐', "waiting"),
+            Self::Soaking => ('◷', "soaking"),
+            Self::Hold => ('!', "needs your OK"),
+            Self::Failed => ('✗', "failed"),
+            Self::Settled => ('✓', "settled"),
+            Self::Stalled => ('■', "stalled"),
         }
     }
 
@@ -782,7 +781,7 @@ impl App {
             .map(|tool| (tool, 1))
             .collect();
         let refused = if agents.is_empty() && self.connected.get(4).copied().unwrap_or(false) {
-            Some("Cursor cannot launch in a swarm yet. Connect Claude Code, Codex, Grok Build, or Antigravity.".to_owned())
+            Some("This tool cannot launch in a swarm. Connect Claude Code, Codex, Grok Build, or Antigravity.".to_owned())
         } else if agents.is_empty() {
             Some(
                 "Connect Claude Code, Codex, Grok Build, or Antigravity first: /connect".to_owned(),

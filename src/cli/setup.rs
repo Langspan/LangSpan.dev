@@ -1,7 +1,8 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
-mod front;
+mod codex_trust;
+pub(crate) mod front;
 pub(crate) use front::open_live;
 mod grok_flag;
 mod native;
@@ -41,7 +42,7 @@ pub fn hooks(
     let with_skill = options.remove("--skill").is_some();
     let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
     if with_skill && !(install && project_skill) {
-        return Err("--skill is valid for `hooks install cursor` and `hooks install antigravity` only: they read the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
+        return Err("--skill is valid for `hooks install antigravity`: it reads the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
     no_unused_options(options)?;
     if let Some(registration) = &registration {
@@ -152,7 +153,7 @@ pub fn hooks(
     }
     if vendor == install::Vendor::Cursor && install {
         println!(
-            "Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor runs project hooks only in a trusted workspace. These files hold paths on this machine; Cursor's project files are often committed, so keep LangSpan's entries out of a commit."
+            "CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Project hooks run only in a trusted workspace. These project files hold paths on this machine; keep LangSpan's entries out of a commit."
         );
     }
     if vendor == install::Vendor::Codex && install {
@@ -300,7 +301,7 @@ fn hermes_plan<'a>(
     use crate::install::{self as hooks, hermes_profile};
     if registration.is_some() && !files.config_dir.is_dir() {
         return Err(format!(
-            "{} does not exist: run the Hermes agent once to create its profile, then run this again. Nothing was changed",
+            "{} does not exist: start the agent once to create its profile, then run this again. Nothing was changed",
             files.config_dir.display()
         )
         .into());
@@ -454,7 +455,7 @@ fn found_hosts(
 
 fn no_host(home: &UserHome) -> crate::Error {
     format!(
-        "No supported coding agent found in {}. Start your agent once, then run this again, or name it with --hosts claude-code,codex,cursor,antigravity.",
+        "No supported coding agent found in {}. Start your agent once, then run this again, or use --hosts with claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes.",
         home.home.display()
     )
     .into()
@@ -477,6 +478,52 @@ fn langspan_status(command: &str) -> bool {
     crate::install::user_install::is_langspan_status_line(
         &serde_json::json!({"type": "command", "command": command}),
     )
+}
+
+#[cfg(target_os = "macos")]
+fn codex_socket_profile(
+    dir: &std::path::Path,
+    state: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    install: bool,
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan<'static>>, crate::Error> {
+    use crate::install::user_install::{codex_read_only_profile, legacy_codex_read_only_profile};
+    let path = dir.join("langspan.config.toml");
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing = crate::install::parse_text(&path, original.as_deref())?;
+    let profile = codex_read_only_profile(state)?;
+    let prior = previous.map(codex_read_only_profile).transpose()?;
+    let legacy = legacy_codex_read_only_profile(previous.unwrap_or(state)).ok();
+    let known = [Some(&profile), prior.as_ref(), legacy.as_ref()];
+    let ours = |s: &String| {
+        known
+            .into_iter()
+            .flatten()
+            .any(|p| p == s || p.replace("domains = {}\n", "") == *s)
+    };
+    if existing.as_ref().is_some_and(|s| !ours(s)) {
+        notes.push(format!("Keeping custom Codex profile {}.", path.display()));
+        return Ok(None);
+    }
+    if install {
+        notes.push("Use `codex -p langspan` for a read-only shell with access to the coordinator socket. Legacy sandbox_mode settings override this profile.".into());
+    }
+    let planned = if install { profile } else { String::new() };
+    let expected = original.clone();
+    let bytes = planned.as_bytes().to_vec();
+    Ok(Some(FilePlan {
+        path,
+        planned: Planned::Text(existing, planned, None),
+        original,
+        replan: Box::new(move |now| {
+            if now != expected.as_deref() {
+                return Err("Codex socket profile changed during installation; run again".into());
+            }
+            Ok(bytes.clone())
+        }),
+        remove: RemovePolicy::EmptyBytes,
+    }))
 }
 
 fn grok_status_line<'a>(
@@ -539,13 +586,13 @@ fn cursor_status_line<'a>(
     let Some(existing) = hooks::parse_json(&path, original.as_deref())? else {
         if matches!(choice, user_install::StatusLineChoice::On { .. }) {
             notes.push(format!(
-                "{} does not exist yet, so Cursor's status line was not set up. Start Cursor CLI once, then run this again.",
+                "{} does not exist yet, so the status line was not set up. Start the CLI once, then run this again.",
                 path.display()
             ));
         }
         return Ok(None);
     };
-    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "Cursor")
+    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "The CLI")
         .map_err(|e| format!("{}: {e}", path.display()))?;
     notes.extend(note);
     let shown = format!(
@@ -563,7 +610,7 @@ fn cursor_status_line<'a>(
                 target.display()
             )
         })?;
-        let (planned, _) = user_install::plan_status_line(existing, choice, "Cursor")
+        let (planned, _) = user_install::plan_status_line(existing, choice, "The CLI")
             .map_err(|e| format!("{}: {e}", target.display()))?;
         hooks::json_bytes(&planned)
     };
@@ -579,12 +626,12 @@ fn cursor_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed.
+/// written. Returns how many files would change or changed, and whether Codex's hooks file does.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<usize, crate::Error> {
+) -> Result<(usize, bool), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -629,7 +676,7 @@ pub fn user_install(
             .map(|name| {
                 Vendor::named(name.trim())?.ok_or_else(|| {
                     format!(
-                        "unknown host {:?}; choose from claude-code, codex, cursor, antigravity and hermes",
+                        "unknown host {:?}; choose claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes",
                         name.trim()
                     )
                 })
@@ -676,7 +723,7 @@ pub fn user_install(
             .any(|vendor| matches!(vendor, Vendor::ClaudeCode | Vendor::Cursor))
     {
         return Err(
-            "--statusline is for Claude Code, Cursor and Grok Build; add one of them to --hosts"
+            "--statusline needs Claude Code (--hosts claude-code) or Grok Build (--hosts '' --grok yes)"
                 .into(),
         );
     }
@@ -842,7 +889,7 @@ pub fn user_install(
                     },
                 });
                 if install && vendor == Vendor::Cursor {
-                    notes.push("Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor asks before it first uses an MCP server; approve `langspan` there.".into());
+                    notes.push("CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. The CLI asks before it first uses an MCP server; approve `langspan` there.".into());
                 }
                 if install && vendor == Vendor::Antigravity {
                     notes.push(format!(
@@ -855,6 +902,17 @@ pub fn user_install(
                 let existing = hooks::parse_text(&files.mcp, original.as_deref())?;
                 let planned = user_install::plan_codex(existing.as_deref(), server)
                     .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
+                #[cfg(target_os = "macos")]
+                {
+                    let prior = user_install::parse_codex(existing.as_deref().unwrap_or_default())?;
+                    plans.extend(codex_socket_profile(
+                        &files.config_dir,
+                        &state_dir,
+                        prior.as_ref().map(|s| s.state_dir.as_path()),
+                        install,
+                        &mut notes,
+                    )?);
+                }
                 let path = files.mcp.clone();
                 let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
                     let existing = hooks::parse_text(&path, now)?;
@@ -877,7 +935,7 @@ pub fn user_install(
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 }
             }
-            Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
+            Vendor::Hermes => return Err("this agent has no installer here (ADR 0053)".into()),
         }
     }
     if let Some(dir) =
@@ -900,7 +958,7 @@ pub fn user_install(
     for &vendor in &vendors {
         if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
             if with_skill {
-                notes.push("Cursor reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
+                notes.push("This tool reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
             }
             continue;
         }
@@ -915,8 +973,8 @@ pub fn user_install(
         }
     }
     let output = plan::FileOutput { mode };
-    let mut changed = output.host_files(&plans, install)?;
-    changed += output.skills(&skills, install)?;
+    let host_files = output.host_files(&plans, install)?;
+    let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
     if !install {
         changed += remove_service(&home, apply)?;
@@ -935,7 +993,8 @@ pub fn user_install(
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
-    Ok(changed)
+    let codex_hooks = home.files(Vendor::Codex).hooks;
+    Ok((changed, host_files.contains(&codex_hooks)))
 }
 
 fn show_grok_import(home: &UserHome) {
@@ -1095,20 +1154,32 @@ fn plan_service(
     }
     let path = manager.file(home);
     let existing = service::read(&path)?;
-    if let Some(existing) = &existing
-        && manager.state_dir_of(existing).is_none()
-    {
-        return Err(format!(
-            "{} exists and LangSpan did not write it; move it aside, then run setup again",
-            path.display()
-        )
-        .into());
+    if let Some(existing) = &existing {
+        let named = manager.state_dir_of(existing).ok_or_else(|| {
+            format!(
+                "{} exists and LangSpan did not write it; move it aside, then run setup again",
+                path.display()
+            )
+        })?;
+        if manager == Manager::Launchd && !crate::install::same_directory(&named, state_dir) {
+            return Err(format!(
+                "{} specifies another state directory ({})",
+                path.display(),
+                named.display()
+            )
+            .into());
+        }
     }
     if let Err(reason) = service::manager_available(manager) {
         return Ok(ServicePlan::None(reason));
     }
     let text = manager.render(executable, state_dir, &|name| std::env::var(name).ok())?;
-    if existing.as_deref() == Some(text.as_str()) && service::running(manager) {
+    let matches = existing.as_deref() == Some(text.as_str());
+    let unchanged = match manager {
+        Manager::Launchd => service::launch_agent_running_for(state_dir)? == Some(true) && matches,
+        Manager::Systemd => matches && service::systemd_running(),
+    };
+    if unchanged {
         return Ok(ServicePlan::Unchanged(path));
     }
     Ok(ServicePlan::Install {
@@ -1168,7 +1239,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let files = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
     let service = plan_service(&home, &executable, &state_dir)?;
     plan::show_service(&service, verbose);
     let service_changes = matches!(service, ServicePlan::Install { .. });
@@ -1176,13 +1247,39 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
+    let mut codex_trust_named = false;
     if files == 0 && !service_changes && running {
-        show_grok_import(&home);
-        println!("Already set up; nothing to change.");
-        next_steps();
-        return Ok(0);
+        if yes {
+            match codex_trust::apply_if_pending(&home, &state_dir) {
+                codex_trust::AlreadySetUpApply::NothingToChange(note) => {
+                    if let Some(note) = note {
+                        codex_trust::show(&codex_trust::Plan::Note(note));
+                    }
+                    show_grok_import(&home);
+                    println!("Already set up; nothing to change.");
+                    next_steps();
+                    return Ok(0);
+                }
+                codex_trust::AlreadySetUpApply::Attempted => {
+                    println!("langspan doctor:");
+                    doctor(&state_dir, None, &home, false)?;
+                    next_steps();
+                    return Ok(0);
+                }
+            }
+        }
+        let codex_plan = codex_trust::plan(&home, &state_dir);
+        codex_trust::show(&codex_plan);
+        if !matches!(codex_plan, codex_trust::Plan::Apply(_)) {
+            show_grok_import(&home);
+            println!("Already set up; nothing to change.");
+            next_steps();
+            return Ok(0);
+        }
+        codex_trust_named = true;
     }
-    if !verbose {
+    let codex_trust_named = codex_trust_named || codex_trust::show_planned(&home, codex_hooks);
+    if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if !yes {
@@ -1203,6 +1300,11 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    if codex_trust_named {
+        codex_trust::apply(&home, &state_dir);
+    } else {
+        codex_trust::clear_if_resolved(&home, &state_dir);
+    }
     match service {
         ServicePlan::Install {
             manager,
@@ -1274,6 +1376,8 @@ fn install_service(
 ) -> Result<(), crate::Error> {
     use crate::install::service;
     use std::time::{Duration, Instant};
+    let reload = manager == service::Manager::Launchd
+        && service::launch_agent_running_for(state_dir)?.is_some();
     // The manager creates the log as it starts the service: owner-only first.
     drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
         state_dir,
@@ -1285,7 +1389,7 @@ fn install_service(
     if !guided {
         say::say(format!("Wrote {}.", path.display()));
     }
-    for step in service::start_commands(manager, path) {
+    for step in service::start_commands(manager, path, reload) {
         let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
         let ran = service::run(&step.program, &args)?;
         if !ran.success && !step.ignore_failure {

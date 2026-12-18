@@ -2,6 +2,14 @@ use std::{fs, path::PathBuf, process::Command, time::Duration};
 
 mod support;
 
+#[cfg(unix)]
+#[path = "support/tui_grid.rs"]
+mod tui_grid;
+
+#[cfg(unix)]
+#[path = "tui_matrix/welcome.rs"]
+mod welcome;
+
 use langspan::tui::{App, fixtures, frame};
 
 #[test]
@@ -436,6 +444,10 @@ fn stand_in() {
 
 #[cfg(unix)]
 mod story {
+    mod gate {
+        include!("tui_matrix/gate.rs");
+    }
+
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -468,7 +480,8 @@ mod story {
 
     struct Tui {
         session: Session,
-        answered: usize,
+        processed: usize,
+        parser: vt100::Parser,
     }
 
     impl Tui {
@@ -479,7 +492,8 @@ mod story {
         fn at_width(command: &Command, cols: u16) -> Self {
             Self {
                 session: Session::lead(command, 30, cols),
-                answered: 0,
+                processed: 0,
+                parser: vt100::Parser::new(30, cols, 0),
             }
         }
 
@@ -495,19 +509,21 @@ mod story {
             }
         }
 
-        fn until(&mut self, needle: &str) -> String {
+        fn until(&mut self, needle: &str) {
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
-                while let Some(at) = self.session.out[self.answered..]
-                    .windows(4)
-                    .position(|w| w == b"\x1b[6n")
-                {
-                    self.answered += at + 4;
-                    self.session.send(b"\x1b[1;1R");
+                for i in self.processed..self.session.out.len() {
+                    self.parser.process(&self.session.out[i..=i]);
+                    if self.session.out[..=i].ends_with(b"\x1b[6n") {
+                        let (y, x) = self.parser.screen().cursor_position();
+                        self.session
+                            .send(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes());
+                    }
                 }
-                let shown = self.shown();
+                self.processed = self.session.out.len();
+                let shown = self.parser.screen().contents();
                 if has(&shown, needle) {
-                    return shown;
+                    return;
                 }
                 assert!(Instant::now() < deadline, "did not see {needle:?}\n{shown}");
                 assert!(
@@ -518,23 +534,37 @@ mod story {
         }
 
         fn answer(&mut self, command: &str, head: &str) -> (usize, String) {
-            let from = self.session.out.len();
-            self.session.send(format!("{command}\r").as_bytes());
+            self.session.send(command.as_bytes());
             let deadline = Instant::now() + Duration::from_secs(20);
+            let typed = format!("│ > {command} ");
+            let mut submitted = false;
             loop {
-                let raw = String::from_utf8_lossy(&self.session.out[from..]).into_owned();
                 self.until("");
-                if let Some(answer) = answer_rows(&raw, command) {
-                    assert!(answer.1.contains(head), "{answer:?}");
-                    return answer;
+                let screen = self.parser.screen();
+                let rows: Vec<_> = screen.rows(0, screen.size().1).collect();
+                if self.session.out.ends_with(b"?25l") {
+                    if !submitted && rows.iter().any(|row| row.starts_with(&typed)) {
+                        self.session.send(b"\r");
+                        submitted = true;
+                    } else if submitted
+                        && !rows.iter().any(|row| row.starts_with(&typed))
+                        && let Some(answer) = answer_rows(&rows, command)
+                    {
+                        assert!(answer.1.contains(head), "{answer:?}");
+                        return answer;
+                    }
                 }
-                assert!(Instant::now() < deadline, "{head:?} never finished");
+                assert!(
+                    Instant::now() < deadline,
+                    "{head:?} never finished\n{}",
+                    screen.contents()
+                );
                 assert!(self.session.pump(Duration::from_millis(100)), "exited");
             }
         }
 
         fn quit(mut self) -> String {
-            self.session.send(b"\x03");
+            self.session.send(b"\x03\x03");
             let deadline = Instant::now() + Duration::from_secs(5);
             while !self.session.exited() && Instant::now() < deadline {
                 self.session.pump(Duration::from_millis(100));
@@ -556,25 +586,30 @@ mod story {
             .collect()
     }
 
-    fn answer_rows(raw: &str, command: &str) -> Option<(usize, String)> {
+    fn answer_rows(rows: &[String], command: &str) -> Option<(usize, String)> {
         let echo = format!("> {command}");
-        let (complete, _) = raw.rsplit_once("\x1b[6n")?;
-        for frame in complete.split("\x1b[6n") {
-            let rows = rendered_rows(frame);
-            if let Some(at) = rows.iter().position(|row| row.trim_end() == echo) {
-                let answer = &rows[at + 1..];
-                if answer.first().is_some_and(|row| row.contains('⏺')) {
-                    return Some((answer.len(), answer.join("\n")));
-                }
-            }
-        }
-        None
+        let start = rows.iter().rposition(|row| row.trim_end() == echo)? + 1;
+        let prompt = rows.iter().rposition(|row| row.starts_with('╭'))?;
+        let answer = rows.get(start..prompt.checked_sub(1)?)?;
+        answer
+            .first()?
+            .starts_with('⏺')
+            .then(|| (answer.len(), answer.join("\n")))
     }
 
     #[test]
     fn an_answer_counts_every_row_after_its_command() {
-        let raw = "> /why Codex\x1b[5;1H⏺ Codex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
-        let (rows, _) = answer_rows(raw, "/why Codex").expect("a finished answer");
+        let rows = [
+            "> /why Codex",
+            "⏺ Codex must reread src/",
+            "aaaa",
+            "aaaa.css:",
+            "it changed since its last read.",
+            "  ● Codex",
+            "╭──────╮",
+        ]
+        .map(String::from);
+        let (rows, _) = answer_rows(&rows, "/why Codex").expect("a finished answer");
         assert_eq!(rows, 4);
     }
 
@@ -586,6 +621,7 @@ mod story {
             .env("LANGSPAN_NO_ANIMATION", "1")
             .env("NO_COLOR", "1")
             .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
             .arg("--home")
             .arg(home);
         command
@@ -894,7 +930,11 @@ mod story {
         let base = support::scratch_dir("tui-feed-setup");
         let home = base.join("home");
         std::fs::create_dir_all(home.join(".grok")).unwrap();
-        let mut tui_session = Tui::open(&tui(&home, &base));
+        let bin = home.join("bin");
+        support::fake_services(&bin);
+        let mut command = tui(&home, &base);
+        command.env("PATH", support::launch_path(&bin));
+        let mut tui_session = Tui::open(&command);
         tui_session.until("Connect them?");
         tui_session.session.send(b"\r");
         tui_session.until("Connected Grok Build");

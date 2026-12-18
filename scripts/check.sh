@@ -206,25 +206,81 @@ fi
 # landing's gate, scripts/land-gate.sh). The rest still runs, and the check
 # ends with 86 when nothing else failed.
 tests=0
+set --
 if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
   ignore=
   case "$LANGSPAN_SELECT_FILTER" in
     *'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter ;;
+    *) if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+         ignore=--ignore-default-filter
+         LANGSPAN_SELECT_FILTER="default() & ($LANGSPAN_SELECT_FILTER)"
+       fi ;;
   esac
   # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
-  sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER" || tests=$?
+  set -- $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER"
 elif [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
-  sh "$policy_scripts/test-foreign-home.sh" $targets || tests=$?
-else
-  sh "$policy_scripts/test-foreign-home.sh" || tests=$?
+  set -- $targets
+  if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+    case " $* " in
+      *' --ignore-default-filter '*) ;;
+      *) set -- "$@" --ignore-default-filter -E 'default()' ;;
+    esac
+  fi
 fi
+changed_report=
+if [ "$lane" = fast ] && [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
+  changed_report="${CARGO_TARGET_DIR:-target}/nextest/$NEXTEST_PROFILE/junit.xml"
+  rm -f "$changed_report"
+  for id in ${LANGSPAN_CHANGED_BINARIES:-}; do
+    set -- "$@" --test "${id##*::}" -E "binary_id(=$id)"
+  done
+fi
+sh "$policy_scripts/test-foreign-home.sh" "$@" || tests=$?
 case $tests in
   0 | 86) ;;
   *) exit "$tests" ;;
 esac
+if [ -n "$changed_report" ]; then
+  if [ -n "${LANGSPAN_GATE_POLICY:-}" ] && [ "$(uname -s)" = Darwin ]; then
+    set -- --config-file "$LANGSPAN_GATE_POLICY/.config/nextest.toml" "$@"
+  fi
+  NEXTEST_USER_CONFIG_FILE=none python3 - "$changed_report" "$@" <<'PY'
+import json
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+ran = {
+    suite.get("name")
+    for suite in ET.parse(sys.argv[1]).iter("testsuite")
+    if any(case.find("skipped") is None for case in suite.findall("testcase"))
+}
+missing = set(os.environ["LANGSPAN_CHANGED_BINARIES"].split()) - ran
+
+def listed(*extra):
+    args = ["cargo", "nextest", "list", "--workspace", "--locked", "--message-format", "json"]
+    suites = json.loads(subprocess.check_output([*args, *sys.argv[2:], *extra]))["rust-suites"]
+    return {binary for binary, suite in suites.items()
+            if any(case["filter-match"]["status"] == "matches" for case in suite["testcases"].values())}
+
+if missing:
+    runnable = listed()
+    ignored_only = (missing - runnable) & listed("--run-ignored", "only")
+    for binary in sorted(ignored_only):
+        message = f"selected, all tests ignored: {binary}"
+        print(message)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as file:
+                print(message, file=file)
+    for binary in sorted(missing - ignored_only):
+        print(f"changed test binary {binary} selected but 0 tests run", file=sys.stderr)
+    sys.exit(bool(missing - ignored_only))
+PY
+fi
 if [ "$lane" = fast ]; then
   leftovers
   echo "check.sh: fast lane done; the other tests and the demonstration run in the merge queue"

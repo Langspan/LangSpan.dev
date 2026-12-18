@@ -2,9 +2,7 @@ use std::sync::mpsc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use langspan_core::DashboardEvent;
-use ratatui::Frame;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
 
 pub(crate) use super::model::SetupUpdate as Progress;
 use super::model::{App, SetupRunner, State};
@@ -19,6 +17,7 @@ pub(crate) struct Session {
     install: Option<SetupRunner>,
     output: Vec<String>,
     quitting: bool,
+    armed: bool,
     pub(crate) input: String,
     help: bool,
     items: Vec<Item>,
@@ -81,6 +80,7 @@ impl Session {
             install: None,
             output: Vec::new(),
             quitting: false,
+            armed: false,
             input: String::new(),
             help: false,
             items: Vec::new(),
@@ -287,10 +287,9 @@ impl Session {
 
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
         self.columns = columns;
-        let palette = self.app.palette;
         std::mem::take(&mut self.items)
             .iter()
-            .flat_map(|item| shell::item_lines(item, columns, palette))
+            .flat_map(|item| shell::item_lines(item, columns))
             .collect()
     }
 
@@ -299,6 +298,7 @@ impl Session {
             app: &self.app,
             input: &self.input,
             help: self.help,
+            armed: self.armed,
             setup: self.card.as_ref().map(|card| (card, self.choosing)),
             menu: match self.pick {
                 Some(Pick::Menu(at)) => Some(at),
@@ -314,10 +314,9 @@ impl Session {
         shell::live_lines(&view, columns)
     }
 
-    pub(crate) fn render(&self, frame: &mut Frame) {
-        let mut area = frame.area();
-        let mut lines = self.live_lines(area.width);
-        let available = usize::from(area.height);
+    pub(crate) fn visible_lines(&self, width: u16, height: u16) -> Vec<Line<'static>> {
+        let mut lines = self.live_lines(width);
+        let available = usize::from(height);
         if lines.len() > available {
             let start = if self.card.is_some() {
                 available.saturating_sub(1)
@@ -327,14 +326,7 @@ impl Session {
             let overflow = lines.len() - available;
             lines.drain(start..start + overflow);
         }
-        let height = lines.len() as u16;
-        area.y = area.bottom() - height;
-        area.height = height;
-        frame.render_widget(Paragraph::new(lines), area);
-    }
-
-    pub(crate) fn onboarding(&self) -> bool {
-        self.card.is_some()
+        lines
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
@@ -345,14 +337,22 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        let quit_prompt = key.code == KeyCode::Char('q')
-            && key.modifiers.is_empty()
-            && self.card.is_none()
+        let quit_prompt = self.card.is_none()
             && self.install.is_none()
-            && self.input.is_empty();
-        if quit_prompt
-            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
+            && self.input.is_empty()
+            && matches!(
+                (key.code, key.modifiers),
+                (KeyCode::Char('q'), KeyModifiers::NONE)
+                    | (KeyCode::Char('d'), KeyModifiers::CONTROL)
+            );
+        let ctrl_c =
+            key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+        let armed = std::mem::take(&mut self.armed);
+        if ctrl_c && !armed {
+            self.armed = true;
+            return Effect::Stay;
+        }
+        if quit_prompt || ctrl_c {
             return if self.quit() {
                 Effect::Quit
             } else {
@@ -365,8 +365,15 @@ impl Session {
         if self.card.is_some() {
             return self.setup_key(key.code);
         }
+        if matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Effect::Stay;
+        }
         self.prompt_key(key.code);
-        Effect::Stay
+        if self.quit_ready() {
+            Effect::Quit
+        } else {
+            Effect::Stay
+        }
     }
 
     fn setup_key(&mut self, code: KeyCode) -> Effect {
@@ -488,10 +495,21 @@ impl Session {
     fn submit(&mut self) {
         let input = std::mem::take(&mut self.input);
         self.help = false;
-        if input.trim() == "/log" {
-            self.items.push(Item::new(Tone::Echo, "/log"));
-            self.items.extend(self.log.iter().cloned());
-            return;
+        match input.trim() {
+            "/quit" | "/exit" => {
+                self.quit();
+                return;
+            }
+            "/help" => {
+                self.help = true;
+                return;
+            }
+            "/log" => {
+                self.items.push(Item::new(Tone::Echo, "/log"));
+                self.items.extend(self.log.iter().cloned());
+                return;
+            }
+            _ => {}
         }
         let workers = &self.app.data().workers;
         let Some(slash) = slash::parse(&input, workers, self.columns) else {

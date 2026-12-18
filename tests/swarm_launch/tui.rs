@@ -4,6 +4,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 const BINARY: &str = env!("CARGO_BIN_EXE_langspan");
 
 fn standins(f: &Fixture) {
+    support::fake_services(&f.base.join("bin"));
     fs::create_dir(f.home().join(".claude")).unwrap();
     fs::write(f.home().join(".claude.json"), "{}").unwrap();
     fs::create_dir(f.home().join(".grok")).unwrap();
@@ -232,6 +233,94 @@ read -r line
         )
         .trim(),
         "0"
+    );
+}
+
+#[test]
+fn slash_swarm_starts_the_goal_and_joins_the_picked_agents_without_pane_input() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::with_state("home/.local/state/langspan");
+    f.install_hooks();
+    fs::create_dir_all(f.home().join(".codex")).unwrap();
+    codex_host::install(&f.base.join("bin"));
+    let mut install = Process::new(BINARY);
+    let installed = support::in_home(&mut install, &f.home())
+        .env("PATH", f.path())
+        .args(["install", "--apply", "--hosts", "codex", "--home"])
+        .arg(f.home())
+        .output()
+        .unwrap();
+    assert!(installed.status.success(), "{installed:?}");
+    let driver = f.base.join("drive");
+    support::write_executable(
+        &driver,
+        format!(
+            "#!/bin/sh\nexec env -i HOME='{0}/home' PATH='{0}/bin:/usr/bin:/bin' TMUX_TMPDIR='{0}/t' LANGSPAN_AUTOSTART=off TERM=xterm-256color '{BINARY}' --home '{0}/home'\n",
+            f.base.display()
+        ),
+    );
+    let socket = f.base.join("recorder");
+    let sock = socket.to_str().unwrap();
+    client(
+        &f,
+        "open workspace",
+        &[
+            "-S",
+            sock,
+            "new-session",
+            "-d",
+            "-x",
+            "120",
+            "-y",
+            "40",
+            "-c",
+            f.root().to_str().unwrap(),
+            driver.to_str().unwrap(),
+        ],
+    );
+    let goal = "--inspect 'two words' and $status";
+    support::wait_for("workspace prompt", LIMIT, || {
+        let screen = client(&f, "workspace", &["-S", sock, "capture-pane", "-p"]);
+        screen
+            .contains("? for shortcuts")
+            .then_some(())
+            .ok_or(screen)
+    });
+    client(
+        &f,
+        "submit swarm goal",
+        &["-S", sock, "send-keys", &format!("/swarm {goal}"), "Enter"],
+    );
+    let swarm = support::wait_for("Claude and Codex reservations", LIMIT, || {
+        f.live()
+            .filter(|s| s.members.len() == 2)
+            .ok_or_else(|| client(&f, "workspace", &["-S", sock, "capture-pane", "-p"]))
+    });
+    assert_eq!(swarm.members[0].reservation.name, "claude-1");
+    assert_eq!(swarm.members[1].reservation.name, "codex-2");
+    let logs = support::wait_for("Claude argv", LIMIT, || {
+        f.claude_logs()
+            .into_iter()
+            .next()
+            .ok_or_else(|| "no Claude process".into())
+    });
+    let args: Vec<_> = logs
+        .iter()
+        .filter_map(|line| line.strip_prefix("arg="))
+        .collect();
+    assert_eq!(
+        args.split(|arg| *arg == "--").nth(1),
+        Some([goal].as_slice()),
+        "{args:?}"
+    );
+    add::joined(&f, 2);
+    let recorded: Value =
+        serde_json::from_slice(&fs::read(f.root().join("pane-command")).unwrap()).unwrap();
+    assert_eq!(
+        recorded[0],
+        serde_json::json!(["--no-daemon", WORKER_PROMPT])
     );
 }
 

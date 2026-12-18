@@ -1,5 +1,5 @@
 use super::pytext::{Failure, get, int, json, read, repr, show, value_repr};
-use super::{BEGIN, CLAIMS, README, RESULT, replace};
+use super::{BEGIN, CLAIMS, END, README, RESULT};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -93,6 +93,13 @@ fn value(claim: &Value, name: &str, spec: &Value, rows: &Rows) -> Result<String,
         return Ok(total.to_string());
     }
     let family = show(get(claim, "family")?);
+    if let Some(arm) = spec.get("group_size") {
+        let ns = numbers(spec)?;
+        let [n] = ns.as_slice() else {
+            return Err(Failure::unusable(format!("{name} needs one group size")));
+        };
+        return lookup(rows, &(family, *n, show(arm)), "N").map(str::to_owned);
+    }
     let arm = match spec.get("passed") {
         Some(passed) if super::pytext::truthy(Some(passed)) => show(passed),
         _ => show(get(spec, "ratio")?),
@@ -150,11 +157,13 @@ fn value(claim: &Value, name: &str, spec: &Value, rows: &Rows) -> Result<String,
         return Err(Failure::new("ValueError", "min() arg is an empty sequence"));
     };
     let (low, high) = (format!("{low:.2}"), format!("{high:.2}"));
-    Ok(if low == high {
-        low
-    } else {
-        format!("{low} to {high}")
-    })
+    Ok(
+        if low == high || spec.get("stat").and_then(Value::as_str) == Some("min") {
+            low
+        } else {
+            format!("{low} to {high}")
+        },
+    )
 }
 
 pub fn readme(root: &Path) -> Result<String, Failure> {
@@ -195,7 +204,51 @@ pub fn readme(root: &Path) -> Result<String, Failure> {
         last = whole.end();
     }
     filled.push_str(&template[last..]);
-    let body: Vec<String> = filled.split('\n').map(str::to_owned).collect();
-    let header = format!("{BEGIN} from {RESULT} and {CLAIMS}; edit those, not this text -->");
-    replace(&read(root, README)?, README, &header, &body)
+    let page = read(root, README)?;
+    let mut lines = page.split('\n');
+    let mut sections = filled.split("\n\n[");
+    let mut output = Vec::new();
+    for name in ["headline", "measured", "faq"] {
+        let error = || Failure::unusable(format!("{README} and {RESULT} need a {name} region"));
+        let section = sections.next().ok_or_else(error)?;
+        let (title, body) = section.split_once("]\n").ok_or_else(error)?;
+        if title.trim_start_matches('[') != name {
+            return Err(error());
+        }
+        let header = format!("{BEGIN}: {name} -->");
+        loop {
+            let line = lines.next().ok_or_else(error)?;
+            output.push(line);
+            if line == header {
+                break;
+            }
+            if line.starts_with(BEGIN) || line == END {
+                return Err(error());
+            }
+        }
+        loop {
+            let line = lines.next().ok_or_else(error)?;
+            if line == END {
+                break;
+            }
+            if line.starts_with(BEGIN) {
+                return Err(error());
+            }
+        }
+        output.extend(["", body.trim_end(), "", END]);
+    }
+    if sections.next().is_some() {
+        return Err(Failure::unusable(format!(
+            "{RESULT}: unexpected extra region"
+        )));
+    }
+    for line in lines {
+        if line.starts_with(BEGIN) || line == END {
+            return Err(Failure::unusable(format!(
+                "{README}: unexpected generated marker"
+            )));
+        }
+        output.push(line);
+    }
+    Ok(output.join("\n"))
 }

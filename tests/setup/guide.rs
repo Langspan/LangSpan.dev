@@ -134,17 +134,19 @@ fn answer_on_terminal(mut command: Process) -> Output {
     }
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 fn terminal_settings(slave: &OwnedFd) -> String {
     if cfg!(target_os = "macos") {
         readable(slave, Duration::ZERO);
     }
     format!("{:?}", termios::tcgetattr(slave).unwrap())
+}
+
+#[test]
+fn inline_driver_keeps_text_that_scrolls_off_in_one_write() {
+    let mut command = Process::new("printf");
+    command.arg("first\\nsecond\\nthird\\n");
+    let shown = drive_inline(command, 2, &[]);
+    assert!(shown.contains("first"), "{shown}");
 }
 
 fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
@@ -160,10 +162,10 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
     )
     .unwrap();
     let initial = terminal_settings(&slave);
-    let mut steps = steps.to_vec();
-    let mut stdout = Vec::new();
-    let mut tail = Vec::new();
-    let mut queries = Vec::new();
+    let mut steps = steps;
+    let mut parser = vt100::Parser::new(rows, 96, 0);
+    let mut query = [0; 4];
+    let mut frames = Vec::new();
     let mut buffer = vec![0; 65536];
     let mut child = spawn_on(&mut command, &slave);
     drop(command);
@@ -182,28 +184,39 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
         if read == 0 {
             break false;
         }
-        let chunk = &buffer[..read];
-        stdout.extend_from_slice(chunk);
-        queries.extend_from_slice(chunk);
-        while let Some(at) = find(&queries, b"\x1b[6n") {
-            queries.drain(..at + 4);
-            master.write_all(b"\x1b[15;1R").unwrap();
-        }
-        queries.drain(..queries.len().saturating_sub(3));
-        tail.extend_from_slice(chunk);
-        if let Some(&(needle, keys)) = steps.first()
-            && let Some(at) = find(&tail, needle.as_bytes())
-        {
-            steps.remove(0);
-            tail.drain(..at + needle.len());
-            master.write_all(keys.as_bytes()).unwrap();
+        let mut bytes = buffer[..read].iter().copied().peekable();
+        while let Some(byte) = bytes.next() {
+            parser.process(&[byte]);
+            query.rotate_left(1);
+            query[3] = byte;
+            if &query == b"\x1b[6n" {
+                let (row, col) = parser.screen().cursor_position();
+                write!(master, "\x1b[{};{}R", row + 1, col + 1).unwrap();
+            }
+            if bytes.peek().is_some_and(|next| !next.is_ascii_control()) {
+                continue;
+            }
+            let frame = parser.screen().contents();
+            while let Some((&(needle, keys), rest)) = steps.split_first() {
+                if !frame.contains(needle) {
+                    break;
+                }
+                steps = rest;
+                master.write_all(keys.as_bytes()).unwrap();
+                if !keys.is_empty() {
+                    break;
+                }
+            }
+            if frames.last() != Some(&frame) {
+                frames.push(frame);
+            }
         }
     };
     if child.try_wait().unwrap().is_none() {
         child.kill().unwrap();
     }
     let status = child.wait().unwrap();
-    let shown = String::from_utf8_lossy(&stdout).into_owned();
+    let shown = frames.join("\n");
     assert!(
         !timed_out,
         "guide did not finish; waiting for {:?}\n{shown}",
@@ -263,7 +276,15 @@ fn inline_terminal(
 }
 
 const INTERFACE: &str = "? for shortcuts";
-const QUIT: &str = "\x03";
+const QUIT: &str = "\x03\x03";
+
+#[test]
+fn inline_driver_recognizes_a_prompt_completed_by_a_partial_redraw() {
+    let mut command = Process::new("printf");
+    command.arg("pending\\rs");
+    let shown = drive_inline(command, 10, &[("sending", "")]);
+    assert!(shown.contains("sending"), "{shown}");
+}
 
 #[test]
 fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {

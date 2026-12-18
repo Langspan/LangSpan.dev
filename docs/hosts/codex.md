@@ -20,8 +20,10 @@ Status: verified on a real host, codex-cli 0.171.0
    ```
 
 2. Read the plan it prints and confirm it.
-3. In Codex, run `/hooks`, then review and trust LangSpan's hooks. Codex runs
-   a new or changed hook only after you trust it.
+3. Codex runs a new or changed hook only after you trust it. When `codex` is
+   on your `PATH`, setup asks it to trust LangSpan's own hooks, as `/hooks`
+   does, and leaves your other hooks alone. Otherwise, in Codex, run `/hooks`,
+   then review and trust LangSpan's hooks.
 
 Setup writes these files:
 

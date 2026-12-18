@@ -3,8 +3,8 @@ use super::super::unix::{self, Job};
 use crate::protocol::wcp::{self, Action, Call, Planned, Shape};
 use crate::protocol::{Request, Response};
 use langspan_core::{
-    Applicability, CheckResult, CheckView, Command, DEFAULT_WAIT_MS, ErrorCode, LeaseStatus,
-    Outcome, Recipient, State,
+    Applicability, CheckResult, CheckView, Command, DEFAULT_WAIT_MS, ErrorCode, Outcome, Recipient,
+    State,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -380,10 +380,7 @@ fn live_count(state: &State, session_id: &str, now_ms: u64) -> u64 {
             .leases()
             .values()
             .filter(|lease| {
-                lease.session_id == session_id
-                    && lease.status == LeaseStatus::Active
-                    && lease.generation == state.generation()
-                    && lease.expires_at_ms > now_ms
+                lease.session_id == session_id && langspan_core::live_lease(state, lease, now_ms)
             })
             .count(),
     )

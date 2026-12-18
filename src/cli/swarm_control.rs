@@ -357,20 +357,10 @@ impl View {
             || "LangSpan".into(),
             |d| {
                 let waiting = self.waiting_title();
-                term::title(d.working, d.held_recent, d.problems, waiting)
+                term::title(d.working(), d.held_recent, d.problems, waiting)
             },
         )
     }
-}
-
-/// Every adapter's file-changing tools, so the lanes draw their steps as
-/// edits: the web view's `EDIT_TOOLS`, from the same lists.
-fn edits(tool: &str) -> bool {
-    crate::hook::claude_code::SUPPORTED_TOOLS.contains(&tool)
-        || crate::hook::antigravity::EDIT_TOOLS.contains(&tool)
-        || (crate::hook::cursor::ADMITTED_TOOLS.contains(&tool)
-            && tool != crate::hook::cursor::SHELL_TOOL)
-        || tool == "apply_patch"
 }
 
 struct Screen;
@@ -451,10 +441,7 @@ fn interactive(
             );
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
-                if send
-                    .send(reader.read(&state, edits, swarm_id.as_deref()))
-                    .is_err()
-                {
+                if send.send(reader.read(&state, swarm_id.as_deref())).is_err() {
                     break;
                 }
             }
@@ -495,14 +482,14 @@ fn interactive(
         view.notices.retain(|n| n.at.elapsed() < NOTICE);
         let now = view.title();
         if now != title {
-            execute!(io::stdout(), SetTitle(&now))?;
+            let _ = execute!(io::stdout(), SetTitle(&now));
             if let Some(swarm_id) = &control {
                 let waiting = view.waiting_title().map(|(name, _)| name);
-                jobs.send(swarm::Job::Flag {
+                let _ = jobs.send(swarm::Job::Flag {
                     swarm_id: swarm_id.clone(),
                     name: term::window_name(waiting),
                     title: now.clone(),
-                })?;
+                });
             }
             title = now;
         }

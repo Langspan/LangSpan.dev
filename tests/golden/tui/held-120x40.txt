@@ -1,0 +1,40 @@
+<ESC>[2m╭────────────────────╮<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m repo               <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
+<ESC>[2m╰────────────────────╯<ESC>[m
+⏺ Claude Code joined
+⏺ Codex joined
+⏺ Codex working on src/theme.css
+⏺ Claude Code is waiting: Codex is editing src/theme.css
+<ESC>[3C●<ESC>[CCodex<ESC>[C<ESC>[2msrc/theme.css<ESC>[2C<ESC>[m◐<ESC>[CClaude<ESC>[CCode<ESC>[C<ESC>[2mwaiting
+<ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[96C│
+<ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+<ESC>[2C<ESC>[2m◆ langspan  1 working · all clear · 1 conflict prevented<ESC>[45C? for shortcuts
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

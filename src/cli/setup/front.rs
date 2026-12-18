@@ -11,6 +11,8 @@ use crossterm::{
 };
 use langspan_core::DashboardEvent;
 use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::buffer::CellWidth;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
@@ -74,31 +76,18 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         .with_runner(crate::tui::slash::child(state.to_path_buf()))
         .with_opener(crate::tui::slash::focus(state.to_path_buf()));
     session.set_checks_passed(passed);
-    let (_screen, mut terminal) = open_screen()?;
+    let (_screen, mut terminal) = open_screen(session.app.palette)?;
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
-    let mut onboarding = session.onboarding();
+    let mut transcript = Vec::new();
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
             return Ok(0);
         }
-        let size = terminal.size()?;
-        let columns = size.width;
-        let lines = session.scrollback(columns);
-        if !lines.is_empty() {
-            let height = u16::try_from(lines.len()).unwrap_or(u16::MAX);
-            terminal.insert_before(height, |buffer| {
-                Paragraph::new(lines).render(buffer.area, buffer);
-            })?;
-        }
-        if onboarding && !session.onboarding() {
-            terminal.clear()?;
-            onboarding = false;
-        }
-        let drawn = resize_inline(&mut terminal, size)
-            .and_then(|()| terminal.draw(|frame| session.render(frame)));
+        transcript.extend(session.scrollback(terminal.size()?.width));
+        let drawn = draw_inline(&mut terminal, &session, &mut transcript);
         match drawn {
             Ok(_) => misdrawn = 0,
             Err(error) if misdrawn >= 3 => return Err(error.into()),
@@ -198,45 +187,114 @@ fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
+fn open_screen(
+    palette: crate::tui::Palette,
+) -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
     enable_raw_mode()?;
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    Ok((
-        screen,
-        inline_terminal(CrosstermBackend::new(io::stdout()))?,
-    ))
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|cwd| {
+            cwd.file_name()
+                .unwrap_or(cwd.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default();
+    let terminal = launch_terminal(CrosstermBackend::new(io::stdout()), &folder, palette)?;
+    Ok((screen, terminal))
 }
 
-fn inline_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>, B::Error> {
-    let last_row = backend.size()?.height.saturating_sub(1);
-    let cursor = backend.get_cursor_position()?;
-    backend.append_lines(last_row.saturating_sub(cursor.y))?;
-    Terminal::with_options(
+pub(crate) fn launch_terminal<B: Backend>(
+    mut backend: B,
+    folder: &str,
+    palette: crate::tui::Palette,
+) -> Result<Terminal<B>, B::Error> {
+    let size = backend.size()?;
+    backend.set_cursor_position((0, size.height.saturating_sub(1)))?;
+    backend.append_lines(size.height)?;
+    backend.set_cursor_position((0, 0))?;
+    let mut terminal = Terminal::with_options(
         backend,
         TerminalOptions {
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
-    )
+    )?;
+    let folder = super::brand::literal(folder);
+    let card_rows = if folder.is_empty() { 4 } else { 5 };
+    if size.height >= crate::tui::shell::LIVE_HEIGHT + card_rows {
+        terminal.insert_before(card_rows, |buffer| {
+            crate::tui::shell::welcome(buffer, &folder, palette);
+        })?;
+    }
+    Ok(terminal)
 }
 
-fn resize_inline<B: Backend>(
+pub(crate) fn draw_inline<B: Backend>(
     terminal: &mut Terminal<B>,
-    size: ratatui::layout::Size,
+    session: &Session,
+    transcript: &mut Vec<Line<'static>>,
 ) -> Result<(), B::Error> {
-    let area = terminal.get_frame().area();
-    if area.width == size.width && area.bottom() == size.height {
-        return Ok(());
-    }
     terminal.autoresize()?;
-    let gap = size
-        .height
-        .saturating_sub(terminal.get_frame().area().bottom());
-    if gap > 0 {
-        terminal.insert_before(gap, |_| {})?;
+    let area = terminal.get_frame().area();
+    let columns = usize::from(area.width);
+    *transcript = (std::mem::take(transcript).into_iter())
+        .flat_map(|line| fit(line, columns))
+        .collect();
+    let live = session.visible_lines(area.width, area.height);
+    let room = usize::from(area.height) - live.len();
+    let free = usize::from(terminal.size()?.height.saturating_sub(area.bottom()));
+    let compact_room = usize::from(area.height.saturating_sub(5));
+    let retain = transcript.len().saturating_sub(free).min(compact_room);
+    while transcript.len() > retain {
+        let count = (transcript.len() - retain).min(usize::from(u16::MAX));
+        terminal.insert_before(count as u16, |buffer| {
+            let rows: Vec<_> = transcript.iter().take(count).cloned().collect();
+            Paragraph::new(rows).render(buffer.area, buffer);
+        })?;
+        transcript.drain(..count);
     }
+    terminal.draw(|frame| {
+        let start = transcript.len().saturating_sub(room);
+        let rows: Vec<_> = transcript.iter().skip(start).cloned().chain(live).collect();
+        frame.render_widget(Paragraph::new(rows), frame.area());
+    })?;
     Ok(())
+}
+
+fn fit(line: Line<'static>, columns: usize) -> Vec<Line<'static>> {
+    if columns == 0 || rendered_cells(&line) <= columns {
+        return vec![line];
+    }
+    let blank = Line::default().style(line.style);
+    let (mut rows, mut row, mut used) = (Vec::new(), blank.clone(), 0);
+    for span in line.spans {
+        let style = span.style;
+        let mut text = String::new();
+        for grapheme in span.styled_graphemes(line.style) {
+            let width = usize::from(grapheme.symbol.cell_width());
+            if used > 0 && used + width > columns {
+                row.push_span(Span::styled(std::mem::take(&mut text), style));
+                rows.push(std::mem::replace(&mut row, blank.clone()));
+                used = 0;
+            }
+            used += width;
+            text.push_str(grapheme.symbol);
+        }
+        row.push_span(Span::styled(text, style));
+    }
+    rows.push(row);
+    rows
+}
+
+fn rendered_cells(line: &Line<'_>) -> usize {
+    line.spans
+        .iter()
+        .flat_map(|span| span.styled_graphemes(line.style))
+        .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+        .sum()
 }
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
@@ -426,7 +484,7 @@ fn tool_name(tool: usize) -> Option<&'static str> {
         1 => Some("Codex"),
         2 => Some("Grok Build"),
         3 => Some("Antigravity"),
-        4 => Some("Cursor"),
+        4 => Some("Legacy CLI"),
         _ => None,
     }
 }
@@ -534,51 +592,90 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers};
     use ratatui::backend::TestBackend;
 
-    fn assert_bottom_prompt(terminal: &Terminal<TestBackend>) {
+    fn inline_terminal(
+        backend: TestBackend,
+    ) -> Result<Terminal<TestBackend>, std::convert::Infallible> {
+        launch_terminal(backend, "repo", crate::tui::Palette::color())
+    }
+
+    fn assert_prompt(terminal: &Terminal<TestBackend>, last: u16) {
         let buffer = terminal.backend().buffer();
         let row = |y: u16| -> String {
             (0..buffer.area.width)
                 .map(|x| buffer[(x, y)].symbol())
                 .collect()
         };
-        let last = buffer.area.height - 1;
         assert!(row(last).contains("? for shortcuts"), "{buffer:?}");
         assert!(row(last - 1).starts_with('╰'));
         assert!(row(last - 2).contains("> Start an agent"));
     }
 
     #[test]
-    fn inline_prompt_starts_at_the_bottom() {
+    fn prompt_follows_short_transcript() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
         let session = Session::open(None, [false; 5], true);
-        terminal.draw(|frame| session.render(frame)).unwrap();
-        assert_bottom_prompt(&terminal);
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        assert_prompt(&terminal, 9);
+        assert!(
+            terminal.backend().buffer()[(2, 39)]
+                .symbol()
+                .trim()
+                .is_empty()
+        );
     }
 
     #[test]
-    fn inline_onboarding_keeps_the_shortcut_hint_on_the_last_row() {
+    fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
+        let mut terminal =
+            launch_terminal(TestBackend::new(80, 24), "", crate::tui::Palette::color()).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = (0..4)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "╭────────────────────╮",
+                "│ ◆ LangSpan         │",
+                "│ /help for commands │",
+                "╰────────────────────╯",
+            ]
+        );
+        assert_prompt(&terminal, 8);
+    }
+
+    #[test]
+    fn inline_onboarding_keeps_the_shortcut_hint_under_the_prompt() {
         let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
         let session = Session::open(None, [true, false, false, false, false], false);
-        terminal.draw(|frame| session.render(frame)).unwrap();
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let buffer = terminal.backend().buffer();
-        let status: String = (0..96).map(|x| buffer[(x, 31)].symbol()).collect();
+        let status: String = (0..96).map(|x| buffer[(x, 16)].symbol()).collect();
         assert!(status.contains("? for shortcuts"), "{status}");
     }
 
     #[test]
-    fn inline_prompt_stays_at_the_bottom_as_events_arrive() {
+    fn inline_prompt_follows_events_until_the_screen_fills() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
         let session = Session::open(None, [false; 5], true);
-        terminal.draw(|frame| session.render(frame)).unwrap();
-        for _ in 0..45 {
-            terminal
-                .insert_before(1, |buffer| {
-                    Paragraph::new("event").render(buffer.area, buffer)
-                })
-                .unwrap();
-            terminal.draw(|frame| session.render(frame)).unwrap();
-            assert_bottom_prompt(&terminal);
-            assert_eq!(terminal.backend().buffer()[(0, 27)].symbol(), "e");
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        let mut transcript = Vec::new();
+        for count in 1..=45 {
+            transcript.push(Line::from(format!("event {count}")));
+            draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+            let last = (9 + count).min(39);
+            assert_prompt(&terminal, last);
+            let buffer = terminal.backend().buffer();
+            let latest: String = (0..80).map(|x| buffer[(x, last - 5)].symbol()).collect();
+            assert_eq!(latest.trim_end(), format!("event {count}"));
         }
     }
 
@@ -586,13 +683,58 @@ mod tests {
     fn inline_prompt_tracks_a_taller_or_narrower_terminal() {
         let mut terminal = inline_terminal(TestBackend::new(80, 24)).unwrap();
         let session = Session::open(None, [false; 5], true);
-        terminal.draw(|frame| session.render(frame)).unwrap();
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         for (cols, rows) in [(100, 30), (80, 24)] {
             terminal.backend_mut().resize(cols, rows);
-            resize_inline(&mut terminal, (cols, rows).into()).unwrap();
-            terminal.draw(|frame| session.render(frame)).unwrap();
-            assert_bottom_prompt(&terminal);
+            draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+            let top = terminal.get_frame().area().y;
+            assert_prompt(&terminal, top + 4);
         }
+    }
+
+    #[test]
+    fn a_narrower_terminal_keeps_the_whole_kept_row_in_scrollback() {
+        let mut terminal = inline_terminal(TestBackend::new(60, 24)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        let mut transcript = Vec::new();
+        for count in 1..=30 {
+            transcript.push(Line::from(format!("early {count}")));
+            draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        }
+        transcript.push(Line::from(format!("{}TAIL", "a".repeat(40))));
+        draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        terminal.backend_mut().resize(30, 24);
+        for count in 1..=40 {
+            transcript.push(Line::from(format!("event {count}")));
+            draw_inline(&mut terminal, &session, &mut transcript).unwrap();
+        }
+        let scrollback = terminal.backend().scrollback();
+        let rows: Vec<String> = (0..scrollback.area.height)
+            .map(|y| (0..30).map(|x| scrollback[(x, y)].symbol()).collect())
+            .collect();
+        assert!(rows.iter().any(|row| row.contains("TAIL")), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_kept_halfwidth_dakuten_row_keeps_its_tail() {
+        let line = Line::from(format!(
+            "{}{}{}TAIL",
+            "\u{FF76}\u{FF9E}".repeat(2),
+            "\u{FF8A}\u{FF9F}".repeat(2),
+            "a".repeat(18),
+        ));
+        let rows = fit(line, 30);
+        let height = u16::try_from(rows.len()).unwrap();
+        let area = ratatui::layout::Rect::new(0, 0, 30, height);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        Paragraph::new(rows).render(area, &mut buffer);
+        let rendered: Vec<String> = (0..height)
+            .map(|y| (0..30).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect();
+        assert!(
+            rendered.iter().any(|row| row.contains("TAIL")),
+            "{rendered:#?}"
+        );
     }
 
     #[test]
@@ -600,8 +742,8 @@ mod tests {
         let mut terminal = inline_terminal(TestBackend::new(80, 4)).unwrap();
         let mut session = Session::open(None, [false; 5], true);
         session.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::empty()));
-        terminal.draw(|frame| session.render(frame)).unwrap();
-        assert_bottom_prompt(&terminal);
+        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        assert_prompt(&terminal, 3);
     }
 
     #[test]
@@ -767,6 +909,7 @@ mod tests {
         for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
             let mut session = Session::open(None, [false, true, false, false, false], false);
             let gate = gated_install(&mut session);
+            assert!(matches!(session.key(quit), Effect::Stay));
             assert!(matches!(session.key(quit), Effect::Stay));
             session.tick();
             assert!(!session.quit_ready());

@@ -1,0 +1,13 @@
+╭────────────────────╮
+│ ◆ LangSpan         │
+│ sample-repo        │
+│ /help for commands │
+╰────────────────────╯
+
+> /flow-0
+Unknown command /flow-0 · Type / for commands
+  No agents yet
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ > review input                                                                                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  LangSpan's coordinator is not running · /doctor checks it                                            ? for shortcuts

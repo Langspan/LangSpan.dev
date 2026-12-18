@@ -5,6 +5,8 @@
     "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
     "family": "private_decision",
     "values": {
+      "smaller_group": {"group_size": "langspan", "n": [2]},
+      "larger_group": {"group_size": "langspan", "n": [5]},
       "langspan_passed": {"passed": "langspan", "n": [2, 5]}
     }
   },
@@ -24,6 +26,7 @@
     "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
     "family": "private_decision",
     "values": {
+      "minimum_token_ratio": {"ratio": "langspan", "over": "awareness_only", "column": "Tokens, total", "n": [2, 5], "stat": "min"},
       "tokens_over_tasks": {"ratio": "langspan", "over": "awareness_only", "column": "Tokens, total", "n": [2, 5]},
       "tokens_over_clones": {"ratio": "langspan", "over": "worktrees", "column": "Tokens, total", "n": [2, 5]},
       "trials": {"trials": "all"}

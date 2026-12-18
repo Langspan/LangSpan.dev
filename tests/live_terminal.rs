@@ -205,7 +205,7 @@ fn shows_within(
     within: Duration,
 ) -> bool {
     let deadline = Instant::now() + within;
-    while Instant::now() < deadline {
+    loop {
         while let Some(rel) = session.out[*answered..]
             .windows(4)
             .position(|w| w == b"\x1b[6n")
@@ -216,24 +216,46 @@ fn shows_within(
         if has(&support::terminal::plain(&session.out), needle) {
             return true;
         }
-        session.pump(Duration::from_millis(50));
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || !support::terminal::readable(&session.master, left) {
+            return false;
+        }
+        let Some(chunk) = support::terminal::read_chunk(&mut session.master) else {
+            return false;
+        };
+        session.out.extend(chunk);
     }
-    false
+}
+
+#[test]
+fn prompt_wait_recognizes_already_readable_output_in_its_last_poll() {
+    let mut command = Command::new("sh");
+    command.args(["-c", "printf ready; read -r line"]);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    assert!(support::terminal::readable(
+        &session.master,
+        Duration::from_secs(4)
+    ));
+    assert!(shows_within(
+        &mut session,
+        &mut 0,
+        "ready",
+        Duration::from_millis(40)
+    ));
 }
 
 #[test]
 fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
+    use std::os::unix::fs::PermissionsExt;
+
     let home = support::socket_fits(support::scratch_dir("ls-bare-stalled"));
     configure_agent(&home);
     let state = home.join(".local/state/langspan");
-    std::fs::create_dir_all(&state).unwrap();
-    let listener = std::os::unix::net::UnixListener::bind(state.join("daemon.sock")).unwrap();
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            held.push(stream);
-        }
-    });
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    let socket = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
@@ -250,6 +272,11 @@ fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
         "{}",
         shown(&session)
     );
+    assert!(
+        support::terminal::readable(&listener, Duration::from_secs(1)),
+        "the prompt never connected to the stalled coordinator"
+    );
+    let _unanswered = listener.accept().unwrap();
     session.send(b"/");
     assert!(
         shows_within(
@@ -301,7 +328,81 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
 }
 
 const READY: &str = "? for shortcuts";
-const QUIT: &str = "\x03";
+const QUIT: &str = "\x03\x03";
+
+fn quit_prompt(steps: &[(&str, &str)]) {
+    quit_prompt_size(30, 100, steps);
+}
+
+fn quit_prompt_size(rows: u16, cols: u16, steps: &[(&str, &str)]) {
+    let home = support::scratch_dir("ls-prompt-quit");
+    configure_agent(&home);
+    let mut shell = Command::new("sh");
+    support::in_home(&mut shell, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("TERM", "xterm-256color")
+        .args([
+            "-c",
+            r#"
+            before=$(stty -g) || exit 1
+            "$1" --home "$2" || { echo "exit status $?" >&2; exit 1; }
+            echo shell-ready >&2
+            read -r word || exit 1
+            after=$(stty -g) || exit 1
+            test "$after" = "$before" || { echo "before $before after $after" >&2; exit 1; }
+            echo "received-$word" >&2
+        "#,
+            "shell",
+            env!("CARGO_BIN_EXE_langspan"),
+        ])
+        .arg(&home);
+    let mut steps = steps.to_vec();
+    steps.extend([("shell-ready", "usable\r"), ("received-usable", "")]);
+    scripted_size(&shell, rows, cols, &steps);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn prompt_quit_command_restores_shell() {
+    quit_prompt(&[(READY, "/quit\r")]);
+}
+
+#[test]
+fn prompt_quit_exit_alias_restores_shell() {
+    quit_prompt(&[(READY, "/exit\r")]);
+}
+
+#[test]
+fn prompt_quit_ctrl_d_restores_shell_only_on_empty_input() {
+    quit_prompt(&[(READY, "a\x04"), ("a", "\x7f\x04")]);
+}
+
+#[test]
+fn prompt_quit_ctrl_d_preserves_the_draft_for_the_next_keystroke() {
+    quit_prompt(&[(READY, "abc\x04x"), ("abcx", "\x7f\x7f\x7f\x7f\x04")]);
+}
+
+#[test]
+fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        quit_prompt_size(rows, cols, &[(READY, "\x03"), ("Press Ctrl-C", "\x03")]);
+    }
+}
+
+#[test]
+fn prompt_quit_listed_in_help() {
+    quit_prompt(&[
+        (READY, "/"),
+        ("/quit", "help\r"),
+        ("/quit exit LangSpan Enter run", QUIT),
+    ]);
+}
+
+#[test]
+fn prompt_quit_listed_in_slash_menu() {
+    quit_prompt(&[(READY, "/"), ("/quit", QUIT)]);
+}
 
 fn has(shown: &str, text: &str) -> bool {
     let squash = |s: &str| s.split_whitespace().collect::<String>();
@@ -310,6 +411,51 @@ fn has(shown: &str, text: &str) -> bool {
 
 fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
     scripted_size(command, 24, 80, steps)
+}
+
+#[test]
+fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
+    let home = support::socket_fits(support::scratch_dir("ls-nav"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let mut daemon = spawn_daemon(&home, &home.join(".local/state/langspan"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    let wait_for = |session: &mut support::terminal::Session, expected: &str, navigate: bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !session.flat().contains(expected) {
+            assert!(Instant::now() < deadline, "missing {expected}");
+            let offset = session.out.len().saturating_sub(3);
+            assert!(session.pump(Duration::from_millis(25)));
+            if session.out[offset..].windows(4).any(|w| w == b"\x1b[6n") {
+                session.send(b"\x1b[1;1R");
+            }
+            if navigate {
+                session.send(b"\x1b[B");
+            }
+        }
+        session.out.clear();
+    };
+    wait_for(&mut session, "all clear", false);
+    session.send(b"/");
+    wait_for(&mut session, "/quit", false);
+    wait_for(&mut session, "❯", true);
+    daemon.stop();
+    wait_for(&mut session, "coordinator is not running", true);
+    session.send(QUIT.as_bytes());
+    drop(session);
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]) -> String {

@@ -37,10 +37,7 @@ fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
         "langspan brief failed: mutation requires --request-id ID; reuse it only for a retry";
     let item = Item::new(Tone::Bad, head).detail(reason);
     for columns in [24_u16, 40, 80] {
-        let rows = text(
-            &super::item_lines(&item, columns, Palette::no_color()),
-            columns,
-        );
+        let rows = text(&super::item_lines(&item, columns), columns);
         assert!(
             rows.iter()
                 .all(|row| super::width(row) <= usize::from(columns)),
@@ -349,6 +346,55 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
             "{help:#?}"
         );
     }
+}
+
+#[test]
+fn moving_and_failed_worker_marks_use_the_terminal_foreground() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Failed),
+    ]);
+    app.palette = Palette::color();
+    let buffer = render_buffer(&app, 120, 40);
+    for mark in ["●", "✗"] {
+        let cell = buffer.content.iter().find(|cell| cell.symbol() == mark);
+        assert_eq!(cell.map(|cell| cell.fg), Some(Color::Reset), "{mark}");
+    }
+}
+
+#[test]
+fn status_accent_requires_a_visible_needs_you_count() {
+    let mut app = named(&[]);
+    app.palette = Palette::color();
+    for (count, unavailable, expected) in [
+        (0, false, None),
+        (1, false, Some(Color::Rgb(216, 120, 89))),
+        (0, true, None),
+        (1, true, None),
+    ] {
+        app.fixtures[0].summary.needs_human = count;
+        app.unavailable = unavailable;
+        assert_eq!(
+            super::status_line(&app, false, 120).spans[1].style.fg,
+            expected
+        );
+    }
+}
+
+#[test]
+fn shortcuts_help_names_every_exit_and_not_a_single_ctrl_c() {
+    let (mut session, _) = recording();
+    press(&mut session, KeyCode::Char('?'));
+    let help = live(&session, 80);
+    let keys = help
+        .iter()
+        .find(|row| row.contains("Enter run"))
+        .unwrap_or_else(|| panic!("{help:#?}"));
+    assert!(!keys.contains("Ctrl+C quit"), "{keys}");
+    assert!(
+        keys.contains("Ctrl-C twice or Ctrl-D on empty exit"),
+        "{keys}"
+    );
 }
 
 #[test]
@@ -1472,11 +1518,62 @@ fn a_stalled_pane_opener_leaves_typing_and_ctrl_c_responsive() {
     );
     press(&mut session, KeyCode::Char('/'));
     assert_eq!(session.input, "/");
-    let quit = session.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(matches!(session.key(ctrl_c), Effect::Stay));
+    let quit = session.key(ctrl_c);
     assert!(matches!(quit, Effect::Quit));
     let _ = release.send(());
     session.settle();
     assert!(printed(&mut session).contains(&"⏺ Opened its pane".to_owned()));
+}
+
+#[test]
+fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    for palette in [Palette::color(), Palette::no_color()] {
+        let (mut session, _) = recording_with(App {
+            palette,
+            ..App::default()
+        });
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        for (width, height, pad, row) in [(80_u16, 24_u16, 35, 9_u16), (120, 40, 75, 9)] {
+            let mut terminal = crate::cli::setup::front::launch_terminal(
+                ratatui::backend::TestBackend::new(width, height),
+                "repo",
+                palette,
+            )
+            .unwrap();
+            crate::cli::setup::front::draw_inline(&mut terminal, &session, &mut Vec::new())
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let status: String = (0..width).map(|x| buffer[(x, row)].symbol()).collect();
+            assert_eq!(
+                status,
+                format!(
+                    "  Press Ctrl-C again to exit{}? for shortcuts  ",
+                    " ".repeat(pad)
+                )
+            );
+            let colored = buffer[(2, row)].fg != Color::Reset;
+            assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
+        }
+        press(&mut session, KeyCode::Char('a'));
+        let rows = text(&session.live_lines(80), 80);
+        assert!(!rows.concat().contains("Press Ctrl-C again"), "{rows:#?}");
+        assert!(matches!(session.key(ctrl_c), Effect::Stay));
+        assert!(matches!(session.key(ctrl_c), Effect::Quit));
+    }
+}
+
+#[test]
+fn ctrl_d_with_a_draft_keeps_the_draft_and_stays_open() {
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let (mut session, _) = recording_with(App::default());
+    press(&mut session, KeyCode::Char('a'));
+    assert!(matches!(session.key(ctrl_d), Effect::Stay));
+    assert_eq!(session.input, "a");
+    press(&mut session, KeyCode::Backspace);
+    assert!(matches!(session.key(ctrl_d), Effect::Quit));
 }
 
 fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
@@ -1867,6 +1964,22 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
         );
     }
     assert!(printed(&mut session).is_empty());
+}
+
+#[test]
+fn narrow_prompt_preserves_the_placeholder_action_and_the_typed_suffix() {
+    let (mut session, _) = recording_with(named(&[]));
+    let prompt = |session: &Session| {
+        live(session, 24)
+            .into_iter()
+            .find(|row| row.starts_with("│ > "))
+            .unwrap()
+    };
+    assert_eq!(prompt(&session), "│ > Start an agent in …│");
+    for c in "abcdefghijklmnopqrstuvwxyz".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    assert_eq!(prompt(&session), "│ > …ijklmnopqrstuvwxyz│");
 }
 
 #[test]

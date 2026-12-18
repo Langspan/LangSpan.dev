@@ -1,6 +1,6 @@
 # langspan
 
-**The shipping layer for AI coding agents.**
+**Put several coding agents on one feature. Get one working change.**
 
 [LangSpan](https://langspan.dev/) helps agents coordinate edits and tests their combined changes before they land. This npm package installs the verified native CLI for macOS and Linux.
 
@@ -14,7 +14,7 @@ To install LangSpan and choose which agents to connect:
 npm install -g langspan && langspan
 ```
 
-In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. `langspan setup --interactive` prints how to open TUI onboarding.
+In a terminal, `langspan` opens onboarding on first use and shows agent activity once tools are connected. Without a terminal, it prints help. `langspan setup --interactive` prints how to open TUI onboarding.
 
 ## What the package does
 

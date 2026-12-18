@@ -853,6 +853,44 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
 }
 
 #[test]
+fn codex_apply_patch_respects_the_owner_of_a_manual_admission() {
+    let f = Fixture::new();
+    let owner = format!("codex.{ALICE}");
+    let (code, text) = f.cli(&[
+        "session",
+        "start",
+        &owner,
+        "work",
+        "--request-id",
+        "register",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = f.cli(&[
+        "admit",
+        &owner,
+        "a.txt",
+        "--ttl-ms",
+        "60000",
+        "--request-id",
+        "manual",
+    ]);
+    assert_eq!(code, 0, "{text}");
+
+    let peer = f.codex(BOB, "peer", "PreToolUse", None);
+    assert_eq!(peer.coverage, "denied", "{peer:?}");
+    assert!(
+        peer.reason
+            .unwrap()
+            .contains(&format!("held by session {owner} (admission manual)"))
+    );
+    let own = f.codex(ALICE, "own", "PreToolUse", None);
+    assert_eq!(own.coverage, "admitted", "{own:?}");
+    fs::write(f.work().join("a.txt"), "hi\n").unwrap();
+    let post = f.codex(ALICE, "own", "PostToolUse", None);
+    assert_eq!(post.coverage, "observed", "{post:?}");
+}
+
+#[test]
 fn hook_cli_rejects_budget_above_max_budget_regardless_of_wait_override() {
     for override_ms in [None, Some("20000")] {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
