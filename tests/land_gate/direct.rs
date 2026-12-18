@@ -20,6 +20,19 @@ fn direct_with_short_turn(w: &World, id: &str, branch: &str, extra: &[&str]) -> 
     command
 }
 
+#[test]
+fn ordinary_direct_landings_drop_an_inherited_push_turn_deadline() {
+    let w = World::new();
+    let command = direct(&w, "ordinary", "feature", &[]);
+    let removed = command
+        .get_envs()
+        .any(|(key, value)| key == TURN_TTL && value.is_none());
+    assert!(
+        removed,
+        "only crash-recovery fixtures may shorten the turn deadline"
+    );
+}
+
 fn reply(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{}", text(output)))
 }
