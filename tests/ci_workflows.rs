@@ -2329,6 +2329,25 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
 }
 
 #[test]
+fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
+    let default_filter = ci_fast_default_filter();
+    let slow = &default_filter[default_filter.rfind(") - ").unwrap() + 1..];
+    assert_eq!(slow, " - test(/(^|::)slow_/)");
+    let args = check_sh_fast_args(
+        "check-fast-slow",
+        &[("LANGSPAN_CHANGED_BINARIES", "langspan::live_terminal")],
+    );
+    let filter = args
+        .windows(2)
+        .find(|p| p[0] == "-E" && p[1].contains("binary_id(=langspan::live_terminal)"))
+        .map(|p| p[1].as_str());
+    assert_eq!(
+        filter,
+        Some(format!("binary_id(=langspan::live_terminal){slow}").as_str())
+    );
+}
+
+#[test]
 fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
     let default_filter = ci_fast_default_filter();
     assert!(
