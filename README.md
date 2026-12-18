@@ -31,7 +31,11 @@ Tools that give each agent its own worktree avoid conflicts until the merge, whe
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-No agents installed yet? Run `langspan demo` to watch a held edit play out.
+<img alt="Connecting Claude Code and Codex" src="docs/assets/recordings/onboarding.gif" width="640">
+
+First run: LangSpan finds your agents and connects them with one approval.
+
+No agents yet? Try `langspan demo`.
 
 [Homebrew, npm and other installs](docs/install.md) · macOS and Linux
 
@@ -80,7 +84,15 @@ For a single event, run `langspan watch --ndjson --max-lines 1`.
 
 ## Start a swarm
 
-A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
+<img alt="Claude Code and Codex panes" src="docs/assets/recordings/start-a-swarm.gif" width="640">
+
+`/swarm` starts Claude Code and Codex. The control pane shows who's working.
+
+A swarm has a lead agent plus up to three others.
+
+1. Run `langspan`. After “Found Claude Code and Codex”, answer **Connect them?** with **1. Yes, connect them**.
+2. Enter a goal like `/swarm Fix the failing parser test and run the parser suite`.
+3. In another terminal in this checkout, run `langspan swarm attach`.
 
 Each agent runs `langspan commit --mine` before the lead runs `langspan land`.
 
