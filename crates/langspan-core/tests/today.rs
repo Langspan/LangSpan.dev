@@ -633,3 +633,76 @@ fn sessions_beyond_the_cap_are_counted_and_shrinking_keeps_the_counts() {
             .all(|session| session.files_edited == 10)
     );
 }
+
+#[test]
+fn an_intent_with_a_ttl_leaves_open_at_its_deadline_and_after_reboot() {
+    let mut log = Log::ready();
+    let now = at(MIDNIGHT + 60_000);
+    log.run(
+        "intent-leased",
+        Command::IntentSet {
+            ttl_ms: Some(60_000),
+            session_id: "claude-code.alice".into(),
+            paths: vec!["src/api.rs".into()],
+            summary: "rework the API".into(),
+        },
+        now,
+    );
+    log.run(
+        "intent-session",
+        Command::IntentSet {
+            ttl_ms: None,
+            session_id: "codex.bob".into(),
+            paths: vec!["src/lib.rs".into()],
+            summary: "keep open".into(),
+        },
+        now,
+    );
+
+    let before = log.today_from(MIDNIGHT, false, now + 59_999);
+    assert_eq!(before.open.intents.len(), 2, "{:?}", before.open.intents);
+
+    let at_deadline = log.today_from(MIDNIGHT, false, now + 60_000);
+    assert_eq!(
+        at_deadline.open.intents.len(),
+        1,
+        "{:?}",
+        at_deadline.open.intents
+    );
+    assert_eq!(at_deadline.open.intents[0].session_id, "codex.bob");
+
+    let after = log.today_from(MIDNIGHT, false, now + 60_001);
+    assert_eq!(after.open.intents.len(), 1, "{:?}", after.open.intents);
+    assert_eq!(after.open.intents[0].session_id, "codex.bob");
+
+    log.run(
+        "intent-renew",
+        Command::IntentSet {
+            ttl_ms: Some(60_000),
+            session_id: "claude-code.alice".into(),
+            paths: vec!["src/api.rs".into()],
+            summary: "rework the API".into(),
+        },
+        now + 50_000,
+    );
+    let renewed = log.today_from(MIDNIGHT, false, now + 60_001);
+    assert_eq!(renewed.open.intents.len(), 2, "{:?}", renewed.open.intents);
+    let renewed_expired = log.today_from(MIDNIGHT, false, now + 110_000);
+    assert_eq!(
+        renewed_expired.open.intents.len(),
+        1,
+        "{:?}",
+        renewed_expired.open.intents
+    );
+    assert_eq!(renewed_expired.open.intents[0].session_id, "codex.bob");
+
+    log.boot(2, 100, Some(MIDNIGHT + 2 * HOUR));
+    let rebooted = log.today_from(MIDNIGHT, false, 200);
+    assert_eq!(
+        rebooted.open.intents.len(),
+        1,
+        "{:?}",
+        rebooted.open.intents
+    );
+    assert_eq!(rebooted.open.intents[0].session_id, "codex.bob");
+}
