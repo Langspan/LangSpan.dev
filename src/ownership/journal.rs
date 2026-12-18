@@ -696,7 +696,15 @@ fn head_blob(
     };
     let listed = crate::git::output(
         root,
-        &["ls-tree", "-z", "--full-name", head, "--", path],
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-z",
+            "--full-name",
+            head,
+            "--",
+            path,
+        ],
         deadline,
         64 * 1024,
     )

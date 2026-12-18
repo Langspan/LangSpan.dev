@@ -231,6 +231,71 @@ impl Drop for Fixture {
     }
 }
 
+#[test]
+fn session_end_audits_an_idle_session_across_daemon_restart() {
+    let mut f = Fixture::new();
+    let hour_ago = langspan::store::wall_now_ms() - 3_600_000;
+    {
+        let mut store = Store::open_with_wall_clock(
+            &f.state_dir().join("state.sqlite3"),
+            Box::new(move || hour_ago),
+        )
+        .unwrap();
+        let then = store.state().clock_anchor().unwrap().clock_ms;
+        for (id, command) in [
+            (
+                "workspace",
+                Command::WorkspaceRegister {
+                    workspace_id: "work".into(),
+                    root: f.workspace(),
+                },
+            ),
+            (
+                "register",
+                Command::SessionRegister {
+                    session_id: "idle".into(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: false,
+                },
+            ),
+        ] {
+            let outcome = store.execute(id, &command, &command, then).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+    }
+    for entry in fs::read_dir(f.state_dir()).unwrap() {
+        fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    f.start();
+    let (code, reply) = f.cli(&[
+        "session",
+        "end",
+        "idle",
+        "--session",
+        "codex.operator",
+        "--request-id",
+        "end-idle",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{reply}");
+    let (code, history) = f.cli(&["events", "--limit", "100", "--json"]);
+    assert_eq!(code, 0, "{history}");
+    let history: serde_json::Value = serde_json::from_str(&history).unwrap();
+    assert!(
+        history["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                let event = &row["event"];
+                event["type"] == "session_ended"
+                    && event["session_id"] == "idle"
+                    && event["ended_by"] == "codex.operator"
+            })
+    );
+}
+
 fn request(id: &str, command: Command) -> Request {
     Request::new(id, command)
 }
@@ -532,6 +597,7 @@ impl Fixture {
             let registered = Event::SessionRegistered {
                 session: langspan_core::Session {
                     session_id: session_id.clone(),
+                    last_contact_wall_ms: 0,
                     workspace_id: "w".into(),
                     generation,
                     parent: None,

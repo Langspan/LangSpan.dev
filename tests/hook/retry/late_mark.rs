@@ -33,22 +33,31 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
     );
     let (returned, resume) = std::sync::mpsc::channel::<()>();
     let daemon = f.state_dir();
-    let mark_at_admission = mark.clone();
-    let (reply, elapsed) = with_reader(
+    let staged_fifo = slow_shell_record(&state);
+    let fifo = shell.join("slow.run");
+    let mark_before_admission = &mark;
+    let (reply, elapsed, published) = with_reader(
         &state,
         move |request| {
             let response = client::call(&daemon, request).unwrap();
+            if matches!(request.command, Command::SessionRegister { .. }) {
+                assert!(!mark_before_admission.exists());
+                fs::rename(&staged_fifo, &fifo).unwrap();
+            }
             if matches!(request.command, Command::AdmitTool { .. }) {
+                assert!(!mark_before_admission.exists());
+                let returned = resume.recv_timeout(Duration::from_secs(5));
                 assert!(matches!(response.outcome, Outcome::Admitted { .. }));
-                assert!(!mark_at_admission.exists());
-                let fifo = slow_shell_record(&shell);
-                let _ = resume.recv_timeout(Duration::from_secs(5));
                 let _release = fs::OpenOptions::new()
                     .read(true)
                     .write(true)
                     .open(&fifo)
                     .unwrap();
-                fs::remove_file(fifo).unwrap();
+                fs::remove_file(&fifo).unwrap();
+                assert_eq!(
+                    returned,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+                );
             }
             Some(response)
         },
@@ -60,8 +69,9 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
                 start + config.budget,
             );
             let elapsed = start.elapsed();
+            let published = fs::read(&mark);
             drop(returned);
-            (reply, elapsed)
+            (reply, elapsed, published)
         },
     );
     assert!(
@@ -71,7 +81,7 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
     );
     assert_eq!(reply.coverage, "timeout", "{}", reply.detail);
     assert!(reply.stdout.is_empty());
-    let edit: langspan::shell::EditMark = serde_json::from_slice(&fs::read(mark).unwrap()).unwrap();
+    let edit: langspan::shell::EditMark = serde_json::from_slice(&published.unwrap()).unwrap();
     assert!(edit.files["a.txt"].before.is_some());
     assert!(edit.finished_ms.is_none());
     assert_eq!(granted(&f.events()), 1);

@@ -218,6 +218,7 @@ fn seed(state: &Path, root: &Path, sessions: u32) {
         let registered = langspan_core::Event::SessionRegistered {
             session: langspan_core::Session {
                 session_id: format!("seed.s{i}"),
+                last_contact_wall_ms: 0,
                 workspace_id: "seed".into(),
                 generation,
                 parent: None,

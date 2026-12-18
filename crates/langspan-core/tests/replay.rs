@@ -126,6 +126,25 @@ fn the_command_script_writes_the_committed_event_log() {
 }
 
 #[test]
+fn replaying_a_legacy_registration_starts_its_idle_window_at_boot() {
+    let mut state = State::default();
+    for line in [
+        r#"{"type":"booted","generation":1}"#,
+        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/repos/work"}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"booted","generation":2}"#,
+        r#"{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":10,"wall_ms":1795000000000}}"#,
+    ] {
+        apply(&mut state, &serde_json::from_str(line).unwrap()).unwrap();
+    }
+    assert_eq!(
+        state.sessions()["alice"].last_contact_wall_ms,
+        1_795_000_000_000
+    );
+    assert!(expiry_events(&state, 10).is_empty());
+}
+
+#[test]
 fn the_event_log_folds_to_the_committed_state() {
     let mut state = State::default();
     for (index, event) in read_log().iter().enumerate() {

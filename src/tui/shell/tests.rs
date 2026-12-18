@@ -37,10 +37,7 @@ fn a_long_item_wraps_in_scrollback_and_keeps_every_word() {
         "langspan brief failed: mutation requires --request-id ID; reuse it only for a retry";
     let item = Item::new(Tone::Bad, head).detail(reason);
     for columns in [24_u16, 40, 80] {
-        let rows = text(
-            &super::item_lines(&item, columns, Palette::no_color()),
-            columns,
-        );
+        let rows = text(&super::item_lines(&item, columns), columns);
         assert!(
             rows.iter()
                 .all(|row| super::width(row) <= usize::from(columns)),
@@ -347,6 +344,39 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
         assert!(
             help.iter().any(|row| row.trim_start().starts_with(name)),
             "{help:#?}"
+        );
+    }
+}
+
+#[test]
+fn moving_and_failed_worker_marks_use_the_terminal_foreground() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Failed),
+    ]);
+    app.palette = Palette::color();
+    let buffer = render_buffer(&app, 120, 40);
+    for mark in ["●", "✗"] {
+        let cell = buffer.content.iter().find(|cell| cell.symbol() == mark);
+        assert_eq!(cell.map(|cell| cell.fg), Some(Color::Reset), "{mark}");
+    }
+}
+
+#[test]
+fn status_accent_requires_a_visible_needs_you_count() {
+    let mut app = named(&[]);
+    app.palette = Palette::color();
+    for (count, unavailable, expected) in [
+        (0, false, None),
+        (1, false, Some(Color::Rgb(216, 120, 89))),
+        (0, true, None),
+        (1, true, None),
+    ] {
+        app.fixtures[0].summary.needs_human = count;
+        app.unavailable = unavailable;
+        assert_eq!(
+            super::status_line(&app, false, 120).spans[1].style.fg,
+            expected
         );
     }
 }
@@ -1506,22 +1536,25 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
             ..App::default()
         });
         assert!(matches!(session.key(ctrl_c), Effect::Stay));
-        for (width, height, pad) in [(80_u16, 24_u16, 35), (120, 40, 75)] {
-            let mut terminal =
-                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-            terminal.draw(|frame| session.render(frame)).unwrap();
+        for (width, height, pad, row) in [(80_u16, 24_u16, 35, 9_u16), (120, 40, 75, 9)] {
+            let mut terminal = crate::cli::setup::front::launch_terminal(
+                ratatui::backend::TestBackend::new(width, height),
+                "repo",
+                palette,
+            )
+            .unwrap();
+            crate::cli::setup::front::draw_inline(&mut terminal, &session, &mut Vec::new())
+                .unwrap();
             let buffer = terminal.backend().buffer();
-            let bottom: String = (0..width)
-                .map(|x| buffer[(x, height - 1)].symbol())
-                .collect();
+            let status: String = (0..width).map(|x| buffer[(x, row)].symbol()).collect();
             assert_eq!(
-                bottom,
+                status,
                 format!(
                     "  Press Ctrl-C again to exit{}? for shortcuts  ",
                     " ".repeat(pad)
                 )
             );
-            let colored = buffer[(2, height - 1)].fg != Color::Reset;
+            let colored = buffer[(2, row)].fg != Color::Reset;
             assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
         }
         press(&mut session, KeyCode::Char('a'));
@@ -1931,6 +1964,22 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
         );
     }
     assert!(printed(&mut session).is_empty());
+}
+
+#[test]
+fn narrow_prompt_preserves_the_placeholder_action_and_the_typed_suffix() {
+    let (mut session, _) = recording_with(named(&[]));
+    let prompt = |session: &Session| {
+        live(session, 24)
+            .into_iter()
+            .find(|row| row.starts_with("│ > "))
+            .unwrap()
+    };
+    assert_eq!(prompt(&session), "│ > Start an agent in …│");
+    for c in "abcdefghijklmnopqrstuvwxyz".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    assert_eq!(prompt(&session), "│ > …ijklmnopqrstuvwxyz│");
 }
 
 #[test]

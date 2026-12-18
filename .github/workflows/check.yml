@@ -145,14 +145,30 @@ jobs:
     name: Select check lane
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    permissions:
+      contents: read
     outputs:
       fast: ${{ steps.lane.outputs.fast }}
     steps:
+      - if: github.event_name == 'pull_request' && env.FAST_LANE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ startsWith(github.head_ref, 'land/revert-') && '0' || '2' }}
       - id: lane
-        run: echo "fast=$FAST_LANE" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          REVERT_BRANCH: ${{ github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+        run: |
+          if [[ "$EVENT" == pull_request && "$FAST_LANE" == true ]]; then
+            bash scripts/ci-changes.sh --lane-only
+          else
+            echo "fast=$FAST_LANE" >> "$GITHUB_OUTPUT"
+          fi
   linux:
     needs: lane
     env: &lane-env
+      FAST_LANE: ${{ needs.lane.outputs.fast }}
       LANGSPAN_CHECK_LANE: ${{ needs.lane.outputs.fast == 'true' && 'fast' || 'build' }}
       NEXTEST_PROFILE: ${{ needs.lane.outputs.fast == 'true' && 'ci-fast' || 'ci' }}
       NEXTEST_RETRIES: ${{ needs.lane.outputs.fast == 'true' && '0' || '2' }}
@@ -469,7 +485,7 @@ jobs:
     needs: [linux]
     if: needs.linux.outputs.code == 'true' && needs.linux.outputs.fast != 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    timeout-minutes: 23
     permissions:
       contents: read
     strategy:
@@ -497,6 +513,15 @@ jobs:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        timeout-minutes: 8
+        continue-on-error: true
+        with:
+          name: tests-linux
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.download.outcome == 'failure'
+        timeout-minutes: 8
         with:
           name: tests-linux
           path: ${{ runner.temp }}
@@ -563,6 +588,8 @@ jobs:
   # tests for flaky-report.
   linux-result:
     name: Linux
+    env:
+      FAST_LANE: ${{ needs.linux.outputs.fast }}
     needs: [linux, linux-lint, linux-tests]
     if: always()
     runs-on: ubuntu-24.04
@@ -737,7 +764,7 @@ jobs:
     needs: [macos]
     if: needs.macos.outputs.code == 'true' && needs.macos.outputs.fast != 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
-    timeout-minutes: 15
+    timeout-minutes: 23
     permissions:
       contents: read
     strategy:
@@ -755,6 +782,15 @@ jobs:
           rustup toolchain install
           rustc --version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        timeout-minutes: 8
+        continue-on-error: true
+        with:
+          name: tests-macos
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.download.outcome == 'failure'
+        timeout-minutes: 8
         with:
           name: tests-macos
           path: ${{ runner.temp }}
@@ -799,6 +835,8 @@ jobs:
   # The check `macOS`, as `Linux` is made.
   macos-result:
     name: macOS
+    env:
+      FAST_LANE: ${{ needs.macos.outputs.fast }}
     needs: [macos, macos-tests]
     if: always() && github.event_name != 'merge_group' && github.event_name != 'push'
     runs-on: ubuntu-24.04

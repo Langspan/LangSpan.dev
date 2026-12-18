@@ -1861,6 +1861,161 @@ fn pull_request_output(repo: &Repo) -> String {
     fs::read_to_string(repo.0.with_extension("github-output")).unwrap()
 }
 
+fn assert_pr_lane(repo: &Repo, branch: &str, one_way: bool, fast: bool) {
+    let output = repo.0.with_extension("github-output");
+    fs::write(&output, "").unwrap();
+    let result = Command::new("bash")
+        .arg(root().join("scripts/ci-changes.sh"))
+        .arg("--lane-only")
+        .current_dir(&repo.0)
+        .env("EVENT", "pull_request")
+        .env("REVERT_BRANCH", branch)
+        .env("GITHUB_OUTPUT", &output)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let written = fs::read_to_string(output).unwrap();
+    assert_eq!(changes_value(&written, "one_way"), one_way.to_string());
+    assert_eq!(changes_value(&written, "fast"), fast.to_string());
+    let workflow = workflow("check.yml");
+    assert!(job(&workflow, "lane").contains("bash scripts/ci-changes.sh --lane-only"));
+    assert!(job(&workflow, "linux").contains("FAST_LANE: ${{ needs.lane.outputs.fast }}"));
+}
+
+fn lane_repo(policy: &str) -> Repo {
+    let repo = Repo::new();
+    fs::create_dir(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/promotion.json"), policy).unwrap();
+    repo
+}
+
+#[test]
+fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
+    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
+        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_covers_every_static_one_way_path_in_content() {
+    let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
+    let (_, paths) = guard.split_once("one_way=(\n").unwrap();
+    let (paths, _) = paths
+        .trim_start()
+        .strip_prefix("\"${hosted_policy[@]}\"")
+        .unwrap()
+        .split_once(')')
+        .unwrap();
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
+    repo.commit("README.md");
+    for path in paths.split_whitespace() {
+        let changed = if root().join(path).is_dir() {
+            format!("{path}/probe.md")
+        } else {
+            path.to_owned()
+        };
+        repo.commit(&changed);
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_uses_base_policy_even_when_the_pr_removes_a_path() {
+    for commit_policy_change in [true, false] {
+        let repo = lane_repo(r#"{"hosted_policy":["release.sh"]}"#);
+        let policy = repo.0.join(".langspan/promotion.json");
+        fs::write(repo.0.join("release.sh"), "original").unwrap();
+        repo.commit("README.md");
+        let shrunk = r#"{"hosted_policy":[]}"#;
+        if commit_policy_change {
+            fs::write(&policy, shrunk).unwrap();
+        }
+        repo.commit("release.sh");
+        // A changed promotion.json itself forces the full lane. Also isolate
+        // the protected path in the diff with the shrunk policy on disk.
+        fs::write(&policy, shrunk).unwrap();
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_missing_or_invalid_base_policy_gets_the_full_suite() {
+    for repo in [Repo::new(), lane_repo("{"), lane_repo("{}")] {
+        repo.commit("README.md");
+        repo.commit("docs/change.md");
+        assert_pr_lane(&repo, "feature", true, false);
+    }
+}
+
+#[test]
+fn pr_lane_docs_only_stays_fast() {
+    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
+    repo.commit("README.md");
+    repo.commit("docs/change.md");
+    assert_pr_lane(&repo, "feature", false, true);
+}
+
+#[test]
+fn pr_lane_exact_revert_stays_fast() {
+    let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
+    repo.commit("README.md");
+    let target = repo.commit("scripts/check.sh");
+    let base = repo.commit("later.md");
+    let branch = format!("land/revert-{}", &target[..8]);
+    support::git(&repo.0, &["checkout", "-qb", &branch]);
+    support::git(&repo.0, &["revert", "--no-edit", &target]);
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, true);
+    support::git(&repo.0, &["checkout", &branch]);
+    repo.commit("extra.md");
+    support::git(&repo.0, &["checkout", "--detach", &base]);
+    support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+    assert_pr_lane(&repo, &branch, true, false);
+}
+
+#[test]
+fn pr_lane_fake_revert_gets_the_full_suite() {
+    // A land/revert-<sha8> branch name alone must never buy the fast lane:
+    // the PR head must be one commit whose tree is exactly `git revert`.
+    let cases: [(&str, bool); 4] = [
+        // No revert at all, just a ONE-WAY change under the recovery name.
+        (".github/workflows/x.yml", false),
+        // The revert, plus a workflow change folded into the same commit.
+        (".github/workflows/x.yml", true),
+        // The revert, but scripts/check.sh comes back with other contents.
+        ("scripts/check.sh", true),
+        // The revert, plus a harmless docs change: still not the exact revert.
+        ("docs/extra.md", true),
+    ];
+    for (extra, revert) in cases {
+        let repo = lane_repo(r#"{"hosted_policy":["scripts/check.sh"]}"#);
+        repo.commit("README.md");
+        let target = repo.commit("scripts/check.sh");
+        let base = repo.commit("later.md");
+        let branch = format!("land/revert-{}", &target[..8]);
+        support::git(&repo.0, &["checkout", "-qb", &branch]);
+        if revert {
+            support::git(&repo.0, &["revert", "--no-edit", &target]);
+        } else {
+            repo.commit(extra);
+        }
+        let file = repo.0.join(extra);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "not the exact revert").unwrap();
+        support::git(&repo.0, &["add", "."]);
+        support::git(&repo.0, &["commit", "-q", "--amend", "--no-edit"]);
+        let commits = support::git(&repo.0, &["rev-list", "--count", &format!("{base}..HEAD")]);
+        assert_eq!(commits.trim(), "1", "{extra}: the PR head is one commit");
+        support::git(&repo.0, &["checkout", "--detach", &base]);
+        support::git(&repo.0, &["merge", "--no-ff", "--no-edit", &branch]);
+        assert_pr_lane(&repo, &branch, true, false);
+    }
+}
+
 #[test]
 fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let repo = Repo::new();
@@ -2047,9 +2202,9 @@ printf 'NEXTEST_PROFILE=%s\n' "${{NEXTEST_PROFILE:-}}" > '{}'
 for arg in "$@"; do printf '%s\n' "$arg" >> '{}'; done
 report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
 mkdir -p "$report"
-cat > "$report/junit.xml" <<'XML'
+cat > "$report/junit.xml" <<XML
 <testsuites>
-  <testsuite name="langspan::live_terminal"><testcase name="navigation"/></testsuite>
+  <testsuite name="langspan::live_terminal"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -2066,14 +2221,46 @@ XML
             root().join("scripts/ci-fast-targets.sh").display(),
         ),
     );
+    support::write_executable(
+        dir.join("cargo"),
+        r#"#!/bin/sh
+set -eu
+[ "$1 $2" = "nextest list" ]
+[ "$NEXTEST_PROFILE" = ci-fast ]
+case " $* " in
+  *' -E binary_id(=langspan::claude_wake) '*) ;;
+  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_wake ] ;;
+esac
+status=mismatch
+case " $* " in
+  *' --run-ignored only '*)
+    status=matches
+    result=${IGNORED_LIST_EXIT:-0}
+    ;;
+esac
+echo '{"rust-suites":{
+  "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
+  "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
+  "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
+  "langspan::empty":{"testcases":{}}
+}}'
+exit "${result:-0}"
+"#,
+    );
     let out = Command::new("sh")
         .arg(root().join("scripts/check.sh"))
         .current_dir(root())
+        .env(
+            "PATH",
+            format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()),
+        )
         .env("CARGO_TARGET_DIR", dir.join("no-target"))
         .env("LANGSPAN_GATE_POLICY", &policy)
         .env("LANGSPAN_CHECK_LANE", "fast")
         .env("LANGSPAN_CHECK_PORTABLE", "false")
         .env("LANGSPAN_CHECK_LINT", "false")
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
         .env_remove("NEXTEST_PROFILE")
         .env_remove("LANGSPAN_SELECT_MODE")
         .env_remove("LANGSPAN_SELECT_TARGETS")
@@ -2098,6 +2285,58 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
             String::from_utf8_lossy(&out.stderr).contains(&message),
             "{out:?}"
         );
+    }
+}
+
+#[test]
+fn changed_owner_run_test_is_reported_as_all_ignored() {
+    let repo = Repo::new();
+    fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
+    let path = "tests/live/claude_wake.rs";
+    repo.commit(path);
+    fs::copy(root().join(path), repo.0.join(path)).unwrap();
+    support::git(&repo.0, &["commit", "-qam", "edit live test"]);
+    let output = pull_request_output(&repo);
+    let value = |key| changes_value(&output, key);
+    assert_eq!(value("changed_binaries"), "langspan::claude_wake");
+    let summary = repo.0.join("check-summary");
+    let (out, _) = run_fast_check(
+        "changed-owner-run",
+        &[
+            ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
+            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
+            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
+            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
+            ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let message = "selected, all tests ignored: langspan::claude_wake";
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|line| line == message)
+    );
+    assert_eq!(fs::read_to_string(summary).unwrap().trim(), message);
+}
+
+#[test]
+fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
+    for (id, list_exit) in [
+        ("langspan::live_terminal", "0"),
+        ("langspan::empty", "0"),
+        ("langspan::mixed", "0"),
+        ("langspan::claude_wake", "1"),
+    ] {
+        let (out, _) = run_fast_check(
+            "missing-changed",
+            &[
+                ("LANGSPAN_CHANGED_BINARIES", id),
+                ("TERMINAL_SKIP", "<skipped/>"),
+                ("IGNORED_LIST_EXIT", list_exit),
+            ],
+        );
+        assert!(!out.status.success(), "{id}: {out:?}");
     }
 }
 
@@ -2410,6 +2649,42 @@ fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_
     let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
     expected.extend(widened);
     assert_eq!(through_check, expected);
+}
+
+#[test]
+fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    for path in ["src/tui/launch.rs", "src/cli/setup/front.rs"] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let args = fast_targets_for(&pull_request, &repo);
+        for name in ["setup", "tui_matrix"] {
+            let tests = args
+                .windows(2)
+                .filter(|pair| pair[0] == "--test" && pair[1] == name)
+                .count();
+            assert_eq!(tests, 1, "{path} must build {name} once: {args:?}");
+        }
+        let filter = args
+            .iter()
+            .position(|arg| arg == "-E")
+            .and_then(|at| args.get(at + 1))
+            .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
+        for id in [
+            "binary_id(langspan::setup)",
+            "binary_id(langspan::tui_matrix)",
+        ] {
+            assert!(filter.contains(id), "{path}: {id} missing from {filter}");
+        }
+        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
+        assert!(
+            !fast_targets_for(&[], &repo)
+                .iter()
+                .any(|arg| arg == "setup"),
+            "{path}, local run"
+        );
+    }
 }
 
 #[test]
@@ -3897,6 +4172,39 @@ fn steps(job: &str) -> Vec<String> {
         .skip(1)
         .map(|step| format!("- {step}"))
         .collect()
+}
+
+#[test]
+fn shard_archive_downloads_have_a_bounded_retry() {
+    let text = workflow("check.yml");
+    for os in ["linux", "macos"] {
+        let steps = steps(&job(&text, &format!("{os}-tests")));
+        let downloads: Vec<_> = steps
+            .iter()
+            .filter(|step| step.contains("uses: actions/download-artifact@"))
+            .collect();
+        let [first, retry] = downloads.as_slice() else {
+            panic!(
+                "{os} shards need two download attempts, found {}",
+                downloads.len()
+            );
+        };
+        for attempt in [first, retry] {
+            let timeout = attempt.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("timeout-minutes: ")?
+                    .parse::<u8>()
+                    .ok()
+            });
+            assert!(matches!(timeout, Some(1..=10)), "{os}: {attempt}");
+            assert!(attempt.contains(&format!("\n          name: tests-{os}\n")));
+            assert!(attempt.contains("\n          path: ${{ runner.temp }}"));
+        }
+        assert!(first.contains("\n        id: download\n"));
+        assert!(first.contains("\n        continue-on-error: true\n"));
+        assert!(retry.contains("\n        if: steps.download.outcome == 'failure'\n"));
+        assert!(!retry.contains("continue-on-error:"));
+    }
 }
 
 #[test]

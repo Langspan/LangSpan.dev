@@ -172,7 +172,8 @@ fn roster(rows: u16, cols: u16, theme: &str) {
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_NO_ANIMATION", "1")
         .env("COLORFGBG", theme)
-        .env("TERM", "xterm-256color");
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor");
     let mut swarm = Grid::open(&live, rows, cols);
     swarm.until("swarm roster", |s| {
         s.contains("lead") && s.contains("worker") && s.contains("? for shortcuts")
@@ -230,7 +231,8 @@ fn shell_grid(home: &Path, repo: &Path, rows: u16, cols: u16, theme: &str) -> Gr
 }
 
 fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
-    let home = support::scratch_dir("first");
+    let home = support::scratch_dir("first").join("first-run");
+    fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".grok")).unwrap();
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
     grid.until("onboarding", |s| {
@@ -259,7 +261,6 @@ fn approve_onboarding() {
 }
 
 #[test]
-#[ignore = "QA-OPEN"]
 fn prior_shell_output_only_in_history() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
@@ -269,10 +270,10 @@ fn prior_shell_output_only_in_history() {
                 !grid
                     .parser
                     .screen()
-                    .contents()
-                    .contains("prior shell output")
+                    .rows(0, cols)
+                    .any(|row| row.contains("prior shell output"))
             );
-            grid.snapshot("welcome");
+            grid.snapshot("onboarding");
             grid.parser.screen_mut().set_scrollback(512);
             assert!(
                 grid.parser
@@ -305,7 +306,6 @@ fn onboarding_border_spans_the_gutter() {
 }
 
 #[test]
-#[ignore = "QA-FLOW"]
 fn prompt_follows_short_transcript() {
     let (mut grid, _) = first_run(40, 120, "15;0");
     grid.session.send(b"3");

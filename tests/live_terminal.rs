@@ -205,7 +205,7 @@ fn shows_within(
     within: Duration,
 ) -> bool {
     let deadline = Instant::now() + within;
-    while Instant::now() < deadline {
+    loop {
         while let Some(rel) = session.out[*answered..]
             .windows(4)
             .position(|w| w == b"\x1b[6n")
@@ -216,24 +216,46 @@ fn shows_within(
         if has(&support::terminal::plain(&session.out), needle) {
             return true;
         }
-        session.pump(Duration::from_millis(50));
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || !support::terminal::readable(&session.master, left) {
+            return false;
+        }
+        let Some(chunk) = support::terminal::read_chunk(&mut session.master) else {
+            return false;
+        };
+        session.out.extend(chunk);
     }
-    false
+}
+
+#[test]
+fn prompt_wait_recognizes_already_readable_output_in_its_last_poll() {
+    let mut command = Command::new("sh");
+    command.args(["-c", "printf ready; read -r line"]);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    assert!(support::terminal::readable(
+        &session.master,
+        Duration::from_secs(4)
+    ));
+    assert!(shows_within(
+        &mut session,
+        &mut 0,
+        "ready",
+        Duration::from_millis(40)
+    ));
 }
 
 #[test]
 fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
+    use std::os::unix::fs::PermissionsExt;
+
     let home = support::socket_fits(support::scratch_dir("ls-bare-stalled"));
     configure_agent(&home);
     let state = home.join(".local/state/langspan");
-    std::fs::create_dir_all(&state).unwrap();
-    let listener = std::os::unix::net::UnixListener::bind(state.join("daemon.sock")).unwrap();
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            held.push(stream);
-        }
-    });
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    let socket = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
@@ -250,6 +272,11 @@ fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
         "{}",
         shown(&session)
     );
+    assert!(
+        support::terminal::readable(&listener, Duration::from_secs(1)),
+        "the prompt never connected to the stalled coordinator"
+    );
+    let _unanswered = listener.accept().unwrap();
     session.send(b"/");
     assert!(
         shows_within(
@@ -365,7 +392,11 @@ fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
 
 #[test]
 fn prompt_quit_listed_in_help() {
-    quit_prompt(&[(READY, "/help"), ("/help", "\r"), ("/quit", QUIT)]);
+    quit_prompt(&[
+        (READY, "/"),
+        ("/quit", "help\r"),
+        ("/quit exit LangSpan Enter run", QUIT),
+    ]);
 }
 
 #[test]

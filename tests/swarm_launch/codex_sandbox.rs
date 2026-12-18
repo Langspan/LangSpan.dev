@@ -1,6 +1,93 @@
 use super::*;
 
 #[test]
+fn codex_member_uses_hooks_trusted_under_the_canonical_home() {
+    use serde_json::json;
+
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    let binary = env!("CARGO_BIN_EXE_langspan");
+    let codex = f.home().join(".codex");
+    fs::create_dir(&codex).unwrap();
+    let cli = |home: &Path, args: &[&str]| {
+        support::in_home(&mut Process::new(binary), home)
+            .env_remove("CODEX_HOME")
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .env("TMUX_TMPDIR", f.base.join("t"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("PATH", f.path())
+            .current_dir(f.root())
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let install = cli(&f.home(), &["install", "--hosts", "codex", "--apply"]);
+    assert!(install.status.success(), "{install:?}");
+    let settings: Value =
+        serde_json::from_slice(&fs::read(codex.join("hooks.json")).unwrap()).unwrap();
+    let mut rows = Vec::new();
+    for (event, groups) in settings["hooks"].as_object().unwrap() {
+        for group in groups.as_array().unwrap() {
+            for hook in group["hooks"].as_array().unwrap() {
+                rows.push(json!({"eventName": event, "enabled": true, "trustStatus": "trusted",
+                    "handlerType": "command", "command": hook["command"], "matcher": group["matcher"]}));
+            }
+        }
+    }
+    let reply = |rows: Value| json!({"id":2,"result":{"data":[{"cwd":f.root(), "errors":[], "hooks":rows}]}});
+    fs::write(codex.join("trusted"), reply(json!(rows)).to_string()).unwrap();
+    fs::write(f.root().join("empty"), reply(json!([])).to_string()).unwrap();
+    support::write_executable(
+        f.base.join("bin/codex"),
+        r#"#!/bin/sh
+dir=${CODEX_HOME:-$HOME/.codex}
+case "$*" in
+  --version) echo 'codex-cli 0.174.0' ;;
+  *app-server*)
+    read -r line
+    echo '{"id":1,"result":{}}'
+    read -r line
+    if [ "$dir" = "$(cat trusted-home)" ]; then cat "$dir/trusted"; else cat empty; fi
+    echo ;;
+  *) printf '%s' "$dir" > member-home; read -r line ;;
+esac
+"#,
+    );
+    let trusted = codex.canonicalize().unwrap();
+    fs::write(
+        f.root().join("trusted-home"),
+        trusted.as_os_str().as_encoded_bytes(),
+    )
+    .unwrap();
+    let args = ["swarm", "start", "--lead", "codex", "--json"];
+    let other = f.base.join("other");
+    fs::create_dir_all(other.join(".codex")).unwrap();
+    let refused = cli(&other, &args);
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("Codex hooks do not cover"),
+        "{refused:?}"
+    );
+    let alias = f.base.join("alias");
+    std::os::unix::fs::symlink(f.home(), &alias).unwrap();
+    let launch = cli(&alias, &args);
+    assert!(launch.status.success(), "{launch:?}");
+    support::wait_until(
+        "member uses its verified hook home",
+        Duration::from_secs(8),
+        || {
+            fs::read(f.root().join("member-home"))
+                .is_ok_and(|path| path == trusted.as_os_str().as_encoded_bytes())
+        },
+    );
+}
+
+#[test]
 fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
     if !require_tmux() {
         return;

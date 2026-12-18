@@ -1,7 +1,6 @@
 use super::{hide_snapshot_ignored, read_events, read_snapshot};
 use crate::text::clean;
 use langspan_core::DashboardEvent;
-use std::collections::HashMap;
 use std::path::Path;
 
 const ROWS: u32 = 400;
@@ -13,14 +12,8 @@ pub(crate) struct Live {
     /// Running swarms the snapshot left out.
     pub(crate) more_swarms: u32,
     pub(crate) problems: usize,
-    /// Writes still held by a live lease, per session with a step in the last 10 minutes.
-    pub(crate) recent_sessions: HashMap<String, usize>,
-}
-
-impl Live {
-    pub(crate) fn held_recent(&self) -> usize {
-        self.recent_sessions.values().sum()
-    }
+    /// Writes refused in the last 10 minutes that a live lease still holds.
+    pub(crate) held_recent: usize,
 }
 
 /// A running swarm as its control pane shows it (ADR 0063 item 10).
@@ -83,7 +76,6 @@ impl Reader {
     pub(crate) fn read(
         &mut self,
         state_dir: &Path,
-        edits: fn(&str) -> bool,
         swarm_id: Option<&str>,
     ) -> Result<Live, crate::Error> {
         let snapshot = read_snapshot(state_dir)?;
@@ -149,7 +141,6 @@ impl Reader {
         let mut live = project(
             &snapshot,
             &self.events,
-            edits,
             crate::store::wall_now_ms(),
             swarm_id,
         );
@@ -190,41 +181,22 @@ fn clock<'a>(
 fn project(
     snapshot: &langspan_core::Dashboard,
     events: &[DashboardEvent],
-    edits: fn(&str) -> bool,
     now_ms: u64,
     swarm_id: Option<&str>,
 ) -> Live {
     let wall = clock(snapshot, events);
-    let mut recent_sessions = HashMap::new();
-    for event in events {
-        let Some(session) = &event.session_id else {
-            continue;
-        };
-        if wall(event).is_none_or(|at| at.saturating_add(RECENT_MS) <= now_ms) {
-            continue;
-        }
-        let worked = match event.kind.as_str() {
-            "write_refused" => true,
-            "message_sent" | "message_acknowledged" => event.message_id.is_some(),
-            "source_observed" => {
-                event.origin == Some(langspan_core::SourceOrigin::Read) && !event.paths.is_empty()
-            }
-            "operation_observed" => {
-                event.result == Some(langspan_core::ToolResult::Succeeded)
-                    && (!event.tool.as_deref().is_some_and(edits) || !event.paths.is_empty())
-            }
-            _ => false,
-        };
-        if worked {
-            let held = event.kind == "write_refused"
-                && snapshot.editing.iter().any(|lease| {
-                    event.workspace_id.as_ref() == Some(&lease.workspace_id)
-                        && lease.session_id != *session
-                        && event.paths.contains(&lease.path)
-                });
-            *recent_sessions.entry(session.clone()).or_default() += usize::from(held);
-        }
-    }
+    let held_recent = events
+        .iter()
+        .filter(|e| e.kind == "write_refused" && e.session_id.is_some())
+        .filter(|e| wall(e).is_some_and(|at| at.saturating_add(RECENT_MS) > now_ms))
+        .filter(|e| {
+            snapshot.editing.iter().any(|lease| {
+                e.workspace_id.as_ref() == Some(&lease.workspace_id)
+                    && e.session_id.as_ref() != Some(&lease.session_id)
+                    && e.paths.contains(&lease.path)
+            })
+        })
+        .count();
     Live {
         swarms: swarms(snapshot, swarm_id),
         more_swarms: snapshot.more_swarms,
@@ -235,7 +207,7 @@ fn project(
                 .iter()
                 .filter(|w| w.scan_failure.is_some())
                 .count(),
-        recent_sessions,
+        held_recent,
     }
 }
 /// The swarms to show, each member's lane with its wait and current work.
@@ -409,11 +381,8 @@ mod tests {
         dashboard.editing = serde_json::from_value(json!([{"workspace_id":"w","path":"a.rs",
             "session_id":"holder","expires_in_ms":1,"base_unknown":false}]))
         .unwrap();
-        let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
-        assert_eq!(live.recent_sessions.len(), 2);
-        assert_eq!(live.recent_sessions.get("writer"), Some(&2));
-        assert_eq!(live.recent_sessions.get("reader"), Some(&0));
-        assert_eq!(live.held_recent(), 2);
+        let live = project(&dashboard, &events, 601_000, None);
+        assert_eq!(live.held_recent, 2);
         assert_eq!(live.problems, 3);
     }
 
@@ -462,7 +431,7 @@ mod tests {
                 wall_ms: 0,
                 clock_ms: 0,
             });
-            project(&dashboard, &refusal, |_| false, 5, None).held_recent()
+            project(&dashboard, &refusal, 5, None).held_recent
         };
         assert_eq!(header(&mut send), 1);
         send(

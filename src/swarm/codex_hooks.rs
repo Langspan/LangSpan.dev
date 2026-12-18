@@ -226,29 +226,48 @@ pub(super) fn preflight(
     state: &Path,
     workspace: &str,
     deadline: Instant,
-) -> Result<(), crate::Error> {
+) -> Result<Option<PathBuf>, crate::Error> {
     let root = cwd.canonicalize()?;
-    let inspected = root.clone();
-    let hooks = bounded::exchange(
-        program,
-        |cmd| {
-            cmd.args(["--no-daemon", "app-server", "--listen", "stdio://"])
-                .current_dir(&root);
-            if let Some(home) = home {
-                cmd.env("HOME", home).env("CODEX_HOME", home.join(".codex"));
-            }
-        },
-        deadline,
-        move |writer, reader| list_hooks(writer, reader, &inspected),
-    )
-    .map_err(|error| {
-        format!(
-            "Could not inspect Codex hooks at {}: {error}",
-            root.display()
+    let covered = |codex_home: Option<&Path>| {
+        let inspected = root.clone();
+        let hooks = bounded::exchange(
+            program,
+            |cmd| {
+                cmd.args(["--no-daemon", "app-server", "--listen", "stdio://"])
+                    .current_dir(&root);
+                if let Some(home) = home {
+                    cmd.env("HOME", home);
+                }
+                if let Some(dir) = codex_home {
+                    cmd.env("CODEX_HOME", dir);
+                }
+            },
+            deadline,
+            move |writer, reader| list_hooks(writer, reader, &inspected),
         )
-    })?;
-    if covers(&hooks, state, workspace, &root, deadline) {
-        return Ok(());
+        .map_err(|error| {
+            format!(
+                "Could not inspect Codex hooks at {}: {error}",
+                root.display()
+            )
+        })?;
+        Ok::<_, crate::Error>(covers(&hooks, state, workspace, &root, deadline))
+    };
+    let explicit = home.map(|h| h.join(".codex")).or_else(|| {
+        std::env::var_os("CODEX_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    });
+    if covered(explicit.as_deref())? {
+        return Ok(explicit);
+    }
+    if explicit.is_none()
+        && let Some(dir) = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex"))
+        && let Ok(canonical) = dir.canonicalize()
+        && canonical != dir
+        && covered(Some(&canonical))?
+    {
+        return Ok(Some(canonical));
     }
     Err(format!("Codex hooks do not cover {}. Install LangSpan's Codex hooks for this coordinator, enable features.hooks and review the hooks in Codex with /hooks at that path.", root.display()).into())
 }
