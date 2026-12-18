@@ -8357,6 +8357,20 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     );
 }
 
+#[test]
+fn test_integrity_checks_out_the_pr_head_or_merge_group_head() {
+    let scan = job(&workflow("test-integrity.yml"), "test-integrity");
+    let checkout = steps(&scan)
+        .into_iter()
+        .find(|step| step.contains("uses: actions/checkout@"))
+        .unwrap();
+    assert!(
+        checkout.lines().any(|line| line.trim()
+            == "ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"),
+        "{checkout}"
+    );
+}
+
 fn run_test_integrity_diff_step(
     repo: &Repo,
     event: &str,
