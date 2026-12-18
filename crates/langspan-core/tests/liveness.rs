@@ -28,88 +28,6 @@ fn probe(status: &str, pid: u32, start: &str) -> Command {
     .expect("the liveness observation command must be supported")
 }
 
-#[test]
-fn idle_pidless_session_expires_and_releases_intent() {
-    let mut state = ready();
-    let intent = Command::IntentSet {
-        session_id: "alice".into(),
-        paths: vec!["src/api.rs".into()],
-        summary: "update api".into(),
-    };
-    records::run_ok(&mut state, "intent", intent, 20);
-    let seen = Command::SessionSeen {
-        session_id: "alice".into(),
-    };
-    records::run_ok(&mut state, "seen", seen, 100_000);
-    let deadline = 100_000 + 24 * 60 * 60 * 1000;
-    for event in langspan_core::expiry_events(&state, deadline - 1) {
-        apply(&mut state, &event).unwrap();
-    }
-    assert!(state.intents().contains_key("alice"));
-    for event in langspan_core::expiry_events(&state, deadline) {
-        apply(&mut state, &event).unwrap();
-    }
-    assert!(!state.intents().contains_key("alice"));
-    assert!(state.activity()["alice"].ended);
-    assert!(langspan_core::expiry_events(&state, deadline + 1).is_empty());
-    records::run_ok(
-        &mut state,
-        "peer",
-        records::session("bob", "work"),
-        deadline,
-    );
-    records::run_ok(
-        &mut state,
-        "adopt",
-        Command::Adopt {
-            session_id: "bob".into(),
-            from: "alice".into(),
-            same_task: false,
-        },
-        deadline + 1,
-    );
-}
-
-#[test]
-fn operator_end_checks_liveness_and_records_the_caller() {
-    let mut state = ready();
-    records::run_ok(
-        &mut state,
-        "initial",
-        Command::SessionSeen {
-            session_id: "alice".into(),
-        },
-        1,
-    );
-    let end = serde_json::from_value(json!({
-        "op": "end_dead_session", "session_id": "alice", "ended_by": "operator"
-    }))
-    .expect("coordinator supports ending a dead session");
-    let now = 2 * 24 * 60 * 60 * 1000;
-    let mut active = state.clone();
-    records::run_ok(
-        &mut active,
-        "heartbeat",
-        Command::SessionSeen {
-            session_id: "alice".into(),
-        },
-        now,
-    );
-    let fresh = decide(&active, &end, "early", now + 1);
-    assert!(matches!(fresh.outcome, Outcome::Error { code, .. } if code == "session_live"));
-    let ended = decide(&state, &end, "end", now);
-    assert!(matches!(ended.outcome, Outcome::SessionEnded { .. }));
-    assert!(
-        ended
-            .events
-            .iter()
-            .any(|event| { serde_json::to_value(event).unwrap()["ended_by"] == "operator" })
-    );
-    run(&mut state, "alive", probe("alive", 42, "host"), now);
-    let live = decide(&state, &end, "late", now + 1);
-    assert!(matches!(live.outcome, Outcome::Error { code, .. } if code == "session_live"));
-}
-
 fn record(state: &State) -> Value {
     serde_json::to_value(state).unwrap()["session_liveness"]["alice"].clone()
 }
@@ -170,7 +88,7 @@ fn only_a_witnessed_incarnation_ends_once_including_across_restart() {
                     .events
                     .iter()
                     .filter(|event| {
-                        matches!(event, Event::SessionEnded { session_id, .. } if session_id == "alice")
+                        matches!(event, Event::SessionEnded { session_id } if session_id == "alice")
                     })
                     .count();
                 assert_eq!(

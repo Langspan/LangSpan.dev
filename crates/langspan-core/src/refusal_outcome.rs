@@ -308,7 +308,7 @@ impl Settler {
                     }
                 }
             }
-            Event::SessionEnded { session_id, .. } if wall_ms.is_some() => {
+            Event::SessionEnded { session_id } if wall_ms.is_some() => {
                 let groups: Vec<_> = self
                     .pending
                     .get(session_id)

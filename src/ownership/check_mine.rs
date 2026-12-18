@@ -105,7 +105,6 @@ pub fn check_mine(
         files,
         &entries,
         Reading {
-            head: Some(&head),
             deadline,
             made: None,
             named: None,

@@ -63,7 +63,7 @@ jobs:
       # on check.yml; it restores main's Linux cache and builds its own
       # binary so a TypeScript-only change is not blocked behind the Rust
       # full lane.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.18"
       # Dev-only, from the committed package-lock.json with its integrity

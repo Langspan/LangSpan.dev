@@ -323,7 +323,8 @@ A start with an explicit goal (`/swarm <goal>` or `swarm start --goal TEXT`)
 allows the lead to edit tracked files through normal write admission and to
 delegate independent work. Claude Code gets Edit and Write in this mode.
 Each worker gets a startup prompt and can wait for its own directed lead
-message with `langspan brief SESSION --wait`. The recipient and current
+message with `"$LANGSPAN_SWARM_CLI" brief SESSION --wait`. The launcher sets
+that variable to its own executable's absolute path. The recipient and current
 lead come from the joined swarm roster. Goal-free leads retain the
 delegation policy below.
 

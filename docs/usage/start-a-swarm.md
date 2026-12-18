@@ -106,8 +106,9 @@ Give the lead your task in the lead's pane.
 
 When you supply a goal, the lead can edit tracked files and send independent
 parts to workers. Normal file admission and host permissions apply. Workers
-receive their first prompt at startup and use `langspan brief SESSION --wait`
-to wait for a directed message from the lead.
+receive their first prompt at startup and use `"$LANGSPAN_SWARM_CLI" brief SESSION --wait`
+to wait for a directed message from the lead. The launcher supplies its own
+executable's absolute path so the command works across CLI versions on `PATH`.
 
 When you start without a goal, the lead has the following delegation settings.
 

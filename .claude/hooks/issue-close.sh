@@ -10,7 +10,7 @@ deny() {
 
 finish() {
   if [ -n "$out" ]; then rm -f "$out"; fi
-  if [ -n "$timer" ]; then kill -- "-$timer" || kill "$timer"; fi
+  if [ -n "$timer" ]; then kill -KILL -- "-$timer" || kill -KILL "$timer"; fi
   if [ "$decided" = 0 ]; then
     decided=1
     deny "the guard stopped before it decided."
@@ -77,7 +77,6 @@ if [ "$woke" = 1 ]; then
   wait "$job"
   status=$?
 fi
-kill -- "-$timer" || kill "$timer"
 if [ "$status" != 0 ]; then
   refuse "gate-checks failed (exit $status)."
 fi
