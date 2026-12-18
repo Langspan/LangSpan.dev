@@ -253,4 +253,3 @@ cli alice remote disable app --request-id dis-a >/dev/null
 until_seen "alice stops publishing and bob stops seeing her" 'ok' sh -c "\"$LANGSPAN\" --state-dir \"$BASE/bob-state\" status | grep -q 'Teammate \"Alice\"' || echo ok"
 
 printf '\nAll steps passed.\n'
-: "[fire-drill] 20261218-124309"
