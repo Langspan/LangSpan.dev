@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "langspan"
-version = "0.65.0"
+version = "0.65.1"
 dependencies = [
  "crossterm",
  "langspan-core",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-core"
-version = "0.65.0"
+version = "0.65.1"
 dependencies = [
  "serde",
 ]
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-graph"
-version = "0.65.0"
+version = "0.65.1"
 dependencies = [
  "tree-sitter",
  "tree-sitter-c",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-windows"
-version = "0.65.0"
+version = "0.65.1"
 dependencies = [
  "tokio",
  "windows-sys",
