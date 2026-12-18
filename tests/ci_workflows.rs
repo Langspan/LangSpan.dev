@@ -2295,6 +2295,7 @@ echo '{"rust-suites":{
   "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
   "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
+  "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
   "langspan::empty":{"testcases":{}}
 }}'
 exit "${result:-0}"
@@ -2374,6 +2375,32 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
 }
 
 #[test]
+fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
+    let dir = temp_dir("all-slow-summary");
+    let summary = dir.join("check-summary");
+    let (out, _) = run_fast_check(
+        "changed-all-slow",
+        &[
+            (
+                "LANGSPAN_CHANGED_BINARIES",
+                "langspan::live_terminal langspan::slow_only",
+            ),
+            ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let message = "selected, all tests slow: langspan::slow_only";
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|line| line == message),
+        "{out:?}"
+    );
+    assert_eq!(fs::read_to_string(&summary).unwrap().trim(), message);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
     for (id, list_exit) in [
         ("langspan::live_terminal", "0"),
@@ -2445,7 +2472,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
             .iter()
             .any(|f| f.contains("default()") && f.contains("ratchets"))
     );
-    assert!(filters.contains(&"binary_id(=langspan::live_terminal)"));
+    assert!(filters.contains(&"binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
             .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
@@ -2470,11 +2497,32 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
         ["--ignore-default-filter", "-E"],
         ["-E", "default()"],
         ["--test", "report"],
-        ["-E", "binary_id(=langspan-core::report)"],
+        [
+            "-E",
+            "binary_id(=langspan-core::report) - test(/(^|::)slow_/)",
+        ],
         ["--test", "live_terminal"],
-        ["-E", "binary_id(=langspan::live_terminal)"],
+        [
+            "-E",
+            "binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)",
+        ],
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
+    }
+}
+
+#[test]
+fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
+    let slow = "- test(/(^|::)slow_/)";
+    assert!(ci_fast_default_filter().ends_with(slow));
+    let ids = "langspan-core::report langspan::live_terminal";
+    let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
+    for id in ids.split(' ') {
+        let expected = format!("binary_id(={id}) {slow}");
+        assert!(
+            args.windows(2).any(|p| p[0] == "-E" && p[1] == expected),
+            "{expected} not in {args:?}"
+        );
     }
 }
 

@@ -90,7 +90,7 @@ fn tmux_supported(tmux: &Path) -> bool {
 }
 
 const FAKE_HOST_HOOK_BUDGET_MS: u64 = 15_000;
-const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `langspan brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
+const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
 struct Fixture {
     base: PathBuf,
