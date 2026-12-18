@@ -92,6 +92,7 @@ pub(in crate::daemon) fn peer_callers(
         .filter(|(_, registration)| registration.root.is_dir())
         .take(MAX_CALLER_WORKTREES)
     {
+        let mut version = graph.data_version()?;
         if !graph.has_inflight_callers(&registration, renamed)? {
             continue;
         }
@@ -102,42 +103,52 @@ pub(in crate::daemon) fn peer_callers(
         ) else {
             continue;
         };
-        if dirty.is_empty() {
+        if dirty.is_empty() || Instant::now() >= deadline {
             continue;
         }
-        let (candidates, coverage) = graph.with_coverage(&registration, |graph| {
+        let after_status = graph.data_version()?;
+        if after_status != version {
+            version = after_status;
             if !graph.has_inflight_callers(&registration, renamed)? {
-                return Ok(Vec::new());
+                continue;
             }
-            renamed
-                .iter()
-                .map(|name| Ok((name, graph.caller_candidates(&registration, name, &dirty)?)))
-                .collect()
-        })?;
-        if !coverage.scanned {
-            continue;
+        }
+        let mut by_name = vec![Vec::new(); renamed.len()];
+        let mut remaining = dirty.iter();
+        'batches: while Instant::now() < deadline
+            && by_name.iter().any(|paths| paths.len() < NOTICE_DEPENDENTS)
+        {
+            let batch: Vec<_> = remaining.by_ref().take(NOTICE_DEPENDENTS).collect();
+            if batch.is_empty() {
+                break;
+            }
+            for (name, paths) in renamed.iter().zip(&mut by_name) {
+                if paths.len() == NOTICE_DEPENDENTS {
+                    continue;
+                }
+                if Instant::now() >= deadline {
+                    break 'batches;
+                }
+                let files = graph.caller_candidates(&registration, name, &batch)?;
+                if graph.data_version()? != version {
+                    break 'batches;
+                }
+                for (path, digest) in files {
+                    if Instant::now() >= deadline {
+                        break 'batches;
+                    }
+                    if still_mentions(&registration.root, &path, &digest, name, deadline) {
+                        paths.push(path);
+                        if paths.len() == NOTICE_DEPENDENTS {
+                            break;
+                        }
+                    }
+                }
+            }
         }
         let worktree = registration.root.to_string_lossy().into_owned();
         let sessions = langspan_core::live_sessions(state, other);
-        for (name, files) in candidates {
-            let paths: Vec<_> = files
-                .into_iter()
-                .take_while(|_| Instant::now() < deadline)
-                .filter_map(|(path, digest)| {
-                    let (current, bytes) = crate::git::observer::regular_content(
-                        &registration.root,
-                        &path,
-                        langspan_graph::MAX_SOURCE_BYTES,
-                        deadline,
-                    )?;
-                    (current == digest
-                        || langspan_graph::Language::for_path(&path)
-                            .and_then(|lang| langspan_graph::extract(lang, &bytes).ok())
-                            .is_some_and(|graph| graph.references.iter().any(|r| r.name == *name)))
-                    .then_some(path)
-                })
-                .take(NOTICE_DEPENDENTS)
-                .collect();
+        for (name, paths) in renamed.iter().zip(by_name) {
             if !paths.is_empty() {
                 callers.push(PeerCallers {
                     name: name.clone(),
@@ -149,6 +160,22 @@ pub(in crate::daemon) fn peer_callers(
         }
     }
     Ok(within_budget(callers))
+}
+
+fn still_mentions(
+    root: &std::path::Path,
+    path: &str,
+    digest: &str,
+    name: &str,
+    deadline: Instant,
+) -> bool {
+    crate::git::observer::regular_content(root, path, langspan_graph::MAX_SOURCE_BYTES, deadline)
+        .is_some_and(|(current, bytes)| {
+            current == digest
+                || langspan_graph::Language::for_path(path)
+                    .and_then(|lang| langspan_graph::extract(lang, &bytes).ok())
+                    .is_some_and(|graph| graph.references.iter().any(|r| r.name == name))
+        })
 }
 
 /// `callers` cut to `CALLER_BYTES` of JSON in all, so that the answer
@@ -381,6 +408,43 @@ mod tests {
             before,
             "clean peer started Git"
         );
+    }
+
+    #[test]
+    fn a_full_rename_hold_skips_remaining_dirty_candidates() {
+        let scratch = Scratch::new("rename-caller-limit");
+        let (main, tree) = scratch.linked();
+        let database = scratch.0.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&database).unwrap();
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let paths: Vec<_> = (0..=NOTICE_DEPENDENTS)
+            .map(|n| format!("src/caller_{n:03}.rs"))
+            .collect();
+        let dirty: Vec<_> = paths.iter().map(String::as_str).collect();
+        let files: Vec<_> = dirty.iter().map(|&path| (path, CALLER)).collect();
+        scan(&mut index, "tree", &tree, &files, &dirty);
+        let db = rusqlite::Connection::open(database).unwrap();
+        assert_eq!(
+            db.execute(
+                "UPDATE files SET digest = x'ff' WHERE workspace_id = 'tree' AND path = ?1",
+                [paths.last().unwrap()],
+            )
+            .unwrap(),
+            1
+        );
+        let callers = peer_callers(&state, &index, "main", &["parse_config".into()]).unwrap();
+        assert_eq!(callers.len(), 1);
+        assert_eq!(callers[0].paths, paths[..NOTICE_DEPENDENTS]);
+
+        db.execute(
+            "UPDATE files SET digest = scan_digest WHERE workspace_id = 'tree' AND path = ?1",
+            [paths.last().unwrap()],
+        )
+        .unwrap();
+        fs::write(tree.join(&paths[0]), "fn run() {}").unwrap();
+        let callers = peer_callers(&state, &index, "main", &["parse_config".into()]).unwrap();
+        assert_eq!(callers.len(), 1);
+        assert_eq!(callers[0].paths, paths[1..]);
     }
 
     #[test]
