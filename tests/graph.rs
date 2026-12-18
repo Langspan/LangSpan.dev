@@ -98,13 +98,11 @@ fn doctor_answers_while_the_coordinator_indexes() {
             .contains("of 2048 supported source files")
     );
     let detail = chain["detail"].as_str().unwrap();
-    let expected = if chain["ok"].as_bool().unwrap() {
-        "events chained, head"
-    } else {
-        "source indexing is incomplete"
-    };
+    assert_eq!(chain["ok"], true, "{detail}");
     assert!(
-        detail.contains(expected) && detail.contains("langspan events verify"),
+        (detail.contains("events chained, head")
+            || detail.contains("source indexing is incomplete"))
+            && detail.contains("langspan events verify"),
         "{detail}"
     );
     let (code, text) = world.cli(&["events", "verify", "--json"]);
