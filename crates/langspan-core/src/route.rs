@@ -179,7 +179,6 @@ impl Command {
             | Command::ObservePresence { .. }
             | Command::SetPresence { .. }
             | Command::SessionEnd { .. }
-            | Command::EndDeadSession { .. }
             | Command::SessionStop { .. }
             | Command::ObserveToolBatch { .. }
             | Command::Brief { .. }
