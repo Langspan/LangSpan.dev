@@ -287,10 +287,9 @@ impl Session {
 
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
         self.columns = columns;
-        let palette = self.app.palette;
         std::mem::take(&mut self.items)
             .iter()
-            .flat_map(|item| shell::item_lines(item, columns, palette))
+            .flat_map(|item| shell::item_lines(item, columns))
             .collect()
     }
 

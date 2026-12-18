@@ -54,24 +54,12 @@ impl Palette {
         Self::from_env_value(no_color.as_deref())
     }
 
-    pub fn ink(self, _color: Option<Color>) -> Style {
-        Style::default()
-    }
-
     pub fn accent(self) -> Style {
         if self.color {
             Style::default().fg(self.accent)
         } else {
             Style::default()
         }
-    }
-
-    pub fn ok(self) -> Style {
-        self.ink(Some(Color::Green)).bold()
-    }
-
-    pub fn attention(self) -> Style {
-        self.ink(Some(Color::Magenta)).bold()
     }
 }
 
@@ -108,6 +96,16 @@ mod tests {
         assert_eq!(
             Palette::from_env_value(None),
             Palette::from_terminal(None, term.as_deref(), colorterm.as_deref())
+        );
+    }
+
+    #[test]
+    fn palette_ink_does_not_take_a_dropped_color() {
+        let source = include_str!("motion.rs");
+        let dropped = ["_color", ": Option<Color>"].concat();
+        assert!(
+            !source.contains(&dropped),
+            "Palette::ink still takes a color and drops it"
         );
     }
 }
