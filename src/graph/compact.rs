@@ -73,12 +73,35 @@ impl Index {
         if free > 0 && free * FREE_SHARE >= pages {
             self.connection.execute_batch("VACUUM")?;
         }
-        // Return the WAL's pages too: it can outgrow the database file.
-        let _: (i64, i64, i64) =
+        self.checkpoint()
+    }
+
+    fn checkpoint(&mut self) -> Result<(), Failure> {
+        self.checkpoint_pending = true;
+        let (busy, log, checkpointed): (bool, i64, i64) =
             self.connection
                 .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
+        self.checkpoint_pending = busy || log != checkpointed;
+        Ok(())
+    }
+
+    pub(super) fn checkpoint_after_batch(&mut self) {
+        if let Err(error) = self.checkpoint() {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"index_checkpoint_failed","detail":error.to_string()}),
+            );
+        }
+    }
+
+    pub(super) fn retry_checkpoint(&mut self) -> Result<(), Failure> {
+        if self.checkpoint_pending {
+            self.checkpoint()?;
+            if self.checkpoint_pending {
+                return Err("source index batch deferred while its WAL checkpoint is busy".into());
+            }
+        }
         Ok(())
     }
 }
