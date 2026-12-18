@@ -335,7 +335,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["collision", "resolve", _, _]),
+        form: |words, _| {
+            matches!(
+                words,
+                ["collision", "resolve", _, _] | ["session", "end", _]
+            )
+        },
         values: &["--session"],
         ..Flags::NONE
     },

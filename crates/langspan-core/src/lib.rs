@@ -834,7 +834,14 @@ fn decide_checked(
             workspace_id,
             parent,
             headless,
-        } => sessions::decide_session_register(state, session_id, workspace_id, parent, headless),
+        } => sessions::decide_session_register(
+            state,
+            session_id,
+            workspace_id,
+            parent,
+            headless,
+            now_ms,
+        ),
         Command::ObserveSessionLiveness { .. } | Command::SessionResume { .. } => {
             sessions::process::decide(state, command, now_ms)
         }
@@ -882,6 +889,10 @@ fn decide_checked(
         Command::SessionEnd { session_id, trail } => {
             sessions::decide_session_end(state, session_id, trail, now_ms)
         }
+        Command::EndDeadSession {
+            session_id,
+            ended_by,
+        } => sessions::end_dead_session(state, session_id, ended_by, now_ms),
         Command::SessionStop {
             session_id,
             failure,
@@ -1287,7 +1298,15 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
             setting,
         } => sessions::apply_presence_set(state, session_id, setting)?,
-        Event::SessionEnded { session_id } => sessions::apply_session_ended(state, session_id)?,
+        Event::SessionEnded {
+            session_id,
+            ended_by,
+        } => {
+            if let Some(actor) = ended_by {
+                validate_id(actor, "ending session")?;
+            }
+            sessions::apply_session_ended(state, session_id)?;
+        }
         Event::SessionAdopted { adoption } => sessions::apply_session_adopted(state, adoption)?,
         Event::SessionStopped {
             session_id,
@@ -1414,6 +1433,11 @@ fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Result<(), Cor
             "A clock anchor names the generation that is starting",
         ));
     }
+    for session in state.sessions.values_mut() {
+        if session.last_contact_wall_ms == 0 {
+            session.last_contact_wall_ms = anchor.wall_ms;
+        }
+    }
     state.clock_anchor = Some(*anchor);
     remote::apply_clock_anchored(state, anchor);
     Ok(())
@@ -1425,6 +1449,17 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
             "invalid_event",
             "A boot event must advance the daemon generation",
         ));
+    }
+    if let Some(anchor) = state.clock_anchor {
+        for session in state.sessions.values_mut() {
+            if let Some(activity) = state.activity.get(&session.session_id)
+                && activity.generation == anchor.generation
+            {
+                session.last_contact_wall_ms = session
+                    .last_contact_wall_ms
+                    .max(anchor.wall(activity.last_seen_ms()));
+            }
+        }
     }
     state.generation = generation;
     remote::apply_booted(state);
@@ -1496,5 +1531,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
                 }),
         )
         .chain(swarm::expired_requests(state, now_ms))
+        .chain(sessions::idle_session_ends(state, now_ms))
         .collect()
 }
