@@ -442,10 +442,7 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
     for (seconds, argv) in steps {
         let step = argv.join(" ");
         let utc = utc_now();
-        emit(
-            false,
-            format!("land-gate: {utc} {step} (limit {seconds}s)\n").as_bytes(),
-        );
+        println!("land-gate: {utc} {step} (limit {seconds}s)");
         let start = Instant::now();
         let spawned = Command::new(&argv[0])
             .args(&argv[1..])
