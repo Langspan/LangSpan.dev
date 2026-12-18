@@ -419,14 +419,31 @@ pub(super) fn record_gaps(
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
-    read_only(path, check)
+    read_only(path, |connection| check(connection))
+}
+
+pub(crate) fn verify_until(path: &Path, deadline: Instant) -> StoreResult<Option<Verdict>> {
+    read_only(path, |connection| {
+        connection.progress_handler(1000, Some(move || Instant::now() >= deadline))?;
+        match check(connection) {
+            Err(error)
+                if error
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code)
+                    == Some(rusqlite::ErrorCode::OperationInterrupted) =>
+            {
+                Ok(None)
+            }
+            result => result.map(Some),
+        }
+    })
 }
 
 /// `read` on the store at `path`, opened without write access, for a reader
 /// that runs beside the coordinator or without it.
 pub(super) fn read_only<T>(
     path: &Path,
-    read: impl Fn(&Connection) -> StoreResult<T>,
+    read: impl Fn(&mut Connection) -> StoreResult<T>,
 ) -> StoreResult<T> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
@@ -450,22 +467,22 @@ pub(super) fn read_only<T>(
 
 pub(super) fn read_untouched<T>(
     path: &Path,
-    read: impl Fn(&Connection) -> StoreResult<T>,
+    read: impl Fn(&mut Connection) -> StoreResult<T>,
 ) -> StoreResult<T> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
     if let Some(before) = unshared_main_file(path)
         && let Some(uri) = immutable_uri(path)
-        && let Ok(connection) = Connection::open_with_flags(uri, flags)
+        && let Ok(mut connection) = Connection::open_with_flags(uri, flags)
     {
-        let result = read(&connection);
+        let result = read(&mut connection);
         drop(connection);
         if unshared_main_file(path) == Some(before) {
             return result;
         }
     }
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(Duration::from_millis(250))?;
-    read(&connection)
+    read(&mut connection)
 }
 
 #[derive(PartialEq)]
@@ -687,7 +704,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.sqlite3");
         let store = super::super::Store::open(&path).unwrap();
-        let check_writes = |conn: &Connection| {
+        let check_writes = |conn: &mut Connection| {
             for sql in [
                 "INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":99}')",
                 "UPDATE events SET event_json = '{}'",
