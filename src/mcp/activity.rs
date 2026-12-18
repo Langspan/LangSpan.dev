@@ -129,9 +129,20 @@ pub(super) fn build(
         };
         let intent = state
             .intents()
-            .values()
-            .find(|intent| &intent.session_id == id && intent.workspace_id == workspace_id)
-            .map(|intent| json!({"paths": intent.paths, "summary": capped(&intent.summary)}));
+            .get(id)
+            .filter(|intent| {
+                intent.workspace_id == workspace_id
+                    && intent.expires_at_ms.is_none_or(|deadline| {
+                        intent.generation == state.generation() && now_ms < deadline
+                    })
+            })
+            .map(|intent| {
+                let mut view = json!({"paths": intent.paths, "summary": capped(&intent.summary)});
+                if let Some(deadline) = intent.expires_at_ms {
+                    view["expires_at_ms"] = json!(deadline);
+                }
+                view
+            });
         sessions.push(json!({
             "session_id": id,
             "host": id.split('.').next().unwrap_or_default(),
@@ -211,6 +222,48 @@ mod tests {
         for key in ["sessions", "holds", "recent_events"] {
             assert_eq!(view[key], json!([]), "{key}");
         }
+    }
+
+    #[test]
+    fn activity_expires_the_current_intent_at_its_deadline() {
+        use langspan_core::{Command, Outcome, apply, decide};
+
+        let mut state = State::default();
+        apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        for command in [
+            Command::WorkspaceRegister {
+                workspace_id: "demo".into(),
+                root: "/demo".into(),
+            },
+            Command::SessionRegister {
+                workspace_id: "demo".into(),
+                session_id: "codex.a".into(),
+                parent: None,
+                headless: false,
+            },
+            Command::IntentSet {
+                session_id: "codex.a".into(),
+                paths: vec!["src/a.rs".into()],
+                summary: "edit a".into(),
+                ttl_ms: Some(10),
+            },
+        ] {
+            let decision = decide(&state, &command, "req", 1_000);
+            assert!(!matches!(decision.outcome, Outcome::Error { .. }));
+            for event in &decision.events {
+                apply(&mut state, event).unwrap();
+            }
+        }
+        let session = |now_ms| build(&state, &[], None, "demo", 0, now_ms)["sessions"][0].clone();
+        for now_ms in [1_010, 1_011] {
+            let row = session(now_ms);
+            assert_eq!(row["session_id"], "codex.a");
+            assert_eq!(row.get("intent"), Some(&Value::Null));
+        }
+        assert_eq!(
+            session(1_009)["intent"],
+            json!({"paths": ["src/a.rs"], "summary": "edit a", "expires_at_ms": 1_010})
+        );
     }
 
     #[test]
