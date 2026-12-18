@@ -459,7 +459,7 @@ pub(crate) fn settle(state: &State, events: &[Event], now_ms: u64) -> Vec<Event>
             Event::LeaseGranted { lease } if lease.operation.is_some() => {
                 (&lease.session_id, Some(&lease.paths))
             }
-            Event::SessionStopped { session_id, .. } | Event::SessionEnded { session_id } => {
+            Event::SessionStopped { session_id, .. } | Event::SessionEnded { session_id, .. } => {
                 (session_id, None)
             }
             _ => continue,

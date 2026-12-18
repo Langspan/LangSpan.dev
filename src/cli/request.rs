@@ -219,6 +219,10 @@ pub(crate) fn request(
                 parent: None,
                 headless: options.remove("--headless").is_some(),
             },
+            ["session", "end", session] => Command::EndDeadSession {
+                session_id: (*session).into(),
+                ended_by: sender(&state_dir, options.remove("--session"))?.unwrap_or_else(|| "operator".into()),
+            },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
                 process: langspan::process::identify(

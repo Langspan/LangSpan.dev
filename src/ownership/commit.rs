@@ -329,6 +329,7 @@ pub(super) fn live_lines(
     let mut evidence = Vec::new();
     for file in files {
         let reading = Reading {
+            head: None,
             deadline,
             made: None,
             named: None,
