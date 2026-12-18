@@ -128,4 +128,46 @@ mod retry {
             assert!(elapsed <= Duration::from_millis(100), "{elapsed:?}");
         }
     }
+
+    #[test]
+    fn busy_attempts_share_one_deadline_even_after_a_late_wakeup() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let by = start + ms(100);
+        let busy = Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: "busy".into(),
+            replayed: false,
+            generation: 0,
+            lease_valid: None,
+            outcome: Outcome::Error {
+                code: ErrorCode::CoordinationUnavailable.as_str().into(),
+                message: "workspace reader busy".into(),
+            },
+        };
+        for late in [false, true] {
+            let clock = std::cell::Cell::new(start);
+            let mut attempts = Vec::new();
+            let reply = HookDeadline::new(by, true).call_with(
+                false,
+                |deadline| {
+                    assert_eq!(deadline, by);
+                    assert!(clock.get() < by);
+                    attempts.push(clock.get() - start);
+                    Ok(busy.clone())
+                },
+                || clock.get(),
+                |next| {
+                    assert!(next < by);
+                    clock.set(if late { by + ms(178) } else { next });
+                },
+            );
+            assert_eq!(reply, Ok(busy.clone()));
+            if late {
+                assert_eq!(attempts, [ms(0)]);
+            } else {
+                assert_eq!(attempts, [ms(0), ms(10), ms(30), ms(70)]);
+            }
+        }
+    }
 }

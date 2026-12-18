@@ -198,10 +198,7 @@ fn busy_reader_exhausts_the_original_hook_budget() {
             "busy hook elapsed {elapsed:?} for {BUDGET_MS} ms budget: {}",
             reply.detail
         );
-        assert!(
-            elapsed <= Duration::from_millis(BUDGET_MS + 100),
-            "{elapsed:?}"
-        );
+        assert!(elapsed <= config.budget * 2, "{elapsed:?}");
         assert!(
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
