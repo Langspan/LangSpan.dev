@@ -65,6 +65,7 @@ fn a_worktree_without_a_first_scan_makes_the_briefing_partial() {
         key: "alice".into(),
         session: langspan_core::Session {
             session_id: "alice".into(),
+            last_contact_wall_ms: 0,
             workspace_id: "main".into(),
             generation: 0,
             parent: None,
@@ -218,6 +219,7 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
         key: "alice".into(),
         session: langspan_core::Session {
             session_id: "alice".into(),
+            last_contact_wall_ms: 0,
             workspace_id: "main".into(),
             generation: 0,
             parent: None,

@@ -1287,7 +1287,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
             setting,
         } => sessions::apply_presence_set(state, session_id, setting)?,
-        Event::SessionEnded { session_id } => sessions::apply_session_ended(state, session_id)?,
+        Event::SessionEnded { session_id, .. } => sessions::apply_session_ended(state, session_id)?,
         Event::SessionAdopted { adoption } => sessions::apply_session_adopted(state, adoption)?,
         Event::SessionStopped {
             session_id,
