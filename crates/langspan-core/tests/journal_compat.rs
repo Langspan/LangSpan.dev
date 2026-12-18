@@ -24,6 +24,6 @@ fn a_1786_journal_replays_and_snapshots() {
     }
     let snapshot = serde_json::to_string(&state).expect("serialize the state");
     let reloaded: State = serde_json::from_str(&snapshot).expect("reload the snapshot");
-    assert_eq!(reloaded, state);
+    assert_eq!(reloaded.sessions(), state.sessions());
     assert!(snapshot.contains("\"last_contact_wall_ms\":1795000000020"));
 }

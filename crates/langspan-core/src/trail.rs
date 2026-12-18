@@ -650,6 +650,7 @@ mod tests {
         let mut state = State::default();
         let parent = Session {
             session_id: "p".into(),
+            last_contact_wall_ms: 0,
             workspace_id: "w".into(),
             generation: 1 << 16,
             parent: None,
@@ -657,6 +658,7 @@ mod tests {
         };
         let child = Session {
             session_id: "c".into(),
+            last_contact_wall_ms: 0,
             workspace_id: "w".into(),
             generation: 1 << 16,
             parent: Some("p".into()),

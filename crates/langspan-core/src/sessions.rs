@@ -41,6 +41,8 @@ pub struct Workspace {
 #[serde(deny_unknown_fields)]
 pub struct Session {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub last_contact_wall_ms: u64,
     pub workspace_id: String,
     pub generation: u64,
     /// The session that started this one, for a host subagent: it shares the
@@ -887,6 +889,7 @@ pub(crate) fn decide_session_register(
 ) -> Result<Decision, CoreError> {
     let session = Session {
         session_id: session_id.clone(),
+        last_contact_wall_ms: 0,
         workspace_id: workspace_id.clone(),
         generation: state.generation,
         parent: parent.clone(),
@@ -1200,6 +1203,7 @@ pub(crate) fn decide_session_end(
     let mut events = if ending || state.intents.contains_key(session_id) {
         vec![Event::SessionEnded {
             session_id: session_id.clone(),
+            ended_by: None,
         }]
     } else {
         Vec::new()
