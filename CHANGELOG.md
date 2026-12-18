@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.65.1](https://github.com/Langspan/LangSpan.dev/compare/v0.65.0...v0.65.1) (2026-12-18)
+
+
+### Bug fixes
+
+* **core:** drop expired intents from check_write symbol answers ([6febe8c](https://github.com/Langspan/LangSpan.dev/commit/6febe8ce22fffe192541e876631fda0b6aa64841)), Refs [#1822](https://github.com/Langspan/LangSpan.dev/issues/1822)
+* **core:** hide an agent's intent on the dashboard after its ttl ([45ccd98](https://github.com/Langspan/LangSpan.dev/commit/45ccd98b6470980d5cad9ee73fe5f9e98c43edb8)), Refs [#1823](https://github.com/Langspan/LangSpan.dev/issues/1823)
+* **core:** omit expired leased intents from today open ([169731b](https://github.com/Langspan/LangSpan.dev/commit/169731bb06d09946970900fd9797248582d32a41)), Refs [#1826](https://github.com/Langspan/LangSpan.dev/issues/1826)
+* **graph:** bound WAL growth between indexing batches ([909b9a2](https://github.com/Langspan/LangSpan.dev/commit/909b9a2e07430fc91418b892b1bc14504cf9d6fb)), Refs [#1830](https://github.com/Langspan/LangSpan.dev/issues/1830)
+* **mcp:** honor intent deadlines in live activity ([6d4f1ba](https://github.com/Langspan/LangSpan.dev/commit/6d4f1baec75e0af8a840caeb53495a91e8d3c990)), Refs [#1824](https://github.com/Langspan/LangSpan.dev/issues/1824)
+* **tui:** let Esc clear a draft or help before it interrupts a command ([fc4c3ad](https://github.com/Langspan/LangSpan.dev/commit/fc4c3ad482f9865d6ba9598ce92431edae44f867)), Refs [#1825](https://github.com/Langspan/LangSpan.dev/issues/1825)
+
 ## [0.65.0](https://github.com/Langspan/LangSpan.dev/compare/v0.64.1...v0.65.0) (2026-12-18)
 
 
