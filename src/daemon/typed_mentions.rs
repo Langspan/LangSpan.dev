@@ -52,11 +52,12 @@ pub(super) fn typed_mentions(
             workspaces.insert(workspace);
             among.extend(files);
         }
-        if let Some(intent) = state
-            .intents()
-            .get(id)
-            .filter(|intent| intent.generation == state.generation() && intent.unexpired(now_ms))
-        {
+        if let Some(intent) = state.intents().get(id).filter(|intent| {
+            intent.generation == state.generation()
+                && intent
+                    .expires_at_ms
+                    .is_none_or(|deadline| now_ms < deadline)
+        }) {
             typed |= !intent.parts.is_empty();
             symbols.extend(intent.parts.iter().map(|part| part.symbol.clone()));
         }
