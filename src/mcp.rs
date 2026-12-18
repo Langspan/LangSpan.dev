@@ -309,18 +309,13 @@ impl McpAdapter {
             Outcome::Changes { scan, .. } => scan,
             other => return Err(unexpected_activity(&other)),
         };
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| {
-                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-            });
         Ok(activity::build(
             &state,
             &events,
             scan.as_ref(),
             workspace_id,
             scanned,
-            now_ms,
+            crate::time::clock::now_ms(),
         ))
     }
 

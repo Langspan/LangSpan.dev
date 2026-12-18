@@ -1180,6 +1180,20 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
     .await;
     assert_eq!(both.is_error, Some(true), "{both:?}");
 
+    let set = response(
+        call_tool(
+            &client,
+            "langspan_intent_set",
+            json!({"request_id":"intent-bob", "session_id":"codex.bob",
+                   "paths":["src/shared.rs"], "summary":"edit shared", "ttl_ms":60_000}),
+        )
+        .await,
+    );
+    let Outcome::Intent { intent, .. } = set.outcome else {
+        panic!("unexpected intent response");
+    };
+    let deadline = intent.expires_at_ms.expect("daemon recorded a deadline");
+
     let templates = timeout(DEADLINE, client.list_resource_templates(None))
         .await
         .expect("template list timed out")
@@ -1236,6 +1250,10 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         .find(|s| s["session_id"] == "codex.bob")
         .expect("bob listed");
     assert_eq!(bob["host"], "codex");
+    assert_eq!(
+        bob["intent"],
+        json!({"paths":["src/shared.rs"], "summary":"edit shared", "expires_at_ms":deadline})
+    );
     assert_eq!(bob["editing"], json!(["src/shared.rs"]));
     assert_eq!(
         resource["holds"],
