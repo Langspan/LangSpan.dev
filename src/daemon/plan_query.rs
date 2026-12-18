@@ -12,7 +12,7 @@ const MENTIONS_PER_QUERY: u32 = crate::graph::MAX_RESULTS;
 
 fn live_intent(state: &State, intent: &langspan_core::Intent, now: u64) -> bool {
     (intent.expires_at_ms.is_none() || intent.generation == state.generation())
-        && intent.unexpired(now)
+        && intent.expires_at_ms.is_none_or(|deadline| now < deadline)
         && state
             .activity()
             .get(&intent.session_id)

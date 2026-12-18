@@ -110,7 +110,7 @@ pub struct Intent {
 }
 
 impl Intent {
-    pub fn unexpired(&self, now_ms: u64) -> bool {
+    pub(crate) fn unexpired(&self, now_ms: u64) -> bool {
         self.expires_at_ms.is_none_or(|deadline| now_ms < deadline)
     }
 }
