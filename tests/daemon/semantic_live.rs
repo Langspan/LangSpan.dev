@@ -205,7 +205,7 @@ fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
         .split(&squeezed("● Claude Code api.rs"))
         .skip(1)
         .map(|row| {
-            let end = row.find(['╭', '◆', '◆', '│']).unwrap_or(row.len());
+            let end = row.find(['╭', '◆', '⏺', '│']).unwrap_or(row.len());
             row[..end].matches('◐').count()
         })
         .collect()
