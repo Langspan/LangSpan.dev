@@ -9,8 +9,8 @@ import type { Answer, Command, EventLink, RecordedEvent, Transport } from "../sr
 import { startCoordinator } from "./daemon.ts";
 
 interface Step {
-  request: { request_id: string; command: { op: string; root?: string; ttl_ms?: number } };
-  reply: { type: string; code?: string };
+  request: { request_id: string; command: { op: string; root?: string; ttl_ms?: number; [field: string]: unknown } };
+  reply: { type: string; code?: string; [field: string]: unknown };
   log: RecordedEvent[];
 }
 
@@ -22,23 +22,94 @@ interface Vector {
 const vectors = new URL("../../../docs/protocol/vectors/", import.meta.url);
 const names = readdirSync(vectors).filter((name) => name.endsWith(".json")).sort();
 
-function timeless(value: unknown, unanchoredVector = false, within = ""): unknown {
-  if (Array.isArray(value)) return value.map((item) => timeless(item, unanchoredVector, within));
+function timeless(value: unknown, within = ""): unknown {
+  if (Array.isArray(value)) return value.map((item) => timeless(item, within));
   if (typeof value !== "object" || value === null) return value;
-  if (!unanchoredVector && within === "session") {
-    const contact = "last_contact_wall_ms" in value && value.last_contact_wall_ms;
-    assert.ok(typeof contact === "number" && Number.isSafeInteger(contact) && contact > 0);
-  }
-  const fields = unanchoredVector && within === "session" ? { last_contact_wall_ms: 1, ...value } : value;
   const read = (name: string, field: unknown) =>
     (typeof field === "number" && /^ms_|_ms$/.test(name)) ||
     name === "root" ||
     (within === "liveness" && name === "status");
   return Object.fromEntries(
-    Object.entries(fields).map(([name, field]) => [
-      name, read(name, field) ? `<${name}>` : timeless(field, unanchoredVector, name),
+    Object.entries(value).map(([name, field]) => [name, read(name, field) ? `<${name}>` : timeless(field, name)]),
+  );
+}
+
+interface ReplayClock {
+  bootAnchorWallMs: number | undefined;
+  vectorAnchored: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function clockAnchorWallMs(log: readonly RecordedEvent[]): number | undefined {
+  let generation: number | undefined;
+  let wallMs: number | undefined;
+  for (const { event } of log) {
+    if (event.type === "booted") {
+      generation = typeof event.generation === "number" ? event.generation : undefined;
+      wallMs = undefined;
+      continue;
+    }
+    if (event.type !== "clock_anchored") continue;
+    const anchor = isRecord(event.anchor) ? event.anchor : undefined;
+    if (generation !== undefined && anchor?.generation !== generation) continue;
+    const value = anchor?.wall_ms;
+    assert.ok(
+      typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+      `clock_anchored wall_ms must be a positive safe integer, got ${String(value)}`,
+    );
+    wallMs = value;
+  }
+  return wallMs;
+}
+
+function checkSessionContact(
+  actual: unknown,
+  expected: unknown,
+  clock: ReplayClock,
+  message: string,
+  within = "",
+): unknown {
+  if (Array.isArray(actual)) {
+    const expectedItems = Array.isArray(expected) ? expected : [];
+    return actual.map((item, index) => checkSessionContact(item, expectedItems[index], clock, message, within));
+  }
+  if (!isRecord(actual)) return actual;
+  let normalized: Record<string, unknown> = actual;
+  if (within === "session" && isRecord(expected)) {
+    if (clock.bootAnchorWallMs === undefined) {
+      assert.ok(
+        !("last_contact_wall_ms" in actual),
+        `${message}: unanchored session must not carry last_contact_wall_ms`,
+      );
+    } else {
+      const expectedHasContact = "last_contact_wall_ms" in expected;
+      if (expectedHasContact || !clock.vectorAnchored) {
+        const contact = actual.last_contact_wall_ms;
+        assert.ok(
+          typeof contact === "number" && Number.isSafeInteger(contact) && contact >= clock.bootAnchorWallMs,
+          `${message}: anchored session must carry last_contact_wall_ms >= ${clock.bootAnchorWallMs}, got ${String(contact)}`,
+        );
+        if (!expectedHasContact) {
+          normalized = Object.fromEntries(Object.entries(actual).filter(([key]) => key !== "last_contact_wall_ms"));
+        }
+      }
+    }
+  }
+  const expectedRecord = isRecord(expected) ? expected : undefined;
+  return Object.fromEntries(
+    Object.entries(normalized).map(([name, field]) => [
+      name,
+      checkSessionContact(field, expectedRecord?.[name], clock, message, name),
     ]),
   );
+}
+
+function assertMatchesVector(actual: unknown, expected: unknown, clock: ReplayClock, message: string): void {
+  const checked = checkSessionContact(actual, expected, clock, message);
+  assert.deepEqual(timeless(checked), timeless(expected), message);
 }
 
 const schema = JSON.parse(readFileSync(new URL("../schema/event.schema.json", vectors), "utf8"));
@@ -127,6 +198,10 @@ test("the scenario vectors are there", () => {
 async function replayVector(client: Client, vector: Vector, root: string, name: string): Promise<void> {
   const boot = await eventsAfter(client, 0);
   assert.deepEqual(boot[0], vector.log[0], `${name}: the log's first entry`);
+  const clock: ReplayClock = {
+    bootAnchorWallMs: clockAnchorWallMs(boot),
+    vectorAnchored: clockAnchorWallMs(vector.log) !== undefined,
+  };
   const leases = new Map<string, GrantedLease>();
   for (const [index, { request, reply, log }] of vector.steps.entries()) {
     const what = `${name} step ${index + 1} (${request.request_id})`;
@@ -149,7 +224,7 @@ async function replayVector(client: Client, vector: Vector, root: string, name: 
     const { outcome } = response;
     assert.equal(response.replayed, false, what);
     const expectedReply = reply.type === "conflict" ? { ...reply, semantic_status: "cold" } : reply;
-    assert.deepEqual(timeless(outcome), timeless(expectedReply, true), what);
+    assertMatchesVector(outcome, expectedReply, clock, what);
     if (outcome.type === "admitted") {
       leases.set(outcome.lease.lease_id, {
         session_id: outcome.lease.session_id,
@@ -162,7 +237,7 @@ async function replayVector(client: Client, vector: Vector, root: string, name: 
     .map((recorded) => recorded.event)
     .filter((event) => protocol1.includes(event.type));
   const expected = vector.steps.flatMap((step) => step.log.map((recorded) => recorded.event));
-  assert.deepEqual(timeless(appended), timeless(expected, true), `${name}: the log`);
+  assertMatchesVector(appended, expected, clock, `${name}: the log`);
 }
 
 function sessionClient(options: {
@@ -172,10 +247,10 @@ function sessionClient(options: {
 }): Client {
   const entries: (RecordedEvent & EventLink)[] = [];
   let head = "0".repeat(64);
-  const append = (event: Record<string, unknown>) => {
+  const append = (event: RecordedEvent["event"]) => {
     const stored = JSON.stringify(event);
     const digest = createHash("sha256").update(head + stored).digest("hex");
-    entries.push({ seq: entries.length + 1, event: event as RecordedEvent["event"], digest, prev_digest: head, stored });
+    entries.push({ seq: entries.length + 1, event, digest, prev_digest: head, stored });
     head = digest;
   };
   append({ type: "booted", generation: 1 });
@@ -224,14 +299,14 @@ function sessionClient(options: {
 }
 
 function sessionVector(options: { vectorAnchorWallMs?: number; expectedContactWallMs?: number }): Vector {
-  const log: RecordedEvent[] = [{ seq: 1, event: { type: "booted", generation: 1 } as RecordedEvent["event"] }];
+  const log: RecordedEvent[] = [{ seq: 1, event: { type: "booted", generation: 1 } }];
   if (options.vectorAnchorWallMs !== undefined) {
     log.push({
       seq: 2,
       event: {
         type: "clock_anchored",
         anchor: { generation: 1, clock_ms: 10, wall_ms: options.vectorAnchorWallMs },
-      } as unknown as RecordedEvent["event"],
+      },
     });
   }
   const session = {
@@ -245,14 +320,14 @@ function sessionVector(options: { vectorAnchorWallMs?: number; expectedContactWa
     log,
     steps: [
       {
-        request: { request_id: "r-1", command: { op: "workspace_register", workspace_id: "app", root: "/work/app" } as Step["request"]["command"] },
-        reply: { type: "workspace", workspace: { workspace_id: "app", root: "/work/app" } } as unknown as Step["reply"],
-        log: [{ seq: nextSeq, event: { type: "workspace_registered", workspace: { workspace_id: "app", root: "/work/app" } } as unknown as RecordedEvent["event"] }],
+        request: { request_id: "r-1", command: { op: "workspace_register", workspace_id: "app", root: "/work/app" } },
+        reply: { type: "workspace", workspace: { workspace_id: "app", root: "/work/app" } },
+        log: [{ seq: nextSeq, event: { type: "workspace_registered", workspace: { workspace_id: "app", root: "/work/app" } } }],
       },
       {
-        request: { request_id: "r-2", command: { op: "session_register", session_id: "claude-code.alice", workspace_id: "app" } as Step["request"]["command"] },
-        reply: { type: "session", session } as unknown as Step["reply"],
-        log: [{ seq: nextSeq + 1, event: { type: "session_registered", session } as unknown as RecordedEvent["event"] }],
+        request: { request_id: "r-2", command: { op: "session_register", session_id: "claude-code.alice", workspace_id: "app" } },
+        reply: { type: "session", session },
+        log: [{ seq: nextSeq + 1, event: { type: "session_registered", session } }],
       },
     ],
   };
