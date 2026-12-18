@@ -93,6 +93,11 @@ langspan land "$(git rev-parse HEAD)" --session "$1" --request-id first-land
         .as_str()
         .unwrap();
     fs::write(f.base.join("start.cmd"), start).unwrap();
+    fs::write(
+        f.home().join(".gitconfig"),
+        "[user]\n\tname = Critical Flow\n\temail = critical-flow@example.invalid\n",
+    )
+    .unwrap();
     let mut agent = Process::new(host);
     agent
         .env_clear()
