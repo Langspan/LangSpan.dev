@@ -408,7 +408,7 @@ mod unix {
                         host.binary, host.id
                     )
                 })?;
-            notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
+            notices.extend(host.notices(Some(&program.path), None, env.home.as_deref()));
             programs.insert(host.id, program);
         }
         if goal.trim().is_empty() {
@@ -479,7 +479,11 @@ mod unix {
         tmux: &Tmux,
         (request, goal): (&StartRequest, &str),
         state_dir: &Path,
-        (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
+        (exe, programs, root): (
+            &Path,
+            &std::collections::BTreeMap<&str, hosts::Program>,
+            &Path,
+        ),
         (swarm_id, roster, hosts, env): (&str, &[SwarmReservation], &[&hosts::Host], &Env),
         opened: &mut Vec<String>,
         notices: Vec<String>,
@@ -578,12 +582,21 @@ mod unix {
             &self,
             target: &str,
             host: &hosts::Host,
-            program: &Path,
+            program: &hosts::Program,
             member: &SwarmReservation,
             goal: &str,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, mut pane) =
-                host.pane(program, member, self.root, self.settings, self.home, goal)?;
+            let (uuid, mut pane) = host.pane(
+                &program.path,
+                member,
+                self.root,
+                self.settings,
+                self.home,
+                goal,
+            )?;
+            if let Some(dir) = &program.codex_home {
+                pane.env.push(("CODEX_HOME".into(), dir.into()));
+            }
             if member.lead && !goal.trim().is_empty() {
                 pane.env
                     .push(("LANGSPAN_SWARM_WORKING_LEAD".into(), self.swarm_id.into()));
