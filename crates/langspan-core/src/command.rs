@@ -1185,6 +1185,10 @@ pub enum Command {
         shown: bool,
         window_ms: u64,
     },
+    EndDeadSession {
+        session_id: String,
+        ended_by: String,
+    },
     SessionEnd {
         session_id: String,
         /// What the end hook read from the line journal for the trail
