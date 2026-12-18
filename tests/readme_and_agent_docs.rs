@@ -40,10 +40,12 @@ if [[ "$resolved" != "$base/bin/launchctl" ]]; then
     exit 1
 fi
 cmp "$resolved" "$repo/docs/assets/recordings/launchctl.sh"
-for op in bootstrap bootout print kickstart enable; do
+for op in bootstrap bootout kickstart enable; do
     launchctl "$op" demo
     printf '%s demo\n' "$op" >> "$base/expected"
 done
+if launchctl print demo; then exit 1; fi
+printf 'print demo\n' >> "$base/expected"
 diff "$base/expected" "$HOME/launchctl.log"
 "#;
     let output = Command::new("bash")
@@ -55,6 +57,28 @@ diff "$base/expected" "$HOME/launchctl.log"
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn recording_launchctl_print_reports_the_missing_agent_like_launchctl() {
+    let probe = r#"
+set -u
+HOME=$(mktemp -d)
+trap 'rm -rf "$HOME"' EXIT
+sh docs/assets/recordings/launchctl.sh print gui/501/dev.langspan.coordinator
+"#;
+    let output = Command::new("bash")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["-c", probe])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(113), "{said}");
+    assert!(
+        said.contains("Could not find service \"dev.langspan.coordinator\" in domain"),
+        "{said}"
     );
 }
 
