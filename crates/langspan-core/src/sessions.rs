@@ -592,10 +592,6 @@ pub(crate) fn finished(state: &State, session_id: &str) -> bool {
             .is_some_and(|liveness| liveness.status == LivenessStatus::Exited)
 }
 
-pub fn live_intent(state: &State, intent: &Intent) -> bool {
-    !finished(state, &intent.session_id)
-}
-
 /// Sessions a briefing's `left` may name, at most.
 pub const MAX_LEFT: usize = 64;
 

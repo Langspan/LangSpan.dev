@@ -10,6 +10,17 @@ use std::collections::BTreeSet;
 
 const MENTIONS_PER_QUERY: u32 = crate::graph::MAX_RESULTS;
 
+fn live_intent(state: &State, intent: &langspan_core::Intent) -> bool {
+    state
+        .activity()
+        .get(&intent.session_id)
+        .is_none_or(|activity| !activity.ended)
+        && state
+            .session_liveness()
+            .get(&intent.session_id)
+            .is_none_or(|liveness| liveness.status != langspan_core::LivenessStatus::Exited)
+}
+
 fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let leases = state
         .leases()
@@ -19,7 +30,7 @@ fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let intents = state
         .intents()
         .values()
-        .filter(|i| i.workspace_id == workspace_id && langspan_core::live_intent(state, i))
+        .filter(|i| i.workspace_id == workspace_id && live_intent(state, i))
         .map(|i| (&i.session_id, &i.paths));
     leases
         .chain(intents)
