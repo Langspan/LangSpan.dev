@@ -1,13 +1,40 @@
-╭────────────────────╮
-│ ◆ LangSpan         │
-│ sample-repo        │
-│ /help for commands │
-╰────────────────────╯
+◆ LangSpan
+/help for commands
 
 > /flow-0
 ◆ Unknown command /flow-0 · Type / for commands
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ > Say what you want built, or / for commands                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  LangSpan's coordinator is not running · /doctor checks it                                            ? for shortcuts
+  ~/sample-repo · background service stopped · /doctor                                                 ? for shortcuts

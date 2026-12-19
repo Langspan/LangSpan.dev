@@ -280,6 +280,75 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
     })
 }
 
+pub(crate) fn batch(
+    events: &[DashboardEvent],
+    workers: &[Worker],
+    stories: &[Item],
+) -> Option<Item> {
+    use std::collections::BTreeSet;
+    if stories.len() < 2
+        || stories.len() != events.len()
+        || events.iter().any(|e| e.landing.is_some())
+    {
+        return None;
+    }
+    let ids: BTreeSet<_> = events
+        .iter()
+        .filter_map(|e| e.session_id.as_deref())
+        .collect();
+    let n = ids.len();
+    if n < 2 {
+        return None;
+    }
+    let text = match events.first()?.kind.as_str() {
+        "session_registered" => {
+            let mut hosts: Vec<(&str, usize)> = Vec::new();
+            for id in ids {
+                let name = workers
+                    .iter()
+                    .find(|w| w.session == id)
+                    .and_then(|w| super::onboarding::TOOLS.get(w.harness))
+                    .map(|h| h.0)
+                    .or_else(|| id.split_once('.').map(|(host, _)| host_name(host)))?;
+                if let Some((_, count)) = hosts.iter_mut().find(|(h, _)| *h == name) {
+                    *count += 1;
+                } else {
+                    hosts.push((name, 1));
+                }
+            }
+            hosts.sort_by_key(|(name, _)| {
+                super::onboarding::TOOLS.iter().position(|h| h.0 == *name)
+            });
+            let each = hosts[0].1;
+            let names = if hosts.len() > 1 && hosts.iter().all(|(_, count)| *count == each) {
+                format!(
+                    "{each} each of {}",
+                    super::onboarding::joined(hosts.iter().map(|(h, _)| *h).collect())
+                )
+            } else {
+                hosts
+                    .iter()
+                    .map(|(h, count)| format!("{count} {h}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            format!("{n} agents joined: {names}")
+        }
+        "lease_granted"
+            if events.iter().all(|e| e.more_paths == 0)
+                && stories.iter().all(|s| s.tone == Tone::Plain) =>
+        {
+            let files: BTreeSet<_> = events.iter().flat_map(|e| &e.paths).collect();
+            format!("{n} agents working across {} files", files.len())
+        }
+        "write_refused" if stories.iter().all(|s| s.head.contains(" is waiting: ")) => {
+            format!("{n} agents waiting on files others are editing · /why for each")
+        }
+        _ => return None,
+    };
+    Some(Item::new(Tone::Plain, text))
+}
+
 pub(crate) fn story_item(
     event: &DashboardEvent,
     workers: &[Worker],
