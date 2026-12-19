@@ -103,6 +103,37 @@ fn recorded(app: App) -> (App, Launches) {
 }
 
 #[test]
+fn confirming_the_first_goal_launches_exactly_the_chosen_hosts() {
+    for (keys, expected) in [
+        ("1\r", vec![(0, 1), (1, 1), (2, 1), (3, 1)]),
+        ("3\r", vec![(0, 1)]),
+        ("2\r12\r", vec![(2, 1), (3, 1)]),
+    ] {
+        let mut session = Session::open(None, [true; 5]);
+        let (mut app, launches) = recorded(session.app.clone());
+        app.connected = [true; 5];
+        session.app = app;
+        session.input = "Ship it".into();
+        press(&mut session, KeyCode::Enter);
+        for key in keys.chars() {
+            assert!(launches.lock().unwrap().is_empty());
+            press(
+                &mut session,
+                if key == '\r' {
+                    KeyCode::Enter
+                } else {
+                    KeyCode::Char(key)
+                },
+            );
+        }
+        let calls = launches.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].goal, "Ship it");
+        assert_eq!(calls[0].agents, expected);
+    }
+}
+
+#[test]
 fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
     let dir = TempDir::new("connected");
     let (home, state_dir) = codex_home(&dir);
@@ -329,6 +360,8 @@ fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
     let mut session =
         Session::open(None, [false, true, false, false, false], false).with_home(&home, &state_dir);
     assert_eq!(session.app.connected, [false; 5]);
+    let (app, first_launches) = recorded(session.app.clone());
+    session.app = app;
 
     assert!(matches!(
         press(&mut session, KeyCode::Enter),
@@ -350,6 +383,7 @@ fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
         assert!(Instant::now() < deadline, "install did not finish");
     }
     assert!(session.app.connected[1]);
+    assert_eq!(first_launches.lock().unwrap()[0].goal, "test goal");
     let (app, launches) = recorded(session.app.clone());
     session.app = app;
     swarm(&mut session, "Ship it");
@@ -468,6 +502,21 @@ fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
         vec![("Ship it".to_owned(), swarm_started)]
     );
     assert_eq!(session.app.launch_error(), None);
+    let mut session = session.with_runner(Arc::new(|args, _| {
+        assert_eq!(args[0], "request");
+        let request: langspan_core::Request = serde_json::from_str(&args[1]).unwrap();
+        assert!(
+            matches!(request.command, langspan_core::Command::SendMessage {
+            workspace_id, to: Some(lead), text, ..
+        } if workspace_id == "ws" && lead == "codex.lead" && text == "add tests")
+        );
+        super::shell::Item::new(super::shell::Tone::Plain, "Delivered follow-up")
+    }));
+    session.input = "add tests".into();
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert!(printed(&mut session).contains("Delivered follow-up"));
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -659,7 +708,7 @@ proptest::proptest! {
                 proptest::prop_assert!(line.width() <= usize::from(columns), "{columns}: {line:?}");
             }
             let typed = session.input.clone();
-            if !typed.is_empty() && typed.chars().count() + 6 <= usize::from(columns) {
+            if !session.dialog_open() && !typed.is_empty() && typed.chars().count() + 6 <= usize::from(columns) {
                 let rows = text(&live, columns);
                 proptest::prop_assert!(
                     rows.iter().any(|row| row.contains(&typed)),

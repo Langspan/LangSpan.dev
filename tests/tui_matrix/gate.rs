@@ -235,9 +235,10 @@ fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
     fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".grok")).unwrap();
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
-    grid.until("onboarding", |s| {
-        s.contains("Connect them?") && s.contains("? for shortcuts")
-    });
+    grid.see("Say what you want built, or / for commands");
+    grid.snapshot("first-run");
+    grid.session.send(b"build a calendar\r");
+    grid.see("Start a swarm on \"build a calendar\"?");
     (grid, home)
 }
 
@@ -250,6 +251,8 @@ fn approve_onboarding() {
             grid.session.send(b"1");
             grid.see("Connected Grok Build");
             assert!(home.join(".grok/hooks/langspan.json").is_file());
+            grid.session.send(b"\x1b");
+            grid.see("│ > Say what you want built");
             grid.session.send(b"/");
             grid.see("why an agent is waiting");
             grid.session.send(b"\x03\x03");
@@ -286,13 +289,12 @@ fn prior_shell_output_only_in_history() {
 }
 
 #[test]
-#[ignore = "QA-DIALOG"]
 fn onboarding_border_spans_the_gutter() {
     let (grid, _) = first_run(24, 80, "15;0");
     let lines: Vec<_> = grid.parser.screen().rows(0, 80).collect();
     let title = lines
         .iter()
-        .position(|line| line.contains("Connect them?"))
+        .position(|line| line.contains("Start a swarm on"))
         .unwrap();
     assert!(lines[title].starts_with('│') && lines[title].ends_with('│'));
     assert_eq!(
@@ -308,9 +310,11 @@ fn onboarding_border_spans_the_gutter() {
 #[test]
 fn prompt_follows_short_transcript() {
     let (mut grid, _) = first_run(40, 120, "15;0");
-    grid.session.send(b"3");
+    grid.session.send(b"\x1b");
+    grid.see("│ > build a calendar");
+    grid.session.send(b"\x1b");
     grid.until("workspace", |s| {
-        !s.contains("Connect them?") && s.contains("? for shortcuts")
+        !s.contains("Start a swarm on") && s.contains("? for shortcuts")
     });
     let lines: Vec<_> = grid.parser.screen().rows(0, 120).collect();
     let prompt = lines
@@ -368,8 +372,10 @@ fn visible_cells_use_the_brand_palette() {
 fn second_interrupt_restores_the_shell_and_preserves_history() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         let (mut grid, _) = first_run(rows, cols, "15;0");
-        grid.session.send(b"3");
-        grid.until("dismissed", |s| !s.contains("Connect them?"));
+        grid.session.send(b"\x1b");
+        grid.see("│ > build a calendar");
+        grid.session.send(b"\x1b");
+        grid.see("│ > Say what you want built");
         grid.session.send(b"/why Nobody\r");
         grid.see("> /why Nobody");
         grid.session.send(b"\x03");

@@ -372,10 +372,16 @@ fn slash_swarm_hands_the_goal_to_the_existing_launcher() {
 }
 
 #[test]
-fn free_text_prints_type_slash_for_commands() {
+fn a_goal_asks_before_running_and_unknown_commands_still_explain_usage() {
     let (calls, shown) = ran("what is codex doing");
     assert!(calls.is_empty());
-    assert_eq!(shown, ["◆ Type / for commands"]);
+    assert!(shown.is_empty());
+    let session = Session::goal_dialog([false, true, false, false, false]);
+    assert!(
+        live(&session, 80)
+            .iter()
+            .any(|row| row.contains("Start a swarm on \"test goal\"?"))
+    );
     let (calls, shown) = ran("/frobnicate");
     assert!(calls.is_empty());
     assert_eq!(
@@ -554,27 +560,35 @@ fn an_agent_that_needs_you_prints_once() {
 
 #[test]
 fn an_inline_setup_asks_once_and_connects_with_its_output() {
-    let mut session = Session::open(None, [true, true, false, false, false], false);
+    let mut session = Session::goal_dialog([true, true, false, false, false]);
     let shown = live(&session, 80);
     for row in [
-        "◆ Found Claude Code and Codex",
-        "  Connect them?",
-        "  ❯ 1. Yes, connect them",
-        "    2. Let me choose",
-        "    3. Not now",
+        "Found Claude Code and Codex on this machine.",
+        "Start a swarm on \"test goal\"?",
+        "❯ 1. Yes, all of them",
+        "2. Let me choose",
+        "3. Only Claude Code",
     ] {
-        assert!(shown.contains(&row.to_owned()), "{row}\n{shown:#?}");
+        assert!(
+            shown.iter().any(|line| line.contains(row)),
+            "{row}\n{shown:#?}"
+        );
     }
     press(&mut session, KeyCode::Char('2'));
+    press(&mut session, KeyCode::Enter);
     let chooser = live(&session, 80);
     assert!(
-        chooser.contains(&"  ❯ [✓] Claude Code".to_owned()),
+        chooser.iter().any(|s| s.contains("❯ 1. [✓] Claude Code")),
         "{chooser:#?}"
     );
     press(&mut session, KeyCode::Char(' '));
     press(&mut session, KeyCode::Down);
     press(&mut session, KeyCode::Char(' '));
-    assert!(live(&session, 80).contains(&"    Pick at least one tool to connect.".to_owned()));
+    assert!(
+        live(&session, 80)
+            .iter()
+            .any(|s| s.contains("Pick at least one tool to connect."))
+    );
     press(&mut session, KeyCode::Char(' '));
     assert!(matches!(
         press(&mut session, KeyCode::Enter),
@@ -596,11 +610,14 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let shown = printed(&mut session);
-    assert_eq!(shown, ["◆ Connected Codex", "  ⎿  Saved Codex hooks"]);
+    assert!(shown.starts_with(&[
+        "◆ Connected Codex".to_string(),
+        "  ⎿  Saved Codex hooks".to_string()
+    ]));
     assert!(
         !live(&session, 80)
             .iter()
-            .any(|row| row.contains("Connect them?"))
+            .any(|row| row.contains("Start a swarm on"))
     );
 }
 
@@ -614,7 +631,7 @@ fn not_now_closes_the_setup_question() {
     assert!(
         !live(&session, 80)
             .iter()
-            .any(|row| row.contains("Connect them?"))
+            .any(|row| row.contains("Start a swarm on"))
     );
 }
 
@@ -1713,7 +1730,7 @@ fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<St
 
 #[test]
 fn a_long_install_still_prints_the_failure_reason() {
-    let mut session = Session::open(None, [false, true, false, false, false], false);
+    let mut session = Session::goal_dialog([false, true, false, false, false]);
     let output = (0..14)
         .map(|index| format!("Wrote ~/file{index}."))
         .collect::<Vec<_>>()
@@ -1732,7 +1749,7 @@ fn a_long_install_still_prints_the_failure_reason() {
 
 #[test]
 fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
-    let mut session = Session::open(None, [false, true, false, false, false], false);
+    let mut session = Session::goal_dialog([false, true, false, false, false]);
     let failed = connect_attempt(
         &mut session,
         "first attempt wrote nothing",
@@ -2110,7 +2127,7 @@ fn narrow_prompt_preserves_the_placeholder_action_and_the_typed_suffix() {
             .find(|row| row.starts_with("│ > "))
             .unwrap()
     };
-    assert_eq!(prompt(&session), "│ > Start an agent in …│");
+    assert_eq!(prompt(&session), "│ > Say what you want …│");
     for c in "abcdefghijklmnopqrstuvwxyz".chars() {
         press(&mut session, KeyCode::Char(c));
     }

@@ -29,30 +29,36 @@ pub(crate) fn assert_plain(text: &str) {
 }
 
 fn screen(setup: &Onboarding, choosing: bool) -> String {
-    text(&setup_lines(setup, choosing, 80, Palette::no_color()), 80).join("\n")
+    text(
+        &setup_lines(setup, choosing, "test goal", 80, Palette::no_color()),
+        80,
+    )
+    .join("\n")
 }
 
 const APPROVE: [&str; 6] = [
-    "◆ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
-    "",
-    "  Connect them?",
-    "  ❯ 1. Yes, connect them",
-    "    2. Let me choose",
-    "    3. Not now",
+    "Start a swarm on \"test goal\"?",
+    "Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
+    "❯ 1. Yes, all of them",
+    "2. Let me choose",
+    "3. Only Claude Code",
+    "Enter to confirm · Esc to go back",
 ];
 
 #[test]
 fn one_question_asks_to_connect_every_detected_tool() {
     let text = screen(&Onboarding::new([true; 5]), false);
-    assert_eq!(text, APPROVE.join("\n"), "\n{text}");
+    for expected in APPROVE {
+        assert!(text.contains(expected), "{text}");
+    }
 }
 
 #[test]
 fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     let mut setup = Onboarding::new([true, false, true, false, false]);
     let text = screen(&setup, true);
-    assert!(text.contains("❯ [✓] Claude Code"), "{text}");
-    assert!(text.contains("  [✓] Grok Build"), "{text}");
+    assert!(text.contains("❯ 1. [✓] Claude Code"), "{text}");
+    assert!(text.contains("  2. [✓] Grok Build"), "{text}");
     assert!(
         !text.contains("Codex") && !text.contains("Legacy CLI"),
         "{text}"
@@ -60,7 +66,7 @@ fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     setup.key(KeyCode::Down);
     setup.key(KeyCode::Char(' '));
     let text = screen(&setup, true);
-    assert!(text.contains("❯ [ ] Grok Build"), "{text}");
+    assert!(text.contains("❯ 2. [ ] Grok Build"), "{text}");
     assert_eq!(setup.chosen_ids(), [0]);
 }
 
@@ -173,7 +179,7 @@ fn a_failed_install_returns_to_the_question_with_the_message() {
     setup.fail("Claude Code was not saved.".into());
     assert_eq!(setup.phase, Phase::Approve);
     let text = screen(&setup, false);
-    assert!(text.contains("⎿  Claude Code was not saved."), "{text}");
-    assert!(text.contains("Connect them?"), "{text}");
+    assert!(text.contains("Claude Code was not saved."), "{text}");
+    assert!(text.contains("Start a swarm"), "{text}");
     assert_plain(&text);
 }

@@ -124,7 +124,11 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), (READY, QUIT)],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("No AI coding tools found", "\r\x1b"),
+            (READY, QUIT),
+        ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
     assert!(!has(&shown, "Choose agents"), "{shown}");
@@ -320,7 +324,11 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), (READY, QUIT)],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("No AI coding tools found", "\r\x1b"),
+            (READY, QUIT),
+        ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
     assert!(!has(&shown, "Overview"), "{shown}");
@@ -605,10 +613,11 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         24,
         80,
         &[
-            ("Connect them?", "2"),
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", "2\r"),
             ("Space toggle", " \r"),
-            ("Connected Grok Build", ""),
-            (READY, QUIT),
+            ("Connected Grok Build", "\x1b"),
+            ("Say what you want built", QUIT),
         ],
     );
     assert!(has(&shown, "◆ Connected Grok Build"), "{shown}");
@@ -629,7 +638,7 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         .arg(&home);
     let reopened = scripted_size(&reopen, 24, 80, &[(READY, QUIT)]);
     assert!(has(&reopened, READY), "{reopened}");
-    assert!(!has(&reopened, "Connect them?"), "{reopened}");
+    assert!(!has(&reopened, "Start a swarm on"), "{reopened}");
     assert_eq!(std::fs::read(&claude_path).unwrap(), claude_bytes);
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -651,14 +660,14 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
         24,
         80,
         &[
-            ("Connect them?", "\r"),
-            ("Connected Grok Build", ""),
-            (READY, QUIT),
+            ("Say what you want built", "test goal\r\r"),
+            ("Connected Grok Build", "\x1b"),
+            ("Say what you want built", QUIT),
         ],
     );
     assert!(home.join(".grok/hooks/langspan.json").is_file());
     let reopened = scripted_size(&command, 24, 80, &[(READY, QUIT)]);
-    assert!(!has(&reopened, "Connect them?"), "{reopened}");
+    assert!(!has(&reopened, "Start a swarm on"), "{reopened}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -681,8 +690,8 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &blocked,
         24,
         80,
-        ("Connect them?", "\r"),
-        &[("Connect them?", QUIT), ("Connected Grok Build", QUIT)],
+        ("Say what you want built", "test goal\r\r"),
+        &[("Could not connect", QUIT), ("Connected Grok Build", QUIT)],
     );
     assert!(!home.join(".grok/hooks/langspan.json").is_file());
     assert!(
@@ -704,7 +713,10 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &command,
         24,
         80,
-        &[("Connect them?", "\r"), ("Connected Grok Build", QUIT)],
+        &[
+            ("Say what you want built", "test goal\r\r"),
+            ("Connected Grok Build", QUIT),
+        ],
     );
     let hooks = std::fs::read_to_string(home.join(".grok/hooks/langspan.json")).unwrap_or_default();
     assert!(

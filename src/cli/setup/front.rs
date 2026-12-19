@@ -71,7 +71,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
     let passed = initial.as_ref().map_or(0, |(_, passed)| *passed);
     let initial = initial.map(|(live, _)| live);
-    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
+    let mut session = Session::open(initial, detected(home, state))
         .with_home(home, state)
         .with_runner(crate::tui::slash::child(state.to_path_buf()))
         .with_opener(crate::tui::slash::focus(state.to_path_buf()));
@@ -246,6 +246,9 @@ pub(crate) fn draw_inline<B: Backend>(
     let live = session.visible_lines(area.width, area.height);
     let room = usize::from(area.height) - live.len();
     let free = usize::from(terminal.size()?.height.saturating_sub(area.bottom()));
+    if session.dialog_open() && free > 0 {
+        terminal.insert_before(free as u16, |_| {})?;
+    }
     let compact_room = usize::from(area.height.saturating_sub(5));
     let retain = transcript.len().saturating_sub(free).min(compact_room);
     while transcript.len() > retain {
@@ -258,7 +261,11 @@ pub(crate) fn draw_inline<B: Backend>(
     }
     terminal.draw(|frame| {
         let start = transcript.len().saturating_sub(room);
-        let rows: Vec<_> = transcript.iter().skip(start).cloned().chain(live).collect();
+        let mut rows: Vec<_> = transcript.iter().skip(start).cloned().collect();
+        if session.dialog_open() {
+            rows.resize(room, Line::default());
+        }
+        rows.extend(live);
         frame.render_widget(Paragraph::new(rows), frame.area());
     })?;
     Ok(())
@@ -372,14 +379,6 @@ fn claude_plugin(home: &UserHome) -> bool {
 fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
     host == Vendor::ClaudeCode && claude_plugin
         || report.user_install == detect::UserInstall::Current
-}
-
-fn agents_ready(home: &UserHome, state: &Path) -> bool {
-    let plugin = claude_plugin(home);
-    Vendor::ALL
-        .into_iter()
-        .any(|host| connected(host, &detect::inspect(host, home, state), plugin))
-        || grok_connected(home)
 }
 
 fn detected(home: &UserHome, state: &Path) -> [bool; 5] {
@@ -607,13 +606,13 @@ mod tests {
         };
         assert!(row(last).contains("? for shortcuts"), "{buffer:?}");
         assert!(row(last - 1).starts_with('╰'));
-        assert!(row(last - 2).contains("> Start an agent"));
+        assert!(row(last - 2).contains("> Say what you want built"));
     }
 
     #[test]
     fn prompt_follows_short_transcript() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
-        let session = Session::open(None, [false; 5], true);
+        let session = Session::open(None, [false; 5]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         assert_prompt(&terminal, 9);
         assert!(
@@ -628,7 +627,7 @@ mod tests {
     fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
         let mut terminal =
             launch_terminal(TestBackend::new(80, 24), "", crate::tui::Palette::color()).unwrap();
-        let session = Session::open(None, [false; 5], true);
+        let session = Session::open(None, [false; 5]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let buffer = terminal.backend().buffer();
         let rows: Vec<String> = (0..4)
@@ -653,19 +652,19 @@ mod tests {
     }
 
     #[test]
-    fn inline_onboarding_keeps_the_shortcut_hint_under_the_prompt() {
+    fn inline_onboarding_pins_the_dialog_hint_to_the_last_row() {
         let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
-        let session = Session::open(None, [true, false, false, false, false], false);
+        let session = Session::goal_dialog([true, false, false, false, false]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let buffer = terminal.backend().buffer();
-        let status: String = (0..96).map(|x| buffer[(x, 16)].symbol()).collect();
-        assert!(status.contains("? for shortcuts"), "{status}");
+        let status: String = (0..96).map(|x| buffer[(x, 31)].symbol()).collect();
+        assert!(status.contains("Esc to go back"), "{status}");
     }
 
     #[test]
     fn inline_prompt_follows_events_until_the_screen_fills() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
-        let session = Session::open(None, [false; 5], true);
+        let session = Session::open(None, [false; 5]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let mut transcript = Vec::new();
         for count in 1..=45 {
@@ -682,7 +681,7 @@ mod tests {
     #[test]
     fn inline_prompt_tracks_a_taller_or_narrower_terminal() {
         let mut terminal = inline_terminal(TestBackend::new(80, 24)).unwrap();
-        let session = Session::open(None, [false; 5], true);
+        let session = Session::open(None, [false; 5]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         for (cols, rows) in [(100, 30), (80, 24)] {
             terminal.backend_mut().resize(cols, rows);
@@ -695,7 +694,7 @@ mod tests {
     #[test]
     fn a_narrower_terminal_keeps_the_whole_kept_row_in_scrollback() {
         let mut terminal = inline_terminal(TestBackend::new(60, 24)).unwrap();
-        let session = Session::open(None, [false; 5], true);
+        let session = Session::open(None, [false; 5]);
         let mut transcript = Vec::new();
         for count in 1..=30 {
             transcript.push(Line::from(format!("early {count}")));
@@ -740,7 +739,7 @@ mod tests {
     #[test]
     fn inline_help_keeps_the_prompt_visible_on_a_short_screen() {
         let mut terminal = inline_terminal(TestBackend::new(80, 4)).unwrap();
-        let mut session = Session::open(None, [false; 5], true);
+        let mut session = Session::open(None, [false; 5]);
         session.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::empty()));
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         assert_prompt(&terminal, 3);
@@ -841,7 +840,7 @@ mod tests {
     #[test]
     fn connect_runs_inside_the_tui_and_its_steps_tick_over() {
         use crate::tui::launch::Progress;
-        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let mut session = Session::goal_dialog([false, true, false, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let (gate, wait) = std::sync::mpsc::channel::<()>();
         let started = Instant::now();
@@ -893,7 +892,7 @@ mod tests {
 
     #[test]
     fn esc_during_connect_keeps_the_install_on_screen_until_it_finishes() {
-        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let mut session = Session::goal_dialog([false, true, false, false, false]);
         let gate = gated_install(&mut session);
         assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
         session.tick();
@@ -907,7 +906,7 @@ mod tests {
     #[test]
     fn quit_during_connect_waits_for_the_install_to_finish() {
         for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
-            let mut session = Session::open(None, [false, true, false, false, false], false);
+            let mut session = Session::goal_dialog([false, true, false, false, false]);
             let gate = gated_install(&mut session);
             assert!(matches!(session.key(quit), Effect::Stay));
             assert!(matches!(session.key(quit), Effect::Stay));
@@ -925,14 +924,14 @@ mod tests {
     #[test]
     fn retry_after_a_sync_error_stays_connecting_until_the_retry_finishes() {
         use crate::tui::launch::Progress;
-        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let mut session = Session::goal_dialog([false, true, false, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.begin_install(|progress| {
             let _ = progress.send(Progress::Saved(vec![1]));
             let _ = progress.send(Progress::Failed("Background sync did not start.".into()));
         });
         let shown = tick_until(&mut session, "Background sync did not start.");
-        assert!(shown.contains("Connect them?"), "{shown}");
+        assert!(shown.contains("Start a swarm on"), "{shown}");
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let (gate, wait) = std::sync::mpsc::channel::<()>();
         let (sent, saved) = std::sync::mpsc::channel::<()>();
@@ -960,7 +959,7 @@ mod tests {
     #[test]
     fn closing_the_session_waits_for_the_install_worker() {
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mut session = Session::open(None, [false, true, false, false, false], false);
+        let mut session = Session::goal_dialog([false, true, false, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let flag = done.clone();
         session.begin_install(move |_| {
@@ -976,7 +975,7 @@ mod tests {
         let base = scratch("only");
         let home = UserHome::new(Some(base.join("home"))).unwrap();
         let state = base.join("state");
-        let mut session = Session::open(None, [false, false, true, false, false], false);
+        let mut session = Session::goal_dialog([false, false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let missing = evidence(&home, &state, &[2], true, None);
         assert_eq!(missing, vec![(2, 0)]);
@@ -989,7 +988,7 @@ mod tests {
         write_grok_hooks(&home.home);
         let saved = evidence(&home, &state, &[2], false, None);
         assert_eq!(saved, vec![(2, 1)]);
-        let mut session = Session::open(None, [false, false, true, false, false], false);
+        let mut session = Session::goal_dialog([false, false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(
             &saved,
@@ -1016,7 +1015,7 @@ mod tests {
         let home = UserHome::new(Some(base.join("home"))).unwrap();
         let state = base.join("state");
         let chosen = [0usize, 2];
-        let mut session = Session::open(None, [true, false, true, false, false], false);
+        let mut session = Session::goal_dialog([true, false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let missing = evidence(&home, &state, &chosen, true, None);
         assert_eq!(missing, vec![(0, 0), (2, 0)]);
@@ -1030,7 +1029,7 @@ mod tests {
         write_grok_hooks(&home.home);
         let grok_only = evidence(&home, &state, &chosen, true, None);
         assert_eq!(grok_only, vec![(0, 0), (2, 2)]);
-        let mut session = Session::open(None, [true, false, true, false, false], false);
+        let mut session = Session::goal_dialog([true, false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(&grok_only, note_for(&grok_only, &chosen, None, &home, None));
         let shown = printed(&mut session);
@@ -1082,7 +1081,7 @@ mod tests {
         let chosen = [0usize, 2];
         write_claude_plugin(&home.home);
         assert!(!home.home.join(".grok/hooks/langspan.json").is_file());
-        let mut session = Session::open(None, [true, false, true, false, false], false);
+        let mut session = Session::goal_dialog([true, false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let claude_saved = evidence(&home, &state, &chosen, true, None);
         session.installed(
