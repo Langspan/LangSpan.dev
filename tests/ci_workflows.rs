@@ -4238,6 +4238,20 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
 }
 
 #[test]
+fn dev_builds_optimize_the_bundled_sqlite() {
+    let manifest = read("Cargo.toml");
+    let section = manifest
+        .split("\n[profile.dev.package.libsqlite3-sys]\n")
+        .nth(1)
+        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
+        .expect("Cargo.toml has no [profile.dev.package.libsqlite3-sys]: unoptimized SQLite ran graph's doctor test past nextest's 180 s limit on CI (#1565)");
+    assert!(
+        section.lines().any(|line| line.trim() == "opt-level = 3"),
+        "Cargo.toml must build the bundled SQLite with opt-level = 3 in dev and test builds: {section}"
+    );
+}
+
+#[test]
 fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     let text = workflow("check.yml");
     let linux = job(&text, "linux");
