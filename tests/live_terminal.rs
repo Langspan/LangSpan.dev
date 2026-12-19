@@ -405,8 +405,25 @@ fn prompt_quit_ctrl_d_preserves_the_draft_for_the_next_keystroke() {
 #[test]
 fn prompt_ctrl_c_twice_restores_shell_at_80x24_and_120x40() {
     for (rows, cols) in [(24, 80), (40, 120)] {
-        quit_prompt_size(rows, cols, &[(READY, "\x03"), ("Press Ctrl-C", "\x03")]);
+        quit_prompt_size(rows, cols, &[(READY, "\x03"), (EXIT_HINT, "\x03")]);
     }
+}
+
+const EXIT_HINT: &str = "Press Ctrl-C again to exit";
+
+fn exit_hint_visible(output: &[u8], rows: u16, cols: u16) -> bool {
+    let mut terminal = vt100::Parser::new(rows, cols, 0);
+    terminal.process(output);
+    terminal.screen().contents().contains(EXIT_HINT)
+}
+
+#[test]
+fn exit_hint_survives_a_redraw_that_skips_the_hyphen() {
+    let partial = b"          -\rPress Ctrl\x1b[1C";
+    let frame = [partial.as_slice(), b"C again to exit"].concat();
+    assert!(!exit_hint_visible(partial, 24, 80));
+    assert!(!has(&support::terminal::plain(&frame), EXIT_HINT));
+    assert!(exit_hint_visible(&frame, 24, 80));
 }
 
 #[test]
@@ -527,7 +544,12 @@ fn scripted_screen(
                 answered += rel + 4;
                 session.send(b"\x1b[1;1R");
             }
-            if has(&shown[cursor..], needle) {
+            let matched = if *needle == EXIT_HINT {
+                exit_hint_visible(&session.out, rows, cols)
+            } else {
+                has(&shown[cursor..], needle)
+            };
+            if matched {
                 if let Some(text) = on_screen.filter(|_| step + 1 == steps.len()) {
                     screen.process(&session.out[fed..]);
                     fed = session.out.len();
