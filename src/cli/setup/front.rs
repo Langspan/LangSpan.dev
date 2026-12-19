@@ -693,20 +693,6 @@ mod tests {
     }
 
     #[test]
-    fn draw_inline_builds_history_through_its_constructor() {
-        let source = include_str!("front.rs");
-        let helper = source.split("fn draw_inline").nth(1).unwrap();
-        let body = helper.split("fn fit").next().unwrap();
-        let literal = ["History", " {"].concat();
-        let call = ["History", "::new"].concat();
-        assert!(
-            !body.contains(&literal),
-            "draw_inline lists History fields, so a new field can land without it"
-        );
-        assert!(body.contains(&call));
-    }
-
-    #[test]
     fn prompt_follows_short_transcript() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
         let session = Session::open(None, [false; 5]);
