@@ -96,7 +96,10 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         .collect::<Vec<_>>()
         .join("\n");
     eprintln!("{cols}x{rows} COLORFGBG={theme}\n{shown}");
-    assert!(shown.starts_with("◆ LangSpan\n"), "{shown}");
+    assert!(
+        shown.contains("LangSpan") && shown.contains("Say what you want built."),
+        "{shown}"
+    );
     assert!(!shown.contains("prior shell output"));
     assert!(!parser.screen().alternate_screen());
     assert!(!session.out.windows(6).any(|seq| seq == b"?1049h"));
@@ -113,15 +116,25 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         shown.trim_end_matches('\n'),
         golden.strip_suffix('\n').unwrap()
     );
+    let white = vt100::Color::Rgb(244, 243, 239);
     let coral = vt100::Color::Rgb(216, 120, 89);
+    let slate = vt100::Color::Rgb(161, 161, 170);
+    let logo_rows = langspan::tui::logo::LOGO_ROWS as u16;
+    let mut saw_coral = false;
     for y in 0..rows {
         for x in 0..cols {
             let cell = parser.screen().cell(y, x).unwrap();
-            assert!([vt100::Color::Default, coral].contains(&cell.fgcolor()));
-            assert_eq!(cell.bgcolor(), vt100::Color::Default);
+            if y < logo_rows {
+                assert!([vt100::Color::Default, white, coral, slate].contains(&cell.fgcolor()));
+                assert!([vt100::Color::Default, white, coral, slate].contains(&cell.bgcolor()));
+                saw_coral |= cell.fgcolor() == coral || cell.bgcolor() == coral;
+            } else {
+                assert!([vt100::Color::Default, coral].contains(&cell.fgcolor()));
+                assert_eq!(cell.bgcolor(), vt100::Color::Default);
+            }
         }
     }
-    assert_eq!(parser.screen().cell(0, 0).unwrap().fgcolor(), coral);
+    assert!(saw_coral);
 
     session.send(b"/help\r");
     wait_for(&mut session, &mut parser, "Tab complete");
@@ -293,9 +306,15 @@ fn welcome_opens_without_folder_name_from_a_deleted_working_directory() {
         .rows(0, 80)
         .map(|row| row.trim_end().to_owned())
         .collect();
+    let logo_rows = langspan::tui::logo::LOGO_ROWS;
+    let banner = rows[..logo_rows].join("\n");
+    assert!(banner.contains("LangSpan"), "{banner}");
+    assert!(banner.contains("Say what you want built."), "{banner}");
+    assert!(banner.contains("Your agents split the work."), "{banner}");
+    assert!(banner.contains("/ for commands"), "{banner}");
     assert_eq!(
-        rows[..4],
-        ["◆ LangSpan", "/help for commands", "", "",],
+        rows[logo_rows..logo_rows + 2],
+        ["", ""],
         "{}",
         rows.join("\n")
     );
