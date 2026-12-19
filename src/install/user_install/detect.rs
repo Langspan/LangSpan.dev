@@ -50,6 +50,27 @@ impl UserHome {
             .map(PathBuf::from)
     }
 
+    fn binary_present(&self, binary: &str, mut matches: impl FnMut(&Path) -> bool) -> bool {
+        let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
+        matches(&self.home.join(".local/bin").join(&name))
+            || self.env_path("PATH").is_some_and(|path| {
+                std::env::split_paths(&path)
+                    .filter(|dir| dir.is_absolute())
+                    .any(|dir| matches(&dir.join(&name)))
+            })
+    }
+
+    pub(crate) fn detected_grok_home(&self) -> Option<PathBuf> {
+        let dir = self
+            .env_path("GROK_HOME")
+            .unwrap_or_else(|| self.home.join(".grok"));
+        let present = dir.is_dir()
+            || self.binary_present("grok", |path| {
+                std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
+            });
+        present.then_some(dir)
+    }
+
     /// Where `vendor` keeps its user files in this home.
     pub fn files(&self, vendor: Vendor) -> user_install::HostFiles {
         let variable = match vendor {
@@ -157,18 +178,8 @@ pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, cr
         Vendor::Antigravity => Some("agy"),
         _ => None,
     };
-    if let Some(binary) = binary {
-        let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
-        if matches(&home.home.join(".local/bin").join(&name), true) {
-            return Ok(true);
-        }
-        if let Some(path) = home.env_path("PATH") {
-            for dir in std::env::split_paths(&path).filter(|dir| dir.is_absolute()) {
-                if matches(&dir.join(&name), true) {
-                    return Ok(true);
-                }
-            }
-        }
+    if binary.is_some_and(|binary| home.binary_present(binary, |path| matches(path, true))) {
+        return Ok(true);
     }
     error.map_or(Ok(false), |reason| Err(reason.into()))
 }

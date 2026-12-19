@@ -701,7 +701,7 @@ pub fn user_install(
         }
     };
     let grok = if install && grok_choice == grok_flag::Choice::Yes {
-        hooks::grok::detected_home(&home)
+        home.detected_grok_home()
     } else {
         hooks::grok::home(&home.home, home.env_path("GROK_HOME"))
     };
@@ -1214,7 +1214,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     if !options.contains_key("--hosts") {
         let hosts = found_hosts(&home, &state_dir)?;
-        if !options.contains_key("--grok") && crate::install::grok::detected_home(&home).is_some() {
+        if !options.contains_key("--grok") && home.detected_grok_home().is_some() {
             options.insert("--grok".into(), "yes".into());
         }
         if hosts.is_empty() && options.get("--grok").is_none_or(|grok| grok != "yes") {
