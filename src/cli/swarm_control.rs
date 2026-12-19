@@ -538,7 +538,7 @@ fn interactive(
                 view.destination = None;
                 continue;
             }
-            return Ok(view.destination);
+            return Ok(view.destination.map(|choice| (choice, view.start_goal)));
         }
     }
 }
