@@ -384,7 +384,7 @@ fn agents_ready(home: &UserHome, state: &Path) -> bool {
 
 fn detected(home: &UserHome, state: &Path) -> [bool; 5] {
     let seen = |vendor: Vendor| detect::inspect(vendor, home, state).present == Some(true);
-    let grok = crate::install::grok::home(&home.home, home.env_path("GROK_HOME")).is_some();
+    let grok = crate::install::grok::detected_home(home).is_some();
     std::array::from_fn(|slot| match slot {
         0 => seen(Vendor::ClaudeCode),
         1 => seen(Vendor::Codex),
