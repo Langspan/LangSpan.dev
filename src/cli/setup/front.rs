@@ -86,7 +86,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             .strip_prefix(home)
             .map(|p| Path::new("~").join(p))
             .unwrap_or_else(|_| cwd.clone());
-        session.app.location = super::brand::literal(&path.to_string_lossy());
+        session.app.location = super::brand::literal(path.to_string_lossy());
         if let Ok(branch) = crate::git::output(
             &cwd,
             &["symbolic-ref", "--short", "HEAD"],
