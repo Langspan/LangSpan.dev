@@ -172,6 +172,50 @@ impl Drop for Home {
 }
 
 #[test]
+fn setup_ignores_invalid_grok_home_with_grok_on_path() {
+    for value in ["missing-relative", ".", "missing-absolute", "absolute-file"] {
+        let h = Home::new();
+        let cwd = h.base.join("cwd");
+        fs::create_dir(&cwd).unwrap();
+        let bin = h.base.join("bin");
+        support::fake_services(&bin);
+        support::write_executable(
+            bin.join("launchctl"),
+            "#!/bin/sh\nif [ \"$1\" = print ]; then echo 'Could not find service \"dev.langspan.coordinator\" in domain' >&2; exit 1; fi\n",
+        );
+        support::write_executable(bin.join("grok"), "#!/bin/sh\nexit 0\n");
+        let grok_home = match value {
+            "missing-absolute" => h.base.join(value),
+            "absolute-file" => {
+                let file = h.base.join(value);
+                fs::write(&file, "keep").unwrap();
+                file
+            }
+            _ => PathBuf::from(value),
+        };
+        let output = h
+            .process(env!("CARGO_BIN_EXE_langspan"))
+            .args(["setup", "--yes", "--state-dir"])
+            .arg(&h.state)
+            .current_dir(&cwd)
+            .env("PATH", &bin)
+            .env("GROK_HOME", &grok_home)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{value}: {output:?}");
+        assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0, "{value}");
+        assert!(h.home.join(NATIVE).is_file(), "{value}");
+        assert!(h.home.join(CONFIG).is_file(), "{value}");
+        if value == "missing-absolute" {
+            assert!(!grok_home.exists());
+        }
+        if value == "absolute-file" {
+            assert_eq!(fs::read(grok_home).unwrap(), b"keep");
+        }
+    }
+}
+
+#[test]
 fn approving_claude_does_not_write_grok_when_grok_is_off() {
     let h = Home::with_grok();
     let output = h

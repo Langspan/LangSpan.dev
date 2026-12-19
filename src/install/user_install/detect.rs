@@ -61,9 +61,13 @@ impl UserHome {
     }
 
     pub(crate) fn detected_grok_home(&self) -> Option<PathBuf> {
-        let dir = self
+        if let Some(dir) = self
             .env_path("GROK_HOME")
-            .unwrap_or_else(|| self.home.join(".grok"));
+            .filter(|dir| dir.is_absolute() && dir.is_dir())
+        {
+            return Some(dir);
+        }
+        let dir = self.home.join(".grok");
         let present = dir.is_dir()
             || self.binary_present("grok", |path| {
                 std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))

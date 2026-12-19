@@ -24,8 +24,9 @@ runner reserves these variables and strips overrides from hook definitions.
 
 ### Installation
 
-When the Grok home exists, the user install writes
-`~/.grok/hooks/langspan.json` (or `$GROK_HOME/hooks/langspan.json`).
+When detecting Grok, setup honors `$GROK_HOME` only if it names an
+existing absolute directory. Otherwise detection uses `~/.grok`.
+Setup installs hooks at `hooks/langspan.json` under the detected home.
 First run and setup also recognize the Grok executable before its home
 exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
