@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -117,6 +118,31 @@ test('the launcher ends by the signal that ended the binary', async () => {
   const root = staged('signal');
   await install({ root, base: `${url}/release` });
   assert.equal((await launch(root, ['signal'])).signal, 'SIGTERM');
+});
+
+test('signals sent to the launcher terminate its child and determine its exit status', async () => {
+  const root = staged('forward-signals');
+  fs.mkdirSync(path.join(root, 'vendor'));
+  fs.writeFileSync(path.join(root, 'vendor', 'langspan'), '#!/bin/sh\necho $$\nexec sleep 10\n', { mode: 0o755 });
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    const shim = spawn(process.execPath, [path.join(root, 'bin', 'langspan.js')]);
+    const exited = once(shim, 'exit');
+    const { value: ready } = await shim.stdout[Symbol.asyncIterator]().next();
+    const pid = Number(ready?.toString().trim());
+    assert.ok(Number.isSafeInteger(pid) && pid > 0);
+    try {
+      assert.ok(shim.kill(signal));
+      assert.deepEqual(await exited, [null, signal]);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'child survived the launcher');
+    } catch (error) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (cleanupError) {
+        if (cleanupError.code !== 'ESRCH') throw cleanupError;
+      }
+      throw error;
+    }
+  }
 });
 
 test('the launcher runs the real binary with its output and exit status', { skip: !process.env.LANGSPAN_BIN && 'LANGSPAN_BIN is not set' }, async () => {
