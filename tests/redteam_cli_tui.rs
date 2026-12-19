@@ -113,7 +113,7 @@ fn rt_swarm_goal() {
 case " $* " in
     *" -V "*) echo 'tmux 3.4';;
     *" new-session "*) echo "@1 %1 $PPID";;
-    *" #{socket_path} "*) echo "$HOME/socket";;
+    *" #{socket_path} "*) echo "$HOME/$2";;
     *" split-window "*) printf '%s\n' "$@" > "$HOME/lead-argv"; exit 1;;
 esac
 "#,
