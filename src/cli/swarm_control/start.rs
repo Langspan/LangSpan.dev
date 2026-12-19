@@ -31,13 +31,16 @@ pub(super) fn remembered(state: &Path) -> Choice {
         .unwrap_or_default()
 }
 
-pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
+pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice, goal: &str) {
     command
         .arg("--state-dir")
         .arg(state)
         .args(["swarm", "start", "--lead", &choice.lead]);
     if !choice.with.is_empty() {
         command.arg("--with").arg(choice.with.join(","));
+    }
+    if !goal.is_empty() {
+        command.arg("--goal").arg(goal);
     }
 }
 
@@ -80,21 +83,26 @@ impl View {
         };
         self.start_error = None;
         match code {
+            KeyCode::Char(c) if *selected == 0 && !c.is_control() => self.start_goal.push(c),
+            KeyCode::Backspace if *selected == 0 => {
+                self.start_goal.pop();
+            }
             KeyCode::Char('q') => return true,
             KeyCode::Esc => self.mode = Mode::Browse,
             KeyCode::Right | KeyCode::Char('+') if choice.with.len() + 1 < MAX_SWARM => {
-                choice.with.push(choice.lead.clone())
+                choice.with.push(choice.lead.clone());
+                *selected = (*selected).max(1);
             }
             KeyCode::Left | KeyCode::Char('-') => {
                 choice.with.pop();
-                *selected = (*selected).min(choice.with.len());
+                *selected = (*selected).min(choice.with.len() + 1);
             }
             KeyCode::Up => *selected = selected.saturating_sub(1),
-            KeyCode::Down => *selected = (*selected + 1).min(choice.with.len()),
+            KeyCode::Down => *selected = (*selected + 1).min(choice.with.len() + 1),
             KeyCode::Char(' ') => {
                 if let Some(host) = std::iter::once(&mut choice.lead)
                     .chain(&mut choice.with)
-                    .nth(*selected)
+                    .nth(*selected - 1)
                 {
                     let next = SWARM_HOSTS
                         .iter()
@@ -141,7 +149,7 @@ impl View {
                         }
                     }
                 }
-                let cursor = if i == selected { "›" } else { " " };
+                let cursor = if i + 1 == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
             rows.push(String::from("How far: until checks pass"));
