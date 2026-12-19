@@ -37,7 +37,7 @@ pub(super) fn pane_env(home: Option<&Path>) -> Result<Vec<(String, OsString)>, c
     )])
 }
 
-pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
+fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
     use crate::install::{self, Vendor, grok};
 
     let home = detect::UserHome::new(home.map(Path::to_owned))?;
@@ -64,7 +64,7 @@ pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate:
     {
         return Ok(());
     }
-    let install = detect::scoped_install_command("'' --grok yes", &home, state);
+    let install = detect::install_command(Vendor::ClaudeCode, &home, state);
     Err(match file {
         Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
         None => format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
@@ -83,7 +83,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         let state = home.join("state");
         std::fs::create_dir_all(&state).unwrap();
-        let fix = "langspan install --hosts '' --grok yes --apply";
+        let fix = "langspan install --hosts claude-code --apply";
         let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
         assert!(
             refused.contains(fix) && refused.contains(".grok"),
@@ -153,7 +153,7 @@ mod tests {
         std::fs::write(&file, serde_json::to_vec(&hooks).unwrap()).unwrap();
         let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
         assert!(
-            refused.contains("langspan install --hosts '' --grok yes --apply"),
+            refused.contains("langspan install --hosts claude-code --apply"),
             "{refused}"
         );
         std::fs::remove_dir_all(home).unwrap();

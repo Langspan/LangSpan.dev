@@ -78,7 +78,6 @@ impl View {
         let Mode::Start(choice, selected) = &mut self.mode else {
             return false;
         };
-        self.start_error = None;
         match code {
             KeyCode::Char('q') => return true,
             KeyCode::Esc => self.mode = Mode::Browse,
@@ -146,9 +145,6 @@ impl View {
             }
             rows.push(String::from("How far: until checks pass"));
             rows.push(String::from("Mode: Your settings"));
-            if let Some(error) = self.start_error.as_deref() {
-                notices.insert(0, error);
-            }
             notices.extend(crate::swarm::lead_notice(&choice.lead));
             rows.extend(notices.into_iter().map(str::to_owned));
             rows.join("\n")

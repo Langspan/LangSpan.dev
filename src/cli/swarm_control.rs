@@ -73,7 +73,6 @@ struct Notice {
 struct View {
     last_swarm: crate::swarm::Choice,
     tmux_error: Option<String>,
-    start_error: Option<String>,
     versions: HashMap<String, start::VersionProbe>,
     data: Option<Live>,
     updated: Option<Instant>,
@@ -422,19 +421,18 @@ fn interactive(
     #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
     let (_screen, mut terminal) = open_screen()?;
-    let (jobs, done) = swarm::worker(state.to_owned())?;
+    let state = state.to_owned();
+    let (jobs, done) = swarm::worker(state.clone())?;
     let control = swarm_id.map(str::to_owned);
     let (refresh, requests) = mpsc::channel();
     let (send, updates) = mpsc::channel();
-    let last_swarm = start::remembered(state);
+    let last_swarm = start::remembered(&state);
     #[cfg(unix)]
     let (probe, tmux) = mpsc::channel();
     let swarm_id = swarm_id.map(str::to_owned);
-    let reader_state = state.to_owned();
     thread::Builder::new()
         .name("langspan-live-reader".into())
         .spawn(move || {
-            let state = reader_state;
             #[cfg(unix)]
             let _ = probe.send(
                 crate::tmux::Tmux::detect(&state)
@@ -526,14 +524,6 @@ fn interactive(
             out.flush()?;
         }
         if leave {
-            #[cfg(unix)]
-            if let Some(choice) = &view.destination
-                && let Err(error) = choice.check_grok_hooks(state)
-            {
-                view.start_error = Some(error.to_string());
-                view.destination = None;
-                continue;
-            }
             return Ok(view.destination);
         }
     }
