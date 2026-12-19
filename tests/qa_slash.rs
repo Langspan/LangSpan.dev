@@ -14,24 +14,52 @@ fn stand_in() {
     support::stand_in::serve(|role, _| panic!("unexpected role {role}"));
 }
 
+fn launch(rows: u16, cols: u16, theme: &str) -> Grid {
+    let home = support::scratch_dir("qa-slash");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut cmd, &home)
+        .current_dir(&home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("COLORFGBG", theme)
+        .env_remove("NO_COLOR")
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
+        .arg("--home")
+        .arg(&home);
+    let mut grid = Grid::open(&cmd, rows, cols);
+    grid.see("? for shortcuts");
+    grid
+}
+
+#[test]
+fn unlisted_commands_and_exit_confirmation_under_the_slash_menu() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        let mut grid = launch(rows, cols, "15;0");
+        for typed in ["/he", "/ex", "/lo"] {
+            grid.session.send(typed.as_bytes());
+            grid.see(&format!("│ > {typed}"));
+            grid.see("? for shortcuts");
+            let shown = grid.parser.screen().contents();
+            assert!(!shown.contains("No command starts with"), "{shown}");
+            grid.session.send(b"\x1b");
+            grid.see("│ > Say what you want built");
+        }
+        grid.session.send(b"/");
+        grid.see("why an agent is waiting");
+        grid.session.send(b"\x03");
+        grid.see("Press Ctrl-C again to exit");
+        grid.see("│ > /");
+        grid.session.send(b"\x03");
+        assert!(!grid.session.pump(std::time::Duration::from_secs(10)));
+    }
+}
+
 #[test]
 fn slash_selection_filter_completion_and_escape() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
-            let home = support::scratch_dir("qa-slash");
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
-            support::in_home(&mut cmd, &home)
-                .current_dir(&home)
-                .env("LANGSPAN_AUTOSTART", "off")
-                .env("LANGSPAN_NO_ANIMATION", "1")
-                .env("COLORFGBG", theme)
-                .env_remove("NO_COLOR")
-                .env("TERM", "xterm-256color")
-                .env("COLORTERM", "truecolor")
-                .arg("--home")
-                .arg(&home);
-            let mut grid = Grid::open(&cmd, rows, cols);
-            grid.see("? for shortcuts");
+            let mut grid = launch(rows, cols, theme);
             grid.session.send(b"/");
             grid.see("why an agent is waiting");
             let screen = grid.parser.screen();

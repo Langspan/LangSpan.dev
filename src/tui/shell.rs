@@ -360,7 +360,10 @@ fn menu_lines(view: &View, columns: u16, command_menu: bool) -> Vec<Line<'static
             .collect(),
         false => super::slash::choices(view.input, &view.app.data().workers),
     };
-    if command_menu && shown.is_empty() {
+    let unlisted = ["/help", "/exit", "/log"]
+        .iter()
+        .any(|c| c.starts_with(view.input));
+    if command_menu && shown.is_empty() && !unlisted {
         let message = format!("No command starts with {}. Esc to close", view.input);
         return vec![Line::from(truncate_end(&message, room)).dim()];
     }
@@ -536,7 +539,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     }
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    if command_menu {
+    if command_menu && !menu.is_empty() && !view.armed {
         lines.extend(menu);
     } else {
         lines.push(status_line(view.app, view.armed, columns));
