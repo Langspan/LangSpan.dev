@@ -1,24 +1,24 @@
-<ESC>[2m╭────────────────────╮<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
-<ESC>[2m╰────────────────────╯<ESC>[m
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
+
+<ESC>[2m> <ESC>[m/why<ESC>[CNobody
+<ESC>[38;2;216;120;89m◆ <ESC>[39;2mNo agent named Nobody
 
 
 
 
 
 
-                 <ESC>[C     <ESC>[C  <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C
-<ESC>[2m> <ESC>[m/why Nobody
-<ESC>[38;2;216;120;89m◆ <ESC>[39;2mNo agent named Nobody<ESC>[m
-<ESC>[2m  No agents yet<ESC>[m
+
+              <ESC>[C  <ESC>[C     <ESC>[C  <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C
+                <ESC>[C      <ESC>[C  <ESC>[C <ESC>[C     <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
+                <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
+
+                                          <ESC>[C      <ESC>[30C
+                                         <ESC>[C       <ESC>[30C
+                          <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C        <ESC>[26C
+<ESC>[2m  No agents yet<ESC>[m               <ESC>[49C
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[m             <ESC>[4C               <ESC>[C<ESC>[2m│
+<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[33C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
-  <ESC>[38;2;216;120;89mPress Ctrl-C again to exit<ESC>[m                               <ESC>[4C<ESC>[2m? for shortcuts<ESC>[C<ESC>[m
-
-      <ESC>[C   <ESC>[C  <ESC>[C      <ESC>[59C
-
-
-
+  <ESC>[2mPress Ctrl-C again to exit<ESC>[m                           <ESC>[8C<ESC>[2m? for shortcuts
