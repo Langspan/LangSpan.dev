@@ -420,17 +420,44 @@ impl Session {
         let Some(card) = self.card.as_mut() else {
             return Effect::Stay;
         };
-        let code = match (self.choosing, code) {
-            (false, KeyCode::Char('1')) => KeyCode::Enter,
-            (false, KeyCode::Char('2')) => {
-                self.choosing = true;
-                return Effect::Stay;
-            }
-            (false, KeyCode::Char('3')) => KeyCode::Esc,
-            (false, KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')) => return Effect::Stay,
-            (_, code) => code,
-        };
         let was_approve = card.phase == Phase::Approve;
+        let mut code = code;
+        if was_approve && self.choosing {
+            if let KeyCode::Char(n @ '1'..='5') = code {
+                let row = usize::from(n as u8 - b'1');
+                if row >= card.tools.len() {
+                    return Effect::Stay;
+                }
+                card.selected = row;
+                code = KeyCode::Char(' ');
+            }
+        } else if was_approve {
+            let last = if card.tools.is_empty() { 0 } else { 2 };
+            let choice = match code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    card.selected = (card.selected + 1).min(last);
+                    return Effect::Stay;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    card.selected = card.selected.saturating_sub(1);
+                    return Effect::Stay;
+                }
+                KeyCode::Enter => card.selected,
+                KeyCode::Char('1') => 0,
+                KeyCode::Char('2') if last == 2 => 1,
+                KeyCode::Char('3') | KeyCode::Esc => 2,
+                _ => return Effect::Stay,
+            };
+            code = match choice {
+                0 => KeyCode::Enter,
+                1 => {
+                    card.selected = 0;
+                    self.choosing = true;
+                    return Effect::Stay;
+                }
+                _ => KeyCode::Esc,
+            };
+        }
         let outcome = card.key(code);
         if matches!(outcome, Outcome::Skip | Outcome::Open) {
             self.card = None;

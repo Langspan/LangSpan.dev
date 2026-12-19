@@ -3,18 +3,18 @@
 <ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
 <ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
 <ESC>[2m╰────────────────────╯<ESC>[m
-<ESC>[38;2;216;120;89m◆ <ESC>[mFound<ESC>[CGrok<ESC>[CBuild
-
-<ESC>[1m  Connect them?
-<ESC>[38;2;216;120;89m  ❯ 1. Yes, connect them
-<ESC>[4C2.<ESC>[CLet<ESC>[Cme<ESC>[Cchoose
-<ESC>[4C3.<ESC>[CNot<ESC>[Cnow
-
 <ESC>[2m  No agents yet
+<ESC>[38;2;216;120;89m◆ <ESC>[mFound<ESC>[CGrok<ESC>[CBuild
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mStart an agent in this folder, or /swarm a goal<ESC>[28C│
+<ESC>[2m│<ESC>[C<ESC>[1mConnect them?<ESC>[64C<ESC>[2m│
+<ESC>[2m│<ESC>[C<ESC>[38;2;216;120;89;22m❯ 1. Yes, connect them<ESC>[55C<ESC>[39;2m│
+<ESC>[2m│<ESC>[3C<ESC>[m2.<ESC>[CLet<ESC>[Cme<ESC>[Cchoose<ESC>[59C<ESC>[2m│
+<ESC>[2m│<ESC>[3C<ESC>[m3.<ESC>[CNot<ESC>[Cnow<ESC>[65C<ESC>[2m│
+<ESC>[2m│<ESC>[C↑↓ move · number or Enter choose · Esc cancel<ESC>[32C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
 <ESC>[2C<ESC>[2mLangSpan's coordinator is not running · /doctor checks it<ESC>[4C? for shortcuts
+
+
 
 
 
