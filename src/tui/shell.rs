@@ -289,7 +289,7 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let (text, style) = match view.input {
         "" => {
             let placeholder = if view.app.data().workers.is_empty() {
-                "Start an agent in this folder, or /swarm a goal"
+                "Say what you want built, or / for commands"
             } else {
                 FREE_TEXT
             };
@@ -373,6 +373,7 @@ fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
 pub(crate) fn setup_lines(
     setup: &Onboarding,
     choosing: bool,
+    goal: &str,
     columns: u16,
     palette: Palette,
 ) -> Vec<Line<'static>> {
@@ -393,29 +394,69 @@ pub(crate) fn setup_lines(
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
     match setup.phase {
         Phase::Approve => {
-            let mut item = Item::new(Tone::Plain, format!("Found {found}"));
-            if let Some(fault) = &setup.fault {
-                item = item.detail(fault);
-            }
-            lines.extend(item_lines(&item, columns, palette));
-            lines.push(Line::default());
-            lines.push(Line::from("  Connect them?").bold());
-            if choosing {
-                for (row, (tool, on)) in setup.tools.iter().enumerate() {
-                    let name = TOOLS.get(*tool).map_or("", |t| t.0);
-                    let cursor = if row == setup.selected { "❯" } else { " " };
-                    let mark = if *on { "[✓]" } else { "[ ]" };
-                    lines.push(Line::from(format!("  {cursor} {mark} {name}")));
-                }
-                if setup.chosen_ids().is_empty() {
-                    lines.push(Line::from("    Pick at least one tool to connect."));
-                }
-                lines.push(Line::from("    Space toggle · Enter connect · Esc not now").dim());
+            let inner = usize::from(columns.saturating_sub(2));
+            let border = Style::default().dim();
+            let row = |label: String, style: Style| {
+                let text = truncate_end(&label, inner);
+                let pad = " ".repeat(inner.saturating_sub(width(&text)));
+                Line::from(vec![
+                    Span::styled("│", border),
+                    Span::styled(text, style),
+                    Span::raw(pad),
+                    Span::styled("│", border),
+                ])
+            };
+            lines.push(Line::styled(format!("╭{}╮", "─".repeat(inner)), border));
+            let title = if choosing {
+                "Choose agents".to_owned()
             } else {
-                lines.push(Line::styled("  ❯ 1. Yes, connect them", palette.accent()));
-                lines.push(Line::from("    2. Let me choose"));
-                lines.push(Line::from("    3. Not now"));
+                format!("Start a swarm on \"{goal}\"?")
+            };
+            lines.push(row(format!(" {title}"), Style::default().bold()));
+            lines.push(row(format!(" Found {found} on this machine."), border));
+            if let Some(fault) = &setup.fault {
+                lines.push(row(format!(" {fault}"), border));
             }
+            lines.push(row(String::new(), border));
+            let options = if choosing {
+                setup
+                    .tools
+                    .iter()
+                    .map(|(i, on)| format!("{} {}", if *on { "[✓]" } else { "[ ]" }, TOOLS[*i].0))
+                    .collect()
+            } else {
+                vec![
+                    match setup.tools.len() {
+                        1 => format!("Yes, connect {}", TOOLS[setup.tools[0].0].0),
+                        2 => "Yes, both".into(),
+                        3 => "Yes, all three".into(),
+                        4 => "Yes, all four".into(),
+                        n => format!("Yes, all {n}"),
+                    },
+                    "Let me choose".into(),
+                    format!("Only {}", TOOLS[setup.tools[0].0].0),
+                ]
+            };
+            for (i, name) in options.into_iter().enumerate() {
+                let (mark, style) = if setup.selected == i {
+                    ("❯", palette.accent().bold())
+                } else {
+                    (" ", Style::default())
+                };
+                lines.push(row(format!(" {mark} {}. {name}", i + 1), style));
+            }
+            lines.push(Line::styled(format!("╰{}╯", "─".repeat(inner)), border));
+            let hint = if choosing && setup.chosen_ids().is_empty() {
+                "Pick at least one tool to connect. · Space toggle · Esc to go back"
+            } else if choosing {
+                "↑↓ to choose · Space toggle · Enter to confirm · Esc to go back"
+            } else {
+                "↑↓ or 1–3 to choose · Enter to confirm · Esc to go back"
+            };
+            lines.push(Line::styled(
+                truncate_end(hint, usize::from(columns)),
+                border,
+            ));
         }
         Phase::Connecting | Phase::Done => {
             let mut item = Item::new(
@@ -443,8 +484,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let palette = view.app.palette;
     let mut lines = Vec::new();
     if let Some((setup, choosing)) = view.setup {
-        lines.extend(setup_lines(setup, choosing, columns, palette));
-        lines.push(Line::default());
+        return setup_lines(setup, choosing, view.input.trim(), columns, palette);
     }
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));

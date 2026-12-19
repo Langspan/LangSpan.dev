@@ -324,7 +324,7 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
     let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
     assert!(!guide.contains("Review changes"), "{shown}");
-    assert!(!shown.contains("Connect them?"), "{shown}");
+    assert!(!shown.contains("Start a swarm on"), "{shown}");
     assert_eq!(setup(), before);
 }
 
@@ -339,7 +339,7 @@ fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, QUIT)]);
     let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
-    assert!(!shown.contains("Connect them?"), "{shown}");
+    assert!(!shown.contains("Start a swarm on"), "{shown}");
     assert_eq!(
         fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
         r#"{"enabledPlugins":{"langspan@langspan":true}}"#
@@ -354,8 +354,16 @@ fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
         r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
     )
     .unwrap();
-    let bare = inline_run(&base.home(), &base.0, &[], &[("Connect them?", QUIT)]);
-    assert!(bare.contains("Connect them?"), "{bare}");
+    let bare = inline_run(
+        &base.home(),
+        &base.0,
+        &[],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", QUIT),
+        ],
+    );
+    assert!(bare.contains("Start a swarm on"), "{bare}");
     assert!(bare.contains(INTERFACE), "{bare}");
     assert!(!bare.contains("Choose agents"), "{bare}");
     assert_eq!(
@@ -389,8 +397,16 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
         fs::write(&path, text.replace(exe, "/nonexistent/langspan")).unwrap();
     }
     assert!(moved > 0, "the settings do not name {exe}");
-    let bare = inline_run(&base.home(), &base.0, &[], &[("Connect them?", QUIT)]);
-    assert!(bare.contains("Connect them?"), "{bare}");
+    let bare = inline_run(
+        &base.home(),
+        &base.0,
+        &[],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", QUIT),
+        ],
+    );
+    assert!(bare.contains("Start a swarm on"), "{bare}");
     assert!(bare.contains(INTERFACE), "{bare}");
     assert!(!bare.contains("Choose agents"), "{bare}");
     assert!(
@@ -418,8 +434,16 @@ fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
         None,
     );
     assert!(installed.status.success(), "{}", text(&installed));
-    let bare = inline_run(&base.home(), &base.0, &[], &[("Connect them?", QUIT)]);
-    assert!(bare.contains("Connect them?"), "{bare}");
+    let bare = inline_run(
+        &base.home(),
+        &base.0,
+        &[],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", QUIT),
+        ],
+    );
+    assert!(bare.contains("Start a swarm on"), "{bare}");
     assert!(bare.contains(INTERFACE), "{bare}");
     assert!(!bare.contains("Choose agents"), "{bare}");
 }
@@ -432,11 +456,14 @@ fn bare_langspan_in_a_small_terminal_opens_the_tui_without_applying() {
         &base.home(),
         &base.0,
         &[],
-        &[("Connect them?", QUIT)],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", QUIT),
+        ],
         "xterm-256color",
         10,
     );
-    assert!(shown.contains("Connect them?"), "{shown}");
+    assert!(shown.contains("Start a swarm on"), "{shown}");
     assert_eq!(base.snapshot_of_setup(), before);
 }
 
