@@ -935,7 +935,9 @@ mod story {
         let mut command = tui(&home, &base);
         command.env("PATH", support::launch_path(&bin));
         let mut tui_session = Tui::open(&command);
-        tui_session.until("Connect them?");
+        tui_session.until("Say what you want built");
+        tui_session.session.send(b"test goal\r");
+        tui_session.until("Start a swarm on");
         tui_session.session.send(b"\r");
         tui_session.until("Connected Grok Build");
         let line = "Run your agents in one checkout: LangSpan refuses their overlapping edits.";

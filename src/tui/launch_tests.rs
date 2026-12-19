@@ -138,7 +138,7 @@ fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
     let dir = TempDir::new("connected");
     let (home, state_dir) = codex_home(&dir);
     let mut session =
-        Session::open(None, [false, true, false, false, false], true).with_home(&home, &state_dir);
+        Session::open(None, [false, true, false, false, false]).with_home(&home, &state_dir);
     assert_eq!(session.app.connected, [false, true, false, false, false]);
     let (app, launches) = recorded(session.app.clone());
     session.app = app;
@@ -163,7 +163,7 @@ fn typing_q_in_the_prompt_does_not_quit_the_session() {
     let dir = TempDir::new("quit");
     let (home, state_dir) = codex_home(&dir);
     let mut session =
-        Session::open(None, [false, true, false, false, false], true).with_home(&home, &state_dir);
+        Session::open(None, [false, true, false, false, false]).with_home(&home, &state_dir);
     for ch in "/swarm quick fix".chars() {
         assert!(matches!(
             press(&mut session, KeyCode::Char(ch)),
@@ -358,7 +358,7 @@ fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
     fs::create_dir_all(&state_dir).expect("create state dir");
     let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
     let mut session =
-        Session::open(None, [false, true, false, false, false], false).with_home(&home, &state_dir);
+        Session::goal_dialog([false, true, false, false, false]).with_home(&home, &state_dir);
     assert_eq!(session.app.connected, [false; 5]);
     let (app, first_launches) = recorded(session.app.clone());
     session.app = app;

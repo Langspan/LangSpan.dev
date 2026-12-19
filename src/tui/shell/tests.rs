@@ -622,12 +622,50 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
 }
 
 #[test]
-fn not_now_closes_the_setup_question() {
-    let mut session = Session::open(None, [true; 5], false);
-    assert!(matches!(
-        press(&mut session, KeyCode::Char('3')),
-        Effect::Stay
-    ));
+fn a_short_viewport_keeps_every_approve_option() {
+    let session = Session::goal_dialog([true; 5]);
+    let rows = text(&session.visible_lines(80, 7), 80);
+    for option in [
+        "1. Yes, all of them",
+        "2. Let me choose",
+        "3. Only Claude Code",
+    ] {
+        assert!(rows.iter().any(|row| row.contains(option)), "{rows:?}");
+    }
+}
+
+#[test]
+fn approve_arrows_move_the_cursor_and_a_number_toggles() {
+    let mut session = Session::goal_dialog([true, false, true, false, false]);
+    let selected = |session: &Session, label: &str| {
+        live(session, 80)
+            .iter()
+            .any(|line| line.contains(&format!("❯ {label}")))
+    };
+    press(&mut session, KeyCode::Down);
+    assert!(selected(&session, "2. Let me choose"));
+    assert!(
+        live(&session, 80)
+            .iter()
+            .any(|line| line.contains("   1. Yes, all of them"))
+    );
+    press(&mut session, KeyCode::Up);
+    assert!(selected(&session, "1. Yes, all of them"));
+    press(&mut session, KeyCode::Char('2'));
+    press(&mut session, KeyCode::Enter);
+    assert!(selected(&session, "1. [✓] Claude Code"));
+    press(&mut session, KeyCode::Char('1'));
+    assert!(selected(&session, "1. [ ] Claude Code"));
+    press(&mut session, KeyCode::Esc);
+    assert!(selected(&session, "2. Let me choose"));
+    assert!(matches!(press(&mut session, KeyCode::Esc), Effect::Stay));
+    assert!(!session.dialog_open());
+}
+
+#[test]
+fn escape_closes_the_goal_question() {
+    let mut session = Session::goal_dialog([true; 5]);
+    assert!(matches!(press(&mut session, KeyCode::Esc), Effect::Stay));
     assert!(
         !live(&session, 80)
             .iter()
