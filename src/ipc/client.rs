@@ -166,15 +166,25 @@ mod ipc {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Vec<u8>, ClientError> {
+        let daemon_command = || {
+            let path = state_dir.to_string_lossy();
+            #[cfg(unix)]
+            let argument = crate::hosts::vendor::quote(&path);
+            #[cfg(windows)]
+            let argument = format!("'{}'", path.replace('\'', "''"));
+            format!("langspan daemon --state-dir {argument}")
+        };
         crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
-                "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+                "coordination unavailable: {error}; start `{}`",
+                daemon_command()
             ))
         })?;
         let (endpoint, stream) = connect_endpoint(state_dir, deadline);
         let stream = stream.map_err(|error| {
             let message = format!(
-                "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
+                "coordination unavailable at {endpoint}: {error}; start `{}`",
+                daemon_command()
             );
             lost(&error, message)
         })?;
@@ -185,7 +195,8 @@ mod ipc {
             })
             .map_err(|error| {
                 let message = format!(
-                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                    "coordination unavailable at {endpoint}: {error}; once `{}` is running, retry with the same request_id",
+                    daemon_command()
                 );
                 lost(&error, message)
             })
