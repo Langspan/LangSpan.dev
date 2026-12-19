@@ -24,6 +24,7 @@ struct Pending {
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
+    detected: [bool; 5],
     choosing: bool,
     install: Option<SetupRunner>,
     output: Vec<String>,
@@ -83,11 +84,11 @@ impl Session {
     pub(crate) fn open(
         live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
         detected: [bool; 5],
-        ready: bool,
     ) -> Self {
         let mut session = Self {
             app: App::workspace_live(live),
-            card: (!ready).then(|| Onboarding::new(detected)),
+            card: None,
+            detected,
             choosing: false,
             install: None,
             output: Vec::new(),
@@ -112,8 +113,16 @@ impl Session {
         session
     }
 
+    #[cfg(test)]
+    pub(crate) fn goal_dialog(detected: [bool; 5]) -> Self {
+        let mut session = Self::open(None, detected);
+        session.input = "test goal".into();
+        session.submit();
+        session
+    }
+
     pub(crate) fn with_app(app: App) -> Self {
-        let mut session = Self::open(None, [false; 5], true);
+        let mut session = Self::open(None, [false; 5]);
         session.app = app;
         session.observe();
         session
@@ -341,9 +350,13 @@ impl Session {
                 0
             };
             let overflow = lines.len() - available;
-            lines.drain(start..start + overflow);
+            lines.drain(..overflow);
         }
         lines
+    }
+
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.card.is_some()
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
@@ -438,6 +451,14 @@ impl Session {
             return Effect::Stay;
         }
         if was_approve && card.phase == Phase::Connecting {
+            let selected = card.chosen_ids();
+            if selected.iter().all(|i| self.app.connected[*i]) {
+                self.card = None;
+                let goal = std::mem::take(&mut self.input);
+                self.app.start_selected(&goal, selected);
+                self.items.append(&mut self.app.said);
+                return Effect::Stay;
+            }
             return Effect::Install;
         }
         Effect::Stay
@@ -623,10 +644,16 @@ impl Session {
             true => Item::new(Tone::Bad, "Nothing was connected"),
             false => Item::new(Tone::Good, format!("Connected {}", joined(ready))),
         });
+        let selected = card.chosen_ids();
         if let Some(fault) = card.fault {
             item = item.detail(fault);
         }
         self.items.push(item);
+        if !self.quitting && selected.iter().all(|tool| steps.contains(&(*tool, 2))) {
+            let goal = std::mem::take(&mut self.input);
+            self.app.start_selected(&goal, selected);
+            self.items.append(&mut self.app.said);
+        }
     }
 
     fn attempt(&mut self, item: Item) -> Item {

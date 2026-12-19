@@ -1,6 +1,6 @@
 
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────╮
-│ > Start an agent in this folder, or /swarm a goal                            │
+│ > Say what you want built, or / for commands                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   ◆ langspan  0 working · all clear                            ? for shortcuts
