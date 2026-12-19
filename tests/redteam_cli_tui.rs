@@ -509,21 +509,8 @@ fn the_first_typed_goal_opens_the_swarm_dialog() {
     }
 }
 
-const TMUX: &str = r#"#!/bin/sh
-printf '%s|%s\n' "${TMUX:-}" "$*" >> "$HOME/tmux.log"
-case " $* " in
-    *" -V "*) echo 'tmux 3.4';;
-    *" new-session "*) echo "@1 %1 $PPID";;
-    *" #{socket_path} "*) echo "$HOME/$2";;
-    *" split-window "*) printf '%s\n' "$@" > "$HOME/lead-argv"; exit 1;;
-esac
-"#;
-
-fn swarm_scene(tmux: bool) -> (Scene, support::Owned) {
+fn swarm_scene() -> (Scene, support::Owned) {
     let scene = Scene::new(&["claude"], Repo::Commit);
-    if tmux {
-        support::write_executable(scene.bin.join("tmux"), TMUX);
-    }
     let daemon = support::coordinator(&scene.state);
     let setup = cli(&scene, &["install", "--hosts", "claude-code", "--apply"]);
     assert!(setup.status.success(), "{setup:?}");
@@ -552,23 +539,12 @@ fn start_swarm(scene: &Scene, size: (u16, u16), goal: Option<&str>) -> Grid {
 
 #[test]
 fn swarm_start_goal_host_pick_enter() {
-    let (scene, _daemon) = swarm_scene(true);
-    for size in SIZES {
-        let mut grid = start_swarm(&scene, size, Some("ship the feature"));
-        let status = finish(&mut grid);
-        let calls = fs::read_to_string(scene.home.join("tmux.log")).unwrap_or_default();
-        let argv = fs::read_to_string(scene.home.join("lead-argv")).unwrap_or_else(|error| {
-            panic!("{error}; {status}\n{}\ntmux calls:\n{calls}", shown(&grid))
-        });
-        assert!(argv.lines().any(|arg| arg == "ship the feature"), "{argv}");
-        fs::remove_file(scene.home.join("lead-argv")).unwrap();
-        fs::remove_file(scene.home.join("tmux.log")).unwrap();
-    }
+    swarm_in_tmux(Some(GOAL));
 }
 
 #[test]
 fn swarm_start_without_tmux() {
-    let (scene, _daemon) = swarm_scene(false);
+    let (scene, _daemon) = swarm_scene();
     let git = [
         "/usr/bin/git",
         "/bin/git",
@@ -595,35 +571,67 @@ fn swarm_start_without_tmux() {
 
 #[test]
 fn swarm_start_with_a_tmux_server_running() {
+    swarm_in_tmux(None);
+}
+
+fn real_tmux() -> Option<PathBuf> {
     let path = std::env::var_os("PATH");
-    let Some(program) = langspan::tmux::resolve_program("tmux", path.as_deref()).filter(|tmux| {
-        Command::new(tmux).arg("-V").output().is_ok_and(|out| {
-            langspan::tmux::parse_version(&String::from_utf8_lossy(&out.stdout))
-                .is_ok_and(|v| v.is_supported())
-        })
-    }) else {
+    let found = langspan::tmux::resolve_program("tmux", path.as_deref()).filter(|tmux| {
+        let mut probe = Command::new(tmux);
+        probe.arg("-V");
+        let out = support::run_step("tmux -V", Duration::from_secs(5), probe);
+        langspan::tmux::parse_version(&String::from_utf8_lossy(&out.stdout))
+            .is_ok_and(|v| v.is_supported())
+    });
+    if found.is_none() {
         assert!(
             std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
             "LANGSPAN_REQUIRE_TOOLS=1 needs tmux 3.2 or later"
         );
         eprintln!("skipped: tmux 3.2 or later is not available");
+    }
+    found
+}
+
+fn swarm_in_tmux(goal: Option<&str>) {
+    let Some(program) = real_tmux() else {
         return;
     };
     for size in SIZES {
-        let (mut scene, _daemon) = swarm_scene(false);
-        std::os::unix::fs::symlink(&program, scene.bin.join("tmux")).unwrap();
-        let server = TmuxServer::start(&scene, size);
+        let (mut scene, _daemon) = swarm_scene();
+        let wrapper = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/tmux.log\"\nexec '{}' \"$@\"\n",
+            program.display()
+        );
+        support::write_executable(scene.bin.join("tmux"), wrapper);
+        support::write_executable(
+            scene.bin.join("claude"),
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/host-argv\"\necho 1.0.0\n",
+        );
+        let server = TmuxServer::start(&scene, &program, size);
         let found = server.run(&["display-message", "-p", "-t", "outer:", PANE]);
         let (socket, pane) = found.split_once('|').unwrap();
         scene.env = vec![("TMUX", socket.to_owned()), ("TMUX_PANE", pane.to_owned())];
-        let mut grid = start_swarm(&scene, size, None);
+        let _client = server.attach(size);
+        let mut grid = start_swarm(&scene, size, goal);
         let status = finish(&mut grid);
+        let calls = fs::read_to_string(scene.home.join("tmux.log")).unwrap_or_default();
         let windows = server.run(&["list-windows", "-t", "outer:", "-F", "#{window_name}"]);
         assert!(
-            windows.lines().any(|name| name == "LangSpan"),
-            "{status}\n{windows}\n{}",
+            status.success() && windows.lines().any(|name| name == "LangSpan"),
+            "{status}\n{windows}\n{}\ntmux calls:\n{calls}",
             shown(&grid)
         );
+        assert!(
+            !calls.is_empty() && !calls.lines().any(|call| call.split(' ').any(|a| a == "-L")),
+            "{calls}"
+        );
+        if let Some(goal) = goal {
+            let argv = scene.home.join("host-argv");
+            support::wait_until("the lead to get the goal", Duration::from_secs(15), || {
+                fs::read_to_string(&argv).is_ok_and(|log| log.lines().any(|arg| arg == goal))
+            });
+        }
         let tags = server.run(&[
             "list-panes",
             "-t",
@@ -646,11 +654,11 @@ struct TmuxServer {
 }
 
 impl TmuxServer {
-    fn start(scene: &Scene, (rows, cols): (u16, u16)) -> Self {
+    fn start(scene: &Scene, program: &Path, (rows, cols): (u16, u16)) -> Self {
         let dir = scene.root.join(format!("t{cols}"));
         support::private_dir(&dir);
         let server = Self {
-            program: scene.bin.join("tmux"),
+            program: program.to_owned(),
             env: vec![
                 ("HOME", scene.home.clone().into()),
                 ("PATH", support::launch_path(&scene.bin)),
@@ -665,14 +673,25 @@ impl TmuxServer {
         server
     }
 
-    fn output(&self, args: &[&str]) -> std::process::Output {
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
         command
             .env_clear()
             .envs(self.env.iter().cloned())
             .args(["-L", "rtj", "-f", "/dev/null"])
-            .args(args)
-            .stdin(Stdio::null());
+            .args(args);
+        command
+    }
+
+    fn attach(&self, (rows, cols): (u16, u16)) -> Grid {
+        let mut client = Grid::open(&self.command(&["attach", "-t", "outer"]), rows, cols);
+        client.see("[outer]");
+        client
+    }
+
+    fn output(&self, args: &[&str]) -> std::process::Output {
+        let mut command = self.command(args);
+        command.stdin(Stdio::null());
         support::run_step(&format!("tmux {args:?}"), Duration::from_secs(15), command)
     }
 
