@@ -24,6 +24,7 @@ struct Pending {
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
+    detected: [bool; 5],
     choosing: bool,
     install: Option<SetupRunner>,
     output: Vec<String>,
@@ -83,11 +84,11 @@ impl Session {
     pub(crate) fn open(
         live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
         detected: [bool; 5],
-        ready: bool,
     ) -> Self {
         let mut session = Self {
             app: App::workspace_live(live),
-            card: (!ready).then(|| Onboarding::new(detected)),
+            card: None,
+            detected,
             choosing: false,
             install: None,
             output: Vec::new(),
@@ -112,8 +113,16 @@ impl Session {
         session
     }
 
+    #[cfg(test)]
+    pub(crate) fn goal_dialog(detected: [bool; 5]) -> Self {
+        let mut session = Self::open(None, detected);
+        session.input = "test goal".into();
+        session.submit();
+        session
+    }
+
     pub(crate) fn with_app(app: App) -> Self {
-        let mut session = Self::open(None, [false; 5], true);
+        let mut session = Self::open(None, [false; 5]);
         session.app = app;
         session.observe();
         session
@@ -335,15 +344,14 @@ impl Session {
         let mut lines = self.live_lines(width);
         let available = usize::from(height);
         if lines.len() > available {
-            let start = if self.card.is_some() {
-                available.saturating_sub(1)
-            } else {
-                0
-            };
             let overflow = lines.len() - available;
-            lines.drain(start..start + overflow);
+            lines.drain(..overflow);
         }
         lines
+    }
+
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.card.is_some()
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
@@ -417,20 +425,56 @@ impl Session {
     }
 
     fn setup_key(&mut self, code: KeyCode) -> Effect {
+        if code == KeyCode::Char('/') {
+            self.card = None;
+            self.choosing = false;
+            self.input.clear();
+            self.prompt_key(code);
+            return Effect::Stay;
+        }
         let Some(card) = self.card.as_mut() else {
             return Effect::Stay;
         };
-        let code = match (self.choosing, code) {
-            (false, KeyCode::Char('1')) => KeyCode::Enter,
-            (false, KeyCode::Char('2')) => {
-                self.choosing = true;
+        let was_approve = card.phase == Phase::Approve;
+        let mut code = code;
+        if was_approve && code == KeyCode::Esc && self.choosing {
+            self.choosing = false;
+            card.selected = 1;
+            return Effect::Stay;
+        }
+        if was_approve && self.choosing {
+            if matches!(code, KeyCode::Char(c) if !matches!(c, ' ' | '1'..='5')) {
                 return Effect::Stay;
             }
-            (false, KeyCode::Char('3')) => KeyCode::Esc,
-            (false, KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')) => return Effect::Stay,
-            (_, code) => code,
-        };
-        let was_approve = card.phase == Phase::Approve;
+            if let KeyCode::Char(n @ '1'..='5') = code {
+                let row = usize::from(n as u8 - b'1');
+                if row >= card.tools.len() {
+                    return Effect::Stay;
+                }
+                card.selected = row;
+                code = KeyCode::Char(' ');
+            }
+        } else if was_approve && !card.tools.is_empty() {
+            match code {
+                KeyCode::Down => card.selected = (card.selected + 1).min(2),
+                KeyCode::Up => card.selected = card.selected.saturating_sub(1),
+                KeyCode::Char(n @ '1'..='3') => card.selected = usize::from(n as u8 - b'1'),
+                KeyCode::Enter if card.selected == 1 => {
+                    card.selected = 0;
+                    self.choosing = true;
+                    return Effect::Stay;
+                }
+                KeyCode::Enter => {
+                    for (row, (_, on)) in card.tools.iter_mut().enumerate() {
+                        *on = card.selected == 0 || row == 0;
+                    }
+                }
+                _ => {}
+            }
+            if !matches!(code, KeyCode::Enter | KeyCode::Esc) {
+                return Effect::Stay;
+            }
+        }
         let outcome = card.key(code);
         if matches!(outcome, Outcome::Skip | Outcome::Open) {
             self.card = None;
@@ -438,6 +482,14 @@ impl Session {
             return Effect::Stay;
         }
         if was_approve && card.phase == Phase::Connecting {
+            let selected = card.chosen_ids();
+            if selected.iter().all(|i| self.app.connected[*i]) {
+                self.card = None;
+                let goal = std::mem::take(&mut self.input);
+                self.app.start_selected(&goal, selected);
+                self.items.append(&mut self.app.said);
+                return Effect::Stay;
+            }
             return Effect::Install;
         }
         Effect::Stay
@@ -552,6 +604,57 @@ impl Session {
             _ => {}
         }
         let workers = &self.app.data().workers;
+        let goal = input.trim();
+        if !goal.is_empty() && !goal.starts_with('/') {
+            if let Some((workspace, lead)) = self.app.swarm_destination() {
+                self.items.push(Item::new(Tone::Echo, goal));
+                let request_id = format!(
+                    "tui-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos()
+                );
+                let request = langspan_core::Request::new(
+                    request_id,
+                    langspan_core::Command::SendMessage {
+                        workspace_id: workspace,
+                        from: None,
+                        to: Some(lead),
+                        text: goal.into(),
+                        paths: Vec::new(),
+                        to_paths: Vec::new(),
+                        to_symbol: None,
+                        remote: false,
+                        sender_source: None,
+                        now: false,
+                    },
+                );
+                match serde_json::to_string(&request) {
+                    Ok(json) => self.spawn(vec!["request".into(), json]),
+                    Err(error) => self.items.push(Item::new(Tone::Bad, error.to_string())),
+                }
+            } else {
+                self.input = input;
+                if self.app.launch_pending() {
+                    self.items
+                        .push(Item::new(Tone::Hint, "A swarm is already starting"));
+                    return;
+                }
+                let card = Onboarding::new(std::array::from_fn(|i| {
+                    (self.detected[i] || self.app.connected[i]) && super::model::tool_can_launch(i)
+                }));
+                if card.tools.is_empty() {
+                    self.items.push(Item::new(Tone::Hint, "No AI coding tools found").detail(
+                        "Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again."));
+                    return;
+                }
+                self.card = Some(card);
+                self.choosing = false;
+            }
+            return;
+        }
         let Some(slash) = slash::parse(&input, workers, self.columns) else {
             return;
         };
@@ -623,10 +726,16 @@ impl Session {
             true => Item::new(Tone::Bad, "Nothing was connected"),
             false => Item::new(Tone::Good, format!("Connected {}", joined(ready))),
         });
+        let selected = card.chosen_ids();
         if let Some(fault) = card.fault {
             item = item.detail(fault);
         }
         self.items.push(item);
+        if !self.quitting && selected.iter().all(|tool| steps.contains(&(*tool, 2))) {
+            let goal = std::mem::take(&mut self.input);
+            self.app.start_selected(&goal, selected);
+            self.items.append(&mut self.app.said);
+        }
     }
 
     fn attempt(&mut self, item: Item) -> Item {
