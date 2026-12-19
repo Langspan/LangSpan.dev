@@ -10,15 +10,15 @@
 
 
 
-              <ESC>[C  <ESC>[C     <ESC>[C  <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C
-                <ESC>[C      <ESC>[C  <ESC>[C <ESC>[C     <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
-                <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
 
-                                          <ESC>[C      <ESC>[30C
-                                         <ESC>[C       <ESC>[30C
-                          <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C        <ESC>[26C
-<ESC>[2m  No agents yet<ESC>[m               <ESC>[49C
+
+
+
+
+                                                      <ESC>[25C
+ <ESC>[C      <ESC>[4C                                            <ESC>[23C
+<ESC>[2m  No agents yet<ESC>[m                       <ESC>[41C
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[33C│
+<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[m    <ESC>[29C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
   <ESC>[2mPress Ctrl-C again to exit<ESC>[m                           <ESC>[8C<ESC>[2m? for shortcuts

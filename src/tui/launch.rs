@@ -565,7 +565,10 @@ impl Session {
             .map(|session| Pick::Agent(session.clone()));
         self.pick = match (code, self.pick.take()) {
             (KeyCode::Down, Some(Pick::Menu(at))) => Some(Pick::Menu((at + 1) % menu.len().max(1))),
-            (KeyCode::Down, None) if !menu.is_empty() => Some(Pick::Menu(0)),
+            (KeyCode::Down, None) if !menu.is_empty() => {
+                let next = if self.input.contains(' ') { 0 } else { 1 };
+                Some(Pick::Menu(next.min(last(menu.len()))))
+            }
             (KeyCode::Up, Some(Pick::Menu(at))) => {
                 Some(Pick::Menu(at.checked_sub(1).unwrap_or(last(menu.len()))))
             }
@@ -578,6 +581,12 @@ impl Session {
                 slot(&session).and_then(|at| agent(at.saturating_sub(1)))
             }
             (KeyCode::Up, pick @ Some(Pick::Agent(_))) => pick,
+            (KeyCode::Enter, None)
+                if !self.input.contains(' ')
+                    && menu.first().is_some_and(|(name, _)| *name != self.input) =>
+            {
+                Some(Pick::Menu(0))
+            }
             (KeyCode::Tab | KeyCode::Enter, pick) => pick,
             _ => None,
         };

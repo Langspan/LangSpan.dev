@@ -36,6 +36,14 @@ impl Grid {
                     .any(|l| l.contains("│ > ") || l.contains("? for shortcuts"))
             );
             last
+        } else if name == "slash" {
+            let first = usize::from(rows) - 7;
+            assert!(lines[first].starts_with("❯ /why"));
+            assert!(lines[first - 1].starts_with('╰'));
+            assert!(lines[first - 2].contains("│ > /"));
+            assert!(lines[first - 3].starts_with('╭'));
+            assert!(lines.iter().all(|line| !line.contains("? for shortcuts")));
+            first
         } else {
             let status = lines
                 .iter()
