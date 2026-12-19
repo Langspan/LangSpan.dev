@@ -7,31 +7,14 @@ use super::model::{App, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) const LIVE_HEIGHT: u16 = 13;
-pub(crate) fn welcome(buffer: &mut ratatui::buffer::Buffer, folder: &str, palette: Palette) {
-    use ratatui::widgets::{Block, Padding, Paragraph, Widget};
-
-    let hint = "/help for commands";
-    let room = usize::from(buffer.area.width.saturating_sub(4)).min(48);
-    let folder = truncate_start(folder, room);
-    let mut area = buffer.area;
-    area.width = area.width.min((width(&folder).max(hint.len()) + 4) as u16);
-    let mut lines = vec![Line::from(vec![
-        Span::styled("◆ ", palette.accent()),
-        Span::raw("LangSpan").bold(),
-    ])];
-    if !folder.is_empty() {
-        lines.push(Line::from(folder));
-    }
-    lines.push(Line::from(hint).dim());
-    Paragraph::new(lines)
-        .block(
-            Block::bordered()
-                .border_type(ratatui::widgets::BorderType::Rounded)
-                .border_style(Style::default().dim())
-                .padding(Padding::horizontal(1)),
-        )
-        .render(area, buffer);
+pub(crate) fn welcome(palette: Palette) -> Vec<Line<'static>> {
+    vec![
+        Line::from(vec![
+            Span::styled("◆ ", palette.accent()),
+            Span::raw("LangSpan").bold(),
+        ]),
+        Line::from("/help for commands").dim(),
+    ]
 }
 
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
@@ -221,65 +204,74 @@ fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> 
     if workers.is_empty() {
         return Line::from("  No agents yet").dim();
     }
-    let room = usize::from(columns).saturating_sub(2);
-    let want = picked.unwrap_or(0);
-    let start = (0..=want)
-        .find(|&start| agents_row(app, room, start, picked).1 > want)
-        .unwrap_or(want);
-    Line::from(agents_row(app, room, start, picked).0)
-}
-
-fn agents_row(
-    app: &App,
-    room: usize,
-    start: usize,
-    picked: Option<usize>,
-) -> (Vec<Span<'static>>, usize) {
-    let workers = &app.data().workers;
-    let mut spans = vec![Span::raw(" ")];
-    let mut used = 1;
-    if start > 0 {
-        let before = format!("  +{start} before");
-        used += width(&before);
-        spans.push(Span::raw(before).dim());
-    }
-    for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
-        let (mark, word) = worker.state.mark();
-        let mut what = match (worker.state, worker.display_file()) {
-            (State::Moving, "") => "working".to_owned(),
-            (State::Moving, file) => file.to_owned(),
-            _ => word.to_owned(),
-        };
-        let rest = workers.len() - shown;
-        let more = if rest > 1 {
-            width(&format!("  +{rest} more"))
-        } else {
-            0
-        };
-        let named = width(&format!("  {mark} {name} "));
-        if picked == Some(shown) {
-            what = truncate_start(&what, room.saturating_sub(used + named + more));
-        }
-        let cost = named + width(&what);
-        if used + cost + more > room {
-            if picked == Some(shown) && start == shown {
-                let name = truncate_end(&name, room.saturating_sub(1));
-                return (vec![Span::raw(" "), Span::raw(name).reversed()], shown + 1);
+    let names = labels(workers);
+    for detailed in [true, false] {
+        let mut line = Line::default();
+        for (at, (worker, name)) in workers.iter().zip(&names).enumerate() {
+            let (mark, state) = worker.state.mark();
+            line.push_span(format!("  {mark} "));
+            let name = Span::raw(name.clone());
+            line.push_span(if picked == Some(at) {
+                name.reversed()
+            } else {
+                name
+            });
+            if detailed {
+                let detail = match (worker.state, worker.display_file()) {
+                    (State::Moving, "") => "working",
+                    (State::Moving, file) => file.rsplit(['/', '\\']).next().unwrap_or(file),
+                    (State::Settled, _) => "done",
+                    _ => state,
+                };
+                line.push_span(Span::raw(format!(" {detail}")).dim());
             }
-            spans.push(Span::raw(format!("  +{rest} more")).dim());
-            return (spans, shown);
         }
-        used += cost;
-        spans.push(Span::raw("  "));
-        spans.push(Span::raw(format!("{mark} ")));
-        let name = Span::raw(format!("{name} "));
-        spans.push(match picked == Some(shown) {
-            true => name.reversed(),
-            false => name,
-        });
-        spans.push(Span::raw(what).dim());
+        if line.width() <= usize::from(columns) {
+            return line;
+        }
     }
-    (spans, workers.len())
+    if let Some(at) = picked.filter(|at| *at < workers.len()) {
+        return Line::from(vec![
+            Span::raw(format!("  {} ", workers[at].state.mark().0)),
+            Span::raw(truncate_end(
+                &names[at],
+                usize::from(columns.saturating_sub(4)),
+            ))
+            .reversed(),
+            Span::raw(truncate_end(
+                &format!(" {}", workers[at].state.mark().1),
+                usize::from(columns).saturating_sub(4 + width(&names[at])),
+            )),
+        ]);
+    }
+    let mut counts = Vec::new();
+    for state in [
+        State::Moving,
+        State::Waiting,
+        State::Settled,
+        State::Hold,
+        State::Failed,
+        State::Soaking,
+        State::Stalled,
+    ] {
+        let count = workers
+            .iter()
+            .filter(|worker| worker.state == state)
+            .count();
+        if count > 0 {
+            let (mark, word) = state.mark();
+            let word = match state {
+                State::Moving => "working",
+                State::Settled => "done",
+                _ => word,
+            };
+            counts.push(format!("{mark} {count} {word}"));
+        }
+    }
+    Line::from(truncate_end(
+        &format!("  {} · /status for each", counts.join("  ")),
+        usize::from(columns),
+    ))
 }
 
 fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
@@ -315,26 +307,46 @@ fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
     let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
     let left = if armed {
         truncate_end("Press Ctrl-C again to exit", room)
-    } else if app.unavailable {
-        truncate_end(
-            "LangSpan's coordinator is not running · /doctor checks it",
-            room,
-        )
     } else {
-        truncate_end(
-            &crate::person::status_line::summary_text(
-                &app.summary(),
-                app.checks_passed,
-                Some(room),
-            ),
-            room,
-        )
+        let workers = &app.data().workers;
+        let summary = app.summary();
+        let count = (summary.total + summary.settled + summary.snoozed) as usize;
+        let count = if app.summary.is_some() && count > 0 {
+            count
+        } else {
+            workers.len()
+        };
+        let conflicts = summary.collisions_avoided_today;
+        let status = if app.unavailable {
+            "background service stopped · /doctor".into()
+        } else {
+            let agents = match count {
+                0 => "no agents yet".into(),
+                1 => "1 agent".into(),
+                n => format!("{n} agents"),
+            };
+            format!(
+                "{agents} · {conflicts} conflict{} prevented",
+                if conflicts == 1 { "" } else { "s" }
+            )
+        };
+        let prefix = if count > 0
+            && (summary.settled as usize == count
+                || (!workers.is_empty() && workers.iter().all(|w| w.state == State::Settled)))
+        {
+            "done · "
+        } else {
+            ""
+        };
+        let location = truncate_start(
+            &app.location,
+            room.saturating_sub(width(prefix) + width(&status) + 3),
+        );
+        let separator = if location.is_empty() { "" } else { " · " };
+        truncate_end(&format!("{prefix}{location}{separator}{status}"), room)
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = match armed || (!app.unavailable && app.summary().needs_human > 0) {
-        true => app.palette.accent(),
-        false => Style::default().dim(),
-    };
+    let tone = Style::default().dim();
     Line::from(vec![
         Span::raw("  "),
         Span::styled(left, tone),
@@ -491,7 +503,6 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
         return setup_lines(setup, choosing, view.input.trim(), columns, palette);
     }
     lines.extend(menu_lines(view, columns));
-    lines.push(agents_line(view.app, columns, view.agent));
     if let Some((elapsed, animate)) = view.activity {
         let glyph = if animate && elapsed.as_millis() / 400 % 2 == 1 {
             "◇"
@@ -504,6 +515,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
             Span::raw(truncate_end(&label, usize::from(columns.saturating_sub(2)))).dim(),
         ]));
     }
+    lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
     lines.push(status_line(view.app, view.armed, columns));
     lines
@@ -536,8 +548,14 @@ pub(crate) fn text(lines: &[Line], columns: u16) -> Vec<String> {
 pub fn frame(app: &App, columns: u16, rows: u16) -> String {
     let mut session = super::launch::Session::with_app(app.clone());
     let mut lines = session.scrollback(columns);
-    lines.push(Line::default());
-    lines.extend(session.live_lines(columns));
+    let live = session.visible_lines(columns, rows);
+    lines.resize(
+        lines
+            .len()
+            .max(usize::from(rows).saturating_sub(live.len())),
+        Line::default(),
+    );
+    lines.extend(live);
     let shown = text(&lines, columns);
     let skip = shown.len().saturating_sub(usize::from(rows));
     shown

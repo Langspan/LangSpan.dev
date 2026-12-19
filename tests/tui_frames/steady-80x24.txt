@@ -1,6 +1,24 @@
 
-   ● ash core/clock.rs  ● elm cli/status.rs  ● fir graph/walk.rs  +6 more
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ● ash  ● elm  ● fir  ● ivy  ● oak  ◷ rye  ✓ yew  ✓ bay  ✓ ash-2
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Type / for commands                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ◆ langspan  5 working · all clear · 3 conflicts prevented    ? for shortcuts
+  9 agents · 3 conflicts prevented                             ? for shortcuts

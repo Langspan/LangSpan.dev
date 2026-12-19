@@ -2,8 +2,23 @@
   ⎿  oak is waiting for your OK
   ⎿  Answer it in oak's own window · /why oak shows why
 
-   ● ash core/clock.rs  ◐ elm waiting  ◐ fir waiting  ◐ ivy waiting  +8 more
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ● 5 working  ◐ 4 waiting  ! 1 needs your OK  ✗ 1 failed  ■ 1 stalled · /statu…
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Type / for commands                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ◆ langspan  5 working · 3 need you · 1 broken build          ? for shortcuts
+  12 agents · 4 conflicts prevented                            ? for shortcuts
