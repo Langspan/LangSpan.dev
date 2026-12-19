@@ -11,17 +11,45 @@ impl Grid {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         let lines: Vec<_> = screen.rows(0, cols).collect();
-        let status = lines
-            .iter()
-            .position(|s| s.contains("? for shortcuts"))
-            .unwrap();
-        assert!(
-            status >= 3
-                && lines[status - 1].starts_with('╰')
-                && lines[status - 2].contains("│ > ")
-                && lines[status - 3].starts_with('╭'),
-            "{lines:?}"
-        );
+        let dialog = matches!(name, "onboarding" | "chooser");
+        let status = if dialog {
+            let last = usize::from(rows) - 1;
+            assert!(lines[last].contains("Esc to go back"), "{lines:?}");
+            assert!(lines[last - 1].starts_with('╰') && lines[last - 1].ends_with('╯'));
+            let top = lines[..last]
+                .iter()
+                .rposition(|line| line.starts_with('╭'))
+                .unwrap();
+            assert!(
+                lines[top..last]
+                    .iter()
+                    .all(|line| line.chars().count() == usize::from(cols))
+            );
+            assert!(
+                lines[top + 1..last - 1]
+                    .iter()
+                    .all(|l| l.starts_with('│') && l.ends_with('│'))
+            );
+            assert!(
+                !lines
+                    .iter()
+                    .any(|l| l.contains("│ > ") || l.contains("? for shortcuts"))
+            );
+            last
+        } else {
+            let status = lines
+                .iter()
+                .position(|s| s.contains("? for shortcuts"))
+                .unwrap();
+            assert!(
+                status >= 3
+                    && lines[status - 1].starts_with('╰')
+                    && lines[status - 2].contains("│ > ")
+                    && lines[status - 3].starts_with('╭'),
+                "{lines:?}"
+            );
+            status
+        };
         assert!(!screen.alternate_screen());
         assert!(!screen.contents().contains(['✻', '✶', '✳']));
         for (row, line) in lines.iter().enumerate() {
