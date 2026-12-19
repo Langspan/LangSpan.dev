@@ -180,6 +180,13 @@ path = "tests/live/claude_plan_work.rs"
 [profile.dev]
 debug = "line-tables-only"
 
+# The bundled SQLite is C that every store read and write runs through, and
+# each event insert evaluates the events table's partial-index predicates.
+# Unoptimized, a test that writes 2,000,000 events spent 56 s inserting them
+# and ran past nextest's limit on CI (#1565); optimized, 21 s.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = true
