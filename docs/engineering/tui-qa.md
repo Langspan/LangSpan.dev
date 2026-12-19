@@ -38,7 +38,7 @@ The evidence below comes from the accepted 19 December 05:51 run on `c9a22b4c`. 
 | 4. Dialogs | [ ] | [ ] | Open the first-goal dialog. Its full-width rounded dim border replaces all three bottom controls. Check the bold title, dim explanation, blank row, numbered choices, accent ❯ and dim key hint below the box. Try arrows, digits, Enter and Esc. | `onboarding`, `chooser` and PTY keyboard navigation |
 | 5. Slash menu | [ ] | [ ] | Type `/`. The menu replaces the footer below the prompt. Names occupy ten columns before dim descriptions. Move the selection and check the accented ❯ and bold name. Filter, complete with Tab, type `/xyz` for the dim no-match hint, then close with Esc. | `slash` and `qa_slash` |
 | 6. First goal | [ ] | [ ] | Check the placeholder “Say what you want built, or / for commands”. Enter a goal before choosing agents, including after skipping onboarding. Check the goal in the title and every detected host in the explanation. Try all hosts, the chooser and the first host alone. Confirm that the swarm receives subsequent input. | `first-run`, `onboarding` (one host), `chooser`. The four-host PTY offered “Yes, all four” and included Antigravity alongside Claude Code, Codex and Grok Build. Goal handoff remains unverified on this host. |
-| 7. Welcome logo | [ ] | [ ] | Check the full-colour half-block logo, about 24 columns wide, beside the vertically centred name, both welcome lines and “/ for commands”. Start a swarm and watch the logo leave. Below 60 columns, with `NO_COLOR`, or with `TERM=dumb`, check for “◆ LangSpan  say what you want built”. | `first-run`, `stream` and `qa_logo` (raster, resize and fallback cases) |
+| 7. Welcome logo | [ ] | [ ] | Check the full-color half-block logo, about 24 columns wide, beside the vertically centered name, both welcome lines and `/ for commands`. Start a swarm and watch the logo leave. Below 60 columns, with `NO_COLOR`, or with `TERM=dumb`, check for “◆ LangSpan  say what you want built”. | `first-run`, `stream` and `qa_logo` (raster, resize and fallback cases) |
 | 8. Brand | [ ] | [ ] | Compare the logo with the source SVG and the UI with `app.palette`. Outside the logo, coral (#D87859) marks ◆, the selected ❯ and name, and the cursor. Check ordinary text against the terminal foreground and dim text against #A1A1AA. | `first-run`, `slash`, `held`, `qa_color` and `qa_logo`. [Brand artwork](../assets/brand/langspan-icon-dark.svg) · [Palette](../assets/brand/COLORS.txt) |
 
 ### PTY and suite results for c9a22b4c
@@ -48,7 +48,7 @@ The evidence below comes from the accepted 19 December 05:51 run on `c9a22b4c`. 
 | 4 agents | Passed | Passed | Passed | Passed |
 | 20 agents | Passed | Passed | Passed | Passed |
 
-The checked-in `swarm` golden shows two agents. QA-GOLDENS-4-20 tracks the corresponding four- and twenty-agent golden files. The run record is `logs/codex/QA-CHECK-implement-054918.log` in the swarm logs.
+The checked-in `swarm` golden shows two agents. QA-GOLDENS-4-20 tracks the corresponding four- and twenty-agent golden files.
 
 | Integration target | Passed | Failed | Ignored |
 | --- | ---: | ---: | ---: |
