@@ -235,6 +235,7 @@ mod history {
 
     pub(crate) struct History {
         welcome_offset: Option<usize>,
+        logo_crop: usize,
         welcome_crop: Option<(ratatui::layout::Rect, usize)>,
         lines: Vec<Line<'static>>,
         filled: bool,
@@ -244,6 +245,7 @@ mod history {
         pub(super) fn new(welcome_offset: Option<usize>, lines: Vec<Line<'static>>) -> Self {
             Self {
                 welcome_offset,
+                logo_crop: 0,
                 welcome_crop: None,
                 lines,
                 filled: false,
@@ -300,11 +302,17 @@ mod history {
                         .saturating_sub(room)
                         .min(banner.len())
                 };
+                let full_logo =
+                    session.app.palette.color && area.width >= crate::tui::logo::MIN_LOGO_COLUMNS;
                 let overflow = match self.welcome_crop {
+                    _ if full_logo => overflow.max(self.logo_crop),
                     Some((previous, crop)) if previous == area => overflow.max(crop),
                     _ => overflow,
                 };
                 flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
+                if full_logo {
+                    self.logo_crop = overflow;
+                }
                 self.welcome_crop = Some((area, overflow));
                 self.welcome_offset = (!banner.is_empty()).then_some(offset.max(overflow));
             }
@@ -766,11 +774,14 @@ mod tests {
     fn partially_scrolled_welcome_reflows_at_the_new_size() {
         let mut session = Session::open(None, [false; 5]);
         session.app.palette = crate::tui::motion::Palette::color();
-        for width in [59, 80] {
+        for width in [59, 80, 96] {
             let mut history = History::for_session(&session);
             let mut terminal = launch_terminal(TestBackend::new(80, 14)).unwrap();
+            let initial_rows = terminal.backend().scrollback().area.height;
             history.draw(&mut terminal, &session).unwrap();
             assert!(matches!(history.welcome_offset(), Some(1..)));
+            let scrolled = usize::from(terminal.backend().scrollback().area.height - initial_rows);
+            assert!((1..crate::tui::logo::LOGO_ROWS).contains(&scrolled));
 
             terminal.backend_mut().resize(width, 24);
             history.draw(&mut terminal, &session).unwrap();
@@ -778,7 +789,16 @@ mod tests {
             History::for_session(&session)
                 .draw(&mut fresh, &session)
                 .unwrap();
-            assert_eq!(terminal.backend().buffer(), fresh.backend().buffer());
+            let mut expected = fresh.backend().buffer().clone();
+            if width >= crate::tui::logo::MIN_LOGO_COLUMNS {
+                let logo =
+                    &mut expected.content[..crate::tui::logo::LOGO_ROWS * usize::from(width)];
+                let count = scrolled * usize::from(width);
+                logo.rotate_left(count);
+                let remaining = logo.len() - count;
+                logo[remaining..].fill(Default::default());
+            }
+            assert_eq!(terminal.backend().buffer(), &expected);
         }
     }
 
