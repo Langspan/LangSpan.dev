@@ -387,10 +387,7 @@ fn menu_lines(view: &View, columns: u16, command_menu: bool) -> Vec<Line<'static
             };
             let head = truncate_end(&format!("{mark} {name:<9}"), room);
             let what = truncate_end(what, room.saturating_sub(width(&head)));
-            Line::from(vec![
-                Span::styled(head, style),
-                Span::raw(what).dim(),
-            ])
+            Line::from(vec![Span::styled(head, style), Span::raw(what).dim()])
         })
         .collect();
     if help {
