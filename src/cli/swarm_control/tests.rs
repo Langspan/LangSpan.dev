@@ -91,6 +91,34 @@ fn a_fresh_start_submits_only_its_edited_goal() {
 
 #[test]
 #[cfg(unix)]
+fn the_goal_row_says_it_takes_typing_and_member_rows_keep_q_plus_minus() {
+    let mut view = View::default();
+    press(&mut view, KeyCode::Char('n'));
+    let text = screen(&mut view, 80, 24);
+    assert!(
+        text.contains("Goal: type a goal · ↓ members · Esc back"),
+        "{text}"
+    );
+    assert!(!press(&mut view, KeyCode::Char('+')));
+    assert!(!screen(&mut view, 80, 24).contains("Member 2:"));
+    let typed = screen(&mut view, 80, 24);
+    assert!(
+        typed.contains("› Goal: +") && !typed.contains("type a goal"),
+        "{typed}"
+    );
+    press(&mut view, KeyCode::Backspace);
+    press(&mut view, KeyCode::Down);
+    assert!(!screen(&mut view, 80, 24).contains("type a goal"));
+    press(&mut view, KeyCode::Char('+'));
+    assert!(screen(&mut view, 80, 24).contains("Member 2:"));
+    press(&mut view, KeyCode::Char('-'));
+    assert!(!screen(&mut view, 80, 24).contains("Member 2:"));
+    assert!(press(&mut view, KeyCode::Char('q')));
+    assert!(view.destination.is_none() && view.start_goal.is_empty());
+}
+
+#[test]
+#[cfg(unix)]
 fn the_start_key_keeps_the_install_command_on_screen_when_tmux_is_missing() {
     let mut view = View {
         tmux_error: Some("Install tmux: brew install tmux".into()),

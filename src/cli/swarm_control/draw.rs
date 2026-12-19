@@ -63,7 +63,11 @@ impl View {
         }
         if let Mode::Start(_, selected) = &self.mode {
             let cursor = if *selected == 0 { "›" } else { " " };
-            frame.render_widget(format!("{cursor} Goal: {}", self.start_goal), footer);
+            let mut line = Line::from(format!("{cursor} Goal: {}", self.start_goal));
+            if *selected == 0 && self.start_goal.is_empty() {
+                line.push_span(Span::styled("type a goal · ↓ members · Esc back", t.muted));
+            }
+            frame.render_widget(line, footer);
         } else if let Some(n) = self.notices.last() {
             let style = match n.tone {
                 Tone::Good => t.good,
