@@ -100,7 +100,7 @@ fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
-    use std::io::IsTerminal;
+    use std::io::{ErrorKind, IsTerminal, Write};
     if let [flag, state, action, workspace, key] = input
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
@@ -129,7 +129,11 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             .take_while(|word| word.as_str() != "--")
             .any(|word| word == "--help" || word == "-h")
     {
-        print!("{HELP}");
+        if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
+            && error.kind() != ErrorKind::BrokenPipe
+        {
+            return Err(error.into());
+        }
         return Ok(Some(0));
     }
     if input == ["setup", "repository"] {

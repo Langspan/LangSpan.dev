@@ -945,6 +945,22 @@ fn stdout_piped_to_a_file() {
     );
 }
 
+#[test]
+fn home_exits_quietly_with_a_closed_stdout_pipe() {
+    let scene = Scene::new(&[], Repo::Empty);
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = scene
+        .command(&[])
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {stderr}", output.status);
+    assert!(stderr.is_empty(), "{stderr}");
+}
+
 fn tui_with_coordinator(
     scene: &Scene,
     size: (u16, u16),
