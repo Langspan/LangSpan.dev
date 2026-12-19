@@ -235,10 +235,33 @@ fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
     fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".grok")).unwrap();
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
-    grid.until("onboarding", |s| {
-        s.contains("Connect them?") && s.contains("? for shortcuts")
-    });
+    grid.see("Say what you want built, or / for commands");
+    grid.snapshot("first-run");
+    grid.session.send(b"build a calendar\r");
+    grid.see("Start a swarm on \"build a calendar\"?");
     (grid, home)
+}
+
+#[test]
+fn first_goal_offers_every_supported_host() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        for theme in ["15;0", "0;15"] {
+            let home = support::scratch_dir("four").join("first-run");
+            for host in [".claude", ".codex", ".grok", ".gemini/antigravity-cli"] {
+                fs::create_dir_all(home.join(host)).unwrap();
+            }
+            let mut grid = shell_grid(&home, &home, rows, cols, theme);
+            grid.see("Say what you want built, or / for commands");
+            grid.session.send(b"build a calendar\r");
+            grid.see("Start a swarm on \"build a calendar\"?");
+            grid.see("Found Claude Code, Codex, Grok Build, and Antigravity on this machine.");
+            grid.see("❯ 1. Yes, all four");
+            grid.session.send(b"2\r");
+            grid.see("4. [✓] Antigravity");
+            grid.session.send(b"4");
+            grid.see("❯ 4. [ ] Antigravity");
+        }
+    }
 }
 
 #[test]
@@ -247,15 +270,40 @@ fn approve_onboarding() {
         for theme in ["15;0", "0;15"] {
             let (mut grid, home) = first_run(rows, cols, theme);
             grid.snapshot("onboarding");
-            grid.session.send(b"1");
+            grid.session.send(b"1\r");
             grid.see("Connected Grok Build");
             assert!(home.join(".grok/hooks/langspan.json").is_file());
+            grid.session.send(b"\x1b");
+            grid.see("│ > Say what you want built");
             grid.session.send(b"/");
             grid.see("why an agent is waiting");
             grid.session.send(b"\x03\x03");
             grid.see("exit=0");
             grid.session.send(b"ready\n");
             grid.see("shell received ready");
+        }
+    }
+}
+
+#[test]
+fn chooser_keys_move_the_cursor_toggle_and_cancel() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        for theme in ["15;0", "0;15"] {
+            let (mut grid, home) = first_run(rows, cols, theme);
+            grid.session.send(b"\x1b[B");
+            grid.see("❯ 2. Let me choose");
+            grid.session.send(b"\x1b[A");
+            grid.see("❯ 1. Yes, connect Grok Build");
+            grid.session.send(b"2\r");
+            grid.see("❯ 1. [✓] Grok Build");
+            grid.snapshot("chooser");
+            grid.session.send(b"1");
+            grid.see("❯ 1. [ ] Grok Build");
+            grid.session.send(b"\x1b");
+            grid.see("❯ 2. Let me choose");
+            grid.session.send(b"\x1b");
+            grid.see("│ > build a calendar");
+            assert!(!home.join(".grok/hooks/langspan.json").exists());
         }
     }
 }
@@ -286,13 +334,12 @@ fn prior_shell_output_only_in_history() {
 }
 
 #[test]
-#[ignore = "QA-DIALOG"]
 fn onboarding_border_spans_the_gutter() {
     let (grid, _) = first_run(24, 80, "15;0");
     let lines: Vec<_> = grid.parser.screen().rows(0, 80).collect();
     let title = lines
         .iter()
-        .position(|line| line.contains("Connect them?"))
+        .position(|line| line.contains("Start a swarm on"))
         .unwrap();
     assert!(lines[title].starts_with('│') && lines[title].ends_with('│'));
     assert_eq!(
@@ -308,9 +355,11 @@ fn onboarding_border_spans_the_gutter() {
 #[test]
 fn prompt_follows_short_transcript() {
     let (mut grid, _) = first_run(40, 120, "15;0");
-    grid.session.send(b"3");
+    grid.session.send(b"\x1b");
+    grid.see("│ > build a calendar");
+    grid.session.send(b"\x1b");
     grid.until("workspace", |s| {
-        !s.contains("Connect them?") && s.contains("? for shortcuts")
+        !s.contains("Start a swarm on") && s.contains("? for shortcuts")
     });
     let lines: Vec<_> = grid.parser.screen().rows(0, 120).collect();
     let prompt = lines
@@ -368,8 +417,10 @@ fn visible_cells_use_the_brand_palette() {
 fn second_interrupt_restores_the_shell_and_preserves_history() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         let (mut grid, _) = first_run(rows, cols, "15;0");
-        grid.session.send(b"3");
-        grid.until("dismissed", |s| !s.contains("Connect them?"));
+        grid.session.send(b"\x1b");
+        grid.see("│ > build a calendar");
+        grid.session.send(b"\x1b");
+        grid.see("│ > Say what you want built");
         grid.session.send(b"/why Nobody\r");
         grid.see("> /why Nobody");
         grid.session.send(b"\x03");
