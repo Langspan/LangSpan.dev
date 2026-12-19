@@ -238,6 +238,57 @@ fn light_background_primary_ribbon_follows_terminal_color_depth() {
     }
 }
 
+fn xterm_256_rgb(index: u8) -> (i32, i32, i32) {
+    const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
+    match index {
+        16..=231 => {
+            let i = usize::from(index - 16);
+            (LEVELS[i / 36], LEVELS[i / 6 % 6], LEVELS[i % 6])
+        }
+        232..=255 => {
+            let gray = 8 + 10 * i32::from(index - 232);
+            (gray, gray, gray)
+        }
+        _ => panic!("system color {index} has no fixed RGB"),
+    }
+}
+
+#[test]
+fn light_background_slate_ribbon_uses_nearest_xterm_256_color() {
+    let vt100::Color::Rgb(r, g, b) = DARK_SLATE else {
+        unreachable!()
+    };
+    let target = (i32::from(r), i32::from(g), i32::from(b));
+    let nearest = (16..=255u8)
+        .min_by_key(|&index| {
+            let (cr, cg, cb) = xterm_256_rgb(index);
+            (cr - target.0).pow(2) + (cg - target.1).pow(2) + (cb - target.2).pow(2)
+        })
+        .unwrap();
+    let mut grid = launch(80, 24, "0;7", None, "xterm-256color", None);
+    let screen = grid.parser.screen();
+    let mut inks = std::collections::BTreeSet::new();
+    for y in 0..24 {
+        for x in 0..80 {
+            let cell = screen.cell(y, x).unwrap();
+            if matches!(cell.contents(), "▀" | "▄" | "█") {
+                for color in [cell.fgcolor(), cell.bgcolor()] {
+                    if let vt100::Color::Idx(index) = color {
+                        inks.insert(index);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        inks,
+        std::collections::BTreeSet::from([173, 233, nearest]),
+        "{}",
+        screen.contents()
+    );
+    grid.session.send(b"\x03\x03");
+}
+
 #[test]
 fn narrow_terminal_below_60_columns_shows_one_line_welcome() {
     for cols in [59u16, 50] {

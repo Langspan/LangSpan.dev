@@ -71,7 +71,7 @@ impl Ink {
                 Self::Primary if palette.light_background => Color::Indexed(233),
                 Self::Primary => Color::Indexed(255),
                 Self::Coral => Color::Indexed(173),
-                Self::Slate if palette.light_background => Color::Indexed(237),
+                Self::Slate if palette.light_background => Color::Indexed(238),
                 Self::Slate => Color::Indexed(248),
             },
             _ => match self {
