@@ -172,6 +172,34 @@ impl Drop for Home {
 }
 
 #[test]
+fn setup_leaves_missing_relative_grok_home_uncreated_with_grok_on_path() {
+    let h = Home::new();
+    let bin = h.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_executable(bin.join("grok"), "#!/bin/sh\nexit 0\n");
+    support::write_executable(
+        bin.join("launchctl"),
+        r#"#!/bin/sh
+if [ "$1" = print ]; then
+    echo 'Could not find service "dev.langspan.coordinator" in domain' >&2
+    exit 1
+fi
+"#,
+    );
+    let output = h
+        .process(env!("CARGO_BIN_EXE_langspan"))
+        .args(["setup", "--yes", "--state-dir"])
+        .arg(&h.state)
+        .env("PATH", &bin)
+        .env("GROK_HOME", "relative-grok")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_ne!(h.settings(CLAUDE), json!({}));
+    assert!(!h.base.join("relative-grok").exists());
+}
+
+#[test]
 fn approving_claude_does_not_write_grok_when_grok_is_off() {
     let h = Home::with_grok();
     let output = h
