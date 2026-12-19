@@ -341,6 +341,7 @@ pub(crate) fn draw_inline<B: Backend>(
     let mut history = History {
         welcome_offset: None,
         lines: std::mem::take(transcript),
+        filled: false,
     };
     let result = history.draw(terminal, session);
     *transcript = history.lines;
