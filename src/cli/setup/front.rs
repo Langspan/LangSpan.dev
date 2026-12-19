@@ -231,6 +231,7 @@ pub(crate) fn launch_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>,
 pub(crate) struct History {
     welcome_offset: Option<usize>,
     lines: Vec<Line<'static>>,
+    filled: bool,
 }
 
 impl History {
@@ -238,6 +239,7 @@ impl History {
         Self {
             welcome_offset: (!session.swarm_active()).then_some(0),
             lines: Vec::new(),
+            filled: false,
         }
     }
 
@@ -258,6 +260,10 @@ impl History {
             .collect();
         let live = session.visible_lines(area.width, area.height);
         let room = usize::from(area.height) - live.len();
+        if room == 0 && !self.filled {
+            terminal.clear()?;
+        }
+        self.filled = room == 0;
 
         let mut banner = Vec::new();
         if let Some(offset) = self.welcome_offset {
