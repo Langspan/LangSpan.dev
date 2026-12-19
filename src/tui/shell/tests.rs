@@ -405,7 +405,7 @@ fn typing_a_slash_lists_matching_commands_and_tab_completes() {
     let shown = live(&session, 80);
     let menu: Vec<&str> = shown
         .iter()
-        .filter_map(|row| row.split_whitespace().next())
+        .filter_map(|row| row.trim_start_matches('❯').split_whitespace().next())
         .filter(|word| word.starts_with('/'))
         .collect();
     assert_eq!(menu, ["/swarm", "/status", "/stop"], "{shown:#?}");

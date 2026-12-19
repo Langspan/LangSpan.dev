@@ -352,7 +352,7 @@ fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
     ])
 }
 
-fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
+fn menu_lines(view: &View, columns: u16, command_menu: bool) -> Vec<Line<'static>> {
     let (help, room) = (view.help, usize::from(columns));
     let shown = match help {
         true => (COMMANDS.iter())
@@ -360,10 +360,28 @@ fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
             .collect(),
         false => super::slash::choices(view.input, &view.app.data().workers),
     };
+    if command_menu && shown.is_empty() {
+        let message = format!("No command starts with {}. Esc to close", view.input);
+        return vec![Line::from(truncate_end(&message, room)).dim()];
+    }
     let mut lines: Vec<Line> = shown
         .into_iter()
         .enumerate()
         .map(|(at, (name, what))| {
+            if command_menu {
+                let selected = view.menu.unwrap_or(0) == at;
+                let (mark, style) = if selected {
+                    ("❯", view.app.palette.accent().bold())
+                } else {
+                    (" ", Style::default())
+                };
+                let head = truncate_end(&format!("{mark} {name}"), room);
+                return Line::from(vec![
+                    Span::styled(head, style),
+                    Span::raw(" ".repeat(room.min(12).saturating_sub(2 + width(&name)))),
+                    Span::raw(truncate_end(what, room.saturating_sub(12))).dim(),
+                ]);
+            }
             let mark = if view.menu == Some(at) { "❯" } else { " " };
             let head = truncate_end(&format!("{mark} {name:<9}"), room);
             let what = truncate_end(what, room.saturating_sub(width(&head)));
@@ -499,7 +517,11 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     if let Some((setup, choosing)) = view.setup {
         return setup_lines(setup, choosing, view.input.trim(), columns, palette);
     }
-    lines.extend(menu_lines(view, columns));
+    let command_menu = !view.help && view.input.starts_with('/') && !view.input.contains(' ');
+    let mut menu = menu_lines(view, columns, command_menu);
+    if !command_menu {
+        lines.append(&mut menu);
+    }
     if let Some((elapsed, animate)) = view.activity {
         let glyph = if animate && elapsed.as_millis() / 400 % 2 == 1 {
             "◇"
@@ -514,7 +536,11 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     }
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    lines.push(status_line(view.app, view.armed, columns));
+    if command_menu {
+        lines.extend(menu);
+    } else {
+        lines.push(status_line(view.app, view.armed, columns));
+    }
     lines
 }
 
