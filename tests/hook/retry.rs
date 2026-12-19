@@ -199,6 +199,10 @@ fn busy_reader_exhausts_the_original_hook_budget() {
             reply.detail
         );
         assert!(
+            elapsed <= Duration::from_millis(BUDGET_MS + 1000),
+            "{elapsed:?}"
+        );
+        assert!(
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
@@ -206,6 +210,60 @@ fn busy_reader_exhausts_the_original_hook_budget() {
         assert!(matches!(reply.coverage, "unavailable" | "timeout"));
     });
     assert_eq!(granted(&f.events()), 0);
+}
+
+#[test]
+fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
+    let f = Fixture::new();
+    let proxy = f.base.join("proxy");
+    support::private_dir(&proxy);
+    let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
+    let config = langspan::hook::Config::new(
+        proxy.clone(),
+        "demo",
+        f.root(),
+        langspan::install::Vendor::ClaudeCode,
+    );
+    assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
+    let (returned, release) = std::sync::mpsc::channel::<()>();
+    let mut attempts = 0;
+    let attempts_ref = &mut attempts;
+    let (reply, elapsed) = with_reader(
+        &proxy,
+        move |request| {
+            assert!(matches!(request.command, Command::WorkspaceRegister { .. }));
+            *attempts_ref += 1;
+            if *attempts_ref == 1 {
+                return Some(busy(request));
+            }
+            let _ = release.recv_timeout(Duration::from_secs(6));
+            None
+        },
+        || {
+            let start = Instant::now();
+            let reply = langspan::hook::claude_code::run_until(
+                event.as_bytes(),
+                &config,
+                start + config.budget,
+            );
+            let elapsed = start.elapsed();
+            drop(returned);
+            (reply, elapsed)
+        },
+    );
+    assert_eq!(attempts, 2);
+    assert!(
+        elapsed <= Duration::from_millis(BUDGET_MS + 1000),
+        "{elapsed:?}: {}",
+        reply.detail
+    );
+    assert!(
+        elapsed >= Duration::from_millis(BUDGET_MS - 100),
+        "{elapsed:?}: {}",
+        reply.detail
+    );
+    assert_eq!(reply.coverage, "timeout", "{}", reply.detail);
+    assert!(reply.stdout.is_empty());
 }
 
 #[test]
