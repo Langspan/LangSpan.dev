@@ -1,10 +1,5 @@
- ██▀██▄▀▀   ▀▀███▄▀▀██▄   Your agents split the work.
- ▀██▄▀▀███▄▄   ▄▀▀██▀██
-   ▀▀███▄▀▀▀▄██▀▀███▀██   / for commands
-       ▄▄███▀▀███▀▀███▀
-   ▄▄███▀▄███▀▀▄███▀▀
-   ▀▀▀▄██▀▀▄███▀▀
-        ▀██▀▀
+◆ LangSpan
+/help for commands
 
 > /aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   aaa
@@ -13,6 +8,11 @@
   aaa · Type / for commands
 
 > /status
+
+
+
+
+
 
 
 

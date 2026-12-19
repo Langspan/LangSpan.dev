@@ -1,3 +1,5 @@
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
 <ESC>[38;2;216;120;89m◆ <ESC>[mClaude<ESC>[CCode<ESC>[Cjoined
 <ESC>[38;2;216;120;89m◆ <ESC>[mCodex<ESC>[Cjoined
 <ESC>[38;2;216;120;89m◆ <ESC>[mCodex<ESC>[Cworking<ESC>[Con<ESC>[Csrc/theme.css
@@ -25,16 +27,14 @@
 
 
 
-
-
-<ESC>[2C <ESC>[C               <ESC>[2C <ESC>[C      <ESC>[C
+                   <ESC>[2C <ESC>[C      <ESC>[C
 
      <ESC>[114C
 
 
 
-<ESC>[2C● Codex<ESC>[2m theme.css<ESC>[m  ◐ Claude Code<ESC>[2m waiting
+  ● Codex<ESC>[2m theme.css<ESC>[m  ◐ Claude Code<ESC>[2m waiting
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[m                           <ESC>[69C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  <ESC>[2m~/repo (main) · 2 agents · 1 conflict prevented<ESC>[m     <ESC>[49C<ESC>[2m? for shortcuts
+  <ESC>[2m~/repo (main) · 2 agents · 1 conflict prevented<ESC>[m      <ESC>[48C<ESC>[2m? for shortcuts

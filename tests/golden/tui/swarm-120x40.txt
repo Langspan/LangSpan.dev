@@ -1,5 +1,5 @@
-
-
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
 
 
 

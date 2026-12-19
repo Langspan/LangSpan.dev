@@ -1,15 +1,5 @@
-           ▄▄██▄
-       ▄▄███▀▀▄██▀▀▄▄
-   ▄▄███▀▀▄███▀▀███▀▀
- ▄███▀▄███▀▀███▀▀         LangSpan
- ██▀███▀▀██▀▀▄▄▀███▄▄     Say what you want built.
- ██▀██▄▀▀   ▀▀███▄▀▀██▄   Your agents split the work.
- ▀██▄▀▀███▄▄   ▄▀▀██▀██
-   ▀▀███▄▀▀▀▄██▀▀███▀██   / for commands
-       ▄▄███▀▀███▀▀███▀
-   ▄▄███▀▄███▀▀▄███▀▀
-   ▀▀▀▄██▀▀▄███▀▀
-        ▀██▀▀
+◆ LangSpan
+/help for commands
 
 > /aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   aaa
@@ -18,6 +8,16 @@
   aaa · Type / for commands
 
 > /status
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -7,8 +7,14 @@ use super::model::{App, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) fn welcome(palette: Palette, columns: u16) -> Vec<Line<'static>> {
-    super::logo::welcome(palette, columns)
+pub(crate) fn welcome(palette: Palette) -> Vec<Line<'static>> {
+    vec![
+        Line::from(vec![
+            Span::styled("◆ ", palette.accent()),
+            Span::raw("LangSpan").bold(),
+        ]),
+        Line::from("/help for commands").dim(),
+    ]
 }
 
 pub(crate) const FREE_TEXT: &str = "Type / for commands";

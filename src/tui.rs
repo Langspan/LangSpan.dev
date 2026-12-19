@@ -1,7 +1,6 @@
 pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod harness;
-pub mod logo;
 pub mod model;
 pub mod motion;
 pub mod shell;
