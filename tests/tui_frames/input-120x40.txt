@@ -1,18 +1,18 @@
-◆ LangSpan
-/help for commands
+           ▄▄██▄
+       ▄▄███▀▀▄██▀▀▄▄
+   ▄▄███▀▀▄███▀▀███▀▀
+ ▄███▀▄███▀▀███▀▀         LangSpan
+ ██▀███▀▀██▀▀▄▄▀███▄▄     Say what you want built.
+ ██▀██▄▀▀   ▀▀███▄▀▀██▄   Your agents split the work.
+ ▀██▄▀▀███▄▄   ▄▀▀██▀██
+   ▀▀███▄▀▀▀▄██▀▀███▀██   / for commands
+       ▄▄███▀▀███▀▀███▀
+   ▄▄███▀▄███▀▀▄███▀▀
+   ▀▀▀▄██▀▀▄███▀▀
+        ▀██▀▀
 
 > /flow-0
 ◆ Unknown command /flow-0 · Type / for commands
-
-
-
-
-
-
-
-
-
-
 
 
 

@@ -76,7 +76,7 @@ fn rt_grok_path() {
 const SIZES: [(u16, u16); 2] = [(24, 80), (40, 120)];
 const FIRST_RUN: [(u16, u16); 3] = [(24, 80), (40, 120), (15, 60)];
 const HOSTS: [&str; 4] = ["claude", "codex", "grok", "agy"];
-const PROMPT: &str = "Say what you want built";
+const PROMPT: &str = "│ > Say what you want built";
 const GOAL: &str = "ship the feature";
 const DIALOG: &str = "Start a swarm on";
 const NO_HOSTS: &str = "No AI coding tools found";

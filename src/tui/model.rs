@@ -557,6 +557,7 @@ pub struct App {
     pub connected: [bool; 5],
     pub wiring: Wiring,
     pub(crate) said: Vec<Item>,
+    pub(crate) swarm_started: bool,
 }
 
 impl Default for App {
@@ -572,6 +573,7 @@ impl Default for App {
             connected: [true; 5],
             wiring: Wiring::default(),
             said: Vec::new(),
+            swarm_started: false,
         }
     }
 }
@@ -609,6 +611,9 @@ impl App {
         match live {
             Some((summary, workers)) => {
                 self.unavailable = false;
+                if !workers.is_empty() {
+                    self.swarm_started = true;
+                }
                 self.summary = Some(summary.clone());
                 let canonical = summary.clone();
                 let refusals: Vec<_> = workers
@@ -831,6 +836,7 @@ impl App {
             .unwrap_or_default();
         match outcome {
             Ok(destination) => {
+                self.swarm_started = true;
                 self.wiring.destination = destination;
                 self.wiring.unsent = None;
                 self.wiring.launch_error = None;
