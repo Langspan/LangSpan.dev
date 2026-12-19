@@ -821,7 +821,7 @@ enum PlanOutcome {
 fn plan_and_check_strict(
     state_dir: &Path,
     job: &WorkerCommitJob,
-    expected_head: &str,
+    head: &str,
     path_filter: &BTreeSet<String>,
     safe_prefix: &[String],
     hooks: &PublishHooks<'_>,
@@ -830,7 +830,7 @@ fn plan_and_check_strict(
 ) -> Result<PlanOutcome, Error> {
     let root = &job.canonical_worktree_root;
     let mut entries = journal::entries(state_dir, root);
-    let mut files = diff_safe(root, safe_prefix, &[expected_head], &[], deadline)?;
+    let mut files = diff_safe(root, safe_prefix, &[head], &[], deadline)?;
     files.extend(untracked_safe(root, root, safe_prefix, &[], deadline)?);
     if !path_filter.is_empty() {
         files.retain(|file| path_filter.contains(&file.path));
@@ -858,13 +858,7 @@ fn plan_and_check_strict(
     if let Some(source) = hooks.evidence {
         entries.retain(|entry| entry.session_id != job.session_id || entry.adopted_from.is_some());
         for file in &files {
-            match source.observed_entry(
-                &job.session_id,
-                expected_head,
-                &file.path,
-                safe_prefix,
-                deadline,
-            ) {
+            match source.observed_entry(&job.session_id, head, &file.path, safe_prefix, deadline) {
                 Ok(Some(entry)) => entries.push(entry),
                 Ok(None) => {}
                 Err(err) => {
@@ -878,7 +872,7 @@ fn plan_and_check_strict(
             }
         }
     }
-    let planned = plan_strict(&job.session_id, root, files, &entries, deadline);
+    let planned = plan_strict(&job.session_id, root, files, &entries, head, deadline);
     let left_paths: Vec<String> = planned.left.iter().map(|l| l.path.clone()).collect();
     if !planned.refused.is_empty() {
         let conflicts = planned
@@ -1783,6 +1777,57 @@ mod tests {
         );
 
         assert_eq!(fx.remote_trunk(), base_remote);
+    }
+
+    #[test]
+    fn a_live_peers_work_already_at_head_does_not_hold_the_workers_file() {
+        let fx = LinkedFixture::new("at-head");
+        let job = fx.enroll("codex.worker-3", "wcj-at-head-1");
+        let before = fs::read(fx.linked.join("shared.txt")).unwrap();
+        let peer = String::from_utf8(before.clone())
+            .unwrap()
+            .replace("line 2\n", "line 2 PEER\n");
+        fx.journal_edit(
+            "claude-code.peer",
+            "op-p1",
+            "shared.txt",
+            &before,
+            peer.as_bytes(),
+        );
+        run_git(&fx.linked, &["commit", "-qm", "peer", "--", "shared.txt"]);
+        let worker = peer.replace("line 18\n", "line 18 WORKER\n");
+        fs::write(fx.linked.join("shared.txt"), &worker).unwrap();
+        journal::record(
+            &fx.state,
+            &fx.linked,
+            "codex.worker-3",
+            &["shared.txt".to_owned()],
+            journal::Origin::Edit {
+                operation_id: "op-w-unseen",
+            },
+        )
+        .unwrap();
+        let live = live_set(&["codex.worker-3", "claude-code.peer"]);
+        let hooks = PublishHooks {
+            live_sessions: Some(&live),
+            ..PublishHooks::default()
+        };
+        let resp = publish_with_hooks(
+            &fx.state,
+            &job,
+            &PublishInput {
+                request_id: "req-at-head".into(),
+                message: "worker change on line 18".into(),
+                paths: vec!["shared.txt".into()],
+            },
+            &|| Ok(()),
+            &hooks,
+        );
+        assert_eq!(resp.status, "committed", "{resp:?}");
+        let sha = resp.commit.expect("commit sha");
+        let committed = run_git(&fx.linked, &["show", &format!("{sha}:shared.txt")]);
+        assert_eq!(committed, worker.as_bytes());
+        assert!(run_git(&fx.linked, &["status", "--porcelain"]).is_empty());
     }
 
     #[test]

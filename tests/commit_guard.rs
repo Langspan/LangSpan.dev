@@ -1659,6 +1659,22 @@ fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
 }
 
 #[test]
+fn a_commit_all_is_not_held_for_a_live_peers_work_already_at_head() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
+    git(&f.work(), &["commit", "-qm", "Bob", "--", "a.txt"]);
+    f.edit_unseen(ALICE, "alice", "a.txt", "alpha", "by Alice");
+    let (run, ran) = f.bash_call(ALICE, "alice-commit", "git commit -qam Alice");
+    assert!(!run.coverage.starts_with("denied"), "{run:?}");
+    assert!(ran.unwrap().status.success());
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:a.txt"]),
+        "by Alice\nby Bob\n"
+    );
+    assert_eq!(f.status(), "");
+}
+
+#[test]
 fn a_hunk_another_sessions_unknown_write_could_share_is_refused_saying_why() {
     let f = Fixture::new();
     long_file(&f);

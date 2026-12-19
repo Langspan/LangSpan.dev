@@ -263,6 +263,7 @@ pub(crate) fn plan_strict(
     root: &Path,
     files: Vec<FileDiff>,
     entries: &[Entry],
+    head: &str,
     deadline: Instant,
 ) -> Planned {
     let strict_entries = unadopted_entries(entries);
@@ -272,7 +273,7 @@ pub(crate) fn plan_strict(
         files,
         &strict_entries,
         Reading {
-            head: None,
+            head: Some(head),
             deadline,
             made: None,
             named: None,
@@ -1425,7 +1426,7 @@ pub(crate) fn update_shared_index_strict(
     );
     let strict_entries = unadopted_entries(entries);
     let reading = Reading {
-        head: None,
+        head: Some(&format!("{made}^")),
         deadline,
         made: Some(made),
         named: None,

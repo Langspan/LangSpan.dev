@@ -327,9 +327,10 @@ pub(super) fn live_lines(
     let claims = journal::by_file(entries);
     let mut found = Held::new();
     let mut evidence = Vec::new();
+    let head = super::status_mine::current_head(root, deadline).ok();
     for file in files {
         let reading = Reading {
-            head: None,
+            head: head.as_deref(),
             deadline,
             made: None,
             named: None,
