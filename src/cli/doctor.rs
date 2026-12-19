@@ -664,7 +664,7 @@ fn event_log_finding(state_dir: &std::path::Path, index_pending: bool) -> Option
     };
     Some(match verification {
         Ok(None) => (
-            false,
+            true,
             "Event log: source indexing is incomplete and chain verification exceeded doctor's time limit. Run `langspan events verify` to check the full chain and see its head digest.".into(),
         ),
         Ok(Some(verdict)) => match &verdict.head {
