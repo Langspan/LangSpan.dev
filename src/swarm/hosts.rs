@@ -10,6 +10,15 @@ use std::{
     time::Instant,
 };
 
+impl super::Choice {
+    pub(crate) fn check_grok_hooks(&self, state: &Path) -> Result<(), crate::Error> {
+        if self.lead == GROK.id || self.with.iter().any(|host| host == GROK.id) {
+            grok::grok_hooks(state, None)?;
+        }
+        Ok(())
+    }
+}
+
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
 const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
