@@ -2,7 +2,7 @@
 
 mod support;
 
-use std::{fs, process::Command, time::Duration};
+use std::{fs, path::Path, process::Command, time::Duration};
 use support::terminal;
 
 #[test]
@@ -28,6 +28,16 @@ fn see(session: &mut terminal::Session, screen: &mut vt100::Parser, needle: &str
 
 #[test]
 fn rt_swarm_enter_exits() {
+    with_picker(|cmd, _| {
+        for (rows, cols) in SIZES {
+            exercise_picker(cmd, rows, cols);
+        }
+    });
+}
+
+const SIZES: [(u16, u16); 3] = [(24, 80), (40, 120), (15, 60)];
+
+fn with_picker(exercise: fn(&Command, &Path)) {
     let base = support::scratch_dir("rte");
     let repo = base.join("repo");
     let bin = base.join("bin");
@@ -49,9 +59,7 @@ fn rt_swarm_enter_exits() {
         .env("PATH", support::launch_path(&bin))
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_STATE_DIR", support::socket_fits(base.join("s")));
-    for (rows, cols) in [(24, 80), (40, 120), (15, 60)] {
-        exercise_picker(&cmd, rows, cols);
-    }
+    exercise(&cmd, &base);
     fs::remove_dir_all(base).unwrap();
 }
 
@@ -61,7 +69,7 @@ fn exercise_picker(cmd: &Command, rows: u16, cols: u16) {
     see(&mut session, &mut screen, "Swarm control");
     session.send(b"n");
     see(&mut session, &mut screen, "Lead: Claude Code");
-    session.send(b"ship the feature\x1b[C ");
+    session.send(b"\x1b[C   ");
     see(&mut session, &mut screen, "Lead: Grok Build");
     session.send(b"\r");
     see(&mut session, &mut screen, "--grok yes");
@@ -74,4 +82,65 @@ fn exercise_picker(cmd: &Command, rows: u16, cols: u16) {
         "picker did not quit"
     );
     assert!(session.child.child().wait().unwrap().success());
+}
+
+#[test]
+fn rt_swarm_goal() {
+    with_picker(|cmd, base| {
+        let state = base.join("s");
+        let private_cli = || {
+            let mut cli = Command::new(cmd.get_program());
+            cli.current_dir(base.join("repo"))
+                .env_clear()
+                .envs(cmd.get_envs().map(|(k, v)| (k, v.unwrap())));
+            cli
+        };
+        let mut daemon = support::Owned::spawn(private_cli().arg("daemon"));
+        support::daemon_started(&state, &mut daemon);
+        let setup = private_cli()
+            .args(["install", "--hosts", "claude-code", "--apply"])
+            .output()
+            .unwrap();
+        assert!(
+            setup.status.success(),
+            "{}",
+            String::from_utf8_lossy(&setup.stderr)
+        );
+        let capture = base.join("home/lead-argv");
+        support::write_executable(
+            base.join("bin/tmux"),
+            r#"#!/bin/sh
+case " $* " in
+    *" -V "*) echo 'tmux 3.4';;
+    *" new-session "*) echo "@1 %1 $PPID";;
+    *" #{socket_path} "*) echo "$HOME/socket";;
+    *" split-window "*) printf '%s\n' "$@" > "$HOME/lead-argv"; exit 1;;
+esac
+"#,
+        );
+        for (rows, cols) in SIZES {
+            exercise_goal(cmd, rows, cols, &capture);
+        }
+    });
+}
+
+fn exercise_goal(cmd: &Command, rows: u16, cols: u16, capture: &Path) {
+    let mut session = terminal::Session::lead_as("session", cmd, true, rows, cols);
+    let mut screen = vt100::Parser::new(rows, cols, 0);
+    see(&mut session, &mut screen, "Swarm control");
+    session.send(b"n");
+    see(&mut session, &mut screen, "Lead: Claude Code");
+    session.send(b"ship the feature");
+    see(&mut session, &mut screen, "ship the feature");
+    assert!(screen.screen().contents().contains("Lead: Claude Code"));
+    session.send(b"\x1b[C");
+    see(&mut session, &mut screen, "Member 2: Claude Code");
+    session.send(b"\r");
+    assert!(
+        !session.pump(Duration::from_secs(10)),
+        "picker did not submit"
+    );
+    let args = fs::read_to_string(capture).unwrap_or_else(|e| panic!("{e}: {}", session.flat()));
+    assert!(args.lines().any(|arg| arg == "ship the feature"), "{args}");
+    fs::remove_file(capture).unwrap();
 }
