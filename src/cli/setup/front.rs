@@ -284,7 +284,7 @@ impl History {
                     .min(banner.len())
             };
             flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
-            self.welcome_offset = (!banner.is_empty()).then_some(overflow);
+            self.welcome_offset = (!banner.is_empty()).then_some(offset.max(overflow));
         }
 
         if area.height > 0 && self.lines.len() > room {
@@ -770,6 +770,24 @@ mod tests {
                 .draw(&mut fresh, &session)
                 .unwrap();
             assert_eq!(terminal.backend().buffer(), fresh.backend().buffer());
+        }
+    }
+
+    #[test]
+    fn resizing_back_to_a_short_window_keeps_welcome_scrollback_once() {
+        let mut session = Session::open(None, [false; 5]);
+        session.app.palette = crate::tui::motion::Palette::color();
+        let mut terminal = launch_terminal(TestBackend::new(80, 14)).unwrap();
+        let mut history = History::for_session(&session);
+        let initial_rows = terminal.backend().scrollback().area.height;
+        history.draw(&mut terminal, &session).unwrap();
+        let scrolled_rows = terminal.backend().scrollback().area.height;
+        assert!(scrolled_rows > initial_rows);
+
+        for height in [24, 14] {
+            terminal.backend_mut().resize(80, height);
+            history.draw(&mut terminal, &session).unwrap();
+            assert_eq!(terminal.backend().scrollback().area.height, scrolled_rows);
         }
     }
 
