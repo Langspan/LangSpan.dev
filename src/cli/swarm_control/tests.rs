@@ -49,7 +49,7 @@ fn start_picker_offers_codex_and_agy_for_member_and_lead() {
         panic!("Missing swarm choice")
     };
     let mut cmd = Command::new("langspan");
-    start::command(&mut cmd, Path::new("state"), &choice, &view.start_goal);
+    start::command(&mut cmd, Path::new("state"), &choice);
     assert_eq!(
         cmd.get_args().collect::<Vec<_>>(),
         [
@@ -63,30 +63,6 @@ fn start_picker_offers_codex_and_agy_for_member_and_lead() {
             "antigravity,claude-code"
         ]
     );
-}
-
-#[test]
-#[cfg(unix)]
-fn a_fresh_start_submits_only_its_edited_goal() {
-    let mut view = View::default();
-    press(&mut view, KeyCode::Char('n'));
-    press(&mut view, KeyCode::Char('x'));
-    press(&mut view, KeyCode::Esc);
-    press(&mut view, KeyCode::Char('n'));
-    for c in "ship the feature q+-é".chars() {
-        assert!(!press(&mut view, KeyCode::Char(c)));
-    }
-    press(&mut view, KeyCode::Backspace);
-    assert!(press(&mut view, KeyCode::Enter));
-    let mut cmd = std::process::Command::new("langspan");
-    start::command(
-        &mut cmd,
-        Path::new("state"),
-        &view.destination.unwrap(),
-        &view.start_goal,
-    );
-    let args: Vec<_> = cmd.get_args().collect();
-    assert_eq!(&args[args.len() - 2..], ["--goal", "ship the feature q+-"]);
 }
 
 #[test]

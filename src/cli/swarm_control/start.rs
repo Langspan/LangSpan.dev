@@ -31,16 +31,13 @@ pub(super) fn remembered(state: &Path) -> Choice {
         .unwrap_or_default()
 }
 
-pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice, goal: &str) {
+pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
     command
         .arg("--state-dir")
         .arg(state)
         .args(["swarm", "start", "--lead", &choice.lead]);
     if !choice.with.is_empty() {
         command.arg("--with").arg(choice.with.join(","));
-    }
-    if !goal.is_empty() {
-        command.arg("--goal").arg(goal);
     }
 }
 
@@ -81,28 +78,22 @@ impl View {
         let Mode::Start(choice, selected) = &mut self.mode else {
             return false;
         };
-        self.start_error = None;
         match code {
-            KeyCode::Char(c) if *selected == 0 && !c.is_control() => self.start_goal.push(c),
-            KeyCode::Backspace if *selected == 0 => {
-                self.start_goal.pop();
-            }
             KeyCode::Char('q') => return true,
             KeyCode::Esc => self.mode = Mode::Browse,
             KeyCode::Right | KeyCode::Char('+') if choice.with.len() + 1 < MAX_SWARM => {
-                choice.with.push(choice.lead.clone());
-                *selected = (*selected).max(1);
+                choice.with.push(choice.lead.clone())
             }
             KeyCode::Left | KeyCode::Char('-') => {
                 choice.with.pop();
-                *selected = (*selected).min(choice.with.len() + 1);
+                *selected = (*selected).min(choice.with.len());
             }
             KeyCode::Up => *selected = selected.saturating_sub(1),
-            KeyCode::Down => *selected = (*selected + 1).min(choice.with.len() + 1),
+            KeyCode::Down => *selected = (*selected + 1).min(choice.with.len()),
             KeyCode::Char(' ') => {
                 if let Some(host) = std::iter::once(&mut choice.lead)
                     .chain(&mut choice.with)
-                    .nth(*selected - 1)
+                    .nth(*selected)
                 {
                     let next = SWARM_HOSTS
                         .iter()
@@ -149,14 +140,11 @@ impl View {
                         }
                     }
                 }
-                let cursor = if i + 1 == selected { "›" } else { " " };
+                let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
             rows.push(String::from("How far: until checks pass"));
             rows.push(String::from("Mode: Your settings"));
-            if let Some(error) = self.start_error.as_deref() {
-                notices.insert(0, error);
-            }
             notices.extend(crate::swarm::lead_notice(&choice.lead));
             rows.extend(notices.into_iter().map(str::to_owned));
             rows.join("\n")
