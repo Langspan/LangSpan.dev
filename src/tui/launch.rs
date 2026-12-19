@@ -55,6 +55,13 @@ fn waits(workers: &[super::model::Worker], session: &str) -> bool {
         .any(|w| w.session == session && w.state == State::Hold && w.live.pane.is_some())
 }
 
+pub(super) fn follow_up_id() -> String {
+    static SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let sent = SENT.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    format!("tui-{pid}-{}-{sent}", crate::time::clock::now_ms())
+}
+
 fn completed(name: &str) -> String {
     match COMMANDS.iter().any(|(command, _)| *command == name) {
         true => format!("{name} "),
@@ -694,14 +701,8 @@ impl Session {
         if !goal.is_empty() && !goal.starts_with('/') {
             if let Some((workspace, lead)) = self.app.swarm_destination() {
                 self.items.push(Item::new(Tone::Echo, goal));
-                let request_id = format!(
-                    "tui-{}-{}-{}",
-                    std::process::id(),
-                    crate::time::clock::now_ms(),
-                    self.items.len()
-                );
                 let request = langspan_core::Request::new(
-                    request_id,
+                    follow_up_id(),
                     langspan_core::Command::SendMessage {
                         workspace_id: workspace,
                         from: None,

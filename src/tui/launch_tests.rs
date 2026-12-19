@@ -172,6 +172,12 @@ fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
 }
 
 #[test]
+fn follow_ups_sent_in_the_same_millisecond_get_distinct_request_ids() {
+    let first = super::launch::follow_up_id();
+    assert_ne!(first, super::launch::follow_up_id());
+}
+
+#[test]
 fn q_quits_from_an_empty_workspace_prompt() {
     let mut session = Session::with_app(App::default());
     assert!(matches!(
