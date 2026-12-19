@@ -1,0 +1,40 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<ESC>[2C●<ESC>[CAntigravity<ESC>[2m working<ESC>[2C<ESC>[m●<ESC>[CGrok<ESC>[CBuild<ESC>[2m working<ESC>[2C<ESC>[m●<ESC>[CCodex<ESC>[2m working<ESC>[2C<ESC>[m●<ESC>[CClaude<ESC>[CCode<ESC>[2m working
+<ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[C<ESC>[39;2mType / for commands<ESC>[96C│
+<ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+<ESC>[2C<ESC>[2m~/repo (main) · 4 agents · 0 conflicts prevented<ESC>[53C? for shortcuts

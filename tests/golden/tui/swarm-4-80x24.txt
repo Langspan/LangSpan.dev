@@ -1,0 +1,24 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<ESC>[2C●<ESC>[CAntigravity<ESC>[2C●<ESC>[CGrok<ESC>[CBuild<ESC>[2C●<ESC>[CCodex<ESC>[2C●<ESC>[CClaude<ESC>[CCode
+<ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[C<ESC>[39;2mType / for commands<ESC>[56C│
+<ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
+<ESC>[2C<ESC>[2m~/repo (main) · 4 agents · 0 conflicts prevented<ESC>[13C? for shortcuts

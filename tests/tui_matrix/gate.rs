@@ -553,3 +553,59 @@ fn second_interrupt_restores_the_shell_and_preserves_history() {
         assert!(transcript.contains("> /why Nobody"));
     }
 }
+
+fn capture_roster(count: usize, rows: u16, cols: u16, theme: &str) {
+    let (home, story, clock) = workspace();
+    for index in 0..count {
+        let host = ["claude-code", "codex", "grok", "antigravity"][index % 4];
+        clock.advance();
+        let request = langspan_core::Request::new(
+            format!("register-worker-{index}"),
+            langspan_core::Command::SessionRegister {
+                workspace_id: "w1".into(),
+                session_id: format!("{host}.worker-{index}"),
+                parent: None,
+                headless: false,
+            },
+        );
+        let reply = langspan::ipc::client::call(&story.state, &request).unwrap();
+        assert!(
+            matches!(reply.outcome, langspan_core::Outcome::Session { .. }),
+            "{reply:?}"
+        );
+    }
+    let footer = format!("{count} agents · 0 conflicts prevented");
+    let mut grid = Grid::open(&desktop(&home, &story.repo, theme), rows, cols);
+    grid.until("complete scaled roster", |s| {
+        s.lines().last().is_some_and(|line| {
+            line.contains(&footer) && line.trim_end().ends_with("? for shortcuts")
+        })
+    });
+    grid.snapshot(&format!("swarm-{count}"));
+}
+
+fn scaled_roster(count: usize, rows: u16, cols: u16) {
+    for theme in ["15;0", "0;15"] {
+        capture_roster(count, rows, cols, theme);
+    }
+}
+
+#[test]
+fn scaled_roster_4_80x24() {
+    scaled_roster(4, 24, 80);
+}
+
+#[test]
+fn scaled_roster_4_120x40() {
+    scaled_roster(4, 40, 120);
+}
+
+#[test]
+fn scaled_roster_20_80x24() {
+    scaled_roster(20, 24, 80);
+}
+
+#[test]
+fn scaled_roster_20_120x40() {
+    scaled_roster(20, 40, 120);
+}
