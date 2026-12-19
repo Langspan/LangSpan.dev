@@ -22,6 +22,24 @@ fn stand_in() {
 }
 
 #[test]
+fn invalid_utf8_argument_reports_usage_error() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let scene = Scene::new(&[], Repo::Plain);
+    for prefix in [&["status", "--mine", "--session"][..], &["--json"], &[]] {
+        let output = scene
+            .command(prefix)
+            .arg(OsStr::from_bytes(&[0xff]))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["level"], "error");
+        assert!(error["message"].as_str().unwrap().contains("UTF-8"));
+    }
+}
+
+#[test]
 fn rt_grok_path() {
     let root = support::scratch_dir("rt-grok");
     let home = root.join("home");

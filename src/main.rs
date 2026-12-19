@@ -26,6 +26,7 @@ mod serve;
 mod wake;
 
 use run::run;
+use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -37,7 +38,14 @@ fn main() -> ExitCode {
         ));
         return ExitCode::FAILURE;
     }
-    let input: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(input) = std::env::args_os()
+        .skip(1)
+        .map(OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        error_line("arguments must be valid UTF-8", std::env::args_os().skip(1)).log();
+        return ExitCode::FAILURE;
+    };
     if input.first().map(String::as_str) == Some("hook") {
         return hook::hook(input);
     }
@@ -62,11 +70,11 @@ fn main() -> ExitCode {
 
 /// A command's error for stderr: plain text for a person at a terminal,
 /// one JSON line for a program or with --json (issue #291).
-fn error_line(message: &str, input: &[String]) -> ErrorLine {
+fn error_line(message: &str, input: impl IntoIterator<Item = impl AsRef<OsStr>>) -> ErrorLine {
     use std::io::IsTerminal;
     error_text(
         message,
-        std::io::stderr().is_terminal() && !input.iter().any(|word| word == "--json"),
+        std::io::stderr().is_terminal() && !input.into_iter().any(|word| word.as_ref() == "--json"),
     )
 }
 
