@@ -40,7 +40,9 @@ fn rt_grok_path() {
             .env("TERM", "xterm-256color")
             .env("PATH", support::launch_path(&bin));
         let mut tui = tui_grid::Grid::open(&command, rows, cols);
-        tui.see("Connect them?");
+        tui.see("Say what you want built, or / for commands");
+        tui.session.send(b"ship grok\r");
+        tui.see("Start a swarm on");
         let found = tui.parser.screen().contents();
         drop(tui);
 
