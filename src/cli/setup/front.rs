@@ -274,8 +274,7 @@ impl History {
             banner.extend(
                 crate::tui::shell::welcome(session.app.palette, area.width)
                     .into_iter()
-                    .flat_map(|line| fit(line, columns))
-                    .skip(offset),
+                    .flat_map(|line| fit(line, columns)),
             );
             let overflow = if session.swarm_active() {
                 banner.len()
@@ -284,8 +283,8 @@ impl History {
                     .saturating_sub(room)
                     .min(banner.len())
             };
-            flush_scrollback(terminal, banner.drain(..overflow).collect())?;
-            self.welcome_offset = (!banner.is_empty()).then_some(offset + overflow);
+            flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
+            self.welcome_offset = (!banner.is_empty()).then_some(overflow);
         }
 
         if area.height > 0 && self.lines.len() > room {
@@ -752,6 +751,26 @@ mod tests {
         let below: Vec<String> = (12..19).map(row).collect();
         assert_eq!(below, ["", "", "", "", "", "", ""]);
         assert_prompt(&terminal, 23);
+    }
+
+    #[test]
+    fn partially_scrolled_welcome_reflows_at_the_new_size() {
+        let mut session = Session::open(None, [false; 5]);
+        session.app.palette = crate::tui::motion::Palette::color();
+        for width in [59, 80] {
+            let mut history = History::for_session(&session);
+            let mut terminal = launch_terminal(TestBackend::new(80, 14)).unwrap();
+            history.draw(&mut terminal, &session).unwrap();
+            assert!(matches!(history.welcome_offset, Some(1..)));
+
+            terminal.backend_mut().resize(width, 24);
+            history.draw(&mut terminal, &session).unwrap();
+            let mut fresh = launch_terminal(TestBackend::new(width, 24)).unwrap();
+            History::for_session(&session)
+                .draw(&mut fresh, &session)
+                .unwrap();
+            assert_eq!(terminal.backend().buffer(), fresh.backend().buffer());
+        }
     }
 
     #[test]

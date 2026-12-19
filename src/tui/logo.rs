@@ -43,7 +43,7 @@ pub const ICON_GRID: [&str; LOGO_PIXEL_HEIGHT] = [
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ink {
-    WarmWhite,
+    Primary,
     Coral,
     Slate,
 }
@@ -51,7 +51,7 @@ enum Ink {
 impl Ink {
     fn from_byte(b: u8) -> Option<Self> {
         match b {
-            b'W' => Some(Self::WarmWhite),
+            b'W' => Some(Self::Primary),
             b'C' => Some(Self::Coral),
             b'S' => Some(Self::Slate),
             _ => None,
@@ -61,17 +61,22 @@ impl Ink {
     fn color(self, palette: Palette) -> Color {
         match palette.accent().fg {
             Some(Color::Rgb(..)) => match self {
-                Self::WarmWhite => WARM_WHITE_RGB,
+                Self::Primary if palette.light_background => Color::Rgb(21, 21, 19),
+                Self::Primary => WARM_WHITE_RGB,
                 Self::Coral => CORAL_RGB,
+                Self::Slate if palette.light_background => Color::Rgb(63, 62, 68),
                 Self::Slate => SLATE_RGB,
             },
             Some(Color::Indexed(..)) => match self {
-                Self::WarmWhite => Color::Indexed(255),
+                Self::Primary if palette.light_background => Color::Indexed(233),
+                Self::Primary => Color::Indexed(255),
                 Self::Coral => Color::Indexed(173),
+                Self::Slate if palette.light_background => Color::Indexed(237),
                 Self::Slate => Color::Indexed(248),
             },
             _ => match self {
-                Self::WarmWhite => Color::White,
+                Self::Primary if palette.light_background => Color::Black,
+                Self::Primary => Color::White,
                 Self::Coral => Color::Yellow,
                 Self::Slate => Color::DarkGray,
             },

@@ -9,6 +9,7 @@ fn env_enabled(value: Option<&str>) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Palette {
     pub color: bool,
+    pub(super) light_background: bool,
     accent: Color,
 }
 
@@ -16,6 +17,7 @@ impl Palette {
     pub fn color() -> Self {
         Self {
             color: true,
+            light_background: false,
             accent: CORAL,
         }
     }
@@ -23,6 +25,7 @@ impl Palette {
     pub fn no_color() -> Self {
         Self {
             color: false,
+            light_background: false,
             accent: Color::Reset,
         }
     }
@@ -45,6 +48,8 @@ impl Palette {
         };
         Self {
             color: true,
+            light_background: std::env::var("COLORFGBG")
+                .is_ok_and(|value| matches!(value.rsplit(';').next(), Some("7" | "15"))),
             accent,
         }
     }

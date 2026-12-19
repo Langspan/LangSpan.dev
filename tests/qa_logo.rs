@@ -10,6 +10,8 @@ use std::{fs, path::Path, process::Command};
 use tui_grid::Grid;
 
 const WARM_WHITE: vt100::Color = vt100::Color::Rgb(244, 243, 239);
+const NEAR_BLACK: vt100::Color = vt100::Color::Rgb(21, 21, 19);
+const DARK_SLATE: vt100::Color = vt100::Color::Rgb(63, 62, 68);
 const CORAL: vt100::Color = vt100::Color::Rgb(216, 120, 89);
 const SLATE: vt100::Color = vt100::Color::Rgb(161, 161, 170);
 
@@ -94,7 +96,11 @@ fn find_phrase(screen: &vt100::Screen, cols: u16, rows: u16, phrase: &str) -> Op
 fn first_screen_shows_full_color_half_block_logo_and_welcome() {
     let palette_doc = include_str!("../docs/assets/brand/COLORS.txt");
     for (cols, rows) in [(80, 24), (120, 40)] {
-        for theme in ["15;0", "0;15"] {
+        for (theme, primary, slate) in [
+            ("15;0", WARM_WHITE, SLATE),
+            ("0;7", NEAR_BLACK, DARK_SLATE),
+            ("0;15", NEAR_BLACK, DARK_SLATE),
+        ] {
             let mut grid = launch(cols, rows, theme, None, "xterm-256color", Some("truecolor"));
             let screen = grid.parser.screen();
             let contents = screen.contents();
@@ -103,7 +109,7 @@ fn first_screen_shows_full_color_half_block_logo_and_welcome() {
             let mut max_y = 0u16;
             let mut min_x = cols;
             let mut max_x = 0u16;
-            let mut saw_white = false;
+            let mut saw_primary = false;
             let mut saw_coral = false;
             let mut saw_slate = false;
             let mut block_cells = 0usize;
@@ -135,13 +141,13 @@ fn first_screen_shows_full_color_half_block_logo_and_welcome() {
                         min_x = min_x.min(x);
                         max_x = max_x.max(x);
                         for color in [cell.fgcolor(), cell.bgcolor()] {
-                            if color == WARM_WHITE {
-                                saw_white = true;
+                            if color == primary {
+                                saw_primary = true;
                             }
                             if color == CORAL {
                                 saw_coral = true;
                             }
-                            if color == SLATE {
+                            if color == slate {
                                 saw_slate = true;
                             }
                         }
@@ -158,9 +164,15 @@ fn first_screen_shows_full_color_half_block_logo_and_welcome() {
                 (18..=26).contains(&logo_width),
                 "expected logo width about 24 cols, got {logo_width} ({min_x}..={max_x})\n{contents}"
             );
-            assert!(saw_white, "missing #F4F3EF in logo\n{contents}");
+            assert!(
+                saw_primary,
+                "missing {primary:?} in logo on {theme}\n{contents}"
+            );
             assert!(saw_coral, "missing #D87859 in logo\n{contents}");
-            assert!(saw_slate, "missing #A1A1AA in logo\n{contents}");
+            assert!(
+                saw_slate,
+                "missing {slate:?} in logo on {theme}\n{contents}"
+            );
 
             let (title_y, title_x) = find_phrase(screen, cols, rows, "LangSpan")
                 .unwrap_or_else(|| panic!("missing LangSpan title\n{contents}"));
@@ -212,6 +224,17 @@ fn first_screen_shows_full_color_half_block_logo_and_welcome() {
 
             grid.session.send(b"\x03\x03");
         }
+    }
+}
+
+#[test]
+fn light_background_primary_ribbon_follows_terminal_color_depth() {
+    for (term, index) in [("xterm", 0), ("xterm-256color", 233)] {
+        let mut grid = launch(80, 24, "0;7", None, term, None);
+        let ribbon = grid.parser.screen().cell(0, 13).unwrap();
+        assert_eq!(ribbon.contents(), "█");
+        assert_eq!(ribbon.fgcolor(), vt100::Color::Idx(index));
+        grid.session.send(b"\x03\x03");
     }
 }
 
