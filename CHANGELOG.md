@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.66.1](https://github.com/Langspan/LangSpan.dev/compare/v0.66.0...v0.66.1) (2026-12-19)
+
+
+### Bug fixes
+
+* **cli:** invalid UTF-8 arguments panic (exit 101) ([23cc25a](https://github.com/Langspan/LangSpan.dev/commit/23cc25a4b61af6cfc01f2757e1e6a18c23ca0410))
+* **commit:** pass the real HEAD to the commit guard and commit --mine ([10362ab](https://github.com/Langspan/LangSpan.dev/commit/10362ab3bf0b04c512892859f8da160796ef3ef0)), Refs [#1797](https://github.com/Langspan/LangSpan.dev/issues/1797)
+* **detect:** ignore invalid Grok home overrides ([6969cf4](https://github.com/Langspan/LangSpan.dev/commit/6969cf4d801964de16a1bf3e3f478ae1119d164a)), Refs [#1856](https://github.com/Langspan/LangSpan.dev/issues/1856)
+* **graph:** build the bundled SQLite optimized so doctor's test fits its limit ([eda8ebf](https://github.com/Langspan/LangSpan.dev/commit/eda8ebf306a2d1159025f40704a8412f0a1a5c29)), Refs [#1565](https://github.com/Langspan/LangSpan.dev/issues/1565)
+* **mcp:** answer an in-flight call when the coordinator dies ([eeb6253](https://github.com/Langspan/LangSpan.dev/commit/eeb6253eaac3ea7acde2be8652aeb51eb455f365))
+* **npm:** forward signals from the shim to langspan ([#1863](https://github.com/Langspan/LangSpan.dev/issues/1863)) ([5581a78](https://github.com/Langspan/LangSpan.dev/commit/5581a78f5302502855fc1996c14df69048d0b991)), Refs [#1423](https://github.com/Langspan/LangSpan.dev/issues/1423)
+* **tui:** a closed stdout pipe no longer panics the home screen ([3f6cfbc](https://github.com/Langspan/LangSpan.dev/commit/3f6cfbcff9d6488ec0640a8b3df5f72f3c44c136))
+* **tui:** adapt welcome ribbons to light terminals and reflow cropped logos ([9a470fd](https://github.com/Langspan/LangSpan.dev/commit/9a470fd131ee49318ffee7efc68a3495f0b02b5e)), Refs [#1860](https://github.com/Langspan/LangSpan.dev/issues/1860)
+* **tui:** build screen history in one constructor ([15d95e7](https://github.com/Langspan/LangSpan.dev/commit/15d95e7088401a8cf095e1cadfcb186e8ba9fae1))
+* **tui:** highlight pending approvals missing from the roster ([9d20f2d](https://github.com/Langspan/LangSpan.dev/commit/9d20f2d02fa5b7f03220eee1ba0ec968adfb820e)), Refs [#1858](https://github.com/Langspan/LangSpan.dev/issues/1858)
+* **tui:** keep scrolled logo rows out of the resized viewport ([6e38465](https://github.com/Langspan/LangSpan.dev/commit/6e384654ae581806bbf1dd436eb9d383434eb939)), Refs [#1862](https://github.com/Langspan/LangSpan.dev/issues/1862)
+* **tui:** keep the 2 s grace when one dashboard read fails ([e7e6e29](https://github.com/Langspan/LangSpan.dev/commit/e7e6e2913d218cc6904f9ca234770904a1991592)), Refs [#1858](https://github.com/Langspan/LangSpan.dev/issues/1858)
+* **tui:** keep welcome rows from repeating in scrollback on resize ([de58a07](https://github.com/Langspan/LangSpan.dev/commit/de58a0758e42eef912924fc5144ec11a15944f6c)), Refs [#1860](https://github.com/Langspan/LangSpan.dev/issues/1860)
+* **tui:** preserve the scrolled welcome crop until resize ([d792c14](https://github.com/Langspan/LangSpan.dev/commit/d792c14952fed648fb1c6bba99ba577d9baaf41a)), Refs [#1860](https://github.com/Langspan/LangSpan.dev/issues/1860)
+* **tui:** use the nearest xterm gray for the light slate ribbon ([6cffa75](https://github.com/Langspan/LangSpan.dev/commit/6cffa75ebcd70df2409acd0d98069080331bac70))
+
+
+### Reverts
+
+* fix(tui): keep the 2 s grace when one dashboard read fails (main red) ([#1864](https://github.com/Langspan/LangSpan.dev/issues/1864)) ([5b78542](https://github.com/Langspan/LangSpan.dev/commit/5b78542f54ff7bb82862ecf16123b0eb33b0b3b7))
+
 ## [0.66.0](https://github.com/Langspan/LangSpan.dev/compare/v0.65.2...v0.66.0) (2026-12-19)
 
 
