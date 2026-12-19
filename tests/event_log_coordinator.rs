@@ -317,7 +317,7 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
     assert_eq!(
         text,
         format!(
-            "Event log: 5 events chained, head {}; the coordinator is chaining {waiting} newer events in the background. Run `langspan events verify` once it finishes to see the full chain's head digest.",
+            "Event log: 5 events chained, head {}; the coordinator is chaining {waiting} newer events in the background. Run `langspan events verify` until it no longer says \"not chained yet\"; its head digest then covers the full chain.",
             verdict.head.unwrap()
         )
     );
