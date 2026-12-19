@@ -36,7 +36,7 @@ pub fn in_home<'a>(
 pub fn path_without_agents() -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let kept = std::env::split_paths(&path).filter(|dir| {
-        !["claude", "codex", "cursor-agent", "agy"]
+        !["claude", "codex", "grok", "cursor-agent", "agy"]
             .iter()
             .any(|agent| {
                 dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
