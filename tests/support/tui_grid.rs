@@ -1,5 +1,7 @@
 use crate::support::terminal::{self, Session};
 use std::{
+    fs,
+    path::Path,
     process::Command,
     time::{Duration, Instant},
 };
@@ -50,5 +52,89 @@ impl Grid {
 
     pub(crate) fn see(&mut self, needle: &str) {
         self.until(needle, |s| s.contains(needle));
+    }
+
+    pub(crate) fn snapshot(&self, name: &str) {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let lines: Vec<_> = screen.rows(0, cols).collect();
+        let dialog = matches!(name, "onboarding" | "chooser");
+        let status = if dialog {
+            let last = usize::from(rows) - 1;
+            assert!(lines[last].contains("Esc to go back"), "{lines:?}");
+            assert!(lines[last - 1].starts_with('╰') && lines[last - 1].ends_with('╯'));
+            let top = lines[..last]
+                .iter()
+                .rposition(|line| line.starts_with('╭'))
+                .unwrap();
+            assert!(
+                lines[top..last]
+                    .iter()
+                    .all(|line| line.chars().count() == usize::from(cols))
+            );
+            assert!(
+                lines[top + 1..last - 1]
+                    .iter()
+                    .all(|l| l.starts_with('│') && l.ends_with('│'))
+            );
+            assert!(
+                !lines
+                    .iter()
+                    .any(|l| l.contains("│ > ") || l.contains("? for shortcuts"))
+            );
+            last
+        } else {
+            let status = lines
+                .iter()
+                .position(|s| s.contains("? for shortcuts"))
+                .unwrap();
+            assert!(
+                status >= 3
+                    && lines[status - 1].starts_with('╰')
+                    && lines[status - 2].contains("│ > ")
+                    && lines[status - 3].starts_with('╭'),
+                "{lines:?}"
+            );
+            status
+        };
+        assert!(!screen.alternate_screen());
+        assert!(!screen.contents().contains(['✻', '✶', '✳']));
+        for (row, line) in lines.iter().enumerate() {
+            assert!(
+                !screen.row_wrapped(row as u16),
+                "{name} overflows row {row}: {line}"
+            );
+            if line.contains('⏺') {
+                assert!(line.starts_with("⏺ "), "{name}: {line}");
+            }
+            if line.contains('◆') && !line.starts_with('│') && row != status {
+                assert!(line.starts_with("◆ "), "{name}: {line}");
+            }
+            if line.contains('⎿') {
+                assert!(line.starts_with("  ⎿  "), "{name}: {line}");
+            }
+        }
+        let shown = screen
+            .rows_formatted(0, cols)
+            .map(|row| {
+                String::from_utf8(row)
+                    .unwrap()
+                    .trim_end()
+                    .replace('\x1b', "<ESC>")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/golden/tui/{name}-{cols}x{rows}.txt"));
+        if let Some(dir) = std::env::var_os("LANGSPAN_TUI_CAPTURE_DIR") {
+            fs::write(Path::new(&dir).join(path.file_name().unwrap()), &shown).unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{}: {e}\n{shown}", path.display())),
+            shown,
+            "{name}"
+        );
     }
 }

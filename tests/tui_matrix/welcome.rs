@@ -52,7 +52,7 @@ fn input_flow(session: &mut Session, parser: &mut vt100::Parser, prompt: u16) {
         "{cols}x{rows}"
     );
     session.send(b"\x1b");
-    wait_for(session, parser, "│ > Start an agent");
+    wait_for(session, parser, "│ > Say what you want built");
     assert_eq!(parser.screen().contents(), before);
     assert!(parser.screen().cell(prompt, 4).unwrap().dim());
 }
@@ -125,7 +125,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         }
     }
     assert_eq!(parser.screen().cell(1, 2).unwrap().fgcolor(), coral);
-    session.send(b"3");
+
     session.send(b"/help\r");
     wait_for(&mut session, &mut parser, "Tab complete");
     for event in 0..rows {
@@ -216,7 +216,7 @@ fn gutter_activity_interrupts_a_pending_command() {
     for (cols, rows) in [(80, 24), (120, 40)] {
         for theme in ["0;15", "15;0"] {
             let (home, mut session, mut parser) = start(cols, rows, theme);
-            session.send(b"3");
+
             let command = format!("/{}", "a".repeat(cols as usize));
             session.send(format!("{command}\r").as_bytes());
             wait_for(&mut session, &mut parser, "Type / for commands");

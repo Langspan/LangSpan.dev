@@ -210,6 +210,21 @@ fn tool_vendor(tool: usize) -> Option<crate::install::Vendor> {
     }
 }
 
+pub(crate) fn binary_present(home: &UserHome, binary: &str) -> bool {
+    let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
+    let is_exec = |path: PathBuf| {
+        std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
+    };
+    if is_exec(home.home.join(".local/bin").join(&name)) {
+        return true;
+    }
+    home.env_path("PATH").is_some_and(|path| {
+        std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .any(|dir| is_exec(dir.join(&name)))
+    })
+}
+
 fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
     use crate::install::{self, Vendor, grok};
     let Ok(Some(settings)) = install::read(&grok::hooks_path(dir)) else {
@@ -348,7 +363,7 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
 }
 
 fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) -> HostStatus {
-    use crate::install::user_install::detect;
+    use crate::install::{grok, user_install::detect};
     let mut status = HostStatus::default();
     for tool in 0..5 {
         if let Some(vendor) = tool_vendor(tool) {
@@ -373,9 +388,9 @@ fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) 
                 };
             }
         } else if tool == 2 {
-            let dir = home.detected_grok_home();
+            let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
             if let Some(slot) = status.detected.get_mut(tool) {
-                *slot = dir.is_some();
+                *slot = dir.is_some() || binary_present(home, "grok");
             }
             if let Some(slot) = status.connected.get_mut(tool) {
                 *slot = dir
@@ -451,7 +466,7 @@ const NO_LAUNCH_TARGET: &str =
     "Could not start a swarm from here. Run langspan swarm start instead.";
 const LAUNCH_STOPPED: &str = "The swarm launch stopped before it finished.";
 
-type LaunchOutcome = Result<(), LaunchFailure>;
+type LaunchOutcome = Result<Option<Started>, LaunchFailure>;
 
 #[derive(Clone)]
 struct LaunchRunner {
@@ -459,9 +474,7 @@ struct LaunchRunner {
 }
 
 impl LaunchRunner {
-    fn spawn(
-        work: impl FnOnce() -> Result<(), LaunchFailure> + Send + 'static,
-    ) -> Result<Self, crate::Error> {
+    fn spawn(work: impl FnOnce() -> LaunchOutcome + Send + 'static) -> Result<Self, crate::Error> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("langspan-tui-launch".into())
@@ -493,7 +506,7 @@ fn run_goal(goal: &str, started: &Started, target: &SetupTarget) -> Result<(), L
     })
 }
 
-fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), LaunchFailure> {
+fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> LaunchOutcome {
     validate_launch(&launch.agents)?;
     let workspace =
         crate::swarm::launch::workspace(&target.state_dir, target.launch_cwd.as_deref())?;
@@ -503,9 +516,10 @@ fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), Lau
             &target.state_dir,
             &workspace.workspace_id,
             &workspace.root,
-        );
+        )
+        .map(|()| None);
     }
-    crate::swarm::launch::start(&crate::swarm::launch::Launch {
+    let launched = crate::swarm::launch::start(&crate::swarm::launch::Launch {
         state_dir: &target.state_dir,
         workspace_id: &workspace.workspace_id,
         root: &workspace.root,
@@ -514,11 +528,20 @@ fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), Lau
         goal: &launch.goal,
         hosts: &launch.hosts(),
     })?;
-    Ok(())
+    Ok(launched
+        .members
+        .iter()
+        .find(|m| m.lead)
+        .map(|lead| Started {
+            workspace_id: launched.workspace_id,
+            swarm_id: launched.swarm_id,
+            lead: lead.session_id.clone(),
+        }))
 }
 
 #[derive(Clone, Default)]
 pub struct Wiring {
+    destination: Option<Started>,
     pub(crate) setup_target: Option<SetupTarget>,
     launch_runner: Option<LaunchRunner>,
     launcher: Option<SwarmLaunchFn>,
@@ -590,6 +613,7 @@ impl App {
         let mut app = Self::with_env(no_color.as_deref());
         app.fixtures = vec![fixtures::fixture("workspace", 0, 0, 0, Vec::new())];
         app.fixture = 0;
+        app.connected = [false; 5];
         app.set_live(live);
         app
     }
@@ -735,7 +759,9 @@ impl App {
         self.wiring.last_launch = Some(launch.clone());
         let unsent = self.wiring.unsent.clone();
         if let Some(launcher) = self.wiring.launcher.clone() {
-            let result = launcher(&launch).map_err(LaunchFailure::from);
+            let result = launcher(&launch)
+                .map(|()| None)
+                .map_err(LaunchFailure::from);
             self.finish_launch(result);
             return;
         }
@@ -744,7 +770,9 @@ impl App {
             return;
         };
         let spawned = match unsent {
-            Some(started) => LaunchRunner::spawn(move || run_goal(&launch.goal, &started, &target)),
+            Some(started) => LaunchRunner::spawn(move || {
+                run_goal(&launch.goal, &started, &target).map(|()| Some(started))
+            }),
             None => LaunchRunner::spawn(move || run_real_launch(&launch, &target)),
         };
         match spawned {
@@ -789,7 +817,25 @@ impl App {
         });
     }
 
-    fn finish_launch(&mut self, outcome: Result<(), LaunchFailure>) {
+    pub(crate) fn launch_pending(&self) -> bool {
+        self.wiring.launch_runner.is_some()
+    }
+
+    pub(crate) fn swarm_destination(&self) -> Option<(String, String)> {
+        self.wiring
+            .destination
+            .as_ref()
+            .map(|d| (d.workspace_id.clone(), d.lead.clone()))
+    }
+
+    pub(crate) fn start_selected(&mut self, goal: &str, selected: Vec<usize>) {
+        self.submit_launch(SwarmLaunch {
+            goal: goal.to_owned(),
+            agents: selected.into_iter().map(|i| (i, 1)).collect(),
+        });
+    }
+
+    fn finish_launch(&mut self, outcome: LaunchOutcome) {
         let goal = self
             .wiring
             .last_launch
@@ -797,7 +843,8 @@ impl App {
             .map(|launch| launch.goal.clone())
             .unwrap_or_default();
         match outcome {
-            Ok(()) => {
+            Ok(destination) => {
+                self.wiring.destination = destination;
                 self.wiring.unsent = None;
                 self.wiring.launch_error = None;
                 self.said

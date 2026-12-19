@@ -7,7 +7,7 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
         &base,
         &[],
         &[
-            ("Connect them?", "\r"),
+            ("Say what you want built", "test goal\r\r"),
             ("◆ Connected", ""),
             (INTERFACE, QUIT),
         ],

@@ -605,7 +605,8 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         24,
         80,
         &[
-            ("Connect them?", "2"),
+            ("Say what you want built", "test goal\r"),
+            ("Start a swarm on", "2\r"),
             ("Space toggle", " \r"),
             ("Connected Grok Build", ""),
             (READY, QUIT),
@@ -629,7 +630,7 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         .arg(&home);
     let reopened = scripted_size(&reopen, 24, 80, &[(READY, QUIT)]);
     assert!(has(&reopened, READY), "{reopened}");
-    assert!(!has(&reopened, "Connect them?"), "{reopened}");
+    assert!(!has(&reopened, "Start a swarm on"), "{reopened}");
     assert_eq!(std::fs::read(&claude_path).unwrap(), claude_bytes);
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -658,7 +659,7 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
     );
     assert!(home.join(".grok/hooks/langspan.json").is_file());
     let reopened = scripted_size(&command, 24, 80, &[(READY, QUIT)]);
-    assert!(!has(&reopened, "Connect them?"), "{reopened}");
+    assert!(!has(&reopened, "Start a swarm on"), "{reopened}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -681,8 +682,8 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &blocked,
         24,
         80,
-        ("Connect them?", "\r"),
-        &[("Connect them?", QUIT), ("Connected Grok Build", QUIT)],
+        ("Say what you want built", "test goal\r\r"),
+        &[("Could not connect", QUIT), ("Connected Grok Build", QUIT)],
     );
     assert!(!home.join(".grok/hooks/langspan.json").is_file());
     assert!(
@@ -704,7 +705,10 @@ fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
         &command,
         24,
         80,
-        &[("Connect them?", "\r"), ("Connected Grok Build", QUIT)],
+        &[
+            ("Say what you want built", "test goal\r\r"),
+            ("Connected Grok Build", QUIT),
+        ],
     );
     let hooks = std::fs::read_to_string(home.join(".grok/hooks/langspan.json")).unwrap_or_default();
     assert!(
