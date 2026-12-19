@@ -50,7 +50,10 @@ fn rt_dialog_slash_enter() {
         );
         assert!(grid.session.child.child().wait().unwrap().success());
         for dir in [".claude", ".codex", ".grok", ".gemini"] {
-            assert!(!home.join(dir).exists(), "unexpected configuration in {dir}");
+            assert!(
+                !home.join(dir).exists(),
+                "unexpected configuration in {dir}"
+            );
         }
         fs::remove_dir_all(root).unwrap();
     }
