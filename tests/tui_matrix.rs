@@ -27,10 +27,10 @@ fn the_committed_recording_drives_the_real_binary_through_the_story() {
     }
     let beats = [
         "Type \"langspan\"",
-        "Wait+Screen@20s /Connect them\\?/",
-        "Type \"1\"",
+        "Wait+Screen@20s /Say what you want built/",
+        "Type@70ms \"add dark mode\"",
+        "Wait+Screen@20s /Start a swarm on/",
         "Wait+Screen@30s /Connected Claude Code/",
-        "Type \"/swarm add dark mode\"",
         "Wait+Screen@60s /is waiting: /",
         "Up",
         "Right",

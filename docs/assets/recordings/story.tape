@@ -16,14 +16,16 @@ Show
 Sleep 600ms
 Type "langspan"
 Enter
-Wait+Screen@20s /Connect them\?/
+Wait+Screen@20s /Say what you want built/
 Sleep 1.2s
-Type "1"
+Type@70ms "add dark mode"
+Sleep 500ms
+Enter
+Wait+Screen@20s /Start a swarm on/
+Sleep 1.5s
+Enter
 Wait+Screen@30s /Connected Claude Code/
 Sleep 1s
-Type "/swarm add dark mode"
-Sleep 400ms
-Enter
 Wait+Screen@60s /is waiting: /
 Sleep 1.5s
 Up

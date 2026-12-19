@@ -5,7 +5,7 @@ target=$(cargo metadata --format-version 1 --no-deps --manifest-path "$repo/Carg
 tmux_bin=$(command -v tmux)
 base=$(mktemp -d /tmp/lsr.XXXX)
 home="$base/home"
-mkdir -p "$home/.claude" "$base/bin" "$base/t" "$base/work/src" "$base/work/.langspan"
+mkdir -p "$home/.claude" "$base/bin" "$base/t" "$home/app/src" "$home/app/.langspan"
 ln -s "$target/release/langspan" "$base/bin/langspan"
 ln -s "$tmux_bin" "$base/bin/tmux"
 cp "$repo/docs/assets/recordings/stand-in.sh" "$base/bin/claude"
@@ -21,7 +21,7 @@ export GIT_AUTHOR_NAME=Demo GIT_AUTHOR_EMAIL=demo@example.invalid
 export GIT_COMMITTER_NAME=Demo GIT_COMMITTER_EMAIL=demo@example.invalid
 export GIT_AUTHOR_DATE=2026-12-16T09:00:00Z GIT_COMMITTER_DATE=2026-12-16T09:00:00Z
 git init --quiet --bare -b main "$base/origin.git"
-cd "$base/work"
+cd "$home/app"
 printf ':root {\n  --bg: #ffffff;\n  --fg: #1f2328;\n}\n' > src/theme.css
 printf 'export const settings = { theme: "light" };\n' > src/settings.ts
 printf '{"version": 1, "onto": "main", "remote": "origin", "gate": ["grep", "-q", "-e", "--bg: #0d1117;", "src/theme.css"], "timeout_s": 30}\n' > .langspan/land.json
