@@ -13,12 +13,12 @@
 
 <ESC>[2C <ESC>[C               <ESC>[2C <ESC>[C      <ESC>[C
 
-     <ESC>[74C
+   <ESC>[C <ESC>[74C
 
-
-
+      <ESC>[C
+<ESC>[2C
 <ESC>[2C● Codex<ESC>[2m theme.css<ESC>[m  ◐ Claude Code<ESC>[2m waiting
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[m                           <ESC>[29C<ESC>[2m│
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[m <ESC>[2mType / for commands<ESC>[m                           <ESC>[29C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
   <ESC>[2m~/repo (main) · 2 agents · 1 conflict prevented<ESC>[m     <ESC>[9C<ESC>[2m? for shortcuts
