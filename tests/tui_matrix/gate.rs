@@ -482,7 +482,6 @@ fn prompt_follows_short_transcript() {
 }
 
 #[test]
-#[ignore = "QA-COLOR"]
 fn visible_cells_use_the_brand_palette() {
     let palette = include_str!("../../docs/assets/brand/COLORS.txt");
     for entry in

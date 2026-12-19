@@ -19,6 +19,6 @@
 
 <ESC>[2C●<ESC>[CCodex<ESC>[2m theme.css<ESC>[m  ◐ Claude Code<ESC>[2m waiting
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[56C│
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[C<ESC>[39;2mType / for commands<ESC>[56C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
 <ESC>[2C<ESC>[2m~/repo (main) · 2 agents · 1 conflict prevented<ESC>[m <ESC>[13C<ESC>[2m? for shortcuts
