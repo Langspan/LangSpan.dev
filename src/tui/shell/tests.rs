@@ -558,23 +558,31 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
     let shown = live(&session, 80);
     for row in [
         "◆ Found Claude Code and Codex",
-        "  Connect them?",
-        "  ❯ 1. Yes, connect them",
-        "    2. Let me choose",
-        "    3. Not now",
+        "│ Connect them?                                                                │",
+        "│ ❯ 1. Yes, connect them                                                       │",
+        "│   2. Let me choose                                                           │",
+        "│   3. Not now                                                                 │",
     ] {
         assert!(shown.contains(&row.to_owned()), "{row}\n{shown:#?}");
     }
     press(&mut session, KeyCode::Char('2'));
     let chooser = live(&session, 80);
     assert!(
-        chooser.contains(&"  ❯ [✓] Claude Code".to_owned()),
+        chooser.contains(
+            &"│ ❯ 1. [✓] Claude Code                                                         │"
+                .to_owned()
+        ),
         "{chooser:#?}"
     );
     press(&mut session, KeyCode::Char(' '));
     press(&mut session, KeyCode::Down);
     press(&mut session, KeyCode::Char(' '));
-    assert!(live(&session, 80).contains(&"    Pick at least one tool to connect.".to_owned()));
+    assert!(
+        live(&session, 80).contains(
+            &"│ Pick at least one tool to connect. · Space toggle · Esc cancel               │"
+                .to_owned()
+        )
+    );
     press(&mut session, KeyCode::Char(' '));
     assert!(matches!(
         press(&mut session, KeyCode::Enter),
