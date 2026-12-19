@@ -558,31 +558,23 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
     let shown = live(&session, 80);
     for row in [
         "◆ Found Claude Code and Codex",
-        "│ Connect them?                                                                │",
-        "│ ❯ 1. Yes, connect them                                                       │",
-        "│   2. Let me choose                                                           │",
-        "│   3. Not now                                                                 │",
+        "  Connect them?",
+        "  ❯ 1. Yes, connect them",
+        "    2. Let me choose",
+        "    3. Not now",
     ] {
         assert!(shown.contains(&row.to_owned()), "{row}\n{shown:#?}");
     }
     press(&mut session, KeyCode::Char('2'));
     let chooser = live(&session, 80);
     assert!(
-        chooser.contains(
-            &"│ ❯ 1. [✓] Claude Code                                                         │"
-                .to_owned()
-        ),
+        chooser.contains(&"  ❯ [✓] Claude Code".to_owned()),
         "{chooser:#?}"
     );
     press(&mut session, KeyCode::Char(' '));
     press(&mut session, KeyCode::Down);
     press(&mut session, KeyCode::Char(' '));
-    assert!(
-        live(&session, 80).contains(
-            &"│ Pick at least one tool to connect. · Space toggle · Esc cancel               │"
-                .to_owned()
-        )
-    );
+    assert!(live(&session, 80).contains(&"    Pick at least one tool to connect.".to_owned()));
     press(&mut session, KeyCode::Char(' '));
     assert!(matches!(
         press(&mut session, KeyCode::Enter),
@@ -605,6 +597,54 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
     }
     let shown = printed(&mut session);
     assert_eq!(shown, ["◆ Connected Codex", "  ⎿  Saved Codex hooks"]);
+    assert!(
+        !live(&session, 80)
+            .iter()
+            .any(|row| row.contains("Connect them?"))
+    );
+}
+
+#[test]
+fn a_short_viewport_keeps_every_approve_option() {
+    let session = Session::open(None, [true; 5], false);
+    let rows = text(&session.visible_lines(80, 7), 80);
+    for option in ["1. Yes, connect them", "2. Let me choose", "3. Not now"] {
+        assert!(
+            rows.iter().any(|row| row.contains(option)),
+            "{option} missing at height 7:\n{rows:?}"
+        );
+    }
+}
+
+#[test]
+fn approve_arrows_move_the_cursor_and_a_number_toggles() {
+    let mut session = Session::open(None, [true, false, true, false, false], false);
+    press(&mut session, KeyCode::Down);
+    let shown = live(&session, 80);
+    assert!(
+        shown.iter().any(|row| row == "  ❯ 2. Let me choose"),
+        "{shown:?}"
+    );
+    assert!(shown.iter().any(|row| row == "    1. Yes, connect them"));
+    press(&mut session, KeyCode::Up);
+    assert!(
+        live(&session, 80)
+            .iter()
+            .any(|row| row == "  ❯ 1. Yes, connect them")
+    );
+    press(&mut session, KeyCode::Char('2'));
+    let chooser = live(&session, 80);
+    assert!(
+        chooser.iter().any(|row| row == "  ❯ [✓] Claude Code"),
+        "{chooser:?}"
+    );
+    press(&mut session, KeyCode::Char('1'));
+    assert!(
+        live(&session, 80)
+            .iter()
+            .any(|row| row == "  ❯ [ ] Claude Code")
+    );
+    assert!(matches!(press(&mut session, KeyCode::Esc), Effect::Stay));
     assert!(
         !live(&session, 80)
             .iter()

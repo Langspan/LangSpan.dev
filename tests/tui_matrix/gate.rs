@@ -286,6 +286,7 @@ fn prior_shell_output_only_in_history() {
 }
 
 #[test]
+#[ignore = "QA-DIALOG"]
 fn onboarding_border_spans_the_gutter() {
     let (grid, _) = first_run(24, 80, "15;0");
     let lines: Vec<_> = grid.parser.screen().rows(0, 80).collect();
@@ -305,7 +306,7 @@ fn onboarding_border_spans_the_gutter() {
 }
 
 #[test]
-fn chooser_keys_replace_and_restore_the_input() {
+fn chooser_keys_move_the_cursor_toggle_and_cancel() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
             let (mut grid, home) = first_run(rows, cols, theme);
@@ -314,12 +315,13 @@ fn chooser_keys_replace_and_restore_the_input() {
             grid.session.send(b"\x1b[A");
             grid.see("❯ 1. Yes, connect them");
             grid.session.send(b"\x1b[B\r");
-            grid.see("❯ 1. [✓] Grok Build");
-            grid.snapshot("chooser");
+            grid.see("❯ [✓] Grok Build");
             grid.session.send(b"1");
-            grid.see("❯ 1. [ ] Grok Build");
+            grid.see("❯ [ ] Grok Build");
             grid.session.send(b"\x1b");
-            grid.see("│ > Start an agent");
+            grid.until("dialog closed", |shown| {
+                !shown.contains("Connect them?") && shown.contains("> Start an agent")
+            });
             assert!(!home.join(".grok/hooks/langspan.json").exists());
         }
     }

@@ -658,8 +658,7 @@ mod tests {
         let session = Session::open(None, [true, false, false, false, false], false);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer[(0, 13)].symbol(), "╰");
-        let status: String = (0..96).map(|x| buffer[(x, 14)].symbol()).collect();
+        let status: String = (0..96).map(|x| buffer[(x, 16)].symbol()).collect();
         assert!(status.contains("? for shortcuts"), "{status}");
     }
 

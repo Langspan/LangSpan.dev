@@ -370,45 +370,6 @@ fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     lines
 }
 
-fn dialog(
-    title: &str,
-    options: &[String],
-    selected: usize,
-    hint: &str,
-    columns: u16,
-    palette: Palette,
-) -> Vec<Line<'static>> {
-    let inner = usize::from(columns.saturating_sub(2));
-    let rule = "─".repeat(inner);
-    let border = Style::default().dim();
-    let row = |content: &str, style| {
-        let text = truncate_end(content, inner.saturating_sub(1));
-        let pad = inner.saturating_sub(width(&text) + 1);
-        Line::from(vec![
-            Span::styled("│", border),
-            Span::raw(" "),
-            Span::styled(text, style),
-            Span::raw(" ".repeat(pad)),
-            Span::styled("│", border),
-        ])
-    };
-    let mut lines = vec![
-        Line::styled(format!("╭{rule}╮"), border),
-        row(title, Style::default().bold()),
-    ];
-    for (i, label) in options.iter().enumerate() {
-        let (mark, style) = if selected == i {
-            ("❯", palette.accent())
-        } else {
-            (" ", Style::default())
-        };
-        lines.push(row(&format!("{mark} {}. {label}", i + 1), style));
-    }
-    lines.push(row(hint, Style::default().dim()));
-    lines.push(Line::styled(format!("╰{rule}╯"), border));
-    lines
-}
-
 pub(crate) fn setup_lines(
     setup: &Onboarding,
     choosing: bool,
@@ -427,16 +388,7 @@ pub(crate) fn setup_lines(
         let item = Item::new(Tone::Plain, "No AI coding tools found").detail(
             "Install Claude Code, Codex, Grok Build, or Antigravity, then open LangSpan again.",
         );
-        lines.extend(item_lines(&item, columns, palette));
-        lines.extend(dialog(
-            "Open workspace?",
-            &["Continue".into()],
-            0,
-            "Enter choose · Esc cancel",
-            columns,
-            palette,
-        ));
-        return lines;
+        return item_lines(&item, columns, palette);
     }
     let found = names(setup.tools.iter().map(|(i, _)| *i).collect());
     match setup.phase {
@@ -446,39 +398,31 @@ pub(crate) fn setup_lines(
                 item = item.detail(fault);
             }
             lines.extend(item_lines(&item, columns, palette));
-            let (title, options, hint) = if choosing {
-                let options = setup
-                    .tools
-                    .iter()
-                    .map(|(tool, on)| {
-                        let name = TOOLS.get(*tool).map_or("", |t| t.0);
-                        let mark = if *on { "[✓]" } else { "[ ]" };
-                        format!("{mark} {name}")
-                    })
-                    .collect();
-                let hint = if setup.chosen_ids().is_empty() {
-                    "Pick at least one tool to connect. · Space toggle · Esc cancel"
-                } else {
-                    "↑↓ move · number or Space toggle · Enter connect · Esc cancel"
-                };
-                ("Choose tools", options, hint)
+            lines.push(Line::default());
+            lines.push(Line::from("  Connect them?").bold());
+            if choosing {
+                for (row, (tool, on)) in setup.tools.iter().enumerate() {
+                    let name = TOOLS.get(*tool).map_or("", |t| t.0);
+                    let cursor = if row == setup.selected { "❯" } else { " " };
+                    let mark = if *on { "[✓]" } else { "[ ]" };
+                    lines.push(Line::from(format!("  {cursor} {mark} {name}")));
+                }
+                if setup.chosen_ids().is_empty() {
+                    lines.push(Line::from("    Pick at least one tool to connect."));
+                }
+                lines.push(Line::from("    Space toggle · Enter connect · Esc not now").dim());
             } else {
-                (
-                    "Connect them?",
-                    ["Yes, connect them", "Let me choose", "Not now"]
-                        .map(String::from)
-                        .to_vec(),
-                    "↑↓ move · number or Enter choose · Esc cancel",
-                )
-            };
-            lines.extend(dialog(
-                title,
-                &options,
-                setup.selected,
-                hint,
-                columns,
-                palette,
-            ));
+                for (row, label) in ["1. Yes, connect them", "2. Let me choose", "3. Not now"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if row == setup.selected {
+                        lines.push(Line::styled(format!("  ❯ {label}"), palette.accent()));
+                    } else {
+                        lines.push(Line::from(format!("    {label}")));
+                    }
+                }
+            }
         }
         Phase::Connecting | Phase::Done => {
             let mut item = Item::new(
@@ -505,6 +449,10 @@ pub(crate) fn setup_lines(
 pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     let palette = view.app.palette;
     let mut lines = Vec::new();
+    if let Some((setup, choosing)) = view.setup {
+        lines.extend(setup_lines(setup, choosing, columns, palette));
+        lines.push(Line::default());
+    }
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     if let Some((elapsed, animate)) = view.activity {
@@ -519,11 +467,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
             Span::raw(truncate_end(&label, usize::from(columns.saturating_sub(2)))).dim(),
         ]));
     }
-    if let Some((setup, choosing)) = view.setup {
-        lines.extend(setup_lines(setup, choosing, columns, palette));
-    } else {
-        lines.extend(prompt_lines(view, columns));
-    }
+    lines.extend(prompt_lines(view, columns));
     lines.push(status_line(view.app, view.armed, columns));
     lines
 }

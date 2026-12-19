@@ -63,35 +63,12 @@ impl Grid {
             .position(|s| s.contains("? for shortcuts"))
             .unwrap();
         assert!(
-            status >= 3 && lines[status - 1].starts_with('╰'),
+            status >= 3
+                && lines[status - 1].starts_with('╰')
+                && lines[status - 2].contains("│ > ")
+                && lines[status - 3].starts_with('╭'),
             "{lines:?}"
         );
-        if matches!(name, "onboarding" | "chooser") {
-            let top = lines[..status]
-                .iter()
-                .rposition(|line| line.starts_with('╭'))
-                .unwrap();
-            assert_eq!(
-                lines[top],
-                format!("╭{}╮", "─".repeat(usize::from(cols - 2)))
-            );
-            assert_eq!(
-                lines[status - 1],
-                format!("╰{}╯", "─".repeat(usize::from(cols - 2)))
-            );
-            assert!(screen.cell(top as u16 + 1, 2).unwrap().bold());
-            assert!(
-                lines[top + 1..status - 1]
-                    .iter()
-                    .all(|line| line.starts_with('│') && line.ends_with('│'))
-            );
-            assert!(!screen.contents().contains("│ > "));
-        } else {
-            assert!(
-                lines[status - 2].contains("│ > ") && lines[status - 3].starts_with('╭'),
-                "{lines:?}"
-            );
-        }
         assert!(!screen.alternate_screen());
         assert!(!screen.contents().contains(['✻', '✶', '✳']));
         for (row, line) in lines.iter().enumerate() {

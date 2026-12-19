@@ -32,15 +32,13 @@ fn screen(setup: &Onboarding, choosing: bool) -> String {
     text(&setup_lines(setup, choosing, 80, Palette::no_color()), 80).join("\n")
 }
 
-const APPROVE: [&str; 8] = [
+const APPROVE: [&str; 6] = [
     "◆ Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
-    "╭──────────────────────────────────────────────────────────────────────────────╮",
-    "│ Connect them?                                                                │",
-    "│ ❯ 1. Yes, connect them                                                       │",
-    "│   2. Let me choose                                                           │",
-    "│   3. Not now                                                                 │",
-    "│ ↑↓ move · number or Enter choose · Esc cancel                                │",
-    "╰──────────────────────────────────────────────────────────────────────────────╯",
+    "",
+    "  Connect them?",
+    "  ❯ 1. Yes, connect them",
+    "    2. Let me choose",
+    "    3. Not now",
 ];
 
 #[test]
@@ -53,8 +51,8 @@ fn one_question_asks_to_connect_every_detected_tool() {
 fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     let mut setup = Onboarding::new([true, false, true, false, false]);
     let text = screen(&setup, true);
-    assert!(text.contains("❯ 1. [✓] Claude Code"), "{text}");
-    assert!(text.contains("  2. [✓] Grok Build"), "{text}");
+    assert!(text.contains("❯ [✓] Claude Code"), "{text}");
+    assert!(text.contains("  [✓] Grok Build"), "{text}");
     assert!(
         !text.contains("Codex") && !text.contains("Legacy CLI"),
         "{text}"
@@ -62,7 +60,7 @@ fn the_chooser_lists_only_detected_tools_and_their_ticks() {
     setup.key(KeyCode::Down);
     setup.key(KeyCode::Char(' '));
     let text = screen(&setup, true);
-    assert!(text.contains("❯ 2. [ ] Grok Build"), "{text}");
+    assert!(text.contains("❯ [ ] Grok Build"), "{text}");
     assert_eq!(setup.chosen_ids(), [0]);
 }
 
