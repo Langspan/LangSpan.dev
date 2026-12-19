@@ -116,17 +116,23 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         shown.trim_end_matches('\n'),
         golden.strip_suffix('\n').unwrap()
     );
-    let white = vt100::Color::Rgb(244, 243, 239);
+    let (primary, slate) = match theme {
+        "0;15" => (vt100::Color::Rgb(21, 21, 19), vt100::Color::Rgb(63, 62, 68)),
+        "15;0" => (
+            vt100::Color::Rgb(244, 243, 239),
+            vt100::Color::Rgb(161, 161, 170),
+        ),
+        _ => panic!("unknown theme {theme}"),
+    };
     let coral = vt100::Color::Rgb(216, 120, 89);
-    let slate = vt100::Color::Rgb(161, 161, 170);
     let logo_rows = langspan::tui::logo::LOGO_ROWS as u16;
     let mut saw_coral = false;
     for y in 0..rows {
         for x in 0..cols {
             let cell = parser.screen().cell(y, x).unwrap();
             if y < logo_rows {
-                assert!([vt100::Color::Default, white, coral, slate].contains(&cell.fgcolor()));
-                assert!([vt100::Color::Default, white, coral, slate].contains(&cell.bgcolor()));
+                assert!([vt100::Color::Default, primary, coral, slate].contains(&cell.fgcolor()));
+                assert!([vt100::Color::Default, primary, coral, slate].contains(&cell.bgcolor()));
                 saw_coral |= cell.fgcolor() == coral || cell.bgcolor() == coral;
             } else {
                 assert!([vt100::Color::Default, coral].contains(&cell.fgcolor()));

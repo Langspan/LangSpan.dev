@@ -230,6 +230,7 @@ pub(crate) fn launch_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>,
 
 pub(crate) struct History {
     welcome_offset: Option<usize>,
+    welcome_crop: Option<(ratatui::layout::Rect, usize)>,
     lines: Vec<Line<'static>>,
     filled: bool,
 }
@@ -238,6 +239,7 @@ impl History {
     fn new(welcome_offset: Option<usize>, lines: Vec<Line<'static>>) -> Self {
         Self {
             welcome_offset,
+            welcome_crop: None,
             lines,
             filled: false,
         }
@@ -283,7 +285,12 @@ impl History {
                     .saturating_sub(room)
                     .min(banner.len())
             };
+            let overflow = match self.welcome_crop {
+                Some((previous, crop)) if previous == area => overflow.max(crop),
+                _ => overflow,
+            };
             flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
+            self.welcome_crop = Some((area, overflow));
             self.welcome_offset = (!banner.is_empty()).then_some(offset.max(overflow));
         }
 
@@ -771,6 +778,26 @@ mod tests {
                 .unwrap();
             assert_eq!(terminal.backend().buffer(), fresh.backend().buffer());
         }
+    }
+
+    #[test]
+    fn dismissing_menu_keeps_scrolled_welcome_rows_in_history() {
+        let mut session = Session::open(None, [false; 5]);
+        session.app.palette = crate::tui::motion::Palette::color();
+        let mut terminal = launch_terminal(TestBackend::new(80, 20)).unwrap();
+        let mut history = History::for_session(&session);
+        session.key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::empty()));
+        history.draw(&mut terminal, &session).unwrap();
+        assert!(matches!(history.welcome_offset, Some(1..)));
+        let first_row = |terminal: &Terminal<TestBackend>| -> String {
+            (0..80)
+                .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+                .collect()
+        };
+        let remaining = first_row(&terminal);
+        session.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()));
+        history.draw(&mut terminal, &session).unwrap();
+        assert_eq!(first_row(&terminal), remaining);
     }
 
     #[test]

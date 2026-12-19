@@ -7,7 +7,7 @@ use std::{fs, path::Path, process::Command, time::Duration};
 use support::terminal;
 
 impl Grid {
-    fn snapshot(&self, name: &str) {
+    fn snapshot(&self, name: &str, theme: &str) {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         let lines: Vec<_> = screen.rows(0, cols).collect();
@@ -92,12 +92,14 @@ impl Grid {
         if let Some(dir) = std::env::var_os("LANGSPAN_TUI_CAPTURE_DIR") {
             fs::write(Path::new(&dir).join(path.file_name().unwrap()), &shown).unwrap();
         }
-        assert_eq!(
-            fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("{}: {e}\n{shown}", path.display())),
-            shown,
-            "{name}"
-        );
+        let mut expected = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}\n{shown}", path.display()));
+        if theme == "0;15" {
+            expected = expected
+                .replace("2;244;243;239", "2;21;21;19")
+                .replace("2;161;161;170", "2;63;62;68");
+        }
+        assert_eq!(expected, shown, "{name} on {theme}");
     }
 }
 
@@ -140,10 +142,10 @@ fn matrix(rows: u16, cols: u16, theme: &str) {
     let (home, story, clock) = workspace();
     let mut grid = shell_grid(&home, &story.repo, rows, cols, theme);
     grid.see("? for shortcuts");
-    grid.snapshot("workspace");
+    grid.snapshot("workspace", theme);
     grid.session.send(b"/");
     grid.see("why an agent is waiting");
-    grid.snapshot("slash");
+    grid.snapshot("slash", theme);
     grid.session.send(b"\x1b");
     grid.until("menu dismissed", |s| !s.contains("why an agent is waiting"));
     assert_eq!(story.claude("PostToolUse", "Read", "read"), "read_recorded");
@@ -156,18 +158,18 @@ fn matrix(rows: u16, cols: u16, theme: &str) {
     grid.until("working feed and row", |s| {
         s.contains("Codex working on src/theme.css") && s.contains("● Codex")
     });
-    grid.snapshot("stream");
+    grid.snapshot("stream", theme);
     clock.advance();
     assert_eq!(story.claude("PreToolUse", "Write", "hold"), "denied");
     grid.until("waiting feed and row", |s| {
         s.contains("Claude Code is waiting:") && s.contains("◐ Claude Code")
     });
-    grid.snapshot("held");
+    grid.snapshot("held", theme);
     grid.session.send(b"/why Claude Code\r");
     grid.until("completed why reply", |s| {
         s.contains("It resumes when that edit finishes.") && s.contains("│ > Type / for commands")
     });
-    grid.snapshot("why");
+    grid.snapshot("why", theme);
     clock.advance();
     if cols == 120 {
         terminal::resize(&grid.session.master, 24, 80);
@@ -276,7 +278,7 @@ fn roster(rows: u16, cols: u16, theme: &str) {
     swarm.until("swarm roster", |s| {
         s.contains("lead") && s.contains("worker") && s.contains("? for shortcuts")
     });
-    swarm.snapshot("swarm");
+    swarm.snapshot("swarm", theme);
 }
 
 #[test]
@@ -335,7 +337,7 @@ fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
     grid.see("Say what you want built, or / for commands");
     grid.see("? for shortcuts");
-    grid.snapshot("first-run");
+    grid.snapshot("first-run", theme);
     grid.session.send(b"build a calendar\r");
     grid.see("Start a swarm on \"build a calendar\"?");
     (grid, home)
@@ -368,7 +370,7 @@ fn approve_onboarding() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
             let (mut grid, home) = first_run(rows, cols, theme);
-            grid.snapshot("onboarding");
+            grid.snapshot("onboarding", theme);
             grid.session.send(b"1\r");
             grid.see("Connected Grok Build");
             assert!(home.join(".grok/hooks/langspan.json").is_file());
@@ -395,7 +397,7 @@ fn chooser_keys_move_the_cursor_toggle_and_cancel() {
             grid.see("❯ 1. Yes, connect Grok Build");
             grid.session.send(b"2\r");
             grid.see("❯ 1. [✓] Grok Build");
-            grid.snapshot("chooser");
+            grid.snapshot("chooser", theme);
             grid.session.send(b"1");
             grid.see("❯ 1. [ ] Grok Build");
             grid.session.send(b"\x1b");
@@ -427,7 +429,7 @@ fn prior_shell_output_only_in_history() {
                     .rows(0, cols)
                     .any(|row| row.contains("prior shell output"))
             );
-            grid.snapshot("onboarding");
+            grid.snapshot("onboarding", theme);
             grid.parser.screen_mut().set_scrollback(512);
             assert!(
                 grid.parser
@@ -535,7 +537,7 @@ fn second_interrupt_restores_the_shell_and_preserves_history() {
         grid.see("> /why Nobody");
         grid.session.send(b"\x03");
         grid.see("Press Ctrl-C again to exit");
-        grid.snapshot("exit");
+        grid.snapshot("exit", "15;0");
         grid.session.send(b"\x03");
         grid.see("exit=0");
         grid.session.send(b"ready\n");
@@ -581,7 +583,7 @@ fn capture_roster(count: usize, rows: u16, cols: u16, theme: &str) {
             line.contains(&footer) && line.trim_end().ends_with("? for shortcuts")
         })
     });
-    grid.snapshot(&format!("swarm-{count}"));
+    grid.snapshot(&format!("swarm-{count}"), theme);
 }
 
 fn scaled_roster(count: usize, rows: u16, cols: u16) {
