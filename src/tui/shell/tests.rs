@@ -493,7 +493,7 @@ fn status_accent_requires_a_visible_needs_you_count() {
     app.palette = Palette::color();
     for (count, unavailable, expected) in [
         (0, false, None),
-        (1, false, None),
+        (1, false, app.palette.accent().fg),
         (0, true, None),
         (1, true, None),
     ] {
@@ -504,6 +504,34 @@ fn status_accent_requires_a_visible_needs_you_count() {
             expected
         );
     }
+}
+
+#[test]
+fn status_shows_an_unmapped_pending_approval() {
+    let mut app = App::workspace(Some(langspan_core::StateSummary {
+        total: 1,
+        needs_human: 1,
+        ..Default::default()
+    }));
+    app.palette = Palette::color();
+    let line = super::status_line(&app, false, 80);
+    assert!(line.to_string().contains("1 needs you"), "{line}");
+    assert_eq!(line.spans[1].style, app.palette.accent());
+}
+
+#[test]
+fn status_shows_the_total_when_only_some_approvals_have_workers() {
+    let mut app = named(&[("Codex", "codex.one", State::Hold)]);
+    app.palette = Palette::color();
+    let mapped = super::status_line(&app, false, 80);
+    assert!(!mapped.to_string().contains("needs you"), "{mapped}");
+    assert_eq!(mapped.spans[1].style.fg, None);
+
+    app.fixtures[0].summary.needs_human = 2;
+    app.fixtures[0].summary.total = 2;
+    let partial = super::status_line(&app, false, 80);
+    assert!(partial.to_string().contains("2 need you"), "{partial}");
+    assert_eq!(partial.spans[1].style, app.palette.accent());
 }
 
 #[test]

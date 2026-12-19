@@ -3,7 +3,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::model::{App, State, Worker};
+use super::model::{App, Bucket, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
@@ -297,6 +297,7 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
 
 fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
     let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
+    let mut tone = Style::default().dim();
     let left = if armed {
         truncate_end("Press Ctrl-C again to exit", room)
     } else {
@@ -322,23 +323,35 @@ fn status_line(app: &App, armed: bool, columns: u16) -> Line<'static> {
                 if conflicts == 1 { "" } else { "s" }
             )
         };
-        let prefix = if count > 0
+        let prefix = if !app.unavailable
+            && summary.needs_human > 0
+            && summary.needs_human as usize
+                > workers
+                    .iter()
+                    .filter(|w| w.state.bucket() == Bucket::NeedsYou)
+                    .count()
+        {
+            tone = app.palette.accent();
+            match summary.needs_human {
+                1 => "1 needs you · ".to_owned(),
+                n => format!("{n} need you · "),
+            }
+        } else if count > 0
             && (summary.settled as usize == count
                 || (!workers.is_empty() && workers.iter().all(|w| w.state == State::Settled)))
         {
-            "done · "
+            "done · ".to_owned()
         } else {
-            ""
+            String::new()
         };
         let location = truncate_start(
             &app.location,
-            room.saturating_sub(width(prefix) + width(&status) + 3),
+            room.saturating_sub(width(&prefix) + width(&status) + 3),
         );
         let separator = if location.is_empty() { "" } else { " · " };
         truncate_end(&format!("{prefix}{location}{separator}{status}"), room)
     };
     let pad = room.saturating_sub(width(&left)) + 2;
-    let tone = Style::default().dim();
     Line::from(vec![
         Span::raw("  "),
         Span::styled(left, tone),
