@@ -671,7 +671,7 @@ fn event_log_finding(state_dir: &std::path::Path, index_pending: bool) -> Option
             Some(head) if verdict.unchained > 0 => (
                 true,
                 format!(
-                    "Event log: {} events chained, head {head}; the coordinator is chaining {} newer events in the background. Run `langspan events verify` once it finishes to see the full chain's head digest.",
+                    "Event log: {} events chained, head {head}; the coordinator is chaining {} newer events in the background. Run `langspan events verify` until it no longer says \"not chained yet\"; its head digest then covers the full chain.",
                     verdict.events, verdict.unchained
                 ),
             ),
