@@ -19,6 +19,6 @@
 
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[33C│
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[C<ESC>[39;2mSay what you want built, or / for commands<ESC>[33C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
 <ESC>[2C<ESC>[2m~/ · background service stopped · /doctor<ESC>[20C? for shortcuts

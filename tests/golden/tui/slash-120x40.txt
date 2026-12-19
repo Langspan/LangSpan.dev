@@ -29,7 +29,7 @@
 
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[m/<ESC>[114C<ESC>[2m│
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[C<ESC>[m/<ESC>[114C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 <ESC>[38;2;216;120;89;1m❯ /why<ESC>[6C<ESC>[39;2mwhy an agent is waiting, with the evidence
 <ESC>[2C/swarm<ESC>[4C<ESC>[2mstart agents on a goal: /swarm add dark mode
