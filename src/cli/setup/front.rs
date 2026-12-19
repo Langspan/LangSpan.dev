@@ -132,18 +132,11 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             let mut heard = false;
             while let Ok((live, events)) = updates.try_recv() {
                 heard = true;
-                match live {
-                    Some((live, passed)) => {
-                        freshness.record(true, Instant::now());
-                        session.set_checks_passed(passed);
-                        session.set_live(Some(live));
-                    }
-                    None => session.set_live(None),
-                }
+                apply_read(&mut session, &mut freshness, live, Instant::now());
                 session.feed(&events);
             }
-            if !heard && !freshness.record(false, Instant::now()) {
-                session.set_live(None);
+            if !heard {
+                apply_read(&mut session, &mut freshness, None, Instant::now());
             }
             next_refresh = Instant::now() + interval;
         }
@@ -163,6 +156,23 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         if drive(home, state, &mut session, key) {
             return Ok(0);
         }
+    }
+}
+
+fn apply_read(
+    session: &mut Session,
+    freshness: &mut Freshness,
+    live: Option<Counted>,
+    now: Instant,
+) {
+    match live {
+        Some((live, passed)) => {
+            freshness.record(true, now);
+            session.set_checks_passed(passed);
+            session.set_live(Some(live));
+        }
+        None if !freshness.record(false, now) => session.set_live(None),
+        None => {}
     }
 }
 
@@ -958,6 +968,28 @@ mod tests {
         session.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::empty()));
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         assert_prompt(&terminal, 3);
+    }
+
+    #[test]
+    fn one_failed_dashboard_read_keeps_the_roster_until_the_grace_ends() {
+        use crate::tui::{fixtures, model::State};
+        let t0 = Instant::now();
+        let worker = fixtures::worker(0, 0, State::Moving, 0, 0);
+        let mut session = Session::open(None, [false; 5]);
+        let mut freshness = Freshness::new(false, t0, STALE_AFTER);
+        let live = (langspan_core::StateSummary::default(), vec![worker]);
+        apply_read(&mut session, &mut freshness, Some((live, 0)), t0);
+        let blip = t0 + Duration::from_millis(200);
+        apply_read(&mut session, &mut freshness, None, blip);
+        let shown = card(&session);
+        assert!(!shown.contains("background service stopped"), "{shown}");
+        assert_eq!(session.app.data().workers.len(), 1);
+
+        let expired = t0 + Duration::from_millis(2100);
+        apply_read(&mut session, &mut freshness, None, expired);
+        let shown = card(&session);
+        assert!(shown.contains("background service stopped"), "{shown}");
+        assert!(session.app.data().workers.is_empty());
     }
 
     #[test]
