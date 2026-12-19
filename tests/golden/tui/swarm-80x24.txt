@@ -1,24 +1,24 @@
-<ESC>[2m╭────────────────────╮<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m repo               <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
-<ESC>[2m╰────────────────────╯<ESC>[m
-<ESC>[3C●<ESC>[Cworker<ESC>[C<ESC>[2mworking<ESC>[2C<ESC>[m●<ESC>[Clead<ESC>[C<ESC>[2mworking
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<ESC>[2C●<ESC>[Cworker<ESC>[2m working<ESC>[2C<ESC>[m●<ESC>[Clead<ESC>[2m working
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[56C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[2m◆ langspan  2 working · all clear<ESC>[28C? for shortcuts
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+<ESC>[2C<ESC>[2m~/repo (main) · 2 agents · 0 conflicts prevented<ESC>[13C? for shortcuts

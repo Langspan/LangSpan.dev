@@ -1,8 +1,8 @@
-<ESC>[2m╭────────────────────╮<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
-<ESC>[2m╰────────────────────╯<ESC>[m
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
+
+
+
 
 
 
@@ -18,7 +18,7 @@
 <ESC>[2m│ Found Grok Build on this machine.<ESC>[44C│
 <ESC>[2m│<ESC>[78C│
 <ESC>[2m│<ESC>[38;2;216;120;89;1m ❯ 1. Yes, connect Grok Build<ESC>[49C<ESC>[39;2m│
-<ESC>[2m│<ESC>[3C<ESC>[m2.<ESC>[CLet<ESC>[Cme<ESC>[Cchoose<ESC>[59C<ESC>[2m│
-<ESC>[2m│<ESC>[3C<ESC>[m3.<ESC>[COnly<ESC>[CGrok<ESC>[CBuild<ESC>[57C<ESC>[2m│
+<ESC>[2m│<ESC>[m   2. Let me choose                                                           <ESC>[2m│
+<ESC>[2m│<ESC>[m   3. Only Grok Build                        <ESC>[33C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2m↑↓ or 1–3 to choose · Enter to confirm · Esc to go back
+<ESC>[2m↑↓ or 1–3 to choose · Enter to confirm · Esc to go back<ESC>[8C<ESC>[m

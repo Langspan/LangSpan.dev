@@ -10,11 +10,13 @@ use crossterm::{
     execute,
 };
 use langspan_core::DashboardEvent;
+use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::buffer::CellWidth;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Widget};
-use ratatui::{Terminal, TerminalOptions, Viewport};
+use ratatui::widgets::Paragraph;
+#[cfg(test)]
+use ratatui::widgets::Widget;
 
 use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
@@ -75,18 +77,43 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         .with_home(home, state)
         .with_runner(crate::tui::slash::child(state.to_path_buf()))
         .with_opener(crate::tui::slash::focus(state.to_path_buf()));
+    if let Ok(cwd) = std::env::current_dir() {
+        let home = home
+            .home
+            .canonicalize()
+            .unwrap_or_else(|_| home.home.clone());
+        let path = cwd
+            .strip_prefix(home)
+            .map(|p| Path::new("~").join(p))
+            .unwrap_or_else(|_| cwd.clone());
+        session.app.location = super::brand::literal(&path.to_string_lossy());
+        if let Ok(branch) = crate::git::output(
+            &cwd,
+            &["symbolic-ref", "--short", "HEAD"],
+            Instant::now() + Duration::from_millis(200),
+            4096,
+        ) {
+            let name = String::from_utf8_lossy(&branch);
+            session
+                .app
+                .location
+                .push_str(&format!(" ({})", super::brand::literal(name.trim())));
+        }
+    }
     session.set_checks_passed(passed);
-    let (_screen, mut terminal) = open_screen(session.app.palette)?;
+    let (_screen, mut terminal) = open_screen()?;
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
-    let mut transcript = Vec::new();
+    let mut transcript = crate::tui::shell::welcome(session.app.palette);
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
             return Ok(0);
         }
-        transcript.extend(session.scrollback(terminal.size()?.width));
+        let size = terminal.size()?;
+        session.rows = size.height;
+        transcript.extend(session.scrollback(size.width));
         let drawn = draw_inline(&mut terminal, &session, &mut transcript);
         match drawn {
             Ok(_) => misdrawn = 0,
@@ -111,10 +138,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
                         session.set_checks_passed(passed);
                         session.set_live(Some(live));
                     }
-                    None if !freshness.record(false, Instant::now()) => {
-                        session.set_live(None);
-                    }
-                    None => {}
+                    None => session.set_live(None),
                 }
                 session.feed(&events);
             }
@@ -187,49 +211,21 @@ fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn open_screen(
-    palette: crate::tui::Palette,
-) -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
+fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
     enable_raw_mode()?;
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    let folder = std::env::current_dir()
-        .ok()
-        .map(|cwd| {
-            cwd.file_name()
-                .unwrap_or(cwd.as_os_str())
-                .to_string_lossy()
-                .into_owned()
-        })
-        .unwrap_or_default();
-    let terminal = launch_terminal(CrosstermBackend::new(io::stdout()), &folder, palette)?;
+    let terminal = launch_terminal(CrosstermBackend::new(io::stdout()))?;
     Ok((screen, terminal))
 }
 
-pub(crate) fn launch_terminal<B: Backend>(
-    mut backend: B,
-    folder: &str,
-    palette: crate::tui::Palette,
-) -> Result<Terminal<B>, B::Error> {
+pub(crate) fn launch_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>, B::Error> {
     let size = backend.size()?;
     backend.set_cursor_position((0, size.height.saturating_sub(1)))?;
     backend.append_lines(size.height)?;
     backend.set_cursor_position((0, 0))?;
-    let mut terminal = Terminal::with_options(
-        backend,
-        TerminalOptions {
-            viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
-        },
-    )?;
-    let folder = super::brand::literal(folder);
-    let card_rows = if folder.is_empty() { 4 } else { 5 };
-    if size.height >= crate::tui::shell::LIVE_HEIGHT + card_rows {
-        terminal.insert_before(card_rows, |buffer| {
-            crate::tui::shell::welcome(buffer, &folder, palette);
-        })?;
-    }
-    Ok(terminal)
+    Terminal::new(backend)
 }
 
 pub(crate) fn draw_inline<B: Backend>(
@@ -245,26 +241,20 @@ pub(crate) fn draw_inline<B: Backend>(
         .collect();
     let live = session.visible_lines(area.width, area.height);
     let room = usize::from(area.height) - live.len();
-    let free = usize::from(terminal.size()?.height.saturating_sub(area.bottom()));
-    if session.dialog_open() && free > 0 {
-        terminal.insert_before(free as u16, |_| {})?;
-    }
-    let compact_room = usize::from(area.height.saturating_sub(5));
-    let retain = transcript.len().saturating_sub(free).min(compact_room);
-    while transcript.len() > retain {
-        let count = (transcript.len() - retain).min(usize::from(u16::MAX));
-        terminal.insert_before(count as u16, |buffer| {
-            let rows: Vec<_> = transcript.iter().take(count).cloned().collect();
-            Paragraph::new(rows).render(buffer.area, buffer);
-        })?;
-        transcript.drain(..count);
+    while area.height > 0 && transcript.len() > room {
+        let count = (transcript.len() - room).min(usize::from(area.height));
+        let rows: Vec<_> = transcript.drain(..count).collect();
+        terminal.draw(|frame| frame.render_widget(Paragraph::new(rows), frame.area()))?;
+        terminal
+            .backend_mut()
+            .set_cursor_position((0, area.height - 1))?;
+        terminal.backend_mut().append_lines(count as u16)?;
+        terminal.clear()?;
     }
     terminal.draw(|frame| {
         let start = transcript.len().saturating_sub(room);
         let mut rows: Vec<_> = transcript.iter().skip(start).cloned().collect();
-        if session.dialog_open() {
-            rows.resize(room, Line::default());
-        }
+        rows.resize(room, Line::default());
         rows.extend(live);
         frame.render_widget(Paragraph::new(rows), frame.area());
     })?;
@@ -594,7 +584,7 @@ mod tests {
     fn inline_terminal(
         backend: TestBackend,
     ) -> Result<Terminal<TestBackend>, std::convert::Infallible> {
-        launch_terminal(backend, "repo", crate::tui::Palette::color())
+        launch_terminal(backend)
     }
 
     fn assert_prompt(terminal: &Terminal<TestBackend>, last: u16) {
@@ -614,9 +604,9 @@ mod tests {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
         let session = Session::open(None, [false; 5]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
-        assert_prompt(&terminal, 9);
+        assert_prompt(&terminal, 39);
         assert!(
-            terminal.backend().buffer()[(2, 39)]
+            terminal.backend().buffer()[(2, 9)]
                 .symbol()
                 .trim()
                 .is_empty()
@@ -625,10 +615,14 @@ mod tests {
 
     #[test]
     fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
-        let mut terminal =
-            launch_terminal(TestBackend::new(80, 24), "", crate::tui::Palette::color()).unwrap();
+        let mut terminal = launch_terminal(TestBackend::new(80, 24)).unwrap();
         let session = Session::open(None, [false; 5]);
-        draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
+        draw_inline(
+            &mut terminal,
+            &session,
+            &mut crate::tui::shell::welcome(session.app.palette),
+        )
+        .unwrap();
         let buffer = terminal.backend().buffer();
         let rows: Vec<String> = (0..4)
             .map(|y| {
@@ -639,16 +633,8 @@ mod tests {
                     .to_owned()
             })
             .collect();
-        assert_eq!(
-            rows,
-            [
-                "╭────────────────────╮",
-                "│ ◆ LangSpan         │",
-                "│ /help for commands │",
-                "╰────────────────────╯",
-            ]
-        );
-        assert_prompt(&terminal, 8);
+        assert_eq!(rows, ["◆ LangSpan", "/help for commands", "", "",]);
+        assert_prompt(&terminal, 23);
     }
 
     #[test]
@@ -670,10 +656,10 @@ mod tests {
         for count in 1..=45 {
             transcript.push(Line::from(format!("event {count}")));
             draw_inline(&mut terminal, &session, &mut transcript).unwrap();
-            let last = (9 + count).min(39);
-            assert_prompt(&terminal, last);
+            let latest_row = (count - 1).min(34);
+            assert_prompt(&terminal, 39);
             let buffer = terminal.backend().buffer();
-            let latest: String = (0..80).map(|x| buffer[(x, last - 5)].symbol()).collect();
+            let latest: String = (0..80).map(|x| buffer[(x, latest_row)].symbol()).collect();
             assert_eq!(latest.trim_end(), format!("event {count}"));
         }
     }
@@ -686,8 +672,7 @@ mod tests {
         for (cols, rows) in [(100, 30), (80, 24)] {
             terminal.backend_mut().resize(cols, rows);
             draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
-            let top = terminal.get_frame().area().y;
-            assert_prompt(&terminal, top + 4);
+            assert_prompt(&terminal, rows - 1);
         }
     }
 

@@ -44,6 +44,8 @@ pub(crate) struct Session {
     log: Vec<Item>,
     waiting: slash::Waiting,
     columns: u16,
+    pub(crate) rows: u16,
+    status_offset: Option<usize>,
 }
 
 const LOGGED: usize = 200;
@@ -108,6 +110,8 @@ impl Session {
             log: Vec::new(),
             waiting: Vec::new(),
             columns: 80,
+            rows: 24,
+            status_offset: None,
         };
         session.observe();
         session
@@ -298,10 +302,17 @@ impl Session {
 
     pub(crate) fn feed(&mut self, events: &[DashboardEvent]) {
         let workers = &self.app.data().workers;
-        for event in events {
-            self.log.extend(slash::event_item(event, workers));
-            self.items
-                .extend(slash::story_item(event, workers, &mut self.waiting));
+        for group in events.chunk_by(|a, b| a.kind == b.kind) {
+            let mut stories = Vec::new();
+            for event in group {
+                self.log.extend(slash::event_item(event, workers));
+                stories.extend(slash::story_item(event, workers, &mut self.waiting));
+            }
+            if let Some(batch) = slash::batch(group, workers, &stories) {
+                self.items.push(batch);
+            } else {
+                self.items.extend(stories);
+            }
         }
         let over = self.log.len().saturating_sub(LOGGED);
         self.log.drain(..over);
@@ -343,6 +354,36 @@ impl Session {
     pub(crate) fn visible_lines(&self, width: u16, height: u16) -> Vec<Line<'static>> {
         let mut lines = self.live_lines(width);
         let available = usize::from(height);
+        if let Some(offset) = self.status_offset {
+            let workers = &self.app.data().workers;
+            let room = available.saturating_sub(lines.len());
+            let start = offset.min(workers.len().saturating_sub(room));
+            let names = shell::labels(workers);
+            let column = names
+                .iter()
+                .map(|name| shell::width(name))
+                .max()
+                .unwrap_or(0)
+                + 2;
+            let rows = workers
+                .iter()
+                .zip(names)
+                .skip(start)
+                .take(room)
+                .map(|(worker, name)| {
+                    let (mark, state) = worker.state.mark();
+                    let gap = " ".repeat(column - shell::width(&name));
+                    let detail = match worker.display_file() {
+                        "" => state,
+                        file => file,
+                    };
+                    Line::from(shell::truncate_end(
+                        &format!("{mark} {name}{gap}{detail}"),
+                        usize::from(width),
+                    ))
+                });
+            lines.splice(0..0, rows);
+        }
         if lines.len() > available {
             let overflow = lines.len() - available;
             lines.drain(..overflow);
@@ -350,6 +391,7 @@ impl Session {
         lines
     }
 
+    #[cfg(test)]
     pub(crate) fn dialog_open(&self) -> bool {
         self.card.is_some()
     }
@@ -366,6 +408,24 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
+        if let Some(offset) = self.status_offset {
+            let page = usize::from(self.rows)
+                .saturating_sub(self.live_lines(self.columns).len())
+                .max(1);
+            let last = self.app.data().workers.len().saturating_sub(page);
+            let offset = offset.min(last);
+            let next = match key.code {
+                KeyCode::Down => Some(offset.saturating_add(1)),
+                KeyCode::PageDown => Some(offset.saturating_add(page)),
+                KeyCode::Up => Some(offset.saturating_sub(1)),
+                KeyCode::PageUp => Some(offset.saturating_sub(page)),
+                _ => None,
+            };
+            self.status_offset = next.map(|n| n.min(last));
+            if next.is_some() || key.code == KeyCode::Esc {
+                return Effect::Stay;
+            }
+        }
         let quit_prompt = self.card.is_none()
             && self.install.is_none()
             && self.input.is_empty()
@@ -580,6 +640,40 @@ impl Session {
         let input = std::mem::take(&mut self.input);
         self.help = false;
         match input.trim() {
+            "/status" if !self.app.data().workers.is_empty() => {
+                self.status_offset = Some(0);
+                return;
+            }
+            "/why"
+                if self
+                    .app
+                    .data()
+                    .workers
+                    .iter()
+                    .filter(|w| w.state == State::Waiting)
+                    .count()
+                    > 1 =>
+            {
+                let workers = &self.app.data().workers;
+                let mut all_file_waits = true;
+                for (at, worker) in workers.iter().enumerate() {
+                    if worker.state == State::Waiting {
+                        let mut answer = slash::why(at, workers, self.columns);
+                        all_file_waits &= worker.wait.is_some();
+                        answer.head = shell::truncate_end(
+                            &answer.head,
+                            usize::from(self.columns.saturating_sub(2)),
+                        );
+                        answer.details.clear();
+                        self.items.push(answer);
+                    }
+                }
+                if all_file_waits && let Some(last) = self.items.last_mut() {
+                    last.details
+                        .push("Each resumes when that edit finishes.".into());
+                }
+                return;
+            }
             "/quit" | "/exit" => {
                 self.quit();
                 return;
