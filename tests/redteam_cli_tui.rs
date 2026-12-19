@@ -143,6 +143,7 @@ impl Scene {
         command
             .args(args)
             .current_dir(&self.repo)
+            .env_clear()
             .env("HOME", &self.home)
             .env("PATH", support::launch_path(&self.bin))
             .env("LANGSPAN_STATE_DIR", &self.state)
@@ -514,7 +515,6 @@ case " $* " in
     *" -V "*) echo 'tmux 3.4';;
     *" new-session "*) echo "@1 %1 $PPID";;
     *" #{socket_path} "*) echo "$HOME/$2";;
-    *" #{session_id} "*) echo '$1';;
     *" split-window "*) printf '%s\n' "$@" > "$HOME/lead-argv"; exit 1;;
 esac
 "#;
@@ -525,11 +525,9 @@ fn swarm_scene(tmux: bool) -> (Scene, support::Owned) {
         support::write_executable(scene.bin.join("tmux"), TMUX);
     }
     let daemon = support::coordinator(&scene.state);
-    let setup = scene
-        .command(&["install", "--hosts", "claude-code", "--apply"])
-        .output()
-        .unwrap();
+    let setup = cli(&scene, &["install", "--hosts", "claude-code", "--apply"]);
     assert!(setup.status.success(), "{setup:?}");
+    assert!(scene.connected(), "{setup:?}");
     (scene, daemon)
 }
 
@@ -557,10 +555,14 @@ fn swarm_start_goal_host_pick_enter() {
     let (scene, _daemon) = swarm_scene(true);
     for size in SIZES {
         let mut grid = start_swarm(&scene, size, Some("ship the feature"));
-        finish(&mut grid);
-        let argv = fs::read_to_string(scene.home.join("lead-argv")).unwrap();
+        let status = finish(&mut grid);
+        let calls = fs::read_to_string(scene.home.join("tmux.log")).unwrap_or_default();
+        let argv = fs::read_to_string(scene.home.join("lead-argv")).unwrap_or_else(|error| {
+            panic!("{error}; {status}\n{}\ntmux calls:\n{calls}", shown(&grid))
+        });
         assert!(argv.lines().any(|arg| arg == "ship the feature"), "{argv}");
         fs::remove_file(scene.home.join("lead-argv")).unwrap();
+        fs::remove_file(scene.home.join("tmux.log")).unwrap();
     }
 }
 
@@ -593,20 +595,98 @@ fn swarm_start_without_tmux() {
 
 #[test]
 fn swarm_start_with_a_tmux_server_running() {
-    let (scene, _daemon) = swarm_scene(true);
-    let socket = format!("{}/private-socket,4242,0", scene.root.display());
-    let scene = scene.with("TMUX", &socket).with("TMUX_PANE", "%0");
-    for size in SIZES {
-        let mut grid = start_swarm(&scene, size, None);
-        finish(&mut grid);
-        let log = fs::read_to_string(scene.home.join("tmux.log")).unwrap();
+    let path = std::env::var_os("PATH");
+    let Some(program) = langspan::tmux::resolve_program("tmux", path.as_deref()).filter(|tmux| {
+        Command::new(tmux).arg("-V").output().is_ok_and(|out| {
+            langspan::tmux::parse_version(&String::from_utf8_lossy(&out.stdout))
+                .is_ok_and(|v| v.is_supported())
+        })
+    }) else {
         assert!(
-            log.lines()
-                .any(|line| line.starts_with(&format!("{socket}|new-window ")))
-                && !log.contains(" -L "),
-            "{log}"
+            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
+            "LANGSPAN_REQUIRE_TOOLS=1 needs tmux 3.2 or later"
         );
-        fs::remove_file(scene.home.join("tmux.log")).unwrap();
+        eprintln!("skipped: tmux 3.2 or later is not available");
+        return;
+    };
+    for size in SIZES {
+        let (mut scene, _daemon) = swarm_scene(false);
+        std::os::unix::fs::symlink(&program, scene.bin.join("tmux")).unwrap();
+        let server = TmuxServer::start(&scene, size);
+        let found = server.run(&["display-message", "-p", "-t", "outer:", PANE]);
+        let (socket, pane) = found.split_once('|').unwrap();
+        scene.env = vec![("TMUX", socket.to_owned()), ("TMUX_PANE", pane.to_owned())];
+        let mut grid = start_swarm(&scene, size, None);
+        let status = finish(&mut grid);
+        let windows = server.run(&["list-windows", "-t", "outer:", "-F", "#{window_name}"]);
+        assert!(
+            windows.lines().any(|name| name == "LangSpan"),
+            "{status}\n{windows}\n{}",
+            shown(&grid)
+        );
+        let tags = server.run(&[
+            "list-panes",
+            "-t",
+            "outer:LangSpan",
+            "-F",
+            "#{@langspan-swarm}",
+        ]);
+        assert!(
+            tags.lines().filter(|tag| !tag.is_empty()).count() >= 2,
+            "{tags}"
+        );
+    }
+}
+
+const PANE: &str = "#{socket_path},#{pid},#{session_id}|#{pane_id}";
+
+struct TmuxServer {
+    program: PathBuf,
+    env: Vec<(&'static str, std::ffi::OsString)>,
+}
+
+impl TmuxServer {
+    fn start(scene: &Scene, (rows, cols): (u16, u16)) -> Self {
+        let dir = scene.root.join(format!("t{cols}"));
+        support::private_dir(&dir);
+        let server = Self {
+            program: scene.bin.join("tmux"),
+            env: vec![
+                ("HOME", scene.home.clone().into()),
+                ("PATH", support::launch_path(&scene.bin)),
+                ("TMUX_TMPDIR", dir.into()),
+                ("TERM", "xterm-256color".into()),
+                ("LANGSPAN_STATE_DIR", scene.state.clone().into()),
+                ("LANGSPAN_AUTOSTART", "off".into()),
+            ],
+        };
+        let (rows, cols) = (rows.to_string(), cols.to_string());
+        server.run(&["new-session", "-d", "-s", "outer", "-x", &cols, "-y", &rows]);
+        server
+    }
+
+    fn output(&self, args: &[&str]) -> std::process::Output {
+        let mut command = Command::new(&self.program);
+        command
+            .env_clear()
+            .envs(self.env.iter().cloned())
+            .args(["-L", "rtj", "-f", "/dev/null"])
+            .args(args)
+            .stdin(Stdio::null());
+        support::run_step(&format!("tmux {args:?}"), Duration::from_secs(15), command)
+    }
+
+    #[track_caller]
+    fn run(&self, args: &[&str]) -> String {
+        let out = self.output(args);
+        assert!(out.status.success(), "tmux {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
+    }
+}
+
+impl Drop for TmuxServer {
+    fn drop(&mut self) {
+        let _ = self.output(&["kill-server"]);
     }
 }
 
