@@ -61,7 +61,10 @@ impl View {
             Mode::Start(choice, selected) => self.draw_start(frame, body, choice, *selected),
             _ => self.draw_swarm(frame, body, &t),
         }
-        if let Some(n) = self.notices.last() {
+        if let Mode::Start(_, selected) = &self.mode {
+            let cursor = if *selected == 0 { "›" } else { " " };
+            frame.render_widget(format!("{cursor} Goal: {}", self.start_goal), footer);
+        } else if let Some(n) = self.notices.last() {
             let style = match n.tone {
                 Tone::Good => t.good,
                 Tone::Bad => t.bad,
