@@ -182,7 +182,9 @@ pub fn findings(
             Some(state)
         }
     };
-    if let Some((ok, text)) = event_log_finding(state_dir, index_pending) {
+    let verify_deadline =
+        index_pending.then(|| std::time::Instant::now() + std::time::Duration::from_secs(1));
+    if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
         note(ok, text);
     }
     if let Some((ok, text)) = store_writers_finding(state_dir) {
@@ -651,16 +653,17 @@ fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> 
 /// head digest, for a person to write down elsewhere, or the first event
 /// that no longer checks. Read from the store file, beside the coordinator
 /// or without it. Nothing when no coordinator has made a store here yet.
-fn event_log_finding(state_dir: &std::path::Path, index_pending: bool) -> Option<(bool, String)> {
+fn event_log_finding(
+    state_dir: &std::path::Path,
+    deadline: Option<std::time::Instant>,
+) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
         return None;
     }
-    let verification = if index_pending {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        crate::store::chain::verify_until(&path, deadline)
-    } else {
-        crate::store::chain::verify(&path).map(Some)
+    let verification = match deadline {
+        Some(deadline) => crate::store::chain::verify_until(&path, deadline),
+        None => crate::store::chain::verify(&path).map(Some),
     };
     Some(match verification {
         Ok(None) => (
@@ -695,6 +698,30 @@ fn event_log_finding(state_dir: &std::path::Path, index_pending: bool) -> Option
             format!("Event log: its chain could not be checked: {error}"),
         ),
     })
+}
+
+#[cfg(test)]
+#[test]
+fn an_event_log_check_past_its_deadline_is_informational() {
+    let dir = std::env::temp_dir().join(format!("ls-doctor-chain-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.sqlite3");
+    drop(crate::store::Store::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+             INSERT INTO events(event_json) SELECT '{\"n\":' || i || '}' FROM n;",
+        )
+        .unwrap();
+    let (ok, text) = event_log_finding(&dir, Some(std::time::Instant::now())).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("chain verification exceeded doctor's time limit"),
+        "{text}"
+    );
 }
 
 /// What `doctor` says about each linked worktree of `root`'s repository with
