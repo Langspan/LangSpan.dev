@@ -26,6 +26,9 @@ runner reserves these variables and strips overrides from hook definitions.
 
 When the Grok home exists, the user install writes
 `~/.grok/hooks/langspan.json` (or `$GROK_HOME/hooks/langspan.json`).
+First run and setup also recognize the Grok executable before its home
+exists. When Grok is selected, the plan includes its hooks at the same
+path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists.
 It leaves out `PostToolBatch` and the between-steps watcher. Each command
 carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
