@@ -535,8 +535,20 @@ fn no_color_draws_no_colored_cell() {
     let colored = render_buffer(&app, 80, 24);
     assert!(colored.content.iter().all(|cell| cell.fg == Color::Reset));
     assert_ne!(
-        super::welcome(app.palette)[0].spans[0].style.fg,
-        super::welcome(Palette::no_color())[0].spans[0].style.fg
+        super::welcome(app.palette, 50)[0].spans[0].style.fg,
+        super::welcome(Palette::no_color(), 50)[0].spans[0].style.fg
+    );
+    assert!(
+        super::welcome(app.palette, 80)
+            .iter()
+            .flat_map(|line| &line.spans)
+            .any(|span| span.style.fg.is_some())
+    );
+    assert!(
+        super::welcome(Palette::no_color(), 80)
+            .iter()
+            .flat_map(|line| &line.spans)
+            .all(|span| span.style.fg.is_none() && span.style.bg.is_none())
     );
 }
 
