@@ -1800,13 +1800,15 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
     let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
     assert!(readme_start.contains("a lead agent plus up to three others"));
     for section in [readme_start, connect, &setup] {
-        let (_, after_hosts) = section
-            .split_once("Found Claude Code and Codex")
+        let goal = section.find("Start a swarm on").expect("goal question");
+        let hosts = section
+            .find("Found Claude Code and Codex")
             .expect("detected hosts");
-        let (_, after_question) = after_hosts
-            .split_once("Connect them?")
-            .expect("connection prompt");
-        assert!(after_question.contains("1. Yes, connect them"));
+        let choice = section.find("Yes, both").expect("connect choice");
+        assert!(
+            goal < hosts && hosts < choice,
+            "goal question, then detected hosts, then Yes, both"
+        );
     }
     assert!(connect.contains("langspan setup repository"));
     for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
@@ -1828,7 +1830,7 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
         assert!(section.contains("/swarm Fix the failing parser test"));
     }
     for page in [readme_start, &quick] {
-        assert!(page.find("1. Yes, connect them").unwrap() < page.find("/swarm ").unwrap());
+        assert!(page.find("Yes, both").unwrap() < page.find("/swarm ").unwrap());
     }
     let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
     let (_, picker) = flat

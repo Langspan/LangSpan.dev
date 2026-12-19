@@ -1,0 +1,24 @@
+<ESC>[2m╭────────────────────╮<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m first-run          <ESC>[2m│<ESC>[m
+<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
+<ESC>[2m╰────────────────────╯<ESC>[m
+
+
+
+
+
+
+
+
+
+
+
+                                      <ESC>[41C
+<ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
+<ESC>[2m│<ESC>[1m Choose agents<ESC>[64C<ESC>[2m│
+<ESC>[2m│ Found Grok Build on this machine.<ESC>[44C│
+<ESC>[2m│<ESC>[m                   <ESC>[59C<ESC>[2m│
+<ESC>[2m│<ESC>[38;2;216;120;89;1m ❯ 1. [✓] Grok Build<ESC>[m <ESC>[57C<ESC>[2m│
+<ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
+<ESC>[2m↑↓ to choose · Space toggle · Enter to confirm · Esc to go back

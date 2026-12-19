@@ -19,6 +19,15 @@ while [ "$#" -gt 0 ]; do
     if [ "$1" = --session-id ]; then id=$2; shift; fi
     shift
 done
+ticks=0
+while [ ! -s "{base}/{host}-start.cmd" ]; do
+    ticks=$((ticks + 1))
+    if [ "$ticks" -gt 100 ]; then
+        echo "missing {host} start command" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
 sed "s/@SESSION@/$id/" "{base}/session-start.json" | sh -c "$(cat "{base}/{host}-start.cmd")"
 while read -r request; do
     case "$request" in
@@ -114,8 +123,10 @@ read -r line
         client(&f, &step, &args);
     };
 
-    screen(&["1. Yes, connect them"]);
-    send(&["1"]);
+    screen(&["Say what you want built"]);
+    send(&["add dark mode", "Enter"]);
+    screen(&["Start a swarm on", "1. Yes, both"]);
+    send(&["Enter"]);
     screen(&["Connected Claude Code and Grok Build"]);
     for (path, host) in [
         (".claude/settings.json", "claude"),
@@ -128,7 +139,6 @@ read -r line
             .unwrap();
         fs::write(f.base.join(format!("{host}-start.cmd")), hook).unwrap();
     }
-    send(&["/swarm add dark mode", "Enter"]);
     screen(&["Swarm started", "⎿  add dark mode"]);
     let swarm = support::wait_for("both launched members to join", LIMIT, || {
         let live = f.live();

@@ -38,9 +38,9 @@ your checkout:
 langspan
 ```
 
-LangSpan lists the tools it detects. With Claude Code and Codex installed,
-you see “Found Claude Code and Codex”. At **Connect them?**, choose
-**1. Yes, connect them**. In Codex, enable
+Type a goal at the prompt. LangSpan asks **Start a swarm on** it. With
+Claude Code and Codex installed, you see “Found Claude Code and Codex on
+this machine.” Choose **Yes, both**. In Codex, enable
 `features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
 
 To land work later, the repository needs a landing policy: the branch agents
