@@ -5,7 +5,7 @@
 <ESC>[2m╰────────────────────╯<ESC>[m
 <ESC>[38;2;216;120;89m  /why     <ESC>[mwhy an<ESC>[Cagent<ESC>[Cis<ESC>[Cwaiting,<ESC>[Cwith<ESC>[Cthe<ESC>[Cevidence
 <ESC>[38;2;216;120;89m  /swarm   <ESC>[mstart agents on a goal: /swarm add dark mode
-<ESC>[38;2;216;120;89m  /status  <ESC>[mevery agent, one line each              <ESC>[68C
+<ESC>[38;2;216;120;89m  /status  <ESC>[mevery agent, one line each         <ESC>[73C
 <ESC>[38;2;216;120;89m  /stop    <ESC>[mstop the running swarm
 <ESC>[38;2;216;120;89m  /connect <ESC>[mconnect another AI tool in<ESC>[Cthis<ESC>[Cfolder<ESC>[54C
 <ESC>[38;2;216;120;89m  /doctor  <ESC>[mcheck<ESC>[Chooks<ESC>[Cand<ESC>[Cthe<ESC>[Cbackground<ESC>[Cservice

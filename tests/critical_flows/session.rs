@@ -105,7 +105,9 @@ langspan land "$(git rev-parse HEAD)" --session "$1" --request-id first-land
             frame.contains(needle).then_some(()).ok_or(frame)
         });
     };
-    screen("Connect them?");
+    screen("Say what you want built");
+    tui::client(&f, "goal", &["-S", sock, "send-keys", "test goal", "Enter"]);
+    screen("Start a swarm on");
     tui::client(&f, "connect", &["-S", sock, "send-keys", "Enter"]);
     screen("Connected Claude Code");
     let settings: Value =
