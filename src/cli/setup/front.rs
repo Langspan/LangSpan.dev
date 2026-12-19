@@ -228,78 +228,94 @@ pub(crate) fn launch_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>,
     Terminal::new(backend)
 }
 
-pub(crate) struct History {
-    welcome_offset: Option<usize>,
-    welcome_crop: Option<(ratatui::layout::Rect, usize)>,
-    lines: Vec<Line<'static>>,
-    filled: bool,
-}
+pub(crate) use history::History;
 
-impl History {
-    fn new(welcome_offset: Option<usize>, lines: Vec<Line<'static>>) -> Self {
-        Self {
-            welcome_offset,
-            welcome_crop: None,
-            lines,
-            filled: false,
-        }
+mod history {
+    use super::*;
+
+    pub(crate) struct History {
+        welcome_offset: Option<usize>,
+        welcome_crop: Option<(ratatui::layout::Rect, usize)>,
+        lines: Vec<Line<'static>>,
+        filled: bool,
     }
 
-    pub(crate) fn for_session(session: &Session) -> Self {
-        Self::new((!session.swarm_active()).then_some(0), Vec::new())
-    }
-
-    pub(crate) fn extend(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
-        self.lines.extend(lines);
-    }
-
-    pub(crate) fn draw<B: Backend>(
-        &mut self,
-        terminal: &mut Terminal<B>,
-        session: &Session,
-    ) -> Result<(), B::Error> {
-        terminal.autoresize()?;
-        let area = terminal.get_frame().area();
-        let columns = usize::from(area.width);
-        self.lines = (std::mem::take(&mut self.lines).into_iter())
-            .flat_map(|line| fit(line, columns))
-            .collect();
-        let live = session.visible_lines(area.width, area.height);
-        let room = usize::from(area.height) - live.len();
-        if room == 0 && !self.filled {
-            terminal.clear()?;
-        }
-        self.filled = room == 0;
-
-        let mut banner = Vec::new();
-        if let Some(offset) = self.welcome_offset {
-            banner.extend(
-                crate::tui::shell::welcome(session.app.palette, area.width)
-                    .into_iter()
-                    .flat_map(|line| fit(line, columns)),
-            );
-            let overflow = if session.swarm_active() {
-                banner.len()
-            } else {
-                (banner.len() + self.lines.len())
-                    .saturating_sub(room)
-                    .min(banner.len())
-            };
-            let overflow = match self.welcome_crop {
-                Some((previous, crop)) if previous == area => overflow.max(crop),
-                _ => overflow,
-            };
-            flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
-            self.welcome_crop = Some((area, overflow));
-            self.welcome_offset = (!banner.is_empty()).then_some(offset.max(overflow));
+    impl History {
+        pub(super) fn new(welcome_offset: Option<usize>, lines: Vec<Line<'static>>) -> Self {
+            Self {
+                welcome_offset,
+                welcome_crop: None,
+                lines,
+                filled: false,
+            }
         }
 
-        if area.height > 0 && self.lines.len() > room {
-            let overflow = self.lines.len() - room;
-            let drained: Vec<_> = self.lines.drain(..overflow).collect();
-            flush_scrollback(terminal, drained)?;
+        pub(crate) fn for_session(session: &Session) -> Self {
+            Self::new((!session.swarm_active()).then_some(0), Vec::new())
         }
-        render_frame(terminal, &banner, &self.lines, room, live)
+
+        #[cfg(test)]
+        pub(super) fn welcome_offset(&self) -> Option<usize> {
+            self.welcome_offset
+        }
+
+        #[cfg(test)]
+        pub(super) fn into_lines(self) -> Vec<Line<'static>> {
+            self.lines
+        }
+
+        pub(crate) fn extend(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
+            self.lines.extend(lines);
+        }
+
+        pub(crate) fn draw<B: Backend>(
+            &mut self,
+            terminal: &mut Terminal<B>,
+            session: &Session,
+        ) -> Result<(), B::Error> {
+            terminal.autoresize()?;
+            let area = terminal.get_frame().area();
+            let columns = usize::from(area.width);
+            self.lines = (std::mem::take(&mut self.lines).into_iter())
+                .flat_map(|line| fit(line, columns))
+                .collect();
+            let live = session.visible_lines(area.width, area.height);
+            let room = usize::from(area.height) - live.len();
+            if room == 0 && !self.filled {
+                terminal.clear()?;
+            }
+            self.filled = room == 0;
+
+            let mut banner = Vec::new();
+            if let Some(offset) = self.welcome_offset {
+                banner.extend(
+                    crate::tui::shell::welcome(session.app.palette, area.width)
+                        .into_iter()
+                        .flat_map(|line| fit(line, columns)),
+                );
+                let overflow = if session.swarm_active() {
+                    banner.len()
+                } else {
+                    (banner.len() + self.lines.len())
+                        .saturating_sub(room)
+                        .min(banner.len())
+                };
+                let overflow = match self.welcome_crop {
+                    Some((previous, crop)) if previous == area => overflow.max(crop),
+                    _ => overflow,
+                };
+                flush_scrollback(terminal, banner.drain(..overflow).skip(offset).collect())?;
+                self.welcome_crop = Some((area, overflow));
+                self.welcome_offset = (!banner.is_empty()).then_some(offset.max(overflow));
+            }
+
+            if area.height > 0 && self.lines.len() > room {
+                let overflow = self.lines.len() - room;
+                let drained: Vec<_> = self.lines.drain(..overflow).collect();
+                flush_scrollback(terminal, drained)?;
+            }
+            render_frame(terminal, &banner, &self.lines, room, live)
+        }
     }
 }
 
@@ -350,7 +366,7 @@ pub(crate) fn draw_inline<B: Backend>(
 ) -> Result<(), B::Error> {
     let mut history = History::new(None, std::mem::take(transcript));
     let result = history.draw(terminal, session);
-    *transcript = history.lines;
+    *transcript = history.into_lines();
     result
 }
 
@@ -754,7 +770,7 @@ mod tests {
             let mut history = History::for_session(&session);
             let mut terminal = launch_terminal(TestBackend::new(80, 14)).unwrap();
             history.draw(&mut terminal, &session).unwrap();
-            assert!(matches!(history.welcome_offset, Some(1..)));
+            assert!(matches!(history.welcome_offset(), Some(1..)));
 
             terminal.backend_mut().resize(width, 24);
             history.draw(&mut terminal, &session).unwrap();
@@ -774,7 +790,7 @@ mod tests {
         let mut history = History::for_session(&session);
         session.key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::empty()));
         history.draw(&mut terminal, &session).unwrap();
-        assert!(matches!(history.welcome_offset, Some(1..)));
+        assert!(matches!(history.welcome_offset(), Some(1..)));
         let first_row = |terminal: &Terminal<TestBackend>| -> String {
             (0..80)
                 .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
