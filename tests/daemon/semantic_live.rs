@@ -154,7 +154,7 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             &root,
             &home,
             size,
-            &[("◐ Codex waiting", ""), ("◆ langspan 1 working", QUIT)],
+            &[("◐ Codex waiting", ""), ("· 2 agents ·", QUIT)],
         );
         let rows = waiters_per_agents_row(&shown);
         assert!(!rows.is_empty(), "{size:?} no agents row\n{shown}");
@@ -164,7 +164,7 @@ fn waiting_count_matches_live_map_rows_at_three_sizes() {
             summary.waiting
         );
         for (text, seen) in [
-            ("◆ langspan 1 working", true),
+            ("· 2 agents ·", true),
             ("● Claude Code api.rs", true),
             ("◐ Claude Code", false),
             ("● Codex", false),
@@ -275,13 +275,10 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             &root,
             &home,
             size,
-            &[
-                ("◆ Breaking change prevented", ""),
-                ("◆ langspan 1 working", QUIT),
-            ],
+            &[("◆ Breaking change prevented", ""), ("· 2 agents ·", QUIT)],
         );
         for text in [
-            "◆ langspan 1 working",
+            "· 2 agents ·",
             "● Claude Code api.rs",
             "◐ Codex waiting",
             "Codex paused on caller.rs while Claude Code updates Clock in api.rs",
@@ -308,7 +305,7 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         "{bar}"
     );
     for size in SIZES {
-        let shown = workspace(&f, &root, &home, size, &[("◆ langspan 2 working", QUIT)]);
+        let shown = workspace(&f, &root, &home, size, &[("· 2 agents ·", QUIT)]);
         for gone in [
             "waiting",
             "Breaking change prevented",
