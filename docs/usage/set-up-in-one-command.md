@@ -17,7 +17,7 @@ overlapping edits there, and each agent commits only its own lines with
 
 ### Use TUI onboarding
 
-Run `langspan` in a terminal. On first use it lists the detected tools, for example “Found Claude Code and Codex”. At **Connect them?**, choose **1. Yes, connect them** to connect both hosts. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
+Run `langspan` in a terminal and type a goal. It asks **Start a swarm on** that goal. With Claude Code and Codex you see “Found Claude Code and Codex on this machine.” Choose **Yes, both** to connect both hosts. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
 
 ## Run setup
 

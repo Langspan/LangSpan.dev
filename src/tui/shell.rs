@@ -418,23 +418,27 @@ pub(crate) fn setup_lines(
                 lines.push(row(format!(" {fault}"), border));
             }
             lines.push(row(String::new(), border));
+            let host_name = |tool: usize| TOOLS.get(tool).map_or("", |item| item.0);
+            let first = setup.tools.first().map_or("", |(tool, _)| host_name(*tool));
             let options = if choosing {
                 setup
                     .tools
                     .iter()
-                    .map(|(i, on)| format!("{} {}", if *on { "[✓]" } else { "[ ]" }, TOOLS[*i].0))
+                    .map(|(tool, on)| {
+                        format!("{} {}", if *on { "[✓]" } else { "[ ]" }, host_name(*tool))
+                    })
                     .collect()
             } else {
                 vec![
                     match setup.tools.len() {
-                        1 => format!("Yes, connect {}", TOOLS[setup.tools[0].0].0),
+                        1 => format!("Yes, connect {first}"),
                         2 => "Yes, both".into(),
                         3 => "Yes, all three".into(),
                         4 => "Yes, all four".into(),
                         n => format!("Yes, all {n}"),
                     },
                     "Let me choose".into(),
-                    format!("Only {}", TOOLS[setup.tools[0].0].0),
+                    format!("Only {first}"),
                 ]
             };
             for (i, name) in options.into_iter().enumerate() {

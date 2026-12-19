@@ -483,7 +483,10 @@ impl Session {
         }
         if was_approve && card.phase == Phase::Connecting {
             let selected = card.chosen_ids();
-            if selected.iter().all(|i| self.app.connected[*i]) {
+            if selected
+                .iter()
+                .all(|tool| self.app.connected.get(*tool) == Some(&true))
+            {
                 self.card = None;
                 let goal = std::mem::take(&mut self.input);
                 self.app.start_selected(&goal, selected);
@@ -609,12 +612,10 @@ impl Session {
             if let Some((workspace, lead)) = self.app.swarm_destination() {
                 self.items.push(Item::new(Tone::Echo, goal));
                 let request_id = format!(
-                    "tui-{}-{}",
+                    "tui-{}-{}-{}",
                     std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_nanos()
+                    crate::time::clock::now_ms(),
+                    self.items.len()
                 );
                 let request = langspan_core::Request::new(
                     request_id,
@@ -642,8 +643,10 @@ impl Session {
                         .push(Item::new(Tone::Hint, "A swarm is already starting"));
                     return;
                 }
-                let card = Onboarding::new(std::array::from_fn(|i| {
-                    (self.detected[i] || self.app.connected[i]) && super::model::tool_can_launch(i)
+                let card = Onboarding::new(std::array::from_fn(|tool| {
+                    let seen = self.detected.get(tool) == Some(&true)
+                        || self.app.connected.get(tool) == Some(&true);
+                    seen && super::model::tool_can_launch(tool)
                 }));
                 if card.tools.is_empty() {
                     self.items.push(Item::new(Tone::Hint, "No AI coding tools found").detail(

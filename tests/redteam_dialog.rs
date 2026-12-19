@@ -2,7 +2,6 @@
 
 mod support;
 
-#[allow(dead_code)]
 #[path = "support/tui_grid.rs"]
 mod tui_grid;
 
