@@ -315,7 +315,6 @@ fn version_warning_keeps_both_hosts_in_the_picker() {
         );
     };
     support::wait_until("the picker's lead", LIMIT, || !lead().is_empty());
-    replay.tmux(&["send-keys", "-t", &pane, "Down"]);
     select("Codex");
     support::wait_until("the Codex version warning", LIMIT, || {
         screen().contains("not verified with Codex 9.9.9")

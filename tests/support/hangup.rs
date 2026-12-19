@@ -177,7 +177,6 @@ fn picker(run: &mut Run, marker: &Path) {
         Duration::from_secs(5),
         || std::fs::read_to_string(marker).is_ok_and(|text| !text.trim().is_empty()),
     );
-    run.send(b"\x1b[B");
     let started = Instant::now();
     run.send(b"q");
     let status = wait_for("Live to quit the picker", Duration::from_secs(20), || {

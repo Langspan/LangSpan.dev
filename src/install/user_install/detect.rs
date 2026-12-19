@@ -267,11 +267,7 @@ pub(crate) fn names_default_state_dir(vendor: Vendor, files: &user_install::Host
 /// The install command for `vendor` in `home` for `state_dir`, naming
 /// `--home` and `--state-dir` only where `install` would not choose them.
 pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path) -> String {
-    scoped_install_command(vendor.name(), home, state_dir)
-}
-
-pub(crate) fn scoped_install_command(host_args: &str, home: &UserHome, state_dir: &Path) -> String {
-    let mut command = format!("langspan install --hosts {host_args} --apply");
+    let mut command = format!("langspan install --hosts {} --apply", vendor.name());
     if home.explicit {
         command.push_str(" --home ");
         command.push_str(&install::quote(&home.home.to_string_lossy()));
