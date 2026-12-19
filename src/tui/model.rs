@@ -210,21 +210,6 @@ fn tool_vendor(tool: usize) -> Option<crate::install::Vendor> {
     }
 }
 
-pub(crate) fn binary_present(home: &UserHome, binary: &str) -> bool {
-    let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
-    let is_exec = |path: PathBuf| {
-        std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
-    };
-    if is_exec(home.home.join(".local/bin").join(&name)) {
-        return true;
-    }
-    home.env_path("PATH").is_some_and(|path| {
-        std::env::split_paths(&path)
-            .filter(|dir| dir.is_absolute())
-            .any(|dir| is_exec(dir.join(&name)))
-    })
-}
-
 fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
     use crate::install::{self, Vendor, grok};
     let Ok(Some(settings)) = install::read(&grok::hooks_path(dir)) else {
@@ -363,7 +348,7 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
 }
 
 fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) -> HostStatus {
-    use crate::install::{grok, user_install::detect};
+    use crate::install::user_install::detect;
     let mut status = HostStatus::default();
     for tool in 0..5 {
         if let Some(vendor) = tool_vendor(tool) {
@@ -388,9 +373,9 @@ fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) 
                 };
             }
         } else if tool == 2 {
-            let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
+            let dir = home.detected_grok_home();
             if let Some(slot) = status.detected.get_mut(tool) {
-                *slot = dir.is_some() || binary_present(home, "grok");
+                *slot = dir.is_some();
             }
             if let Some(slot) = status.connected.get_mut(tool) {
                 *slot = dir
