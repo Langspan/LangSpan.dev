@@ -348,7 +348,7 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
 }
 
 fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) -> HostStatus {
-    use crate::install::{grok, user_install::detect};
+    use crate::install::user_install::detect;
     let mut status = HostStatus::default();
     for tool in 0..5 {
         if let Some(vendor) = tool_vendor(tool) {
@@ -373,7 +373,7 @@ fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) 
                 };
             }
         } else if tool == 2 {
-            let dir = grok::detected_home(home);
+            let dir = home.detected_grok_home();
             if let Some(slot) = status.detected.get_mut(tool) {
                 *slot = dir.is_some();
             }
