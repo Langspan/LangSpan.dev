@@ -390,6 +390,35 @@ fn ask_raw(world: &World, line: &Value) -> Value {
 /// so the client checks each link and the run between them without
 /// parsing an event. A client without `chained_events` is sent none of it.
 #[test]
+fn doctor_names_what_events_verify_prints_until_chaining_finishes() {
+    let world = World::new();
+    let mut coordinator = support::coordinator(&world.state_dir());
+    world.call(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: world.0.join("work").to_str().unwrap().into(),
+        },
+    );
+    world.call("a", session("codex.a"));
+    coordinator.stop();
+    Connection::open(world.store())
+        .unwrap()
+        .execute("UPDATE events SET digest = NULL WHERE seq > 1", [])
+        .unwrap();
+    let marker = "not chained yet";
+    let verify = world.langspan(&["events", "verify"]);
+    let printed = String::from_utf8(verify.stdout).unwrap();
+    assert!(printed.contains(marker), "{printed}");
+    let (ok, text) = event_log_finding(&world);
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!("until it no longer says \"{marker}\"")),
+        "{text}"
+    );
+}
+
+#[test]
 fn an_event_page_carries_each_events_link_in_the_chain() {
     let world = World::new();
     let mut coordinator = support::coordinator(&world.state_dir());
