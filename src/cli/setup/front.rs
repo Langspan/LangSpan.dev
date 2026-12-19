@@ -105,7 +105,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
-    let mut transcript = crate::tui::shell::welcome(session.app.palette);
+    let mut history = History::for_session(&session);
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
@@ -113,8 +113,8 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         }
         let size = terminal.size()?;
         session.rows = size.height;
-        transcript.extend(session.scrollback(size.width));
-        let drawn = draw_inline(&mut terminal, &session, &mut transcript);
+        history.extend(session.scrollback(size.width));
+        let drawn = history.draw(&mut terminal, &session);
         match drawn {
             Ok(_) => misdrawn = 0,
             Err(error) if misdrawn >= 3 => return Err(error.into()),
@@ -228,22 +228,76 @@ pub(crate) fn launch_terminal<B: Backend>(mut backend: B) -> Result<Terminal<B>,
     Terminal::new(backend)
 }
 
-pub(crate) fn draw_inline<B: Backend>(
+pub(crate) struct History {
+    welcome_offset: Option<usize>,
+    lines: Vec<Line<'static>>,
+}
+
+impl History {
+    pub(crate) fn for_session(session: &Session) -> Self {
+        Self {
+            welcome_offset: (!session.swarm_active()).then_some(0),
+            lines: Vec::new(),
+        }
+    }
+
+    pub(crate) fn extend(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
+        self.lines.extend(lines);
+    }
+
+    pub(crate) fn draw<B: Backend>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        session: &Session,
+    ) -> Result<(), B::Error> {
+        terminal.autoresize()?;
+        let area = terminal.get_frame().area();
+        let columns = usize::from(area.width);
+        self.lines = (std::mem::take(&mut self.lines).into_iter())
+            .flat_map(|line| fit(line, columns))
+            .collect();
+        let live = session.visible_lines(area.width, area.height);
+        let room = usize::from(area.height) - live.len();
+
+        let mut banner = Vec::new();
+        if let Some(offset) = self.welcome_offset {
+            banner.extend(
+                crate::tui::shell::welcome(session.app.palette, area.width)
+                    .into_iter()
+                    .flat_map(|line| fit(line, columns))
+                    .skip(offset),
+            );
+            let overflow = if session.swarm_active() {
+                banner.len()
+            } else {
+                (banner.len() + self.lines.len())
+                    .saturating_sub(room)
+                    .min(banner.len())
+            };
+            flush_scrollback(terminal, banner.drain(..overflow).collect())?;
+            self.welcome_offset = (!banner.is_empty()).then_some(offset + overflow);
+        }
+
+        if area.height > 0 && self.lines.len() > room {
+            let overflow = self.lines.len() - room;
+            let drained: Vec<_> = self.lines.drain(..overflow).collect();
+            flush_scrollback(terminal, drained)?;
+        }
+        render_frame(terminal, &banner, &self.lines, room, live)
+    }
+}
+
+fn flush_scrollback<B: Backend>(
     terminal: &mut Terminal<B>,
-    session: &Session,
-    transcript: &mut Vec<Line<'static>>,
+    mut lines: Vec<Line<'static>>,
 ) -> Result<(), B::Error> {
-    terminal.autoresize()?;
     let area = terminal.get_frame().area();
-    let columns = usize::from(area.width);
-    *transcript = (std::mem::take(transcript).into_iter())
-        .flat_map(|line| fit(line, columns))
-        .collect();
-    let live = session.visible_lines(area.width, area.height);
-    let room = usize::from(area.height) - live.len();
-    while area.height > 0 && transcript.len() > room {
-        let count = (transcript.len() - room).min(usize::from(area.height));
-        let rows: Vec<_> = transcript.drain(..count).collect();
+    if area.height == 0 {
+        return Ok(());
+    }
+    while !lines.is_empty() {
+        let count = lines.len().min(usize::from(area.height));
+        let rows: Vec<_> = lines.drain(..count).collect();
         terminal.draw(|frame| frame.render_widget(Paragraph::new(rows), frame.area()))?;
         terminal
             .backend_mut()
@@ -251,14 +305,40 @@ pub(crate) fn draw_inline<B: Backend>(
         terminal.backend_mut().append_lines(count as u16)?;
         terminal.clear()?;
     }
+    Ok(())
+}
+
+fn render_frame<B: Backend>(
+    terminal: &mut Terminal<B>,
+    banner: &[Line<'static>],
+    lines: &[Line<'static>],
+    room: usize,
+    live: Vec<Line<'static>>,
+) -> Result<(), B::Error> {
     terminal.draw(|frame| {
-        let start = transcript.len().saturating_sub(room);
-        let mut rows: Vec<_> = transcript.iter().skip(start).cloned().collect();
+        let total = banner.len() + lines.len();
+        let start = total.saturating_sub(room);
+        let mut rows: Vec<_> = banner.iter().chain(lines).skip(start).cloned().collect();
         rows.resize(room, Line::default());
         rows.extend(live);
         frame.render_widget(Paragraph::new(rows), frame.area());
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn draw_inline<B: Backend>(
+    terminal: &mut Terminal<B>,
+    session: &Session,
+    transcript: &mut Vec<Line<'static>>,
+) -> Result<(), B::Error> {
+    let mut history = History {
+        welcome_offset: None,
+        lines: std::mem::take(transcript),
+    };
+    let result = history.draw(terminal, session);
+    *transcript = history.lines;
+    result
 }
 
 fn fit(line: Line<'static>, columns: usize) -> Vec<Line<'static>> {
@@ -616,25 +696,88 @@ mod tests {
     #[test]
     fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
         let mut terminal = launch_terminal(TestBackend::new(80, 24)).unwrap();
-        let session = Session::open(None, [false; 5]);
-        draw_inline(
-            &mut terminal,
-            &session,
-            &mut crate::tui::shell::welcome(session.app.palette),
-        )
-        .unwrap();
+        let mut session = Session::open(None, [false; 5]);
+        session.app.palette = crate::tui::motion::Palette::color();
+        let mut history = History::for_session(&session);
+        history.draw(&mut terminal, &session).unwrap();
         let buffer = terminal.backend().buffer();
-        let rows: Vec<String> = (0..4)
-            .map(|y| {
-                (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned()
-            })
+        let row = |y: u16| -> String {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        };
+        let aside: Vec<String> = (0..12)
+            .map(|y| row(y).chars().skip(24).collect::<String>())
             .collect();
-        assert_eq!(rows, ["◆ LangSpan", "/help for commands", "", "",]);
+        assert_eq!(
+            aside,
+            [
+                "",
+                "",
+                "",
+                "  LangSpan",
+                "  Say what you want built.",
+                "  Your agents split the work.",
+                "",
+                "  / for commands",
+                "",
+                "",
+                "",
+                "",
+            ]
+        );
+        let below: Vec<String> = (12..19).map(row).collect();
+        assert_eq!(below, ["", "", "", "", "", "", ""]);
         assert_prompt(&terminal, 23);
+    }
+
+    #[test]
+    fn history_scrolls_welcome_away_as_soon_as_swarm_launch_succeeds() {
+        let mut terminal = launch_terminal(TestBackend::new(80, 24)).unwrap();
+        let mut session = Session::open(None, [true, false, false, false, false]);
+        session.app.palette = crate::tui::motion::Palette::color();
+        session.app.connected[0] = true;
+        session.app =
+            std::mem::take(&mut session.app).with_launcher(std::sync::Arc::new(|_| Ok(())));
+        let mut history = History::for_session(&session);
+        history.draw(&mut terminal, &session).unwrap();
+        let screen_text = |terminal: &Terminal<TestBackend>| -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(screen_text(&terminal).contains("Say what you want built."));
+
+        session.app.start_swarm("add dark mode");
+        session.tick();
+        history.extend(session.scrollback(80));
+        history.draw(&mut terminal, &session).unwrap();
+
+        let visible = screen_text(&terminal);
+        assert!(!visible.contains("Say what you want built."), "{visible}");
+        assert!(
+            !visible.chars().any(|c| matches!(c, '▀' | '▄' | '█')),
+            "{visible}"
+        );
+        assert!(visible.contains("Swarm started"), "{visible}");
+        let scrollback = terminal.backend().scrollback();
+        let scrolled: String = (0..scrollback.area.height)
+            .map(|y| {
+                (0..scrollback.area.width)
+                    .map(|x| scrollback[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(scrolled.contains("Say what you want built."), "{scrolled}");
     }
 
     #[test]

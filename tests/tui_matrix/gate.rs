@@ -50,7 +50,8 @@ impl Grid {
                 .position(|s| s.contains("? for shortcuts"))
                 .unwrap();
             assert!(
-                status == usize::from(rows) - 1 && status >= 3
+                status == usize::from(rows) - 1
+                    && status >= 3
                     && lines[status - 1].starts_with('╰')
                     && lines[status - 2].contains("│ > ")
                     && lines[status - 3].starts_with('╭'),
@@ -147,7 +148,10 @@ fn matrix(rows: u16, cols: u16, theme: &str) {
     grid.until("menu dismissed", |s| !s.contains("why an agent is waiting"));
     assert_eq!(story.claude("PostToolUse", "Read", "read"), "read_recorded");
     grid.see("Claude Code joined");
+    grid.until("logo gone once the swarm is active", |s| !s.contains(['▀', '▄']));
     clock.advance();
+    story.codex("SessionStart", "join");
+    grid.see("● Codex working");
     assert_eq!(story.codex("PreToolUse", "edit"), "admitted");
     grid.until("working feed and row", |s| {
         s.contains("Codex working on src/theme.css") && s.contains("● Codex")
@@ -330,6 +334,7 @@ fn first_run(rows: u16, cols: u16, theme: &str) -> (Grid, std::path::PathBuf) {
     fs::create_dir(home.join(".grok")).unwrap();
     let mut grid = shell_grid(&home, &home, rows, cols, theme);
     grid.see("Say what you want built, or / for commands");
+    grid.see("? for shortcuts");
     grid.snapshot("first-run");
     grid.session.send(b"build a calendar\r");
     grid.see("Start a swarm on \"build a calendar\"?");
@@ -407,7 +412,14 @@ fn prior_shell_output_only_in_history() {
     for (rows, cols) in [(24, 80), (40, 120)] {
         for theme in ["15;0", "0;15"] {
             let (mut grid, _) = first_run(rows, cols, theme);
-            assert!(grid.parser.screen().contents().contains("◆ LangSpan"));
+            assert!(
+                grid.parser.screen().contents().contains("LangSpan")
+                    && grid
+                        .parser
+                        .screen()
+                        .contents()
+                        .contains("Say what you want built.")
+            );
             assert!(
                 !grid
                     .parser
@@ -462,7 +474,11 @@ fn prompt_follows_short_transcript() {
         .unwrap();
     assert!(prompt > 0 && !lines[prompt - 1].trim().is_empty());
     assert_eq!(prompt + 4, lines.len());
-    assert!(lines[2..prompt - 1].iter().all(|s| s.trim().is_empty()));
+    assert!(
+        lines[langspan::tui::logo::LOGO_ROWS..prompt - 1]
+            .iter()
+            .all(|s| s.trim().is_empty())
+    );
 }
 
 #[test]

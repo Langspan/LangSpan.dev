@@ -325,6 +325,10 @@ impl Session {
         self.log.drain(..over);
     }
 
+    pub(crate) fn swarm_active(&self) -> bool {
+        self.app.swarm_started || !self.app.data().workers.is_empty()
+    }
+
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
         self.columns = columns;
         let palette = self.app.palette;
