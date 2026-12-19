@@ -35,6 +35,6 @@
  <ESC>[C      <ESC>[4C                                            <ESC>[63C
 <ESC>[2m  No agents yet<ESC>[m                       <ESC>[81C
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[m    <ESC>[69C<ESC>[2m│
+<ESC>[2m│ <ESC>[38;2;216;120;89;1m><ESC>[m <ESC>[2mSay what you want built, or / for commands<ESC>[m    <ESC>[69C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   <ESC>[2mPress Ctrl-C again to exit<ESC>[m                           <ESC>[48C<ESC>[2m? for shortcuts

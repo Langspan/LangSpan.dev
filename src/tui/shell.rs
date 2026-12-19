@@ -285,7 +285,8 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
         Line::styled(format!("╭{}╮", "─".repeat(inner)), border),
         Line::from(vec![
             Span::styled("│ ", border),
-            Span::raw("> ").bold(),
+            Span::styled(">", view.app.palette.accent().bold()),
+            Span::raw(" "),
             Span::styled(text, style),
             Span::raw(" ".repeat(pad)),
             Span::styled("│", border),
@@ -379,12 +380,16 @@ fn menu_lines(view: &View, columns: u16, command_menu: bool) -> Vec<Line<'static
                     Span::raw(truncate_end(what, room.saturating_sub(12))).dim(),
                 ]);
             }
-            let mark = if view.menu == Some(at) { "❯" } else { " " };
+            let (mark, style) = if view.menu == Some(at) {
+                ("❯", view.app.palette.accent().bold())
+            } else {
+                (" ", Style::default())
+            };
             let head = truncate_end(&format!("{mark} {name:<9}"), room);
             let what = truncate_end(what, room.saturating_sub(width(&head)));
             Line::from(vec![
-                Span::styled(head, view.app.palette.accent()),
-                Span::raw(what),
+                Span::styled(head, style),
+                Span::raw(what).dim(),
             ])
         })
         .collect();

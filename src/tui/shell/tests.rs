@@ -533,7 +533,13 @@ fn no_color_draws_no_colored_cell() {
     assert!(mono.content.iter().all(|cell| cell.fg == Color::Reset));
     app.palette = Palette::color();
     let colored = render_buffer(&app, 80, 24);
-    assert!(colored.content.iter().all(|cell| cell.fg == Color::Reset));
+    let painted: Vec<_> = colored
+        .content
+        .iter()
+        .filter(|cell| cell.fg != Color::Reset)
+        .map(|cell| (cell.symbol(), cell.fg))
+        .collect();
+    assert_eq!(painted, vec![(">", Color::Rgb(216, 120, 89))]);
     assert_ne!(
         super::welcome(app.palette, 50)[0].spans[0].style.fg,
         super::welcome(Palette::no_color(), 50)[0].spans[0].style.fg
