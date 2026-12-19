@@ -10,6 +10,26 @@ pub(crate) fn home(home: &Path, grok_home: Option<PathBuf>) -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+pub(crate) fn detected_home(user: &super::user_install::detect::UserHome) -> Option<PathBuf> {
+    let dir = user
+        .env_path("GROK_HOME")
+        .unwrap_or_else(|| user.home.join(".grok"));
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    let name = format!("grok{}", std::env::consts::EXE_SUFFIX);
+    let has_grok = |bin: &Path| {
+        std::fs::metadata(bin.join(&name)).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
+    };
+    let present = has_grok(&user.home.join(".local/bin"))
+        || user.env_path("PATH").is_some_and(|path| {
+            std::env::split_paths(&path)
+                .filter(|bin| bin.is_absolute())
+                .any(|bin| has_grok(&bin))
+        });
+    present.then_some(dir)
+}
+
 pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
     dir.join("hooks/langspan.json")
 }
