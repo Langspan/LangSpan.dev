@@ -1,24 +1,24 @@
-<ESC>[2m╭────────────────────╮<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m repo               <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
-<ESC>[2m╰────────────────────╯<ESC>[m
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 <ESC>[2m  No agents yet
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
 <ESC>[2m│ <ESC>[1m> <ESC>[2mSay what you want built, or / for commands<ESC>[33C│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[2m◆ langspan  0 working · all clear<ESC>[28C? for shortcuts
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+<ESC>[2C<ESC>[2m~/repo (main) · no agents yet · 0 conflicts prevented<ESC>[8C? for shortcuts

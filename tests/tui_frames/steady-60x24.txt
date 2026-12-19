@@ -1,6 +1,24 @@
 
-   ● ash core/clock.rs  ● elm cli/status.rs  +7 more
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ● 5 working  ✓ 3 done  ◷ 1 soaking · /status for each
 ╭──────────────────────────────────────────────────────────╮
 │ > Type / for commands                                    │
 ╰──────────────────────────────────────────────────────────╯
-  ◆ langspan  5 working · all clear        ? for shortcuts
+  9 agents · 3 conflicts prevented         ? for shortcuts

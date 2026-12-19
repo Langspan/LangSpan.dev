@@ -525,6 +525,64 @@ fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
     assert_eq!(starts.load(Ordering::SeqCst), 1);
 }
 
+#[cfg(not(windows))]
+#[test]
+fn goals_stop_going_to_a_lead_that_ended_or_left() {
+    use super::{
+        fixtures,
+        model::{LaunchFailure, Started, State},
+    };
+    let live = |lead: Option<State>| {
+        let workers = lead.map_or_else(Vec::new, |state| {
+            let mut worker = fixtures::worker(0, 0, state, 0, 0);
+            worker.session = "codex.lead".into();
+            vec![worker]
+        });
+        Some((
+            fixtures::fixture("live", 0, 0, 0, Vec::new()).summary,
+            workers,
+        ))
+    };
+    for end in [Some(State::Settled), None] {
+        let dir = TempDir::new("ended-lead");
+        let (home, state_dir) = codex_home(&dir);
+        let app = App::default()
+            .with_home(&home, &state_dir)
+            .with_launch_cwd(repo(&dir))
+            .with_launch_start(Arc::new(|_, _, _, _| {
+                Err(LaunchFailure {
+                    started: Some(Started {
+                        swarm_id: "s9".into(),
+                        workspace_id: "ws".into(),
+                        lead: "codex.lead".into(),
+                    }),
+                    error: "the coordinator closed the connection".into(),
+                })
+            }))
+            .with_goal_send(Arc::new(|_, _| Ok(())));
+        let mut session = Session::with_app(app);
+        swarm(&mut session, "Ship it");
+        settle(&mut session);
+        swarm(&mut session, "Ship it");
+        settle(&mut session);
+        let lead = Some(("ws".to_owned(), "codex.lead".to_owned()));
+        session.app.set_live(live(None));
+        assert_eq!(
+            session.app.swarm_destination(),
+            lead,
+            "before the lead shows"
+        );
+        session.app.set_live(live(Some(State::Moving)));
+        assert_eq!(
+            session.app.swarm_destination(),
+            lead,
+            "while the lead works"
+        );
+        session.app.set_live(live(end));
+        assert_eq!(session.app.swarm_destination(), None, "after {end:?}");
+    }
+}
+
 #[test]
 fn slash_swarm_refuses_when_no_launchable_tool_is_connected() {
     for (connected, why) in [

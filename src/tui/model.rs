@@ -527,6 +527,7 @@ fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> LaunchOutcome 
 #[derive(Clone, Default)]
 pub struct Wiring {
     destination: Option<Started>,
+    lead_seen: bool,
     pub(crate) setup_target: Option<SetupTarget>,
     launch_runner: Option<LaunchRunner>,
     launcher: Option<SwarmLaunchFn>,
@@ -553,6 +554,7 @@ pub struct App {
     pub summary: Option<StateSummary>,
     pub checks_passed: u32,
     pub unavailable: bool,
+    pub location: String,
     pub connected: [bool; 5],
     pub wiring: Wiring,
     pub(crate) said: Vec<Item>,
@@ -567,6 +569,7 @@ impl Default for App {
             summary: None,
             checks_passed: 0,
             unavailable: false,
+            location: String::new(),
             connected: [true; 5],
             wiring: Wiring::default(),
             said: Vec::new(),
@@ -609,6 +612,13 @@ impl App {
                 self.unavailable = false;
                 self.summary = Some(summary.clone());
                 let canonical = summary.clone();
+                if let Some(started) = &self.wiring.destination {
+                    match workers.iter().find(|w| w.session == started.lead) {
+                        Some(lead) if lead.state != State::Settled => self.wiring.lead_seen = true,
+                        None if !self.wiring.lead_seen => {}
+                        _ => self.wiring.destination = None,
+                    }
+                }
                 let refusals: Vec<_> = workers
                     .iter()
                     .filter_map(|w| Some((w.session.clone(), w.live.refusal.clone()?)))
@@ -830,6 +840,7 @@ impl App {
         match outcome {
             Ok(destination) => {
                 self.wiring.destination = destination;
+                self.wiring.lead_seen = false;
                 self.wiring.unsent = None;
                 self.wiring.launch_error = None;
                 self.said

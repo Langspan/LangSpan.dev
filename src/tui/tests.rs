@@ -110,17 +110,21 @@ fn fixture_summaries_reconcile_with_state_summary() {
 }
 
 #[test]
-fn every_fixture_status_line_is_the_editor_status_text() {
+fn every_fixture_status_line_shows_the_agent_and_conflict_totals() {
     let mut app = App::default();
     for fixture in 0..app.fixtures.len() {
         app.fixture = fixture;
         for (width, height) in TEST_SIZES {
             let text = render_text(&app, width, height);
-            let room = usize::from(width).saturating_sub(4 + "? for shortcuts".len() + 2);
-            let want = crate::person::status_line::summary_text(
-                &app.summary(),
-                app.checks_passed,
-                Some(room),
+            let agents = match app.data().workers.len() {
+                0 => "no agents yet".to_owned(),
+                1 => "1 agent".to_owned(),
+                n => format!("{n} agents"),
+            };
+            let conflicts = app.summary().collisions_avoided_today;
+            let want = format!(
+                "{agents} · {conflicts} conflict{} prevented",
+                if conflicts == 1 { "" } else { "s" }
             );
             assert_eq!(
                 status_row(&text)
@@ -135,11 +139,11 @@ fn every_fixture_status_line_is_the_editor_status_text() {
 }
 
 #[test]
-fn the_status_line_shows_checks_passed_only_with_a_passing_count() {
+fn the_status_line_keeps_its_totals_across_check_results() {
     let quiet = App::workspace(Some(StateSummary::default()));
     let text = render_text(&quiet, 80, 24);
     assert!(
-        status_row(&text).contains("0 working · all clear"),
+        status_row(&text).contains("no agents yet · 0 conflicts prevented"),
         "{text}"
     );
     assert!(!status_row(&text).contains("checks ✓"), "{text}");
@@ -149,7 +153,7 @@ fn the_status_line_shows_checks_passed_only_with_a_passing_count() {
     };
     let text = render_text(&passed, 80, 24);
     assert!(
-        status_row(&text).contains("0 working · all clear · checks ✓"),
+        status_row(&text).contains("no agents yet · 0 conflicts prevented"),
         "{text}"
     );
     let broken = App {
@@ -160,7 +164,10 @@ fn the_status_line_shows_checks_passed_only_with_a_passing_count() {
         }))
     };
     let text = render_text(&broken, 80, 24);
-    assert!(status_row(&text).contains("· 1 broken build"), "{text}");
+    assert!(
+        status_row(&text).contains("no agents yet · 0 conflicts prevented"),
+        "{text}"
+    );
     assert!(!status_row(&text).contains("checks ✓"), "{text}");
 }
 
@@ -189,7 +196,7 @@ fn settled_worker_without_shipment_stays_visible_and_counts_nothing() {
             "the settled agent stays in the row:\n{text}"
         );
         assert!(
-            status_row(&text).contains("0 working · all clear"),
+            status_row(&text).contains("done · 1 agent · 0 conflicts prevented"),
             "{width}x{height}:\n{text}"
         );
     }
@@ -242,7 +249,7 @@ fn app_renders_canonical_state_summary_directly_from_core() {
     for (width, height) in TEST_SIZES {
         let text = render_text(&app, width, height);
         assert!(
-            status_row(&text).contains("◆ langspan  0 working · all clear · checks ✓"),
+            status_row(&text).contains("done · 1 agent · 0 conflicts prevented"),
             "expected the core summary at {width}x{height}:\n{text}"
         );
     }
@@ -257,13 +264,16 @@ fn workspace_shows_a_pending_approval_and_an_unavailable_state() {
     };
     let app = App::workspace(Some(pending));
     let text = render_text(&app, 80, 24);
-    assert!(status_row(&text).contains("1 needs you"), "{text}");
+    assert!(
+        status_row(&text).contains("1 agent · 0 conflicts prevented"),
+        "{text}"
+    );
     assert!(!text.contains("all clear"), "{text}");
     assert!(!app.unavailable);
     let down = App::workspace(None);
     let text = render_text(&down, 80, 24);
     assert!(
-        status_row(&text).contains("LangSpan's coordinator is not running · /doctor checks it"),
+        status_row(&text).contains("background service stopped · /doctor"),
         "{text}"
     );
     assert!(!text.contains("all clear"), "{text}");

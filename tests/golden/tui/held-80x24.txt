@@ -1,24 +1,24 @@
-<ESC>[2m╭────────────────────╮<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan<ESC>[m         <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m repo               <ESC>[2m│<ESC>[m
-<ESC>[2m│<ESC>[m <ESC>[2m/help for commands<ESC>[m <ESC>[2m│<ESC>[m
-<ESC>[2m╰────────────────────╯<ESC>[m
-<ESC>[38;2;216;120;89m◆ <ESC>[mClaude Code joined
-<ESC>[38;2;216;120;89m◆ <ESC>[mCodex joined
-<ESC>[38;2;216;120;89m◆ <ESC>[mCodex working on src/theme.css
-<ESC>[38;2;216;120;89m◆ <ESC>[mClaude Code is waiting: Codex is editing src/theme.css
-<ESC>[3C●<ESC>[CCodex<ESC>[C<ESC>[2msrc/theme.css<ESC>[2C<ESC>[m◐<ESC>[CClaude<ESC>[CCode<ESC>[C<ESC>[2mwaiting
+<ESC>[38;2;216;120;89m◆ <ESC>[39;1mLangSpan
+<ESC>[2m/help for commands
+<ESC>[38;2;216;120;89m◆ <ESC>[mClaude<ESC>[CCode<ESC>[Cjoined
+<ESC>[38;2;216;120;89m◆ <ESC>[mCodex<ESC>[Cjoined
+<ESC>[38;2;216;120;89m◆ <ESC>[mCodex<ESC>[Cworking<ESC>[Con<ESC>[Csrc/theme.css
+<ESC>[38;2;216;120;89m◆ <ESC>[mClaude<ESC>[CCode<ESC>[Cis<ESC>[Cwaiting:<ESC>[CCodex<ESC>[Cis<ESC>[Cediting<ESC>[Csrc/theme.css
+
+
+
+
+
+
+              <ESC>[C  <ESC>[C     <ESC>[C  <ESC>[C        <ESC>[C    <ESC>[C   <ESC>[C
+                <ESC>[C      <ESC>[C  <ESC>[C <ESC>[C     <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
+                <ESC>[C      <ESC>[C   <ESC>[C    <ESC>[C
+               <ESC>[C   <ESC>[C       <ESC>[C
+                  <ESC>[C       <ESC>[C  <ESC>[C    <ESC>[C  <ESC>[C    <ESC>[C
+                <ESC>[C     <ESC>[C   <ESC>[C   <ESC>[C          <ESC>[C
+               <ESC>[C
+  ● Codex<ESC>[2m theme.css<ESC>[m  ◐ Claude<ESC>[CCode<ESC>[2m waiting
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[56C│
+<ESC>[2m│ <ESC>[1m> <ESC>[2mType / for commands<ESC>[m                       <ESC>[33C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[2m◆ langspan  1 working · all clear · 1 conflict prevented<ESC>[5C? for shortcuts
-
-
-
-
-
-
-
-
-
-
+<ESC>[2C<ESC>[2m~/repo (main) · 2 agents · 1 conflict prevented<ESC>[m      <ESC>[8C<ESC>[2m? for shortcuts

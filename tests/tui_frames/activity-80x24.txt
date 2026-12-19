@@ -1,8 +1,5 @@
-╭────────────────────╮
-│ ◆ LangSpan         │
-│ sample-repo        │
-│ /help for commands │
-╰────────────────────╯
+◆ LangSpan
+/help for commands
 
 > /aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   aaa
@@ -11,9 +8,17 @@
   aaa · Type / for commands
 
 > /status
-  No agents yet
+
+
+
+
+
+
+
+
 ◆ Running · 0s · esc to interrupt
+  No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Say what you want built, or / for commands                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  LangSpan's coordinator is not running · /doctor checks it    ? for shortcuts
+  ~/sample-repo · background service stopped · /doctor         ? for shortcuts

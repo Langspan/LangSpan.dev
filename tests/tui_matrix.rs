@@ -387,7 +387,7 @@ fn no_color_and_color_render_the_same_text() {
 fn the_coordinator_down_frame_says_how_to_check_it() {
     let shown = frame(&coordinator_down(), 80, 24);
     assert!(
-        shown.contains("LangSpan's coordinator is not running · /doctor checks it"),
+        shown.contains("background service stopped · /doctor"),
         "{shown}"
     );
 }
@@ -591,6 +591,8 @@ mod story {
         let start = rows.iter().rposition(|row| row.trim_end() == echo)? + 1;
         let prompt = rows.iter().rposition(|row| row.starts_with('╭'))?;
         let answer = rows.get(start..prompt.checked_sub(1)?)?;
+        let end = answer.iter().rposition(|row| !row.trim().is_empty())? + 1;
+        let answer = &answer[..end];
         answer
             .first()?
             .starts_with('◆')
@@ -715,7 +717,7 @@ mod story {
     fn a_two_agent_same_file_story_reads_as_people_would_say_it() {
         let base = support::socket_fits(support::scratch_dir("tui-feed-story"));
         let home = base.join("home");
-        let repo = base.join("repo");
+        let repo = home.join("repo");
         fs_setup(&home, &repo);
         let repo = std::fs::canonicalize(&repo).unwrap();
         let state = home.join(".local/state/langspan");
@@ -779,7 +781,7 @@ mod story {
     fn a_fresh_terminal_shows_a_long_stale_refusal_in_three_rows() {
         let base = support::socket_fits(support::scratch_dir("why-long"));
         let home = base.join("home");
-        let repo = base.join("repo");
+        let repo = home.join("repo");
         fs_setup(&home, &repo);
         let state = home.join(".local/state/langspan");
         let mut daemon = daemon(&home, &state);
@@ -812,7 +814,7 @@ mod story {
         use langspan_core::{Command as RequestCommand, Outcome, RefusalKind, Request};
         let base = support::socket_fits(support::scratch_dir("why-holds"));
         let home = base.join("home");
-        let repo = base.join("repo");
+        let repo = home.join("repo");
         fs_setup(&home, &repo);
         std::fs::write(repo.join(".gitignore"), "src/theme.css\n").unwrap();
         let state = home.join(".local/state/langspan");
@@ -896,7 +898,7 @@ mod story {
         reopened.quit();
         let shown = terminal.quit();
         assert!(
-            shown.contains("agent joined") || shown.contains("An agent joined"),
+            has(&shown, "agent joined") || has(&shown, "agents joined"),
             "{shown}"
         );
         assert!(!shown.contains("f1e66ebf"), "{shown}");
@@ -917,7 +919,7 @@ mod story {
         std::fs::write(repo.join("src/theme.css"), "body {}\n").unwrap();
         assert!(
             Command::new("git")
-                .args(["init", "--quiet"])
+                .args(["init", "--quiet", "-b", "main"])
                 .arg(repo)
                 .status()
                 .unwrap()

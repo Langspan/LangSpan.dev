@@ -96,10 +96,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
         .collect::<Vec<_>>()
         .join("\n");
     eprintln!("{cols}x{rows} COLORFGBG={theme}\n{shown}");
-    assert!(
-        shown.starts_with('╭') && shown.contains("◆ LangSpan"),
-        "{shown}"
-    );
+    assert!(shown.starts_with("◆ LangSpan\n"), "{shown}");
     assert!(!shown.contains("prior shell output"));
     assert!(!parser.screen().alternate_screen());
     assert!(!session.out.windows(6).any(|seq| seq == b"?1049h"));
@@ -124,7 +121,7 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
             assert_eq!(cell.bgcolor(), vt100::Color::Default);
         }
     }
-    assert_eq!(parser.screen().cell(1, 2).unwrap().fgcolor(), coral);
+    assert_eq!(parser.screen().cell(0, 0).unwrap().fgcolor(), coral);
 
     session.send(b"/help\r");
     wait_for(&mut session, &mut parser, "Tab complete");
@@ -142,9 +139,15 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
             .iter()
             .position(|row| row.contains(&format!("Unknown command {command} ·")))
             .unwrap();
-        assert!(lines[reply + 1].contains("No agents yet"));
-        assert!(lines[reply + 2].starts_with('╭'));
-        assert!(lines[reply + 5].contains("? for shortcuts"));
+        let footer = usize::from(rows) - 1;
+        assert!(lines[footer - 4].contains("No agents yet"));
+        assert!(lines[footer - 3].starts_with('╭'));
+        assert!(lines[footer].contains("? for shortcuts"));
+        assert!(
+            lines[reply + 1..footer - 4]
+                .iter()
+                .all(|row| row.trim().is_empty())
+        );
         if event == 0 {
             let golden = if cols == 80 {
                 include_str!("../tui_frames/flow-80x24.txt")
@@ -160,9 +163,8 @@ fn welcome(cols: u16, rows: u16, theme: &str) {
                 shown.trim_end_matches('\n'),
                 golden.strip_suffix('\n').unwrap()
             );
-            assert!(reply + 6 < usize::from(rows));
-            assert!(lines[reply + 6..].iter().all(|row| row.trim().is_empty()));
-            input_flow(&mut session, &mut parser, (reply + 3) as u16);
+            assert!(reply + 1 < footer - 4);
+            input_flow(&mut session, &mut parser, rows - 3);
         }
     }
     assert!(
@@ -293,12 +295,7 @@ fn welcome_opens_without_folder_name_from_a_deleted_working_directory() {
         .collect();
     assert_eq!(
         rows[..4],
-        [
-            "╭────────────────────╮",
-            "│ ◆ LangSpan         │",
-            "│ /help for commands │",
-            "╰────────────────────╯",
-        ],
+        ["◆ LangSpan", "/help for commands", "", "",],
         "{}",
         rows.join("\n")
     );

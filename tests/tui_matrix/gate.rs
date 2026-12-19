@@ -42,7 +42,7 @@ impl Grid {
                 .position(|s| s.contains("? for shortcuts"))
                 .unwrap();
             assert!(
-                status >= 3
+                status == usize::from(rows) - 1 && status >= 3
                     && lines[status - 1].starts_with('╰')
                     && lines[status - 2].contains("│ > ")
                     && lines[status - 3].starts_with('╭'),
@@ -105,7 +105,7 @@ fn desktop(home: &Path, repo: &Path, theme: &str) -> Command {
 fn workspace() -> (std::path::PathBuf, Story, clock::Fixture) {
     let base = support::scratch_dir("qg");
     let home = base.join("home");
-    let repo = base.join("repo");
+    let repo = home.join("repo");
     fs_setup(&home, &repo);
     let story = Story {
         state: home.join(".local/state/langspan"),
@@ -453,7 +453,8 @@ fn prompt_follows_short_transcript() {
         .position(|pair| pair[0].starts_with('╭') && pair[1].contains("│ > "))
         .unwrap();
     assert!(prompt > 0 && !lines[prompt - 1].trim().is_empty());
-    assert!(lines[prompt + 4..].iter().all(|s| s.trim().is_empty()));
+    assert_eq!(prompt + 4, lines.len());
+    assert!(lines[2..prompt - 1].iter().all(|s| s.trim().is_empty()));
 }
 
 #[test]

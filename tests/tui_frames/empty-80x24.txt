@@ -1,6 +1,24 @@
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   No agents yet
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Say what you want built, or / for commands                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ◆ langspan  0 working · all clear                            ? for shortcuts
+  no agents yet · 0 conflicts prevented                        ? for shortcuts

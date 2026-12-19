@@ -177,7 +177,10 @@ fn ran(typed: &str) -> (Vec<Vec<String>>, Vec<String>) {
 
 #[test]
 fn slash_status_runs_the_status_subcommand() {
-    let (calls, shown) = ran("/status");
+    let (mut session, called) = recording_with(App::workspace(Some(Default::default())));
+    submit(&mut session, "/status");
+    let calls = called.lock().unwrap().clone();
+    let shown = printed(&mut session);
     assert_eq!(calls, [["status"]]);
     assert_eq!(shown, ["", "> /status", "◆ ran", "  ⎿  its output"]);
 }
@@ -434,7 +437,7 @@ fn esc_clears_a_draft_and_closes_help_before_it_interrupts_a_running_command() {
             Item::new(Tone::Plain, "ran")
         },
     ));
-    for c in "/status".chars() {
+    for c in "/doctor".chars() {
         press(&mut session, KeyCode::Char(c));
     }
     press(&mut session, KeyCode::Enter);
@@ -490,7 +493,7 @@ fn status_accent_requires_a_visible_needs_you_count() {
     app.palette = Palette::color();
     for (count, unavailable, expected) in [
         (0, false, None),
-        (1, false, Some(Color::Rgb(216, 120, 89))),
+        (1, false, None),
         (0, true, None),
         (1, true, None),
     ] {
@@ -530,7 +533,11 @@ fn no_color_draws_no_colored_cell() {
     assert!(mono.content.iter().all(|cell| cell.fg == Color::Reset));
     app.palette = Palette::color();
     let colored = render_buffer(&app, 80, 24);
-    assert!(colored.content.iter().any(|cell| cell.fg != Color::Reset));
+    assert!(colored.content.iter().all(|cell| cell.fg == Color::Reset));
+    assert_ne!(
+        super::welcome(app.palette)[0].spans[0].style.fg,
+        super::welcome(Palette::no_color())[0].spans[0].style.fg
+    );
 }
 
 #[test]
@@ -1239,6 +1246,61 @@ fn dupes() -> App {
     ])
 }
 
+#[test]
+fn twenty_agents_batch_the_feed_and_scroll_the_full_roster() {
+    let hosts = ["Claude Code", "Codex", "Grok Build", "Antigravity"];
+    let workers: Vec<_> = (0..20)
+        .map(|at| {
+            let mut worker = fixtures::worker(at, 0, State::Moving, 0, 0);
+            worker.name = hosts[at % hosts.len()];
+            worker.harness = at % hosts.len();
+            worker
+        })
+        .collect();
+    let events = |kind: &str| {
+        workers
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let mut paths = vec![format!("src/{i}.rs")];
+                if i < 3 {
+                    paths.push(format!("extra/{i}.rs"));
+                }
+                DashboardEvent::new(
+                    i as u64,
+                    kind,
+                    Some(&w.session),
+                    Some("work"),
+                    Some(1),
+                    paths,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut session = Session::open(Some((Default::default(), workers.clone())), [false; 5]);
+    session.feed(&events("session_registered"));
+    session.feed(&events("lease_granted"));
+    session.feed(&events("write_refused")[..3]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "◆ 20 agents joined: 5 each of Claude Code, Codex, Grok Build, and Antigravity",
+            "◆ 20 agents working across 23 files",
+            "◆ 3 agents waiting on files others are editing · /why for each",
+        ]
+    );
+    submit(&mut session, "/status");
+    let page = |s: &Session| text(&s.visible_lines(80, 24), 80);
+    let first = page(&session);
+    assert!(first[0].starts_with("● Claude Code 1  "));
+    assert!(first[3].starts_with("● Antigravity 1  windows/retry.rs"));
+    assert!(!first.iter().any(|row| row.contains("Antigravity 5")));
+    press(&mut session, KeyCode::PageDown);
+    assert!(page(&session)[18].starts_with("● Antigravity 5  src/lib.rs"));
+    press(&mut session, KeyCode::Up);
+    assert_eq!(page(&session), first);
+}
+
 fn asked(session: &Session, calls: &Calls, shown: &[String]) -> String {
     assert!(calls.lock().expect("calls").is_empty(), "{shown:#?}");
     let workers = &session.app.data().workers;
@@ -1707,11 +1769,9 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
             ..App::default()
         });
         assert!(matches!(session.key(ctrl_c), Effect::Stay));
-        for (width, height, pad, row) in [(80_u16, 24_u16, 35, 9_u16), (120, 40, 75, 9)] {
+        for (width, height, pad, row) in [(80_u16, 24_u16, 35, 23_u16), (120, 40, 75, 39)] {
             let mut terminal = crate::cli::setup::front::launch_terminal(
                 ratatui::backend::TestBackend::new(width, height),
-                "repo",
-                palette,
             )
             .unwrap();
             crate::cli::setup::front::draw_inline(&mut terminal, &session, &mut Vec::new())
@@ -1726,7 +1786,12 @@ fn ctrl_c_once_asks_for_a_second_press_at_80x24_and_120x40() {
                 )
             );
             let colored = buffer[(2, row)].fg != Color::Reset;
-            assert_eq!(colored, palette == Palette::color(), "{width}x{height}");
+            assert!(!colored, "{width}x{height}");
+            assert!(
+                buffer[(2, row)]
+                    .modifier
+                    .contains(ratatui::style::Modifier::DIM)
+            );
         }
         press(&mut session, KeyCode::Char('a'));
         let rows = text(&session.live_lines(80), 80);
@@ -2057,7 +2122,7 @@ fn one_holder_blocking_two_agents_keeps_both_waiting_on_it() {
             refused(SESSIONS[1], "cli/status.rs", "UnixMs", "core/clock.rs"),
         ]),
     );
-    let session = Session::with_app(App::workspace_live(refreshed(&dash, 0, 2)));
+    let mut session = Session::with_app(App::workspace_live(refreshed(&dash, 0, 2)));
     let workers = &session.app.data().workers;
     let waiter = |sid: &str| {
         let worker = workers.iter().find(|w| w.session == sid).expect(sid);
@@ -2076,6 +2141,14 @@ fn one_holder_blocking_two_agents_keeps_both_waiting_on_it() {
             "{agent}\n{screen:#?}"
         );
     }
+    printed(&mut session);
+    submit(&mut session, "/why");
+    let rows = printed(&mut session);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(rows[0].contains("is waiting:") && rows[1].contains("is waiting:"));
+    assert!(rows.iter().any(|row| row.contains("Codex is waiting:")));
+    assert!(rows.iter().any(|row| row.contains("Grok Build is waiting:")));
+    assert_eq!(rows[2], "  ⎿  Each resumes when that edit finishes.");
 }
 
 #[test]
