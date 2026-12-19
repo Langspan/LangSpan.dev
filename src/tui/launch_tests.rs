@@ -724,3 +724,58 @@ proptest::proptest! {
         }
     }
 }
+
+#[cfg(not(windows))]
+#[test]
+fn a_line_typed_before_any_worker_shows_goes_to_the_lead_not_the_start_dialog() {
+    use super::model::{LaunchFailure, Started};
+    let dir = TempDir::new("no-workers-yet");
+    let (home, state_dir) = codex_home(&dir);
+    let app = App::workspace_live(None)
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(repo(&dir))
+        .with_launch_start(Arc::new(|_, _, _, _| {
+            Err(LaunchFailure {
+                started: Some(Started {
+                    swarm_id: "s9".into(),
+                    workspace_id: "ws".into(),
+                    lead: "codex.lead".into(),
+                }),
+                error: "the coordinator closed the connection".into(),
+            })
+        }))
+        .with_goal_send(Arc::new(|_, _| Ok(())));
+    let sent: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&sent);
+    let mut session = Session::with_app(app).with_runner(Arc::new(move |args, _| {
+        let request: langspan_core::Request = serde_json::from_str(&args[1]).unwrap();
+        if let langspan_core::Command::SendMessage {
+            to: Some(lead),
+            text,
+            ..
+        } = request.command
+        {
+            seen.lock().expect("lock").push(format!("{lead}: {text}"));
+        }
+        super::shell::Item::new(super::shell::Tone::Plain, "Delivered follow-up")
+    }));
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    let empty = super::fixtures::fixture("live", 0, 0, 0, Vec::new()).summary;
+    session.set_live(Some((empty, Vec::new())));
+    let prompt: String = (session.live_lines(80).iter())
+        .flat_map(|line| line.spans.iter().map(|span| span.content.to_string()))
+        .collect();
+    assert!(prompt.contains("Say what you want built"), "{prompt}");
+    assert!(session.app.swarm_destination().is_some(), "no destination");
+    for typed in "add tests".chars() {
+        press(&mut session, KeyCode::Char(typed));
+    }
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert!(!session.dialog_open(), "the start dialog opened again");
+    assert_eq!(*sent.lock().expect("lock"), vec!["codex.lead: add tests"]);
+    assert!(printed(&mut session).contains("Delivered follow-up"));
+}
