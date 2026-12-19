@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.66.0](https://github.com/Langspan/LangSpan.dev/compare/v0.65.2...v0.66.0) (2026-12-19)
+
+
+### Features
+
+* **tui:** align slash commands below the prompt ([a35477c](https://github.com/Langspan/LangSpan.dev/commit/a35477cbdc4f654d5be9975104a296229752626f))
+* **tui:** bottom dialog and first-goal onboarding (spec points 4 and 6) ([#1852](https://github.com/Langspan/LangSpan.dev/issues/1852)) ([3d080e4](https://github.com/Langspan/LangSpan.dev/commit/3d080e4a7f97f5e72f909690f721423224309e71))
+* **tui:** full-colour logo and tagline on the first screen (QA-LOGO) ([446adcd](https://github.com/Langspan/LangSpan.dev/commit/446adcd0e21e37a9a9762ba776efc66d91a9b5df))
+* **tui:** full-colour logo and tagline on the first screen (QA-LOGO) ([441290e](https://github.com/Langspan/LangSpan.dev/commit/441290e6fa68a2e576e8cc9a4d4e08326dd6f08e))
+* **tui:** pin the prompt and status bar below the event feed ([567fd9f](https://github.com/Langspan/LangSpan.dev/commit/567fd9f2abe5ae81dfc8938bf0042930f6da6095))
+* **tui:** render the slash menu below the prompt in place of the status bar ([d604554](https://github.com/Langspan/LangSpan.dev/commit/d604554861f253e096da8a527580a4d9b9b502ec))
+* **tui:** reserve coral for the mark, selection and cursor ([8b2fcc6](https://github.com/Langspan/LangSpan.dev/commit/8b2fcc6de860114f23c02954824976a7e8dcaece))
+* **tui:** roster paging and batched events for the pinned status bar ([71f6955](https://github.com/Langspan/LangSpan.dev/commit/71f69559a941666a0e2f3f4707bab664cd325f72))
+
+
+### Bug fixes
+
+* **setup:** detect Grok Build on PATH during first run and setup ([8660d18](https://github.com/Langspan/LangSpan.dev/commit/8660d18ecc4762e5423d2a17592e6db379baf365)), Refs [#1848](https://github.com/Langspan/LangSpan.dev/issues/1848)
+* **swarm:** accept the goal on the start card ([536b5fa](https://github.com/Langspan/LangSpan.dev/commit/536b5fafdf08517fff3ee29863606e86968207ff)), Refs [#1855](https://github.com/Langspan/LangSpan.dev/issues/1855)
+* **swarm:** keep the picker open when Grok needs hooks ([e0ab80d](https://github.com/Langspan/LangSpan.dev/commit/e0ab80d66cfcd0c1ac067cf6a0e765a617ab7dcf)), Refs [#1854](https://github.com/Langspan/LangSpan.dev/issues/1854)
+* **swarm:** say on the start card that the goal row takes typing ([d562db9](https://github.com/Langspan/LangSpan.dev/commit/d562db9412b96e3b1f1cdc54a5a03ffd3b083636))
+* **tui:** give each follow-up send its own request id ([a15e658](https://github.com/Langspan/LangSpan.dev/commit/a15e658f80c73a1781cc310752151016f63eb608))
+* **tui:** initialize the repaint flag in the test-only draw helper ([c9a22b4](https://github.com/Langspan/LangSpan.dev/commit/c9a22b4c42db5f51da2cecffcec459095d216f66))
+* **tui:** keep unlisted commands and the exit prompt visible under the slash menu ([3bbef3a](https://github.com/Langspan/LangSpan.dev/commit/3bbef3a0436ca977dbc9b9ab40d73588323b0ff9))
+* **tui:** pass the footer path directly to the label formatter ([45618e2](https://github.com/Langspan/LangSpan.dev/commit/45618e27072523f3650eb6f4ea283a327b84b6e6))
+* **tui:** repaint the screen when the live area fills it ([7c3a801](https://github.com/Langspan/LangSpan.dev/commit/7c3a801d06101b8c97bf611cff53cd3d69f3afcf))
+* **tui:** run setup on every goal confirm so stale Grok hooks are rewritten ([1159fff](https://github.com/Langspan/LangSpan.dev/commit/1159fffd4db9f09b05db9d7e7462d90fd9a8a6d2)), Refs [#1857](https://github.com/Langspan/LangSpan.dev/issues/1857)
+* **tui:** use checked lookups for agent and host labels ([ac4292d](https://github.com/Langspan/LangSpan.dev/commit/ac4292dd3f8bb27711a07713e5abcb33c9f19e44))
+
+
+### Reverts
+
+* feat(tui): full-colour logo and tagline on the first screen (QA-LOGO) (main red) ([b28fa63](https://github.com/Langspan/LangSpan.dev/commit/b28fa639c1b9a254d0932ca096aa09670da449eb))
+
 ## [0.65.2](https://github.com/Langspan/LangSpan.dev/compare/v0.65.1...v0.65.2) (2026-12-19)
 
 
