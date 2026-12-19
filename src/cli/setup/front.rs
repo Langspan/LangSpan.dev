@@ -235,12 +235,16 @@ pub(crate) struct History {
 }
 
 impl History {
-    pub(crate) fn for_session(session: &Session) -> Self {
+    fn new(welcome_offset: Option<usize>, lines: Vec<Line<'static>>) -> Self {
         Self {
-            welcome_offset: (!session.swarm_active()).then_some(0),
-            lines: Vec::new(),
+            welcome_offset,
+            lines,
             filled: false,
         }
+    }
+
+    pub(crate) fn for_session(session: &Session) -> Self {
+        Self::new((!session.swarm_active()).then_some(0), Vec::new())
     }
 
     pub(crate) fn extend(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
@@ -338,11 +342,7 @@ pub(crate) fn draw_inline<B: Backend>(
     session: &Session,
     transcript: &mut Vec<Line<'static>>,
 ) -> Result<(), B::Error> {
-    let mut history = History {
-        welcome_offset: None,
-        lines: std::mem::take(transcript),
-        filled: false,
-    };
+    let mut history = History::new(None, std::mem::take(transcript));
     let result = history.draw(terminal, session);
     *transcript = history.lines;
     result
@@ -684,6 +684,20 @@ mod tests {
         assert!(row(last).contains("? for shortcuts"), "{buffer:?}");
         assert!(row(last - 1).starts_with('╰'));
         assert!(row(last - 2).contains("> Say what you want built"));
+    }
+
+    #[test]
+    fn draw_inline_builds_history_through_its_constructor() {
+        let source = include_str!("front.rs");
+        let helper = source.split("fn draw_inline").nth(1).unwrap();
+        let body = helper.split("fn fit").next().unwrap();
+        let literal = ["History", " {"].concat();
+        let call = ["History", "::new"].concat();
+        assert!(
+            !body.contains(&literal),
+            "draw_inline lists History fields, so a new field can land without it"
+        );
+        assert!(body.contains(&call));
     }
 
     #[test]
