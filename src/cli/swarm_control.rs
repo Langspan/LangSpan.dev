@@ -72,6 +72,7 @@ struct Notice {
 #[derive(Default)]
 struct View {
     last_swarm: crate::swarm::Choice,
+    start_goal: String,
     tmux_error: Option<String>,
     start_error: Option<String>,
     versions: HashMap<String, start::VersionProbe>,
@@ -260,7 +261,10 @@ impl View {
     fn browse(&mut self, key: KeyEvent) -> bool {
         let last = self.last();
         match key.code {
-            KeyCode::Char('n') if cfg!(unix) => self.mode = Mode::Start(self.last_swarm.clone(), 0),
+            KeyCode::Char('n') if cfg!(unix) => {
+                self.start_goal.clear();
+                self.mode = Mode::Start(self.last_swarm.clone(), 0);
+            }
             KeyCode::Up | KeyCode::Char('k') => self.selection = self.selection.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.selection = self.selection.saturating_add(1).min(last)
@@ -379,7 +383,7 @@ impl Drop for Screen {
 pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-    let choice = match interactive(state, id) {
+    let (choice, goal) = match interactive(state, id) {
         Ok(Some(destination)) => destination,
         Ok(None) => return Ok(0),
         // The terminal can vanish between the hangup check and a frame write.
@@ -388,7 +392,7 @@ pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
         Err(error) => return Err(error),
     };
     let status = crate::process::terminal::handoff_to_self(|command| {
-        start::command(command, state, &choice);
+        start::command(command, state, &choice, &goal);
     })?;
     Ok(status
         .code()
@@ -412,7 +416,7 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
 fn interactive(
     state: &Path,
     swarm_id: Option<&str>,
-) -> Result<Option<crate::swarm::Choice>, crate::Error> {
+) -> Result<Option<(crate::swarm::Choice, String)>, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
@@ -534,7 +538,7 @@ fn interactive(
                 view.destination = None;
                 continue;
             }
-            return Ok(view.destination);
+            return Ok(view.destination.map(|choice| (choice, view.start_goal)));
         }
     }
 }
