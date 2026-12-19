@@ -211,6 +211,18 @@ fn waiters_per_agents_row(shown: &str) -> Vec<usize> {
         .collect()
 }
 
+/// Each drawn agents row, from the Claude Code entry to the prompt box.
+fn agents_rows(shown: &str) -> Vec<&str> {
+    let start = squeezed("● Claude Code");
+    shown
+        .match_indices(&start)
+        .map(|(at, _)| {
+            let row = &shown[at..];
+            &row[..row.find(['╭', '│']).unwrap_or(row.len())]
+        })
+        .collect()
+}
+
 #[test]
 fn a_duplicated_waiter_in_one_agents_row_is_counted_twice() {
     let row = |text: &str| squeezed(&format!("{text}\n╭──╮\n◆ langspan 1 working"));
@@ -306,6 +318,16 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
     );
     for size in SIZES {
         let shown = workspace(&f, &root, &home, size, &[("· 2 agents ·", QUIT)]);
+        let rows = agents_rows(&shown);
+        assert!(
+            !rows.is_empty()
+                && rows.iter().all(|row| {
+                    row.starts_with(&squeezed("● Claude Code api.rs"))
+                        && row.contains(&squeezed("● Codex"))
+                        && !row.contains('◐')
+                }),
+            "{size:?} both agents must be working after release: {rows:?}\n{shown}"
+        );
         for gone in [
             "waiting",
             "Breaking change prevented",

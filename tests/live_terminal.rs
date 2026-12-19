@@ -122,16 +122,8 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(
-        &mut command,
-        &[
-            ("Say what you want built", "test goal\r"),
-            ("No AI coding tools found", "\r\x1b"),
-            ("Say what you want built, or / for commands", QUIT),
-        ],
-    );
+    let shown = onboard_then_quit(&command);
     assert!(has(&shown, "No agents yet"), "{shown}");
-    assert!(has(&shown, READY), "{shown}");
     assert!(!has(&shown, "Choose agents"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -332,18 +324,26 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         .env("TERM", "xterm-256color")
         .args(["live", "--state-dir"])
         .arg(&home);
-    let shown = scripted(
-        &mut command,
+    let shown = onboard_then_quit(&command);
+    assert!(has(&shown, "No agents yet"), "{shown}");
+    assert!(!has(&shown, "Overview"), "{shown}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Onboards with no AI tools, dismisses the notice, and quits only once the
+/// prompt is back and the screen, not just the byte stream, shows the hint.
+fn onboard_then_quit(command: &Command) -> String {
+    scripted_screen(
+        command,
+        24,
+        80,
         &[
             ("Say what you want built", "test goal\r"),
             ("No AI coding tools found", "\r\x1b"),
             ("Say what you want built, or / for commands", QUIT),
         ],
-    );
-    assert!(has(&shown, "No agents yet"), "{shown}");
-    assert!(has(&shown, READY), "{shown}");
-    assert!(!has(&shown, "Overview"), "{shown}");
-    let _ = std::fs::remove_dir_all(&home);
+        Some(READY),
+    )
 }
 
 const READY: &str = "? for shortcuts";
@@ -498,11 +498,26 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
 }
 
 fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]) -> String {
+    scripted_screen(command, rows, cols, steps, None)
+}
+
+/// Like `scripted_size`, but before the last step's keys the reconstructed
+/// screen must show `on_screen`: text the renderer may leave unsent because
+/// its cells did not change.
+fn scripted_screen(
+    command: &Command,
+    rows: u16,
+    cols: u16,
+    steps: &[(&str, &str)],
+    on_screen: Option<&str>,
+) -> String {
     let mut session = support::terminal::Session::lead(command, rows, cols);
+    let mut screen = vt100::Parser::new(rows, cols, 0);
+    let mut fed = 0usize;
     let mut shown = String::new();
     let mut cursor = 0usize;
     let mut answered = 0usize;
-    for (needle, keys) in steps {
+    for (step, (needle, keys)) in steps.iter().enumerate() {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             while let Some(rel) = session.out[answered..]
@@ -513,6 +528,19 @@ fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]
                 session.send(b"\x1b[1;1R");
             }
             if has(&shown[cursor..], needle) {
+                if let Some(text) = on_screen.filter(|_| step + 1 == steps.len()) {
+                    screen.process(&session.out[fed..]);
+                    fed = session.out.len();
+                    let current = screen.screen().contents();
+                    if !has(&current, text) {
+                        assert!(
+                            Instant::now() < deadline,
+                            "screen did not show {text:?} after {needle:?}\n{current}"
+                        );
+                        session.pump(Duration::from_millis(200));
+                        continue;
+                    }
+                }
                 cursor = shown.len();
                 if !keys.is_empty() {
                     session.send(keys.as_bytes());
