@@ -69,6 +69,9 @@ fn exercise_picker(cmd: &Command, rows: u16, cols: u16) {
     session.send(b" ");
     see(&mut session, &mut screen, "Lead: Claude Code");
     session.send(b"q");
-    assert!(!session.pump(Duration::from_secs(10)), "picker did not quit");
+    assert!(
+        !session.pump(Duration::from_secs(10)),
+        "picker did not quit"
+    );
     assert!(session.child.child().wait().unwrap().success());
 }
