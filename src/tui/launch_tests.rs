@@ -126,11 +126,33 @@ fn confirming_the_first_goal_launches_exactly_the_chosen_hosts() {
                 },
             );
         }
+        assert!(launches.lock().unwrap().is_empty());
+        let saved: Vec<(usize, u8)> = expected.iter().map(|(tool, _)| (*tool, 2)).collect();
+        session.installed(&saved, None);
         let calls = launches.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].goal, "Ship it");
         assert_eq!(calls[0].agents, expected);
     }
+}
+
+#[test]
+fn confirming_a_goal_for_tools_marked_connected_still_rewrites_their_hooks() {
+    let mut session = Session::open(None, [false, false, true, false, false]);
+    let (mut app, launches) = recorded(session.app.clone());
+    app.connected = [false, false, true, false, false];
+    session.app = app;
+    session.input = "Ship it".into();
+    press(&mut session, KeyCode::Enter);
+    assert!(matches!(
+        press(&mut session, KeyCode::Enter),
+        Effect::Install
+    ));
+    assert!(launches.lock().unwrap().is_empty());
+    session.installed(&[(2, 2)], None);
+    let calls = launches.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].agents, vec![(2, 1)]);
 }
 
 #[test]

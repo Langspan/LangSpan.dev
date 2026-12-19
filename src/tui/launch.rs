@@ -482,17 +482,6 @@ impl Session {
             return Effect::Stay;
         }
         if was_approve && card.phase == Phase::Connecting {
-            let selected = card.chosen_ids();
-            if selected
-                .iter()
-                .all(|tool| self.app.connected.get(*tool) == Some(&true))
-            {
-                self.card = None;
-                let goal = std::mem::take(&mut self.input);
-                self.app.start_selected(&goal, selected);
-                self.items.append(&mut self.app.said);
-                return Effect::Stay;
-            }
             return Effect::Install;
         }
         Effect::Stay
