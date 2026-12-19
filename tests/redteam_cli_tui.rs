@@ -728,7 +728,7 @@ fn ctrl_d_exits_only_on_an_empty_line() {
         grid.see("/status");
         assert!(!grid.session.exited(), "{}", shown(&grid));
         grid.session.send(b"\x1b");
-        closed(&mut grid, "/status");
+        grid.see(PROMPT);
         quits(grid, b"\x04");
     }
 }
@@ -775,8 +775,11 @@ fn resize_during_the_dialog() {
         let mut grid = scene.dialog((rows, cols));
         for (r, c) in [(15, 60), (40, 120), (rows, cols)] {
             resize(&mut grid, r, c);
-            grid.session.send(b"?");
-            grid.see(DIALOG);
+            let edge = format!("╰{}╯", "─".repeat(usize::from(c) - 2));
+            let drawn = watch(&mut grid, Duration::from_secs(15), |s| {
+                s.contains(DIALOG) && s.lines().any(|l| l == edge) && s.contains("Esc to go back")
+            });
+            assert!(drawn, "dialog not redrawn at {r}x{c}\n{}", shown(&grid));
         }
         grid.session.send(b"\x1b");
         closed(&mut grid, DIALOG);
