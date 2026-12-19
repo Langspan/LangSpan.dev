@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.65.2](https://github.com/Langspan/LangSpan.dev/compare/v0.65.1...v0.65.2) (2026-12-19)
+
+
+### Bug fixes
+
+* **doctor:** bound event verification while indexing ([a3f5786](https://github.com/Langspan/LangSpan.dev/commit/a3f578618c345a9a0f2bfd2685eeba5b981f57dc)), Refs [#1834](https://github.com/Langspan/LangSpan.dev/issues/1834)
+* **doctor:** name events verify while the event log is still chaining ([#1844](https://github.com/Langspan/LangSpan.dev/issues/1844)) ([9c49e32](https://github.com/Langspan/LangSpan.dev/commit/9c49e32d96d037967f916223b2ab2dc46d367604))
+* **doctor:** treat deferred event-log verification as informational ([#1842](https://github.com/Langspan/LangSpan.dev/issues/1842)) ([469603a](https://github.com/Langspan/LangSpan.dev/commit/469603a98e1f55c9ce76bc8fd789c8aa2d6afd99)), Refs [#1834](https://github.com/Langspan/LangSpan.dev/issues/1834)
+* **remote:** read link epochs after the status a pass acts on ([f249921](https://github.com/Langspan/LangSpan.dev/commit/f24992114ea50b8edc381fd7826fd3f4b17277f9)), Refs [#1838](https://github.com/Langspan/LangSpan.dev/issues/1838)
+* **rename-callers:** verify dirty callers in bounded batches ([c583d1a](https://github.com/Langspan/LangSpan.dev/commit/c583d1afb3381d0aa301feb390788657d1b12a21)), Refs [#1833](https://github.com/Langspan/LangSpan.dev/issues/1833)
+* **test-integrity:** diff against the merge base, not the main tip ([#1836](https://github.com/Langspan/LangSpan.dev/issues/1836)) ([4c08f4e](https://github.com/Langspan/LangSpan.dev/commit/4c08f4e67b509f5deb0f71f6f2c855e79a8e28d3))
+* **test:** make the busy reader retry budget check deterministic ([6293015](https://github.com/Langspan/LangSpan.dev/commit/6293015a58338248e7ae8e88a509ffc7f0e3b289)), Refs [#1787](https://github.com/Langspan/LangSpan.dev/issues/1787)
+
 ## [0.65.1](https://github.com/Langspan/LangSpan.dev/compare/v0.65.0...v0.65.1) (2026-12-18)
 
 

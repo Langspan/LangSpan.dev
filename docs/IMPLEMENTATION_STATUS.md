@@ -1,8 +1,8 @@
 # LangSpan implementation status
 
-## Current summary: version 0.65.1 <!-- x-release-please-version -->
+## Current summary: version 0.65.2 <!-- x-release-please-version -->
 
-The crate in `Cargo.toml` is at 0.65.1. <!-- x-release-please-version -->
+The crate in `Cargo.toml` is at 0.65.2. <!-- x-release-please-version -->
 For its release date, see [CHANGELOG.md](../CHANGELOG.md).
 The first release was 0.1.0 on 25 November. `tests/versions_in_docs.rs` fails
 when this heading names another version. This summary separates the merged implementation from
