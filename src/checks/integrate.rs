@@ -1227,8 +1227,9 @@ pub(crate) fn run_command(
     dir: &Path,
     argv: &[String],
     limit: Duration,
+    state_dir: &Path,
 ) -> Result<(Ran, u64), String> {
-    run_command_reading(dir, argv, limit).map(|(ran, duration_ms, _)| (ran, duration_ms))
+    run_reading(dir, argv, limit, Some(state_dir)).map(|(ran, duration_ms, _)| (ran, duration_ms))
 }
 
 /// Run the owner's check command in `dir`, without a shell, and return its
@@ -1239,6 +1240,15 @@ pub fn run_command_reading(
     dir: &Path,
     argv: &[String],
     limit: Duration,
+) -> Result<(Ran, u64, Option<Vec<u8>>), String> {
+    run_reading(dir, argv, limit, None)
+}
+
+fn run_reading(
+    dir: &Path,
+    argv: &[String],
+    limit: Duration,
+    coordinator: Option<&Path>,
 ) -> Result<(Ran, u64, Option<Vec<u8>>), String> {
     use std::io::{Read, Write};
     let pipe_err = |e| format!("cannot create a pipe for the check's output: {e}");
@@ -1277,7 +1287,7 @@ pub fn run_command_reading(
         return Err(format!("cannot read the check's output: {error}"));
     }
     let (ran, duration_ms) =
-        wait_bounded(&mut child, &group, started, limit).map_err(|e| e.to_string())?;
+        wait_bounded(&mut child, &group, started, limit, coordinator).map_err(|e| e.to_string())?;
     let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
     Ok((ran, duration_ms, output))
 }
@@ -1298,7 +1308,7 @@ pub(crate) fn run_command_logged(
     };
     let started = Instant::now();
     let (mut child, group) = spawn_group(dir, argv, env, sink()?.into(), sink()?.into())?;
-    Ok(wait_bounded(&mut child, &group, started, limit)?)
+    Ok(wait_bounded(&mut child, &group, started, limit, None)?)
 }
 
 /// Wait for `child` until `limit` has passed since `started`, then stop
@@ -1309,8 +1319,23 @@ fn wait_bounded(
     group: &ProcessGroup,
     started: Instant,
     limit: Duration,
+    coordinator: Option<&Path>,
 ) -> std::io::Result<(Ran, u64)> {
+    let mut next_probe = Duration::from_secs(1);
     let ran = loop {
+        if let Some(state_dir) = coordinator
+            && started.elapsed() >= next_probe
+        {
+            if matches!(crate::ipc::autostart::running(state_dir), Ok(false)) {
+                let _ = group.kill();
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::other(
+                    "coordination unavailable: the coordinator stopped during the check",
+                ));
+            }
+            next_probe = started.elapsed() + Duration::from_secs(1);
+        }
         match child.try_wait()? {
             Some(status) => break status.code().map(Ran::Exited).unwrap_or(Ran::Unfinished),
             None if started.elapsed() >= limit => {

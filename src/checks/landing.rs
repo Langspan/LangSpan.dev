@@ -724,6 +724,7 @@ fn run_check(
             };
             let before = snapshot()?;
             let (ran, duration_ms) = checkout::execute(
+                state_dir,
                 dir,
                 merged,
                 check,
