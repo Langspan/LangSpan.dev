@@ -124,7 +124,11 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), (READY, QUIT)],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("No AI coding tools found", "\r\x1b"),
+            (READY, QUIT),
+        ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
     assert!(!has(&shown, "Choose agents"), "{shown}");
@@ -320,7 +324,11 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), (READY, QUIT)],
+        &[
+            ("Say what you want built", "test goal\r"),
+            ("No AI coding tools found", "\r\x1b"),
+            (READY, QUIT),
+        ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
     assert!(!has(&shown, "Overview"), "{shown}");
@@ -608,8 +616,8 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
             ("Say what you want built", "test goal\r"),
             ("Start a swarm on", "2\r"),
             ("Space toggle", " \r"),
-            ("Connected Grok Build", ""),
-            (READY, QUIT),
+            ("Connected Grok Build", "\x1b"),
+            ("Say what you want built", QUIT),
         ],
     );
     assert!(has(&shown, "◆ Connected Grok Build"), "{shown}");
@@ -652,9 +660,9 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
         24,
         80,
         &[
-            ("Connect them?", "\r"),
-            ("Connected Grok Build", ""),
-            (READY, QUIT),
+            ("Say what you want built", "test goal\r\r"),
+            ("Connected Grok Build", "\x1b"),
+            ("Say what you want built", QUIT),
         ],
     );
     assert!(home.join(".grok/hooks/langspan.json").is_file());

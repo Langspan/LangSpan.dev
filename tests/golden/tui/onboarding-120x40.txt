@@ -5,31 +5,36 @@
 <ESC>[2m╰────────────────────╯<ESC>[m
 
 
-<ESC>[2m  No agents yet
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 <ESC>[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-<ESC>[2m│ <ESC>[1m> <ESC>[2mStart an agent in this folder, or /swarm a goal<ESC>[68C│
+<ESC>[2m│<ESC>[1m Start a swarm on "build a calendar"?<ESC>[81C<ESC>[2m│
+<ESC>[2m│ Found Grok Build on this machine.<ESC>[84C│
+<ESC>[2m│<ESC>[118C│
+<ESC>[2m│<ESC>[38;2;216;120;89;1m ❯ 1. Yes, connect Grok Build<ESC>[89C<ESC>[39;2m│
+<ESC>[2m│<ESC>[3C<ESC>[m2.<ESC>[CLet<ESC>[Cme<ESC>[Cchoose<ESC>[99C<ESC>[2m│
+<ESC>[2m│<ESC>[3C<ESC>[m3.<ESC>[COnly<ESC>[CGrok<ESC>[CBuild<ESC>[97C<ESC>[2m│
 <ESC>[2m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-<ESC>[2C<ESC>[2mLangSpan's coordinator is not running · /doctor checks it<ESC>[44C? for shortcuts
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+<ESC>[2m↑↓ or 1–3 to choose · Enter to confirm · Esc to go back

@@ -270,7 +270,7 @@ fn approve_onboarding() {
         for theme in ["15;0", "0;15"] {
             let (mut grid, home) = first_run(rows, cols, theme);
             grid.snapshot("onboarding");
-            grid.session.send(b"1");
+            grid.session.send(b"1\r");
             grid.see("Connected Grok Build");
             assert!(home.join(".grok/hooks/langspan.json").is_file());
             grid.session.send(b"\x1b");
@@ -281,6 +281,29 @@ fn approve_onboarding() {
             grid.see("exit=0");
             grid.session.send(b"ready\n");
             grid.see("shell received ready");
+        }
+    }
+}
+
+#[test]
+fn chooser_keys_move_the_cursor_toggle_and_cancel() {
+    for (rows, cols) in [(24, 80), (40, 120)] {
+        for theme in ["15;0", "0;15"] {
+            let (mut grid, home) = first_run(rows, cols, theme);
+            grid.session.send(b"\x1b[B");
+            grid.see("❯ 2. Let me choose");
+            grid.session.send(b"\x1b[A");
+            grid.see("❯ 1. Yes, connect Grok Build");
+            grid.session.send(b"2\r");
+            grid.see("❯ 1. [✓] Grok Build");
+            grid.snapshot("chooser");
+            grid.session.send(b"1");
+            grid.see("❯ 1. [ ] Grok Build");
+            grid.session.send(b"\x1b");
+            grid.see("❯ 2. Let me choose");
+            grid.session.send(b"\x1b");
+            grid.see("│ > build a calendar");
+            assert!(!home.join(".grok/hooks/langspan.json").exists());
         }
     }
 }
