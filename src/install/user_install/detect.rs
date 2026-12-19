@@ -65,9 +65,10 @@ impl UserHome {
             .env_path("GROK_HOME")
             .unwrap_or_else(|| self.home.join(".grok"));
         let present = dir.is_dir()
-            || self.binary_present("grok", |path| {
-                std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
-            });
+            || (dir.is_absolute()
+                && self.binary_present("grok", |path| {
+                    std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
+                }));
         present.then_some(dir)
     }
 
