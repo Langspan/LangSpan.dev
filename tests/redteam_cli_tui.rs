@@ -1,6 +1,15 @@
 #![cfg(unix)]
 
-use std::{fs, process::Command, time::Duration};
+use rustix::termios::{self, LocalModes};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
+};
+use support::terminal;
+use tui_grid::Grid;
 
 mod support;
 #[path = "support/tui_grid.rs"]
@@ -62,4 +71,922 @@ fn rt_grok_path() {
         assert!(!home.join(".grok").exists());
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+const SIZES: [(u16, u16); 2] = [(24, 80), (40, 120)];
+const FIRST_RUN: [(u16, u16); 3] = [(24, 80), (40, 120), (15, 60)];
+const HOSTS: [&str; 4] = ["claude", "codex", "grok", "agy"];
+const PROMPT: &str = "Start an agent";
+const DIALOG: &str = "Connect them?";
+const NO_HOSTS: &str = "No AI coding tools found";
+const KEYS: &str = "Tab complete";
+
+#[derive(Clone, Copy)]
+enum Repo {
+    Commit,
+    Empty,
+    Plain,
+}
+
+struct Scene {
+    root: PathBuf,
+    home: PathBuf,
+    repo: PathBuf,
+    bin: PathBuf,
+    state: PathBuf,
+    env: Vec<(&'static str, String)>,
+}
+
+impl Scene {
+    fn new(hosts: &[&str], repo: Repo) -> Self {
+        let root = support::scratch_dir("rtj");
+        let scene = Self {
+            home: root.join("home"),
+            repo: root.join("repo"),
+            bin: root.join("bin"),
+            state: support::socket_fits(root.join("s")),
+            env: Vec::new(),
+            root,
+        };
+        for dir in [&scene.home, &scene.repo, &scene.state] {
+            support::private_dir(dir);
+        }
+        support::fake_services(&scene.bin);
+        support::write_executable(
+            scene.bin.join("launchctl"),
+            include_bytes!("../docs/assets/recordings/launchctl.sh"),
+        );
+        for host in hosts {
+            support::write_executable(scene.bin.join(host), "#!/bin/sh\necho 1.0.0\n");
+        }
+        match repo {
+            Repo::Commit => {
+                support::git_fixed_date(&scene.repo, &["init", "-q"]);
+                support::git_fixed_date(&scene.repo, &["commit", "--allow-empty", "-qm", "init"]);
+            }
+            Repo::Empty => {
+                support::git_fixed_date(&scene.repo, &["init", "-q"]);
+            }
+            Repo::Plain => {}
+        }
+        scene
+    }
+
+    fn with(mut self, key: &'static str, value: &str) -> Self {
+        self.env.push((key, value.to_owned()));
+        self
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(support::langspan_executable());
+        command
+            .args(args)
+            .current_dir(&self.repo)
+            .env("HOME", &self.home)
+            .env("PATH", support::launch_path(&self.bin))
+            .env("LANGSPAN_STATE_DIR", &self.state)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_NO_ANIMATION", "1")
+            .env("LANG", "C.UTF-8")
+            .env("TERM", "xterm-256color");
+        for (key, value) in &self.env {
+            command.env(key, value);
+        }
+        command
+    }
+
+    fn open(&self, args: &[&str], (rows, cols): (u16, u16)) -> Grid {
+        Grid::open(&self.command(args), rows, cols)
+    }
+
+    fn tui(&self, size: (u16, u16)) -> Grid {
+        self.open(&[], size)
+    }
+
+    fn prompt(&self, size: (u16, u16)) -> Grid {
+        let mut grid = self.tui(size);
+        grid.until("the first-run card", |s| {
+            s.contains(DIALOG) || s.contains(NO_HOSTS)
+        });
+        let card = if shown(&grid).contains(DIALOG) {
+            DIALOG
+        } else {
+            NO_HOSTS
+        };
+        grid.session.send(b"3");
+        closed(&mut grid, card);
+        grid.see(PROMPT);
+        for help in [true, false] {
+            let mut tries = 0;
+            loop {
+                grid.session.send(b"?");
+                if watch(&mut grid, Duration::from_secs(2), |s| {
+                    s.contains(KEYS) == help
+                }) {
+                    break;
+                }
+                tries += 1;
+                assert!(tries < 5, "the prompt never took a key\n{}", shown(&grid));
+            }
+        }
+        grid
+    }
+
+    fn connected(&self) -> bool {
+        self.home.join(".claude/settings.json").exists()
+    }
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        for dir in [&self.home, &self.state] {
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        }
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+#[track_caller]
+fn closed(grid: &mut Grid, needle: &str) {
+    let gone = watch(grid, Duration::from_secs(15), |shown| {
+        !shown.contains(needle)
+    });
+    assert!(gone, "{needle} still shown after 15 s\n{}", shown(grid));
+}
+
+fn shown(grid: &Grid) -> String {
+    grid.parser.screen().contents()
+}
+
+fn type_line(grid: &mut Grid, line: &str) {
+    grid.session.send(line.as_bytes());
+    grid.session.send(b"\r");
+}
+
+fn feed(grid: &mut Grid, mut bytes: &[u8]) {
+    const ASK: &[u8] = b"\x1b[6n";
+    while let Some(at) = bytes.windows(ASK.len()).position(|w| w == ASK) {
+        grid.parser.process(&bytes[..at + ASK.len()]);
+        let (y, x) = grid.parser.screen().cursor_position();
+        grid.session
+            .send(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes());
+        bytes = &bytes[at + ASK.len()..];
+    }
+    grid.parser.process(bytes);
+}
+
+fn watch(grid: &mut Grid, within: Duration, ready: impl Fn(&str) -> bool) -> bool {
+    let deadline = Instant::now() + within;
+    while !ready(&shown(grid)) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || !terminal::readable(&grid.session.master, left) {
+            return false;
+        }
+        match terminal::read_chunk(&mut grid.session.master) {
+            Some(bytes) => feed(grid, &bytes),
+            None => return false,
+        }
+    }
+    true
+}
+
+#[track_caller]
+fn finish(grid: &mut Grid) -> ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !left.is_zero() && terminal::readable(&grid.session.master, left),
+            "still running after 15 s\n{}",
+            shown(grid)
+        );
+        match terminal::read_chunk(&mut grid.session.master) {
+            Some(bytes) => feed(grid, &bytes),
+            None => break,
+        }
+    }
+    let status = grid.session.child.child().wait().unwrap();
+    let screen = grid.parser.screen();
+    assert!(
+        !screen.alternate_screen(),
+        "alt screen left on\n{}",
+        shown(grid)
+    );
+    let modes = termios::tcgetattr(&grid.session.master)
+        .unwrap()
+        .local_modes;
+    assert!(
+        modes.contains(LocalModes::ICANON | LocalModes::ECHO),
+        "terminal left raw: {modes:?}\n{}",
+        shown(grid)
+    );
+    let text = shown(grid);
+    assert!(!text.contains("panicked"), "{text}");
+    status
+}
+
+#[track_caller]
+fn quits(mut grid: Grid, keys: &[u8]) -> String {
+    grid.session.send(keys);
+    let status = finish(&mut grid);
+    let text = shown(&grid);
+    assert!(status.success(), "{status}\n{text}");
+    text
+}
+
+fn resize(grid: &mut Grid, rows: u16, cols: u16) {
+    let size = termios::Winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    termios::tcsetwinsize(&grid.session.master, size).unwrap();
+    grid.parser.screen_mut().set_size(rows, cols);
+}
+
+#[test]
+fn first_run_with_no_hosts() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in FIRST_RUN {
+        let grid = scene.prompt(size);
+        assert!(!shown(&grid).contains(DIALOG), "{}", shown(&grid));
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn first_run_with_one_host() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for size in FIRST_RUN {
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        assert!(
+            shown(&grid).contains("Found Claude Code"),
+            "{}",
+            shown(&grid)
+        );
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+    assert!(!scene.connected());
+}
+
+#[test]
+fn first_run_with_all_four_hosts() {
+    let scene = Scene::new(&HOSTS, Repo::Commit);
+    for size in FIRST_RUN {
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        let text = shown(&grid);
+        for host in ["Claude Code", "Codex", "Grok Build", "Antigravity"] {
+            assert!(text.contains(host), "{host} missing at {size:?}\n{text}");
+        }
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn first_run_outside_a_git_repository() {
+    let scene = Scene::new(&[], Repo::Plain);
+    for size in FIRST_RUN {
+        let grid = scene.prompt(size);
+        quits(grid, b"/quit\r");
+    }
+    assert!(!scene.repo.join(".git").exists());
+}
+
+#[test]
+fn first_run_in_a_repository_with_no_commits() {
+    let scene = Scene::new(&[], Repo::Empty);
+    for size in FIRST_RUN {
+        let grid = scene.prompt(size);
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn first_run_with_a_read_only_home() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    fs::set_permissions(&scene.home, fs::Permissions::from_mode(0o500)).unwrap();
+    for size in FIRST_RUN {
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        grid.session.send(b"\r");
+        grid.see("Could not connect");
+        grid.see(DIALOG);
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+    assert!(!scene.connected());
+}
+
+#[test]
+#[ignore = "RT-RO-HOME-PATH"]
+fn first_run_with_a_read_only_home_names_the_directory() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    fs::set_permissions(&scene.home, fs::Permissions::from_mode(0o500)).unwrap();
+    let home = scene.home.display().to_string();
+    for size in FIRST_RUN {
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        grid.session.send(b"\r");
+        grid.see("Could not connect");
+        let text = shown(&grid).split_whitespace().collect::<String>();
+        assert!(
+            text.contains(&home.split_whitespace().collect::<String>()),
+            "{text}"
+        );
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn first_run_with_a_read_only_state_directory() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    fs::set_permissions(&scene.state, fs::Permissions::from_mode(0o500)).unwrap();
+    for size in FIRST_RUN {
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn onboarding_approve_connects_the_host() {
+    for size in SIZES {
+        let scene = Scene::new(&["claude"], Repo::Commit);
+        fs::write(scene.home.join(".claude.json"), "{}").unwrap();
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        grid.session.send(b"\r");
+        grid.until("the connect result", |s| {
+            s.contains("Connected") || s.contains("Could not connect")
+        });
+        assert!(
+            shown(&grid).contains("Connected Claude Code") && scene.connected(),
+            "{}",
+            shown(&grid)
+        );
+        quits(grid, b"/quit\r");
+    }
+}
+
+fn dismiss(keys: &[u8]) {
+    for size in SIZES {
+        let scene = Scene::new(&["claude"], Repo::Commit);
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        grid.session.send(keys);
+        closed(&mut grid, DIALOG);
+        grid.see(PROMPT);
+        quits(grid, b"/quit\r");
+        assert!(!scene.connected());
+    }
+}
+
+#[test]
+fn onboarding_decline_with_3() {
+    dismiss(b"3");
+}
+
+#[test]
+fn onboarding_dismiss_with_esc() {
+    dismiss(b"\x1b");
+}
+
+#[test]
+fn onboarding_ctrl_c_twice_exits_without_connecting() {
+    for size in SIZES {
+        let scene = Scene::new(&["claude"], Repo::Commit);
+        let mut grid = scene.tui(size);
+        grid.see(DIALOG);
+        quits(grid, b"\x03\x03");
+        assert!(!scene.connected());
+    }
+}
+
+#[test]
+fn onboarding_then_the_first_goal_starts_a_swarm() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/swarm ship the feature");
+        grid.see("Could not start a swarm");
+        grid.see("/connect");
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+#[ignore = "RT-DIALOG-SLASH-ENTER (QA-DIALOG)"]
+fn the_first_typed_goal_opens_the_swarm_dialog() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "ship the feature");
+        grid.see("Start a swarm on \"ship the feature\"?");
+        quits(grid, b"\x1b/quit\r");
+    }
+}
+
+const TMUX: &str = r#"#!/bin/sh
+printf '%s|%s\n' "${TMUX:-}" "$*" >> "$HOME/tmux.log"
+case " $* " in
+    *" -V "*) echo 'tmux 3.4';;
+    *" new-session "*) echo "@1 %1 $PPID";;
+    *" #{socket_path} "*) echo "$HOME/$2";;
+    *" #{session_id} "*) echo '$1';;
+    *" split-window "*) printf '%s\n' "$@" > "$HOME/lead-argv"; exit 1;;
+esac
+"#;
+
+fn swarm_scene(tmux: bool) -> (Scene, support::Owned) {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    if tmux {
+        support::write_executable(scene.bin.join("tmux"), TMUX);
+    }
+    let daemon = support::coordinator(&scene.state);
+    let setup = scene
+        .command(&["install", "--hosts", "claude-code", "--apply"])
+        .output()
+        .unwrap();
+    assert!(setup.status.success(), "{setup:?}");
+    (scene, daemon)
+}
+
+fn start_swarm(scene: &Scene, size: (u16, u16), goal: Option<&str>) -> Grid {
+    let mut grid = scene.open(&["swarm", "view"], size);
+    grid.see("Swarm control");
+    grid.session.send(b"n");
+    grid.see("Lead: Claude Code");
+    let member = match goal {
+        Some(goal) => {
+            grid.session.send(goal.as_bytes());
+            grid.see(goal);
+            "Member 2: Claude Code"
+        }
+        None => "Member 1: Claude Code",
+    };
+    grid.session.send(b"\x1b[C");
+    grid.see(member);
+    grid.session.send(b"\r");
+    grid
+}
+
+#[test]
+#[ignore = "RT-SWARM-GOAL"]
+fn swarm_start_goal_host_pick_enter() {
+    let (scene, _daemon) = swarm_scene(true);
+    for size in SIZES {
+        let mut grid = start_swarm(&scene, size, Some("ship the feature"));
+        finish(&mut grid);
+        let argv = fs::read_to_string(scene.home.join("lead-argv")).unwrap();
+        assert!(argv.lines().any(|arg| arg == "ship the feature"), "{argv}");
+        fs::remove_file(scene.home.join("lead-argv")).unwrap();
+    }
+}
+
+#[test]
+fn swarm_start_without_tmux() {
+    let (scene, _daemon) = swarm_scene(false);
+    let git = [
+        "/usr/bin/git",
+        "/bin/git",
+        "/usr/local/bin/git",
+        "/opt/homebrew/bin/git",
+    ]
+    .into_iter()
+    .find(|git| Path::new(git).exists())
+    .unwrap();
+    std::os::unix::fs::symlink(git, scene.bin.join("git")).unwrap();
+    let only_bin = scene.bin.display().to_string();
+    let scene = scene.with("PATH", &only_bin);
+    for size in SIZES {
+        let mut grid = scene.open(&["swarm", "view"], size);
+        grid.see("Swarm control");
+        grid.session.send(b"n");
+        grid.see("tmux is required to start a swarm");
+        grid.session.send(b"\x1b");
+        closed(&mut grid, "tmux is required");
+        let text = quits(grid, b"q");
+        assert!(!text.contains("Lead:"), "{text}");
+    }
+}
+
+#[test]
+fn swarm_start_with_a_tmux_server_running() {
+    let (scene, _daemon) = swarm_scene(true);
+    let socket = format!("{}/private-socket,4242,0", scene.root.display());
+    let scene = scene.with("TMUX", &socket).with("TMUX_PANE", "%0");
+    for size in SIZES {
+        let mut grid = start_swarm(&scene, size, None);
+        finish(&mut grid);
+        let log = fs::read_to_string(scene.home.join("tmux.log")).unwrap();
+        assert!(
+            log.lines()
+                .any(|line| line.starts_with(&format!("{socket}|new-window ")))
+                && !log.contains(" -L "),
+            "{log}"
+        );
+        fs::remove_file(scene.home.join("tmux.log")).unwrap();
+    }
+}
+
+#[test]
+fn every_slash_command_once() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/help");
+        grid.see("Tab complete");
+        grid.session.send(b"\x1b");
+        for (command, answer) in [
+            ("/why", "Usage: /why"),
+            ("/swarm", "Usage: /swarm"),
+            ("/log", "/log"),
+            ("/status", "/status"),
+            ("/stop", "/stop"),
+            ("/doctor", "/doctor"),
+            ("/connect", "/connect"),
+        ] {
+            type_line(&mut grid, command);
+            grid.see(answer);
+        }
+        quits(grid, b"/quit\r");
+        let mut grid = scene.prompt(size);
+        grid.see(PROMPT);
+        quits(grid, b"/exit\r");
+    }
+}
+
+#[test]
+#[ignore = "RT-TUI-JSON-ERROR"]
+fn slash_command_errors_read_as_sentences() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/status");
+        grid.see("coordination unavailable");
+        let text = quits(grid, b"/quit\r");
+        assert!(!text.contains("{\"level\""), "{text}");
+    }
+}
+
+#[test]
+fn unknown_slash_command() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/bogus");
+        grid.see("Unknown command /bogus");
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn slash_commands_with_arguments() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/why nobody");
+        grid.see("No agent named nobody");
+        type_line(&mut grid, "/stop codex");
+        grid.see("Usage: /stop");
+        type_line(&mut grid, "/swarm add dark mode");
+        grid.see("Could not start a swarm");
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+#[ignore = "RT-QUIT-ARGS"]
+fn quit_and_exit_with_arguments_leave() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let grid = scene.prompt(size);
+        quits(grid, b"/quit now\r");
+        let grid = scene.prompt(size);
+        quits(grid, b"/exit please\r");
+    }
+}
+
+#[test]
+#[ignore = "RT-PASTE-DROPPED"]
+fn pasted_multi_line_goal_reaches_the_input() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        grid.session.send(b"/swarm ");
+        grid.session
+            .send(b"\x1b[200~fix the login\nkeep the tests\nship it\x1b[201~");
+        grid.see("fix the login");
+        quits(grid, b"\x1b/quit\r");
+    }
+}
+
+#[test]
+fn ctrl_c_twice_exits_mid_command() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        grid.session.send(b"/swarm half typed goal");
+        grid.see("half typed goal");
+        grid.session.send(b"\x03");
+        grid.see("Ctrl-C again");
+        quits(grid, b"\x03");
+    }
+}
+
+#[test]
+fn ctrl_d_exits_only_on_an_empty_line() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        grid.session.send(b"/status\x04");
+        grid.see("/status");
+        assert!(!grid.session.exited(), "{}", shown(&grid));
+        grid.session.send(b"\x1b");
+        closed(&mut grid, "/status");
+        quits(grid, b"\x04");
+    }
+}
+
+#[test]
+fn esc_clears_a_half_typed_command() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        grid.session.send(b"/doc");
+        grid.see("> /doc");
+        grid.session.send(b"\x1b");
+        closed(&mut grid, "> /doc");
+        quits(grid, b"/exit\r");
+    }
+}
+
+#[test]
+fn quit_while_a_command_runs() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/doctor");
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+#[ignore = "RT-DIALOG-SLASH-ENTER (QA-DIALOG)"]
+fn quit_and_exit_typed_in_the_dialog_leave_without_connecting() {
+    for line in ["/quit\r", "/exit\r"] {
+        for size in SIZES {
+            let scene = Scene::new(&["claude"], Repo::Commit);
+            let mut grid = scene.tui(size);
+            grid.see(DIALOG);
+            quits(grid, line.as_bytes());
+            assert!(!scene.connected());
+        }
+    }
+}
+
+#[test]
+fn resize_during_the_dialog() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    for (rows, cols) in SIZES {
+        let mut grid = scene.tui((rows, cols));
+        grid.see(DIALOG);
+        for (r, c) in [(15, 60), (40, 120), (rows, cols)] {
+            resize(&mut grid, r, c);
+            grid.session.send(b"?");
+            grid.see(DIALOG);
+        }
+        grid.session.send(b"3");
+        closed(&mut grid, DIALOG);
+        quits(grid, b"/quit\r");
+    }
+    assert!(!scene.connected());
+}
+
+#[test]
+fn unicode_emoji_and_rtl_input() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        type_line(&mut grid, "/swarm 修复登录 🐛 שלום مرحبا");
+        grid.see("Could not start a swarm");
+        let text: String = shown(&grid).split_whitespace().collect();
+        for word in ["修复登录", "🐛", "שלום", "مرحبا"] {
+            assert!(text.contains(word), "{word} lost\n{}", shown(&grid));
+        }
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn no_color_draws_without_colors() {
+    let scene = Scene::new(&[], Repo::Commit).with("NO_COLOR", "1");
+    for size in SIZES {
+        let grid = scene.prompt(size);
+        let screen = grid.parser.screen();
+        let (rows, cols) = screen.size();
+        for row in 0..rows {
+            for col in 0..cols {
+                let cell = screen.cell(row, col).unwrap();
+                assert!(
+                    cell.fgcolor() == vt100::Color::Default
+                        && cell.bgcolor() == vt100::Color::Default,
+                    "colored cell at {row},{col}\n{}",
+                    shown(&grid)
+                );
+            }
+        }
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn term_dumb() {
+    let scene = Scene::new(&[], Repo::Commit).with("TERM", "dumb");
+    for size in SIZES {
+        let text = quits(scene.tui(size), b"");
+        assert!(text.contains("Exit codes:"), "{text}");
+    }
+}
+
+#[test]
+fn stdout_piped_to_a_file() {
+    let scene = Scene::new(&HOSTS, Repo::Commit);
+    let output = cli(&scene, &[]);
+    let written = String::from_utf8(output.stdout.clone()).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        written.contains("Exit codes:") && !written.contains('\x1b'),
+        "{written}"
+    );
+}
+
+fn tui_with_coordinator(
+    scene: &Scene,
+    size: (u16, u16),
+    between: impl FnOnce(&mut Grid, &mut support::Owned),
+) {
+    let mut daemon = support::coordinator(&scene.state);
+    let mut grid = scene.prompt(size);
+    between(&mut grid, &mut daemon);
+    type_line(&mut grid, "/help");
+    grid.see("Tab complete");
+    quits(grid, b"\x1b/quit\r");
+}
+
+#[test]
+fn coordinator_down_at_start() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        let mut grid = scene.prompt(size);
+        grid.see("coordinator is not running");
+        quits(grid, b"/quit\r");
+    }
+}
+
+#[test]
+fn coordinator_killed_mid_session() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        tui_with_coordinator(&scene, size, |grid, daemon| {
+            daemon.stop();
+            type_line(grid, "/status");
+            grid.see("/status");
+        });
+    }
+}
+
+#[test]
+fn coordinator_restarted_mid_session() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for size in SIZES {
+        tui_with_coordinator(&scene, size, |grid, daemon| {
+            daemon.stop();
+            *daemon = support::coordinator(&scene.state);
+            type_line(grid, "/status");
+            grid.see("/status");
+        });
+    }
+}
+
+#[test]
+fn two_tuis_on_one_workspace() {
+    let scene = Scene::new(&[], Repo::Commit);
+    let _daemon = support::coordinator(&scene.state);
+    for size in SIZES {
+        let first = scene.prompt(size);
+        let mut second = scene.prompt(size);
+        type_line(&mut second, "/status");
+        second.see("/status");
+        quits(second, b"/quit\r");
+        quits(first, b"/quit\r");
+    }
+}
+
+fn cli(scene: &Scene, args: &[&str]) -> std::process::Output {
+    let mut command = scene.command(args);
+    command.stdin(Stdio::null());
+    support::run_step(&args.join(" "), Duration::from_secs(15), command)
+}
+
+fn command_paths(scene: &Scene) -> Vec<Vec<String>> {
+    let help = cli(scene, &["--help"]);
+    assert!(help.status.success(), "{help:?}");
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    for line in String::from_utf8(help.stdout).unwrap().lines() {
+        let Some(rest) = line.strip_prefix("  ") else {
+            continue;
+        };
+        let mut words = rest.split_whitespace();
+        let Some(first) = words
+            .next()
+            .filter(|w| w.starts_with(|c: char| c.is_ascii_lowercase()))
+        else {
+            continue;
+        };
+        let mut path = vec![first.to_owned()];
+        if let Some(second) = words
+            .next()
+            .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+        {
+            path.push(second.to_owned());
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    assert!(paths.len() > 20, "{paths:?}");
+    paths
+}
+
+#[test]
+fn cli_every_subcommand_help_exits_0() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for path in command_paths(&scene) {
+        if path[0] == "hook" {
+            continue;
+        }
+        let mut args: Vec<&str> = path.iter().map(String::as_str).collect();
+        args.push("--help");
+        let output = cli(&scene, &args);
+        assert!(
+            output.status.success() && !output.stdout.is_empty(),
+            "{args:?}: {output:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "RT-HOOK-HELP-JSON"]
+fn cli_hook_help_exits_0() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for args in [&["hook", "--help"][..], &["hook", "claude-code", "--help"]] {
+        let output = cli(&scene, args);
+        assert!(
+            output.status.success() && !output.stdout.is_empty(),
+            "{args:?}: {output:?}"
+        );
+    }
+}
+
+#[test]
+fn cli_bad_flag_exits_non_zero_with_a_message() {
+    let scene = Scene::new(&[], Repo::Commit);
+    for (args, message) in [
+        (&["--bogus"][..], "unknown option --bogus"),
+        (&["doctor", "--bogus"], "unknown option --bogus"),
+        (&["swarm", "start"], "swarm start requires --lead HOST"),
+    ] {
+        let output = cli(&scene, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains(message),
+            "{args:?}: {output:?}"
+        );
+    }
+}
+
+#[test]
+fn cli_json_piped_parses() {
+    let scene = Scene::new(&[], Repo::Commit);
+    let down = cli(&scene, &["statusline", "--json"]);
+    let _daemon = support::coordinator(&scene.state);
+    let up = cli(&scene, &["status", "--json"]);
+    for output in [down, up] {
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {output:?}"));
+    }
 }
