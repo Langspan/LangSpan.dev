@@ -230,17 +230,14 @@ fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> 
             return line;
         }
     }
-    if let Some(at) = picked.filter(|at| *at < workers.len()) {
+    if let Some((worker, name)) = picked.and_then(|at| workers.get(at).zip(names.get(at))) {
+        let (mark, state) = worker.state.mark();
         return Line::from(vec![
-            Span::raw(format!("  {} ", workers[at].state.mark().0)),
+            Span::raw(format!("  {mark} ")),
+            Span::raw(truncate_end(name, usize::from(columns.saturating_sub(4)))).reversed(),
             Span::raw(truncate_end(
-                &names[at],
-                usize::from(columns.saturating_sub(4)),
-            ))
-            .reversed(),
-            Span::raw(truncate_end(
-                &format!(" {}", workers[at].state.mark().1),
-                usize::from(columns).saturating_sub(4 + width(&names[at])),
+                &format!(" {state}"),
+                usize::from(columns).saturating_sub(4 + width(name)),
             )),
         ]);
     }

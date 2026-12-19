@@ -319,7 +319,7 @@ pub(crate) fn batch(
             hosts.sort_by_key(|(name, _)| {
                 super::onboarding::TOOLS.iter().position(|h| h.0 == *name)
             });
-            let each = hosts[0].1;
+            let each = hosts.first()?.1;
             let names = if hosts.len() > 1 && hosts.iter().all(|(_, count)| *count == each) {
                 format!(
                     "{each} each of {}",
