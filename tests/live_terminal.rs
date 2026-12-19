@@ -127,10 +127,11 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         &[
             ("Say what you want built", "test goal\r"),
             ("No AI coding tools found", "\r\x1b"),
-            (READY, QUIT),
+            ("Say what you want built, or / for commands", QUIT),
         ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
+    assert!(has(&shown, READY), "{shown}");
     assert!(!has(&shown, "Choose agents"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -153,8 +154,11 @@ fn bare_langspan_says_when_workspace_state_is_unavailable() {
         .arg("--home")
         .arg(&home);
     let shown = scripted(&mut command, &[(READY, QUIT)]);
-    assert!(has(&shown, "coordinator is not running"), "{shown}");
-    assert!(!has(&shown, "all clear"), "{shown}");
+    assert!(
+        has(&shown, "background service stopped · /doctor"),
+        "{shown}"
+    );
+    assert!(!has(&shown, "conflicts prevented"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -195,10 +199,16 @@ fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(&mut command, &[("all clear", QUIT)]);
+    let shown = scripted(
+        &mut command,
+        &[("no agents yet · 0 conflicts prevented", QUIT)],
+    );
     daemon.stop();
-    assert!(has(&shown, "all clear"), "{shown}");
-    assert!(!has(&shown, "coordinator is not running"), "{shown}");
+    assert!(
+        has(&shown, "no agents yet · 0 conflicts prevented"),
+        "{shown}"
+    );
+    assert!(!has(&shown, "background service stopped"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -327,10 +337,11 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         &[
             ("Say what you want built", "test goal\r"),
             ("No AI coding tools found", "\r\x1b"),
-            (READY, QUIT),
+            ("Say what you want built, or / for commands", QUIT),
         ],
     );
     assert!(has(&shown, "No agents yet"), "{shown}");
+    assert!(has(&shown, READY), "{shown}");
     assert!(!has(&shown, "Overview"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -440,12 +451,26 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
         .arg("--home")
         .arg(&home);
     let mut session = support::terminal::Session::lead(&command, 24, 80);
-    let wait_for = |session: &mut support::terminal::Session, expected: &str, navigate: bool| {
+    let mut screen = vt100::Parser::new(24, 80, 0);
+    let mut wait_for = |session: &mut support::terminal::Session,
+                        expected: &str,
+                        navigate: bool,
+                        on_screen: bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !session.flat().contains(expected) {
-            assert!(Instant::now() < deadline, "missing {expected}");
+        screen.process(&session.out);
+        let mut fed = session.out.len();
+        while !session.flat().contains(expected)
+            && !(on_screen && screen.screen().contents().contains(expected))
+        {
+            assert!(
+                Instant::now() < deadline,
+                "missing {expected}\n{}",
+                screen.screen().contents()
+            );
             let offset = session.out.len().saturating_sub(3);
             assert!(session.pump(Duration::from_millis(25)));
+            screen.process(&session.out[fed..]);
+            fed = session.out.len();
             if session.out[offset..].windows(4).any(|w| w == b"\x1b[6n") {
                 session.send(b"\x1b[1;1R");
             }
@@ -455,12 +480,18 @@ fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
         }
         session.out.clear();
     };
-    wait_for(&mut session, "all clear", false);
+    wait_for(&mut session, "0 conflicts prevented", false, false);
     session.send(b"/");
-    wait_for(&mut session, "/quit", false);
-    wait_for(&mut session, "❯", true);
+    wait_for(&mut session, "/quit", false, false);
+    wait_for(&mut session, "❯", true, false);
+    session.send(b"\x1b");
     daemon.stop();
-    wait_for(&mut session, "coordinator is not running", true);
+    wait_for(
+        &mut session,
+        "background service stopped · /doctor",
+        true,
+        true,
+    );
     session.send(QUIT.as_bytes());
     drop(session);
     let _ = std::fs::remove_dir_all(&home);
@@ -858,7 +889,7 @@ fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
     );
     daemon.stop();
     assert!(has(&shown, "> /why Codex"), "{shown}");
-    assert!(has(&shown, "● Claude Code src/lib.rs"), "{shown}");
+    assert!(has(&shown, "● Claude Code lib.rs"), "{shown}");
     assert!(has(&shown, "◐ Codex waiting"), "{shown}");
     assert!(!has(&shown, "No agent named"), "{shown}");
     let _ = std::fs::remove_dir_all(&base);
@@ -888,63 +919,65 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
     let mut session = support::terminal::Session::lead(&command, 24, 80);
 
     let mut answered = 0usize;
-    let mut wait_for_text = |session: &mut support::terminal::Session,
-                             cursor: &mut usize,
-                             needle: &str,
-                             timeout: Duration|
-     -> String {
-        let deadline = Instant::now() + timeout;
-        loop {
-            while let Some(rel) = session.out[answered..]
-                .windows(4)
-                .position(|w| w == b"\x1b[6n")
-            {
-                answered += rel + 4;
-                session.send(b"\x1b[1;1R");
+    let mut screen = vt100::Parser::new(24, 80, 0);
+    let mut fed = 0usize;
+    let mut wait_for_text =
+        |session: &mut support::terminal::Session, needle: &str, timeout: Duration| -> String {
+            let deadline = Instant::now() + timeout;
+            loop {
+                while let Some(rel) = session.out[answered..]
+                    .windows(4)
+                    .position(|w| w == b"\x1b[6n")
+                {
+                    answered += rel + 4;
+                    session.send(b"\x1b[1;1R");
+                }
+                screen.process(&session.out[fed..]);
+                fed = session.out.len();
+                let shown = screen.screen().contents();
+                if has(&shown, needle) {
+                    return shown;
+                }
+                if Instant::now() > deadline {
+                    panic!("screen did not show {needle:?}\n{shown}");
+                }
+                if !session.pump(Duration::from_millis(200)) {
+                    screen.process(&session.out[fed..]);
+                    fed = session.out.len();
+                    let shown = screen.screen().contents();
+                    assert!(
+                        has(&shown, needle),
+                        "exited before showing {needle:?}\n{shown}"
+                    );
+                }
             }
-            let shown = support::terminal::plain(&session.out);
-            if has(&shown[*cursor..], needle) {
-                let slice = shown[*cursor..].to_owned();
-                *cursor = shown.len();
-                return slice;
-            }
-            if Instant::now() > deadline {
-                panic!("did not see {needle:?} after offset {cursor}\n{shown}");
-            }
-            let alive = session.pump(Duration::from_millis(200));
-            let shown = support::terminal::plain(&session.out);
-            if !alive && !has(&shown[*cursor..], needle) {
-                panic!("process exited before seeing {needle:?}\n{shown}");
-            }
-        }
-    };
+        };
 
-    let mut cursor = 0usize;
     let initial = wait_for_text(
         &mut session,
-        &mut cursor,
-        "all clear",
+        "no agents yet · 0 conflicts prevented",
         Duration::from_secs(15),
     );
-    assert!(!has(&initial, "coordinator is not running"), "{initial}");
+    assert!(!has(&initial, "background service stopped"), "{initial}");
 
     daemon.stop();
     let lost = wait_for_text(
         &mut session,
-        &mut cursor,
-        "coordinator is not running",
+        "background service stopped · /doctor",
         Duration::from_secs(12),
     );
-    assert!(has(&lost, "coordinator is not running"), "{lost}");
+    assert!(!has(&lost, "conflicts prevented"), "{lost}");
 
     let mut daemon2 = spawn_daemon(&home, &state);
     let recovered = wait_for_text(
         &mut session,
-        &mut cursor,
-        "0 working · all clear",
+        "no agents yet · 0 conflicts prevented",
         Duration::from_secs(12),
     );
-    assert!(has(&recovered, "0 working · all clear"), "{recovered}");
+    assert!(
+        !has(&recovered, "background service stopped"),
+        "{recovered}"
+    );
 
     session.send(QUIT.as_bytes());
     let deadline = Instant::now() + Duration::from_secs(5);
