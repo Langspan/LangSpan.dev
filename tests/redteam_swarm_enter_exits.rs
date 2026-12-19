@@ -61,7 +61,7 @@ fn exercise_picker(cmd: &Command, rows: u16, cols: u16) {
     see(&mut session, &mut screen, "Swarm control");
     session.send(b"n");
     see(&mut session, &mut screen, "Lead: Claude Code");
-    session.send(b"ship the feature\x1b[C ");
+    session.send(b"\x1b[C   ");
     see(&mut session, &mut screen, "Lead: Grok Build");
     session.send(b"\r");
     see(&mut session, &mut screen, "--grok yes");
