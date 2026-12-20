@@ -83,7 +83,7 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
     }
     if !status.success() {
         return Err(GitError::Failed(format!(
-            "read-only Git operation failed ({status}); check repository state"
+            "read-only Git operation `git rev-parse` failed ({status}); check repository state"
         )));
     }
     if !errors.is_empty() {
@@ -189,7 +189,8 @@ pub fn output_with_env(
     }
     // Repository-controlled stderr can contain private values; do not relay it.
     Err(GitError::Failed(format!(
-        "read-only Git operation failed ({status}); check repository state"
+        "read-only Git operation `git {}` failed ({status}); check repository state",
+        args.first().copied().unwrap_or_default()
     )))
 }
 

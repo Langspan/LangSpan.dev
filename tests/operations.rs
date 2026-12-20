@@ -172,6 +172,19 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         text.contains("the last scan failed")
     });
     assert!(text.contains("FIX Workspace app"), "{text}");
+    let line = text
+        .lines()
+        .find(|line| line.contains("the last scan failed"))
+        .unwrap();
+    let root = std::fs::canonicalize(w.work()).unwrap();
+    assert!(
+        line.contains(&format!(
+            "at {:?}: the last scan failed",
+            root.display().to_string()
+        )) && line.contains("read-only Git operation `git rev-parse` failed")
+            && line.contains(&format!("Run `git -C '{}' status`", root.display())),
+        "{line}"
+    );
     let (_, recap) = w.cli(&["recap", "app"]);
     assert!(recap.contains("The last scan failed"), "{recap}");
 
