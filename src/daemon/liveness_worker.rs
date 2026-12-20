@@ -68,7 +68,12 @@ impl Worker {
                 // The binding may have been observed again meanwhile; the
                 // probe still holds for the same process.
                 let current = store.state().session_liveness().get(&prior.session_id);
-                if let Some(current) = current.filter(|c| c.process == prior.process).cloned() {
+                // An exit seen meanwhile stands: an older running reading
+                // never overwrites it.
+                if let Some(current) = current
+                    .filter(|c| c.process == prior.process && c.status != LivenessStatus::Exited)
+                    .cloned()
+                {
                     record(store, current, status, now_ms());
                 }
             }

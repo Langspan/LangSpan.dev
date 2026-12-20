@@ -972,8 +972,10 @@ pub(super) fn commit_on(
 fn step_budget() -> Duration {
     std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
         .ok()
-        .and_then(|ms| ms.parse().ok())
-        .map_or(Duration::from_secs(60), Duration::from_millis)
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .map_or(Duration::from_secs(60), |ms| {
+            Duration::from_millis(ms.min(60_000))
+        })
 }
 
 fn publish_commit(
