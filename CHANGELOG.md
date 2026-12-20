@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.67.2](https://github.com/Langspan/LangSpan.dev/compare/v0.67.1...v0.67.2) (2026-12-20)
+
+
+### Bug fixes
+
+* **commit:** a handoff counts every file of the session's left, and a refused file key is named ([#1881](https://github.com/Langspan/LangSpan.dev/issues/1881)) ([c17273a](https://github.com/Langspan/LangSpan.dev/commit/c17273ab801f896c6f6bab79843d7dc94417a3d7))
+* **doctor:** a failed scan names its root, the Git command and how to see Git's error ([#1879](https://github.com/Langspan/LangSpan.dev/issues/1879)) ([d11305a](https://github.com/Langspan/LangSpan.dev/commit/d11305a2ee19e3de42864ae1c1058f760e0d40e9))
+
 ## [0.67.1](https://github.com/Langspan/LangSpan.dev/compare/v0.67.0...v0.67.1) (2026-12-20)
 
 
