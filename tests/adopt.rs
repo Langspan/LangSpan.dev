@@ -1266,6 +1266,56 @@ fn a_co_author_editing_the_same_line_after_a_shared_commit_commits_only_its_new_
     assert_eq!(f.status(), "");
 }
 
+/// Field report: a handoff said "1 file(s) of mine left uncommitted" when 41
+/// were. It counted only the files the commit attempt itself refused or
+/// left; a file the commit never took is the session's too.
+#[test]
+fn a_handoff_counts_every_file_of_mine_left_not_only_those_the_commit_refused() {
+    let f = Fixture::new();
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    f.lifecycle(BOB, "UserPromptSubmit", Some("Lead the release"));
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
+    f.edit(
+        ALICE,
+        "alice-3",
+        "shared.txt",
+        "line 7\n",
+        "line 7, by Alice\n",
+    );
+    let handed = f.langspan(
+        ALICE,
+        "alice-4",
+        &format!(
+            "commit --mine -m 'Only a' --handoff {} a.txt --json",
+            id(BOB)
+        ),
+    );
+    let report: Value =
+        serde_json::from_slice(&handed.stdout).unwrap_or_else(|_| panic!("{}", said(&handed)));
+    assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
+    let events = f.cli(&["events", "--json"]);
+    let events = String::from_utf8_lossy(&events.stdout);
+    let text = events
+        .lines()
+        .flat_map(|line| serde_json::from_str::<Value>(line).ok())
+        .flat_map(|value| match value {
+            Value::Array(items) => items,
+            one => vec![one],
+        })
+        .find(|event| event.to_string().contains("of mine left uncommitted"))
+        .unwrap_or_else(|| panic!("no handoff message: {events}"))
+        .to_string();
+    assert!(
+        text.contains("2 file(s) of mine left uncommitted"),
+        "{text}"
+    );
+    assert!(
+        text.contains("b.txt") && text.contains("shared.txt"),
+        "{text}"
+    );
+}
+
 /// Review of `commit --shared`: a gate that ran longer than the Git budget
 /// of the commit's steps left the branch update an expired deadline, and a
 /// gate that passed still committed nothing ("not confirmed"). The budget is
