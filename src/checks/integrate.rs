@@ -1382,6 +1382,72 @@ pub(crate) fn with_checkout<T>(
     result
 }
 
+/// Run `body` in a temporary checkout of `commit` that holds only
+/// `paths` (directories or files; those `commit` lacks are skipped), so a
+/// gate that reads anything else from it fails instead of finding a whole
+/// project there (issue #1886).
+pub(crate) fn with_policy_checkout<T>(
+    root: &Path,
+    commit: &str,
+    paths: &[String],
+    deadline: Instant,
+    body: impl FnOnce(&Path) -> Result<T, crate::Error>,
+) -> Result<T, crate::Error> {
+    let own = OwnTempDir::new("policy")?;
+    let dir = own.path().join("checkout");
+    let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
+    let added = git::network(
+        root,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            "--no-checkout",
+            "--quiet",
+            path,
+            commit,
+        ],
+        deadline,
+    );
+    let result = match added {
+        Ok((status, _)) if status.success() => (|| {
+            let source = format!("--source={commit}");
+            let mut args = vec!["restore", &source, "--staged", "--worktree", "--"];
+            let present = |path: &&String| {
+                let object = format!("{commit}:{path}");
+                git::output(root, &["cat-file", "-e", &object], deadline, 0).is_ok()
+            };
+            let specs: Vec<String> = paths
+                .iter()
+                .filter(present)
+                .map(|p| format!(":(literal){p}"))
+                .collect();
+            if specs.is_empty() {
+                return body(&dir);
+            }
+            args.extend(specs.iter().map(String::as_str));
+            let (status, said) = git::network(&dir, &args, deadline)?;
+            if !status.success() {
+                return Err(format!(
+                    "Git could not check the gate's policy out of {commit}. Git said: \"{said}\""
+                )
+                .into());
+            }
+            body(&dir)
+        })(),
+        Ok((_, said)) => Err(format!(
+            "Git could not create a temporary checkout of the gate's policy. Git said: \"{said}\""
+        )
+        .into()),
+        Err(e) => Err(e.into()),
+    };
+    let removal = Instant::now() + Duration::from_secs(30);
+    let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
+    drop(own);
+    let _ = git::run_network(root, &["worktree", "prune"], removal);
+    result
+}
+
 /// The remote's tip of `onto` as the remote reports it now (`git
 /// ls-remote`), without fetching or changing any local ref. `None` when the
 /// remote has no such branch.
