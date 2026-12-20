@@ -502,8 +502,10 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     let d = w.commit("d.txt", "feat: d");
 
     let started = std::time::Instant::now();
-    for (commit, session) in [(&c2, "s2"), (&c1, "s1"), (&d, "s1")] {
-        let (code, said) = w.json(&["land", commit, "--session", session]);
+    for (commit, session, alone) in [(&c2, "s2", "--alone"), (&c1, "s1", ""), (&d, "s1", "")] {
+        let mut args = vec!["land", commit.as_str(), "--session", session];
+        args.extend((!alone.is_empty()).then_some(alone));
+        let (code, said) = w.json(&args);
         assert_eq!(
             (code, &said["landing"]["queued"]),
             (7, &json!(true)),

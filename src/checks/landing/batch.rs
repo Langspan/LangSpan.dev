@@ -247,6 +247,21 @@ pub(super) fn queued_ms(state_dir: &Path, workspace_id: &str, key: &str) -> Opti
     read_entry(&path).map(|entry| entry.queued_ms)
 }
 
+/// The commits every landing recorded here still waits to land, read
+/// without changing the queue.
+pub(super) fn queued_commits(state_dir: &Path, workspace_id: &str) -> Vec<String> {
+    let Ok(read) = fs::read_dir(directory(state_dir, workspace_id)) else {
+        return Vec::new();
+    };
+    read.filter_map(Result::ok)
+        .take(MAX_FILES)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|path| classify(&path).ok())
+        .flat_map(|entry: Entry| entry.commits)
+        .collect()
+}
+
 /// Up to `MAX_BATCH` waiting landings that `keep` lets land now, oldest
 /// first. A file that can't be read as one is left alone, and one `keep`
 /// refuses keeps its place for a later batch.
