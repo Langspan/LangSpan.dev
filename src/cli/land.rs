@@ -206,6 +206,11 @@ fn print_landed_and_rerun(
     direct_request: Option<&str>,
 ) {
     print_landed(report, target, wait_s);
+    if direct_request.is_some()
+        && matches!(report, langspan::checks::landing::Landed::Landed { .. })
+    {
+        println!("Your local branches were not changed.");
+    }
     if !matches!(
         report,
         langspan::checks::landing::Landed::PushedNotRecorded { .. }
@@ -409,7 +414,7 @@ fn print_landed(
                 );
             }
             println!(
-                "Landed {} on {remote}/{onto}, on check {} for exactly its tree. Your local branches were not changed.",
+                "Landed {} on {remote}/{onto}, on check {} for exactly its tree.",
                 landing.commit_oid, landing.check_id
             );
         }
@@ -593,6 +598,10 @@ pub(crate) fn land_commits(
         wait_s,
     )?;
     let code = result.landing.exit_code();
+    let realigned = match &result.landing {
+        Landed::Landed { landing, .. } => realign(&root, landing),
+        _ => None,
+    };
     if json {
         println!("{}", serde_json::to_string(&result)?);
         return Ok(code);
@@ -629,6 +638,9 @@ pub(crate) fn land_commits(
                 "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
                 landing.commit_oid, result.commits
             );
+            if let Some(realigned) = &realigned {
+                println!("{realigned}");
+            }
             if !result.closed.is_empty() {
                 println!(
                     "Closed {}, which these commits fix.",
@@ -1228,6 +1240,40 @@ pub(crate) fn catch_up(
         Err(e) => println!("The sessions editing those files were not told: {e}."),
     }
     Ok(caught.exit_code())
+}
+
+/// After `land` (issue #1874): when the checked-out branch's tip has
+/// exactly the landed commit's tree, move the branch to the landed commit,
+/// guarded by its old tip. The working tree and index match both, so
+/// nobody's uncommitted work changes. What happened, for the person.
+fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let git = |args: &[&str]| {
+        let out = langspan::git::output(root, args, deadline, 4096).ok()?;
+        Some(String::from_utf8_lossy(&out).trim().to_owned())
+    };
+    let branch = git(&["symbolic-ref", "-q", "HEAD"])?;
+    let old = git(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+    let new = &landing.commit_oid;
+    if &old == new {
+        return None;
+    }
+    let short = branch.strip_prefix("refs/heads/").unwrap_or(&branch);
+    if git(&["rev-parse", "--verify", "HEAD^{tree}"])? != landing.tree_oid {
+        return Some(format!(
+            "Your local {short} was not moved: its tree is not the landed commit's."
+        ));
+    }
+    let message = "langspan land: the landed commit, with the same tree";
+    match git(&["update-ref", "-m", message, &branch, new, &old]) {
+        Some(_) => Some(format!(
+            "Moved your local {short} from {old} to the landed commit {new}: the trees are the same, so the working tree and index did not change."
+        )),
+        None => Some(format!(
+            "Your local {short} moved meanwhile and was not realigned. If its tree is still the landed commit's ({}), run: git update-ref {branch} {new} $(git rev-parse {branch})",
+            landing.tree_oid
+        )),
+    }
 }
 
 #[cfg(test)]

@@ -232,6 +232,42 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     assert!(text(&again).contains("Nothing to land"), "{}", text(&again));
 }
 
+/// Issue #1874: `land` cherry-picks, so the landed commit has a new ID
+/// and the local branch was left "ahead 1, behind 1" with the same tree;
+/// every lead realigned it by hand. When the local tip's tree is exactly
+/// the landed tree, `land` moves the branch to the landed commit, and
+/// nobody's uncommitted work changes. A tip with other content stays.
+#[test]
+fn land_moves_the_local_branch_to_the_landed_commit_only_when_the_trees_match() {
+    let w = World::new();
+    let work = w.work();
+    let mine = w.commit("Alice", "mine.txt", "mine\n");
+    fs::write(work.join("a.txt"), "uncommitted by Bob\n").unwrap();
+    let landed = w.land_cli(&["land", &mine], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    let hub_tip = w.hub_trunk();
+    assert_ne!(hub_tip, mine, "the landing is a cherry-pick");
+    assert!(
+        said.contains(&format!(
+            "Moved your local trunk from {mine} to the landed commit {hub_tip}"
+        )),
+        "{said}"
+    );
+    assert_eq!(git(&work, &["rev-parse", "trunk"]).trim(), hub_tip);
+    assert_eq!(git(&work, &["status", "--porcelain"]), " M a.txt\n");
+    let next = w.commit("Alice", "next.txt", "next\n");
+    let theirs = w.commit("Bob", "theirs.txt", "theirs\n");
+    let landed = w.land_cli(&["land", &next], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("Your local trunk was not moved: its tree is not the landed commit's."),
+        "{said}"
+    );
+    assert_eq!(git(&work, &["rev-parse", "trunk"]).trim(), theirs);
+}
+
 #[test]
 fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commits() {
     let w = World::new();
