@@ -245,6 +245,68 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     assert!(!lists(&briefing, &alice), "{briefing:?}");
 }
 
+/// Issue: a lead adopted a worker's leftovers the moment the worker's
+/// process exited, and was refused `session_live` for 5-10 s, until the
+/// periodic probe reached it. Periodic probes are off here, so only the
+/// adoption's own probe can see the exit.
+#[test]
+fn an_adoption_right_after_the_host_exits_is_made_without_waiting_for_a_periodic_probe() {
+    let f = Fixture::with_periodic_probes(false);
+    let alice = format!("claude-code.{ALICE}");
+    let bob = format!("claude-code.{BOB}");
+    f.prompt(ALICE, "Trace the upload failure");
+    f.prompt(BOB, "Fix the upload handler");
+    let mut host = Process::new("sleep")
+        .arg("60")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let attached = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["session", "attach-pid", &alice])
+        .arg(host.id().to_string())
+        .args(["--request-id", "attach-host", "--state-dir"])
+        .arg(f.state_dir())
+        .output()
+        .unwrap();
+    if !attached.status.success() {
+        let _ = host.kill();
+        let _ = host.wait();
+        panic!(
+            "{}{}",
+            String::from_utf8_lossy(&attached.stdout),
+            String::from_utf8_lossy(&attached.stderr)
+        );
+    }
+    let adopt = |id: &str| {
+        f.call(
+            id,
+            Command::Adopt {
+                session_id: bob.clone(),
+                from: alice.clone(),
+                same_task: false,
+            },
+        )
+        .outcome
+    };
+    let live = adopt("adopt-live");
+    assert!(
+        matches!(&live, Outcome::Error { code, .. } if code == "session_live"),
+        "{live:?}"
+    );
+    host.kill().unwrap();
+    host.wait().unwrap();
+    let adopted = adopt("adopt-exited");
+    assert!(matches!(adopted, Outcome::Adopted { .. }), "{adopted:?}");
+    let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id, .. } if *session_id == alice);
+    assert_eq!(f.recorded(ended), 1, "the exit ended the session once");
+    let again = adopt("adopt-exited");
+    assert!(
+        matches!(again, Outcome::Adopted { .. }),
+        "a retry replays: {again:?}"
+    );
+}
+
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {

@@ -248,6 +248,8 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--to-symbol", Some("Name")),
     ("--from", Some("s1")),
     ("--adopt", Some("s2")),
+    ("--handoff", Some("s2")),
+    ("--report", Some("notes.md")),
     ("--home", Some("HOME2")),
     ("--hosts", Some("claude-code")),
     ("--grok", Some("yes")),

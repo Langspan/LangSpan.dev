@@ -362,7 +362,14 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |_, before| before.first() == Some(&"commit"),
         switches: &["--mine", "--same-task"],
-        values: &["--message", "--root", "--session", "--adopt"],
+        values: &[
+            "--message",
+            "--root",
+            "--session",
+            "--adopt",
+            "--handoff",
+            "--report",
+        ],
         ..Flags::NONE
     },
     Flags {

@@ -948,3 +948,76 @@ fn refused_adopt_from_ended_session_names_session_and_stays_ended_until_reregist
     assert_eq!(report["adopted"][0]["from"], alice_id, "{report}");
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 }
+
+/// Issue: a worker's last step was `commit --mine`, then a separate message
+/// asking the lead to adopt what it left. `--handoff LEAD` sends that
+/// message with the commit, naming the leftover files and the report.
+#[test]
+fn commit_mine_hands_off_what_it_left_to_the_named_lead_in_one_step() {
+    let f = Fixture::new();
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    f.lifecycle(BOB, "UserPromptSubmit", Some("Lead the release"));
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.hook(json!({
+        "session_id": BOB, "cwd": f.work(), "hook_event_name": "PostToolUse",
+        "tool_name": "Read", "tool_use_id": "bob-read",
+        "tool_input": {"file_path": f.work().join("a.txt")},
+        "tool_response": {"type": "text"},
+    }));
+    f.edit(
+        BOB,
+        "bob-1",
+        "a.txt",
+        "alpha, by Alice",
+        "alpha, by Alice and Bob",
+    );
+    f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
+
+    let handed = f.langspan(
+        ALICE,
+        "alice-3",
+        &format!(
+            "commit --mine -m 'Alice, done' --handoff {} --report notes/alice.md --json",
+            id(BOB)
+        ),
+    );
+    let report: Value =
+        serde_json::from_slice(&handed.stdout).unwrap_or_else(|_| panic!("{}", said(&handed)));
+    assert_eq!(report["paths"], json!(["b.txt"]), "{report}");
+    assert_eq!(
+        report["handoff"],
+        format!("Handed off to {}.", id(BOB)),
+        "{report}"
+    );
+    let events = f.cli(&["events", "--json"]);
+    let events = String::from_utf8_lossy(&events.stdout);
+    let sent = events
+        .lines()
+        .flat_map(|line| serde_json::from_str::<Value>(line).ok())
+        .flat_map(|value| match value {
+            Value::Array(items) => items,
+            one => vec![one],
+        })
+        .find(|event| event.to_string().contains("of mine left uncommitted"))
+        .unwrap_or_else(|| panic!("no handoff message: {events}"));
+    let text = sent.to_string();
+    assert!(text.contains(&id(BOB)), "{text}");
+    assert!(
+        text.contains("1 file(s) of mine left uncommitted"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("langspan adopt -- {}", id(ALICE))),
+        "{text}"
+    );
+    assert!(text.contains("Report: notes/alice.md"), "{text}");
+    assert!(text.contains("a.txt"), "{text}");
+
+    let lone = f.langspan(ALICE, "alice-4", "commit --mine -m x --report r.md");
+    assert!(!lone.status.success());
+    assert!(
+        said(&lone).contains("--report goes with --handoff"),
+        "{}",
+        said(&lone)
+    );
+}

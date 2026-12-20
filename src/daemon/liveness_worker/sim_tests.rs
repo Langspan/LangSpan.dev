@@ -172,7 +172,7 @@ fn run_seed(seed: u64) -> Reach {
             LivenessStatus::Unknown,
         );
         let job = unix::Job::new(Request::new(format!("req-{index}"), command), reply);
-        match worker.dispatch(&store, job) {
+        match worker.dispatch(&mut store, job) {
             Some((_, Some(_))) => answered += 1,
             Some((_, None)) => panic!("seed {seed}: request {index} not prepared"),
             None => match reply_rx.try_recv() {
@@ -201,7 +201,7 @@ fn run_seed(seed: u64) -> Reach {
         let job = owner_rx
             .recv_timeout(HANG_GUARD)
             .unwrap_or_else(|error| panic!("seed {seed}: queued request lost: {error}"));
-        match worker.dispatch(&store, job) {
+        match worker.dispatch(&mut store, job) {
             Some((_, Some(_))) => answered += 1,
             _ => panic!("seed {seed}: probed request not answered"),
         }

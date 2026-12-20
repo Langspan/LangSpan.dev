@@ -50,7 +50,7 @@ fn commit_mine(
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--handoff SESSION [--report PATH]] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
                 .into(),
         );
     }
@@ -62,6 +62,11 @@ fn commit_mine(
     let session = options.remove("--session");
     let adopt = options.remove("--adopt");
     let same_task = options.remove("--same-task").is_some();
+    let handoff = options.remove("--handoff");
+    let report_path = options.remove("--report");
+    if report_path.is_some() && handoff.is_none() {
+        return Err("--report goes with --handoff SESSION".into());
+    }
     no_unused_options(options)?;
     let sender_source = if session.is_some() {
         "given"
@@ -93,12 +98,26 @@ fn commit_mine(
         &message,
         &paths,
     )?;
+    let handed = handoff.map(|to| {
+        langspan::ownership::commit::hand_off(
+            state_dir,
+            &root,
+            &report,
+            (sender_source, &to),
+            report_path.as_deref(),
+            Instant::now() + Duration::from_secs(30),
+        )
+        .unwrap_or_else(|error| format!("Could not hand off to {to}: {error}"))
+    });
     if json {
         let mut value = serde_json::to_value(&report)?;
-        if !adopted.is_empty()
-            && let Some(map) = value.as_object_mut()
-        {
-            map.insert("adopted".into(), serde_json::to_value(&adopted)?);
+        if let Some(map) = value.as_object_mut() {
+            if !adopted.is_empty() {
+                map.insert("adopted".into(), serde_json::to_value(&adopted)?);
+            }
+            if let Some(handed) = &handed {
+                map.insert("handoff".into(), handed.clone().into());
+            }
         }
         println!("{value}");
     } else {
@@ -106,6 +125,9 @@ fn commit_mine(
             println!("{}", adoption.text());
         }
         println!("{}", report.text());
+        if let Some(handed) = &handed {
+            println!("{handed}");
+        }
     }
     Ok(report.exit_code())
 }

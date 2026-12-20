@@ -497,7 +497,7 @@ The adoption is refused, and nothing changes, in these cases:
 | Error | Cause |
 | --- | --- |
 | `session_ended` | The adopting session has ended (the host reported its end, or its process exited). The refusal names that session ID and the `langspan session start` command to register again. |
-| `session_live` | The session has not ended. A killed session whose process LangSpan never observed counts as live. |
+| `session_live` | The session has not ended. Each adoption checks the process LangSpan watches for that session first, so an adoption made right after that process exits holds. The refusal names the process when it was still running. A killed session whose process LangSpan never observed counts as live. |
 | `other_workspace` | It worked in another workspace. |
 | `already_adopted` | Another session already adopted it. |
 
@@ -542,6 +542,23 @@ when both sessions have the same `Task:` line. It is refused, and its lines
 stay where they are, for another task (`different_task`), for a session that
 has not ended (`session_live`), and for one another session adopted. The
 commit's report starts with each adoption made (`adopted` in `--json`).
+
+### Hand off what is left
+
+A worker's last commit can tell its lead what it left in the same step:
+
+```sh
+langspan commit --mine -m MESSAGE --handoff LEAD_SESSION [--report PATH]
+```
+
+After the commit, LEAD_SESSION gets one message. It names the commit, the
+number of files where this session's lines are still uncommitted (up to 8 of
+them as the message's paths), the `langspan adopt -- SESSION` command to take
+them over once this session ends, and the report path when given. The line
+`Handed off to LEAD_SESSION.` follows the commit report (`handoff` in
+`--json`); when the message can't be sent, the line says why and the commit
+stands. A message holds at most 400 bytes, so a long `--report` path is
+refused.
 
 ### The start briefing names ended work
 

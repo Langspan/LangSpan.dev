@@ -53,9 +53,22 @@ impl Worker {
 
     pub(super) fn dispatch(
         &self,
-        store: &Store,
+        store: &mut Store,
         mut job: unix::Job,
     ) -> Option<(unix::Job, Option<Command>)> {
+        if matches!(job.request.command, Command::Adopt { .. })
+            && let Some(done) = job.probed.take()
+        {
+            // The adopted session's process, probed for this request: its
+            // exit is recorded before the adoption is decided (no lag behind
+            // the periodic rotation), and the adoption is decided once only.
+            if let (Some(prior), Command::ObserveSessionLiveness { status, .. }) =
+                (done.prior, done.prepared)
+            {
+                record(store, prior, status, now_ms());
+            }
+            return Some((job, None));
+        }
         let state = store.state();
         if let Some(done) = job.probed.take() {
             if done.generation == state.generation()
@@ -109,6 +122,7 @@ impl Worker {
                 }
                 session_id.clone()
             }
+            Command::Adopt { from, .. } if probes_on_adopt(state, from) => from.clone(),
             _ => return Some((job, None)),
         };
         let prior = state.session_liveness().get(&session).cloned();
@@ -153,6 +167,19 @@ impl Worker {
             record_batch(store, batch, now);
         }
     }
+}
+
+/// Whether an adoption from `from` is decided only after its bound process
+/// is probed: a session neither ended nor seen to exit, whose process this
+/// generation saw running.
+fn probes_on_adopt(state: &State, from: &str) -> bool {
+    !state
+        .activity()
+        .get(from)
+        .is_some_and(|activity| activity.ended)
+        && state.session_liveness().get(from).is_some_and(|prior| {
+            prior.generation == state.generation() && prior.status == LivenessStatus::Alive
+        })
 }
 
 fn coalesced_alive(state: &State, session: &str, process: &ProcessIdentity) -> bool {
@@ -257,6 +284,18 @@ fn probe_command(
             };
             Some((session_id.clone(), prepared))
         }
+        Command::Adopt { from, .. } => {
+            let process = prior?.process.clone();
+            let status = table.probe(&process);
+            Some((
+                from.clone(),
+                Command::ObserveSessionLiveness {
+                    session_id: from.clone(),
+                    process,
+                    status,
+                },
+            ))
+        }
         _ => None,
     }
 }
@@ -294,38 +333,44 @@ fn select_batch(state: &State, after: Option<&str>) -> Vec<SessionLiveness> {
 
 fn record_batch(store: &mut Store, batch: Vec<(SessionLiveness, LivenessStatus)>, now: u64) {
     for (prior, status) in batch {
-        let Some(current) = store.state().session_liveness().get(&prior.session_id) else {
-            continue;
-        };
-        if current != &prior {
-            continue;
-        }
-        let same = current.generation == store.state().generation() && current.status == status;
-        if same
-            && (status == LivenessStatus::Exited
-                || now.saturating_sub(current.observed_at_ms) < LIVENESS_COALESCE_MS)
-        {
-            continue;
-        }
-        let command = Command::ObserveSessionLiveness {
-            session_id: prior.session_id,
-            process: prior.process,
-            status,
-        };
-        let id = super::internal_request_id("liveness", store.state().generation(), now);
-        let failure = match store.execute(&id, &command, &command, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { code, message },
-                ..
-            }) => Some(format!("{code}: {message}")),
-            Ok(_) => None,
-            Err(error) => Some(error.to_string()),
-        };
-        if let Some(detail) = failure {
-            crate::text::log_line::log_json(
-                &serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail}),
-            );
-        }
+        record(store, prior, status, now);
+    }
+}
+
+/// Record one probe of `prior`'s process, unless the binding changed since
+/// or the observation adds nothing.
+fn record(store: &mut Store, prior: SessionLiveness, status: LivenessStatus, now: u64) {
+    let Some(current) = store.state().session_liveness().get(&prior.session_id) else {
+        return;
+    };
+    if current != &prior {
+        return;
+    }
+    let same = current.generation == store.state().generation() && current.status == status;
+    if same
+        && (status == LivenessStatus::Exited
+            || now.saturating_sub(current.observed_at_ms) < LIVENESS_COALESCE_MS)
+    {
+        return;
+    }
+    let command = Command::ObserveSessionLiveness {
+        session_id: prior.session_id,
+        process: prior.process,
+        status,
+    };
+    let id = super::internal_request_id("liveness", store.state().generation(), now);
+    let failure = match store.execute(&id, &command, &command, now) {
+        Ok(Execution {
+            outcome: Outcome::Error { code, message },
+            ..
+        }) => Some(format!("{code}: {message}")),
+        Ok(_) => None,
+        Err(error) => Some(error.to_string()),
+    };
+    if let Some(detail) = failure {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail}),
+        );
     }
 }
 
@@ -504,7 +549,7 @@ mod tests {
                 status: LivenessStatus::Alive,
             },
         });
-        assert!(worker.dispatch(&fixture.store, open_job).is_none());
+        assert!(worker.dispatch(&mut fixture.store, open_job).is_none());
         assert!(matches!(
             rx_open.try_recv(),
             Err(oneshot::error::TryRecvError::Empty)
@@ -545,7 +590,7 @@ mod tests {
                 status: LivenessStatus::Alive,
             },
         });
-        assert!(worker.dispatch(&fixture.store, closed_job).is_none());
+        assert!(worker.dispatch(&mut fixture.store, closed_job).is_none());
         assert!(matches!(work_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
 
         let next_proc = process(5152, "tok-5152");
@@ -571,7 +616,7 @@ mod tests {
                 exited: Some(proc_id),
             },
         });
-        assert!(worker.dispatch(&fixture.store, resume_job).is_none());
+        assert!(worker.dispatch(&mut fixture.store, resume_job).is_none());
         assert!(matches!(
             rx_resume.try_recv(),
             Err(oneshot::error::TryRecvError::Empty)
