@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.67.4](https://github.com/Langspan/LangSpan.dev/compare/v0.67.3...v0.67.4) (2026-12-20)
+
+
+### Bug fixes
+
+* **land:** a parent already waiting to land is not left out ([ba16d08](https://github.com/Langspan/LangSpan.dev/commit/ba16d081a902fab9fb53e6193791abbebdbc0051)), Fixes-main-red [#1611](https://github.com/Langspan/LangSpan.dev/issues/1611), Fixes-main-red [#1608](https://github.com/Langspan/LangSpan.dev/issues/1608)
+
 ## [0.67.3](https://github.com/Langspan/LangSpan.dev/compare/v0.67.2...v0.67.3) (2026-12-20)
 
 
