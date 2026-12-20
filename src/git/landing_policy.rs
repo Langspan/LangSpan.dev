@@ -305,7 +305,7 @@ mod tests {
                     "version" => serde_json::json!(1),
                     "requires" => serde_json::json!("0.0.1"),
                     "onto" | "remote" | "quarantine" => serde_json::json!("main"),
-                    "gate" | "close_issue" | "issue_ci" => serde_json::json!(["true"]),
+                    "gate" | "close_issue" | "issue_ci" | "policy" => serde_json::json!(["true"]),
                     "timeout_s" | "max_batch" => serde_json::json!(1),
                     "snapshot" | "commit_override" | "promote" => serde_json::json!(true),
                     "repair_checks" => serde_json::json!({"Linux": ["true"]}),
