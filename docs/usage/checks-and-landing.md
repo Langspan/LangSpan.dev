@@ -694,8 +694,12 @@ outside the repository and name it by an absolute path. `commit --shared`
 also sets `LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so its
 gate can copy files from there; `land` doesn't set it.
 
-Your checkout, index and branches are not changed, so other sessions'
-uncommitted work in a shared checkout stays as it is.
+Your checkout and index are not changed, so other sessions' uncommitted work
+in a shared checkout stays as it is. The landing is a cherry-pick with a new
+commit ID. When your checked-out branch's tip has exactly the landed commit's
+tree, `land` moves the branch to the landed commit, guarded by its old tip,
+and says so; nothing in the working tree or index changes. Otherwise the
+branch stays where it is, and `land` says why.
 
 ### Landings in batches
 
