@@ -685,6 +685,15 @@ Landings to the same target in a workspace reuse the gate checkout. LangSpan
 discards tracked edits and removes untracked and ignored files there before
 the gate runs. Keep reusable build output outside that checkout.
 
+The gate checkout has no untracked or gitignored files. A check that reads
+one, such as a list of words that must never be committed or an editor's
+import cache, doesn't find it there. If that check skips when the file is
+missing, it passes without checking anything. Make such a check fail when
+its file is missing. To give a gate a file that isn't committed, keep it
+outside the repository and name it by an absolute path. `commit --shared`
+also sets `LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so its
+gate can copy files from there; `land` doesn't set it.
+
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.
 
