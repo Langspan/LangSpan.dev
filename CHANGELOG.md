@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.67.1](https://github.com/Langspan/LangSpan.dev/compare/v0.67.0...v0.67.1) (2026-12-20)
+
+
+### Bug fixes
+
+* **doctor:** a coordinator older than this langspan is a FIX with its restart ([#1868](https://github.com/Langspan/LangSpan.dev/issues/1868)) ([b806a8a](https://github.com/Langspan/LangSpan.dev/commit/b806a8a89365a9e091035a00410d251f200cf6ac))
+
 ## [0.67.0](https://github.com/Langspan/LangSpan.dev/compare/v0.66.0...v0.67.0) (2026-12-20)
 
 
