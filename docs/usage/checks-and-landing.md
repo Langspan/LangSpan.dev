@@ -210,6 +210,28 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 {"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
 ```
 
+> **Warning: test the current directory, never the script's own.** The gate
+> runs in a clean checkout of exactly the commit being landed, and that is its
+> current directory. The script itself comes from a separate checkout of the
+> branch it lands onto, so a commit can't change its own gate, and `$0` points
+> there. A script that starts with `cd "$(dirname "$0")/.."`, or finds the
+> project root from `$0` in any other way, tests the branch before the change.
+> The gate then passes on code it never ran, and once that branch is broken no
+> repair can pass. Use `$PWD` as the project root, and fail if the project
+> isn't there:
+>
+> ```sh
+> [ -f project.godot ] || { echo "gate: run me in the checkout to test" >&2; exit 2; }
+> ```
+>
+> Read files from the gate's own policy, if you mean to, through
+> `$LANGSPAN_GATE_POLICY`. This repository's `scripts/land-gate.sh` takes only
+> its helper scripts from `dirname "$0"` and tests the current directory. Until
+> LangSpan refuses such a gate itself (issue #1886), a branch stuck this way
+> can still land a repair through the form that takes the check after `--`
+> (`langspan land WORKSPACE --onto BRANCH --rebase --check-again -- sh
+> tools/check.sh`): `sh` then runs the repair's own copy of the script.
+
 In this repository, Tier 1 checks content, generated docs, engineering
 knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
 It also checks that each rendered task skill fits in 4,096 bytes, and that no
