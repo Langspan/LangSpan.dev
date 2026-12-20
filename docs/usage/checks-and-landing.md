@@ -203,8 +203,14 @@ the evidence a later `land` with them uses. Through MCP, pass `rebase` and
 
 To put the commits `langspan commit --mine` printed on the team's integration
 branch, run `langspan land COMMIT...` from the checkout, oldest first, without
-`--onto`. The repository declares the branch and the gate once, in a committed
-`.langspan/land.json`:
+`--onto`. Only the named commits land, each applied on its own. When a named
+commit builds on an unlanded commit you didn't name, its changes would stay
+out and the gate would test the result without them. If that commit is yours,
+or no session's `commit --mine` or `commit --shared` made it, `land` refuses
+before the gate and prints the command that names both; `--alone` lands only
+the named commits on purpose. If another session made it, `land` says so and
+goes on, since that session lands its own work. The repository declares the
+branch and the gate once, in a committed `.langspan/land.json`:
 
 ```json
 {"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"],
@@ -718,6 +724,14 @@ its file is missing. To give a gate a file that isn't committed, keep it
 outside the repository and name it by an absolute path. `commit --shared`
 also sets `LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so its
 gate can copy files from there; `land` doesn't set it.
+
+A pass of `commit --shared`'s gate is recorded as `land` records its own.
+A later `land` whose combined result is exactly that commit's tree, on the
+same base and under the same gate policy, reuses it instead of running the
+gate again: that holds when your local branch was level with the
+integration branch and nothing has landed since. The reused pass may have
+read files the gate copied from `LANGSPAN_GATE_CHECKOUT`, so a gate that
+copies anything more than a cache should not count on that reuse.
 
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.

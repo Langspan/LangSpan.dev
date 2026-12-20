@@ -41,7 +41,7 @@ pub fn run(
     let (_, log) = gate_log::start(&gate_log::latest(state_dir, workspace_id), tree)?;
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);
-    let (ran, _) = integrate::with_checkout(root, commit, deadline, |dir| {
+    let (ran, duration_ms) = integrate::with_checkout(root, commit, deadline, |dir| {
         checkout::run_policy(
             dir,
             base,
@@ -51,9 +51,64 @@ pub fn run(
             &[("LANGSPAN_GATE_CHECKOUT", root)],
         )
     })?;
+    if ran == integrate::Ran::Exited(0) {
+        record_pass(
+            state_dir,
+            root,
+            workspace_id,
+            (base, commit, tree),
+            &config.gate,
+            duration_ms,
+        )?;
+    }
     Ok(match ran {
         integrate::Ran::Exited(0) => Verdict::Passed(log),
         integrate::Ran::Exited(_) => Verdict::Failed(log),
         integrate::Ran::Unfinished => Verdict::Unfinished(log),
     })
+}
+
+/// Record the gate's pass on `tree` as `land` records its own (issue
+/// #1883): under the name `land-gate`, the command with `base`'s policy
+/// tree, and `base` first among the inputs. A `land` whose combined result
+/// is exactly this tree on this base then reuses it instead of running the
+/// gate again.
+fn record_pass(
+    state_dir: &Path,
+    root: &Path,
+    workspace_id: &str,
+    (base, commit, tree): (&str, &str, &str),
+    gate: &[String],
+    duration_ms: u64,
+) -> Result<(), crate::Error> {
+    use langspan_core::{CheckResult, Command, Outcome};
+    let command = format!(
+        "{} # policy-tree {}",
+        super::command_line(gate),
+        checkout::policy_tree(root, base)?
+    );
+    let reply = super::ask(
+        state_dir,
+        super::fresh_id("commit-shared", "gate", &[tree]),
+        Command::RecordCheck {
+            workspace_id: workspace_id.to_owned(),
+            name: "land-gate".into(),
+            command,
+            tree_oid: tree.to_owned(),
+            head_oid: Some(commit.to_owned()),
+            inputs: vec![base.to_owned(), commit.to_owned()],
+            result: CheckResult::Passed {},
+            duration_ms,
+            report: None,
+            tests: None,
+            rerun: None,
+            writes_before: None,
+            command_id: None,
+            symbol_findings: None,
+        },
+    )?;
+    match reply.outcome {
+        Outcome::CheckRecorded { .. } => Ok(()),
+        _ => Err("unexpected reply to recording the gate's pass".into()),
+    }
 }
