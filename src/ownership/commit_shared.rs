@@ -87,7 +87,7 @@ impl SharedReport {
                 self.paths.join(", ")
             )),
             "held" => {
-                lines.push("Nothing was committed: another session is writing a named file now. Run it again once the write ends, or add --wait SECONDS.".into());
+                lines.push("Nothing was committed: another session is writing a named file now. Run it again once the write ends, or add --wait-s SECONDS.".into());
                 lines.extend(
                     self.held
                         .iter()
@@ -246,6 +246,10 @@ pub fn commit_shared(
             Err(Attempt::Moved) if !moved => {
                 moved = true;
                 head = current_head(&top, deadline)?;
+                report.held = writing(state_dir, session_id, &named, deadline)?;
+                if !report.held.is_empty() {
+                    return Ok(report);
+                }
             }
             Err(Attempt::Moved) => {
                 return Err("HEAD moved twice while the commit was being made; nothing was committed. Run the command again.".into());
@@ -384,19 +388,27 @@ fn finish(
             .unwrap_or_else(|_| commit.to_owned()),
     );
     let paths: BTreeSet<String> = report.paths.iter().cloned().collect();
+    let literal: Vec<String> = report
+        .paths
+        .iter()
+        .map(|path| format!(":(literal){path}"))
+        .collect();
     let mut reset = vec!["reset", "-q", commit, "--"];
-    reset.extend(report.paths.iter().map(String::as_str));
+    reset.extend(literal.iter().map(String::as_str));
     if let Err(why) = super::commit_mine::git_in(root, &reset, None, deadline) {
         report.notices.push(format!(
             "The commit was made, but the shared index could not take it ({why}): `git status` may show its files as staged reversals."
         ));
     }
-    let sessions: BTreeSet<String> = entries
+    let read: Vec<&Entry> = entries
         .iter()
         .filter(|entry| paths.contains(&entry.path))
-        .map(|entry| entry.session_id.clone())
         .collect();
-    journal::forget(state_dir, root, &sessions, &paths);
+    let sessions: BTreeSet<String> = read.iter().map(|entry| entry.session_id.clone()).collect();
+    // Only the writes this commit read: one made while the gate ran is a
+    // co-author's newer change, still its own.
+    let until = read.iter().map(|entry| entry.at_ms).max().unwrap_or(0);
+    journal::forget_until(state_dir, root, &sessions, &paths, until);
 }
 
 /// Tell each live co-author its lines are committed, so it does not commit

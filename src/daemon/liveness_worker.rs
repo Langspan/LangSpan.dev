@@ -65,7 +65,12 @@ impl Worker {
             if let (Some(prior), Command::ObserveSessionLiveness { status, .. }) =
                 (done.prior, done.prepared)
             {
-                record(store, prior, status, now_ms());
+                // The binding may have been observed again meanwhile; the
+                // probe still holds for the same process.
+                let current = store.state().session_liveness().get(&prior.session_id);
+                if let Some(current) = current.filter(|c| c.process == prior.process).cloned() {
+                    record(store, current, status, now_ms());
+                }
             }
             return Some((job, None));
         }
@@ -170,16 +175,17 @@ impl Worker {
 }
 
 /// Whether an adoption from `from` is decided only after its bound process
-/// is probed: a session neither ended nor seen to exit, whose process this
-/// generation saw running.
+/// is probed: a session neither ended nor seen to exit, with a bound
+/// process, as the periodic probe would read it.
 fn probes_on_adopt(state: &State, from: &str) -> bool {
     !state
         .activity()
         .get(from)
         .is_some_and(|activity| activity.ended)
-        && state.session_liveness().get(from).is_some_and(|prior| {
-            prior.generation == state.generation() && prior.status == LivenessStatus::Alive
-        })
+        && state
+            .session_liveness()
+            .get(from)
+            .is_some_and(|prior| prior.status != LivenessStatus::Exited)
 }
 
 fn coalesced_alive(state: &State, session: &str, process: &ProcessIdentity) -> bool {

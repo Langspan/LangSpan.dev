@@ -411,7 +411,14 @@ finds the session's shared commits. The gate gets `LANGSPAN_GATE_CHECKOUT`
 (the checkout, to copy a cache from) and, when one is declared, the commit
 hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
 twice. A hook should skip only the checks the gate repeats, never a privacy
-or secrets check the gate lacks.
+or secrets check the gate lacks. An agent can export that variable before a
+plain `git commit` too: it is a hint to cooperative hooks, at the trust level
+of `--no-verify`, not a proof that a gate ran. The gate runs for as long as
+its own `timeout_s`; the branch update after it has a Git budget of its own.
+After the commit, the journal forgets only the entries the commit read (by
+their time), so a co-author's write made while the gate ran stays its own.
+Because shared moves don't feed the revert hold, lines committed with
+`--shared`, the committing session's own included, get no revert hold.
 
 Only named files are taken: committing every changed file would sweep in a
 live worker's unfinished scope. This changes the rule above that a live

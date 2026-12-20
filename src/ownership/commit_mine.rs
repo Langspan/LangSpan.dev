@@ -747,8 +747,7 @@ impl Hooks {
     }
 
     /// Run hook `name` as `git commit` would, with the index being
-    /// committed. `Ok(true)` when it is absent or succeeded.
-    /// Run the hook `name`. With `gated`, it is told
+    /// committed. `Ok(true)` when it is absent or succeeded. With `gated`, it is told
     /// (`LANGSPAN_COMMIT_GATE=declared`) that the repository's declared gate
     /// runs on this commit afterwards, so a hook that gates can leave it to.
     fn run(
@@ -915,7 +914,7 @@ pub(super) fn commit_on(
         let message_path = message_file.to_string_lossy().into_owned();
         let hooks = Hooks::find(root, deadline).map_err(failed)?;
         hooks.approve(root, &index, (&message_path, gated), head, COMMIT_TIMEOUT)?;
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + step_budget();
         let cleaned = clean_message(
             &fs::read_to_string(&message_file)
                 .map_err(|e| failed(format!("cannot read the commit message: {e}")))?,
@@ -949,6 +948,9 @@ pub(super) fn commit_on(
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
         let commit = String::from_utf8_lossy(&commit).trim().to_owned();
         check(&commit, &tree).map_err(|e| failed(e.to_string()))?;
+        // The check can run for as long as its own limit: the branch update
+        // after it gets a budget of its own.
+        let deadline = Instant::now() + step_budget();
         let target =
             crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
                 .ok()
@@ -962,6 +964,16 @@ pub(super) fn commit_on(
     let _ = fs::remove_file(&index);
     let _ = fs::remove_file(&message_file);
     result
+}
+
+/// The Git budget of each step of `commit_on` after the hooks. A test can
+/// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
+/// the branch update its own.
+fn step_budget() -> Duration {
+    std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(Duration::from_secs(60), Duration::from_millis)
 }
 
 fn publish_commit(

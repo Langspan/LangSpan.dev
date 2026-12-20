@@ -905,6 +905,20 @@ pub(crate) fn forget_unadopted(
     forget_filtered(state_dir, root, sessions, paths, true);
 }
 
+/// As `forget`, for entries written at or before `until_ms` only: a commit
+/// that read the journal at that point leaves later writes their claims.
+pub(crate) fn forget_until(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    paths: &BTreeSet<String>,
+    until_ms: u64,
+) {
+    forget_where(state_dir, root, sessions, paths, |entry| {
+        entry.at_ms <= until_ms
+    });
+}
+
 fn forget_filtered(
     state_dir: &Path,
     root: &Path,
@@ -912,13 +926,23 @@ fn forget_filtered(
     paths: &BTreeSet<String>,
     skip_adopted: bool,
 ) {
+    forget_where(state_dir, root, sessions, paths, |entry| {
+        !(skip_adopted && entry.adopted_from.is_some())
+    });
+}
+
+fn forget_where(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    paths: &BTreeSet<String>,
+    keep_out: impl Fn(&Entry) -> bool,
+) {
     let directory = workspace_dir(state_dir, root);
     for path in paths {
         for (file, _) in listing(&path_dir(&directory, path)) {
             if read_entry(&file).is_some_and(|entry| {
-                sessions.contains(&entry.session_id)
-                    && &entry.path == path
-                    && !(skip_adopted && entry.adopted_from.is_some())
+                sessions.contains(&entry.session_id) && &entry.path == path && keep_out(&entry)
             }) {
                 let _ = fs::remove_file(file);
             }
