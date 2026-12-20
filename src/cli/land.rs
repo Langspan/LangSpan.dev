@@ -164,9 +164,6 @@ pub(crate) fn integrate(
         return Ok(report.exit_code());
     }
     print_landed_and_rerun(&report, &target, wait_s, Some(&request_id));
-    if matches!(report, landing::Landed::Landed { .. }) {
-        println!("Your local branches were not changed.");
-    }
     Ok(report.exit_code())
 }
 
@@ -209,6 +206,11 @@ fn print_landed_and_rerun(
     direct_request: Option<&str>,
 ) {
     print_landed(report, target, wait_s);
+    if direct_request.is_some()
+        && matches!(report, langspan::checks::landing::Landed::Landed { .. })
+    {
+        println!("Your local branches were not changed.");
+    }
     if !matches!(
         report,
         langspan::checks::landing::Landed::PushedNotRecorded { .. }
