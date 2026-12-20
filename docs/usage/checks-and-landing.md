@@ -694,6 +694,14 @@ outside the repository and name it by an absolute path. `commit --shared`
 also sets `LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so its
 gate can copy files from there; `land` doesn't set it.
 
+A pass of `commit --shared`'s gate is recorded as `land` records its own.
+A later `land` whose combined result is exactly that commit's tree, on the
+same base and under the same gate policy, reuses it instead of running the
+gate again: that holds when your local branch was level with the
+integration branch and nothing has landed since. The reused pass may have
+read files the gate copied from `LANGSPAN_GATE_CHECKOUT`, so a gate that
+copies anything more than a cache should not count on that reuse.
+
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.
 
