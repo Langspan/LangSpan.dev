@@ -410,7 +410,8 @@ line was held as reverting the committing session. `land --session` still
 finds the session's shared commits. The gate gets `LANGSPAN_GATE_CHECKOUT`
 (the checkout, to copy a cache from) and, when one is declared, the commit
 hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
-twice.
+twice. A hook should skip only the checks the gate repeats, never a privacy
+or secrets check the gate lacks.
 
 Only named files are taken: committing every changed file would sweep in a
 live worker's unfinished scope. This changes the rule above that a live

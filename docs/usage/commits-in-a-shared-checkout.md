@@ -570,11 +570,15 @@ The gate runs in a temporary checkout of the commit. `LANGSPAN_GATE_CHECKOUT`
 names your checkout, so a gate script can copy a build or import cache from
 it (copy, don't share it). The repository's commit hooks still run first, on
 the same tree; when a gate is declared they get
-`LANGSPAN_COMMIT_GATE=declared`, so a hook that runs the same checks can skip
-them:
+`LANGSPAN_COMMIT_GATE=declared`, so a hook can skip the checks the gate runs
+again. Skip only those: keep every check the gate doesn't run, above all a
+privacy or secrets check, on every commit.
 
 ```sh
-[ "$LANGSPAN_COMMIT_GATE" = declared ] && exit 0
+./scripts/quick-checks.sh            # lint, formatting, secrets: always
+if [ "$LANGSPAN_COMMIT_GATE" != declared ]; then
+  ./scripts/full-tests.sh            # the gate runs these on this commit
+fi
 ```
 
 A later `commit --mine` by a co-author that changes the lines it took is an
