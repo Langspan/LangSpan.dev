@@ -360,6 +360,10 @@ fn the_shipped_full_verifier_requires_all_six_shard_summaries_in_its_own_target(
         include_str!("../../scripts/verify-promotion.sh"),
     )
     .unwrap();
+    let land = fs::read_to_string(work.join(".langspan/land.json")).unwrap();
+    let mut land: Value = serde_json::from_str(&land).unwrap();
+    land["policy"] = json!(["gate-checks.sh", "land-gate.sh"]);
+    fs::write(work.join(".langspan/land.json"), land.to_string()).unwrap();
     w.commit("land-gate.sh", r#"set -eu
 test "$LANGSPAN_GATE_TARGET_DIR" = "$CARGO_TARGET_DIR"
 test "$LANGSPAN_GATE_SHARDS" = 6

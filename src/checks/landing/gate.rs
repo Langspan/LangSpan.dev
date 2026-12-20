@@ -514,6 +514,7 @@ pub(super) fn registered(
 /// --shared` made each, when the checkout's reflog names one: the landing
 /// leaves their changes out.
 pub fn unnamed_parents(
+    state_dir: &Path,
     root: &Path,
     commits: &[String],
 ) -> Result<Vec<(String, Option<String>)>, crate::Error> {
@@ -547,6 +548,10 @@ pub fn unnamed_parents(
     }
     let mut seen = std::collections::BTreeSet::new();
     missing.retain(|sha| seen.insert(sha.clone()));
+    if !missing.is_empty() {
+        let queued = queued_to_land(state_dir, root, deadline);
+        missing.retain(|sha| !queued.iter().any(|q| full(q).is_ok_and(|q| &q == sha)));
+    }
     if missing.is_empty() {
         return Ok(Vec::new());
     }
@@ -573,6 +578,22 @@ pub fn unnamed_parents(
             Ok((String::from_utf8(line)?.trim().to_owned(), maker(sha)))
         })
         .collect()
+}
+
+/// The commits landings of the workspace at `root` wait to land: in the
+/// batch queue for the push turn, or held while the branch is red. A
+/// commit there is not left out (issue #1884).
+fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
+    let mut queued: Vec<String> = crate::store::land_queue::waiting(state_dir)
+        .into_iter()
+        .flat_map(|(_, waiting)| waiting.commits)
+        .collect();
+    if let Ok((state, _)) = crate::ipc::client::status_from(state_dir, &["workspaces"])
+        && let Ok((_, workspace)) = registered(&state, root, deadline)
+    {
+        queued.extend(super::batch::queued_commits(state_dir, &workspace));
+    }
+    queued
 }
 
 /// Land `commits`, oldest first, from the checkout at `root`.

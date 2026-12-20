@@ -492,6 +492,7 @@ fn print_landed(
 /// and is `session`'s own or no session's (issue #1884); warn about those
 /// another session made, and about every one under `submit`.
 fn unnamed_parents(
+    state_dir: &std::path::Path,
     root: &std::path::Path,
     commits: &[String],
     session: Option<&str>,
@@ -500,8 +501,8 @@ fn unnamed_parents(
     if commits.is_empty() {
         return Ok(());
     }
-    let parents =
-        langspan::checks::landing::gate::unnamed_parents(root, commits).unwrap_or_default();
+    let parents = langspan::checks::landing::gate::unnamed_parents(state_dir, root, commits)
+        .unwrap_or_default();
     let (others, own): (Vec<_>, Vec<_>) = parents
         .iter()
         .partition(|(_, maker)| maker.as_deref().is_some_and(|maker| Some(maker) != session));
@@ -575,7 +576,7 @@ pub(crate) fn land_commits(
         session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
     if !alone {
-        unnamed_parents(&root, &commits, session.as_deref(), submit)?;
+        unnamed_parents(state_dir, &root, &commits, session.as_deref(), submit)?;
     }
     if submit {
         let session = session
