@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.67.3](https://github.com/Langspan/LangSpan.dev/compare/v0.67.2...v0.67.3) (2026-12-20)
+
+
+### Bug fixes
+
+* **briefing:** say the index is partial once per session, not on every hook ([6e2cf6a](https://github.com/Langspan/LangSpan.dev/commit/6e2cf6ac5dbe1768fa51c55a694c4cf652d17fd6)), Refs [#1890](https://github.com/Langspan/LangSpan.dev/issues/1890)
+* **commit-shared:** record the gate's pass so land reuses it ([#1894](https://github.com/Langspan/LangSpan.dev/issues/1894)) ([9203c7e](https://github.com/Langspan/LangSpan.dev/commit/9203c7e211bd3cc9775d10a3fd43b5bf60e615f7))
+* **land:** move the local branch to the landed commit when the trees match ([#1895](https://github.com/Langspan/LangSpan.dev/issues/1895)) ([ebf0d10](https://github.com/Langspan/LangSpan.dev/commit/ebf0d1020da3bf4a8226de9ddc941b74765886ab))
+* **land:** refuse a named commit past an unlanded one of your own ([#1889](https://github.com/Langspan/LangSpan.dev/issues/1889)) ([c2e0e90](https://github.com/Langspan/LangSpan.dev/commit/c2e0e90efa4e9bc77225b1469e7873b81d07fa2c))
+* **land:** the gate's policy checkout holds only its policy ([#1892](https://github.com/Langspan/LangSpan.dev/issues/1892)) ([edc2e65](https://github.com/Langspan/LangSpan.dev/commit/edc2e655dcaf21c44a7848f32329015d8728cc73))
+
 ## [0.67.2](https://github.com/Langspan/LangSpan.dev/compare/v0.67.1...v0.67.2) (2026-12-20)
 
 
