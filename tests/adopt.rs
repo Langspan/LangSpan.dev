@@ -1363,6 +1363,68 @@ fn commit_shared_moves_the_branch_after_a_gate_longer_than_a_git_step() {
     );
 }
 
+/// Issue #1883: `commit --shared` ran the declared gate on exactly its
+/// commit, then `land` ran the same gate on the same tree again (about 14
+/// minutes in the field). `land` now reuses the pass when its combined
+/// result is exactly that tree on the same base and policy.
+#[test]
+fn land_reuses_the_gate_commit_shared_passed_on_the_same_tree_and_base() {
+    let f = Fixture::new();
+    declare_gate(&f);
+    let runs = f.base.join("runs.txt");
+    fs::write(
+        f.work().join("gate.sh"),
+        format!(
+            "echo ran >> '{}'\n{}",
+            runs.display(),
+            fs::read_to_string(f.work().join("gate.sh")).unwrap()
+        ),
+    )
+    .unwrap();
+    git(
+        &f.work(),
+        &["commit", "-q", "-am", "a gate that counts its runs"],
+    );
+    let hub = f.base.join("hub.git");
+    git(&f.base, &["init", "-q", "--bare", hub.to_str().unwrap()]);
+    git(
+        &f.work(),
+        &["remote", "add", "origin", hub.to_str().unwrap()],
+    );
+    git(&f.work(), &["push", "-q", "origin", "HEAD:trunk"]);
+    git(&f.work(), &["fetch", "-q", "origin"]);
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3, by Alice\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    let shared = f.langspan(
+        BOB,
+        "bob-2",
+        "commit --shared -m 'Gated once' shared.txt --json",
+    );
+    let report: Value =
+        serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
+    assert_eq!(report["gate"], "passed", "{report}");
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "ran\n");
+    let commit = head(&f);
+    let landed = f.langspan(BOB, "bob-3", &format!("land {commit}"));
+    assert!(landed.status.success(), "{}", said(&landed));
+    assert_eq!(
+        fs::read_to_string(&runs).unwrap(),
+        "ran\n",
+        "land reused the pass: {}",
+        said(&landed)
+    );
+    assert_eq!(
+        git(&hub, &["rev-parse", "trunk^{tree}"]),
+        git(&f.work(), &["rev-parse", &format!("{commit}^{{tree}}")])
+    );
+}
+
 /// Review of #1866: two sessions' changes on adjacent lines fall in one Git
 /// hunk. `commit --shared` takes the file whole; it does not refuse it as
 /// `commit --mine` refuses a hunk it would have to split.

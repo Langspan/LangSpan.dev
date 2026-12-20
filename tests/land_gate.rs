@@ -187,7 +187,21 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     let mine = w.commit("Alice", "mine.txt", "mine\n");
     let before = w.checkout();
     let gate_path = w.base.join("gate-path");
-    let landed = w.land_cli(&["land", &mine], &[("LANGSPAN_TEST_GATE_PATH", &gate_path)]);
+    let refused = w.land_cli(&["land", &mine], &[]);
+    let said = text(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "builds on 1 unlanded commit(s) of yours, or that no session made, not named here: "
+        ) && said.contains(" other.txt. Landing without them would leave their changes out")
+            && said.contains("or pass --alone"),
+        "{said}"
+    );
+    assert_eq!(w.hub_file("mine.txt"), None, "nothing lands when refused");
+    let landed = w.land_cli(
+        &["land", &mine, "--alone"],
+        &[("LANGSPAN_TEST_GATE_PATH", &gate_path)],
+    );
     let said = text(&landed);
     assert_eq!(landed.status.code(), Some(0), "{said}");
     assert!(said.contains("LANDED "), "{said}");
@@ -290,6 +304,43 @@ fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commit
         .unwrap();
     assert_eq!(theirs.status.code(), Some(0), "{}", text(&theirs));
     assert_eq!(w.hub_file("theirs.txt").as_deref(), Some("theirs.txt\n"));
+}
+
+#[test]
+fn a_named_commit_past_an_unlanded_commit_of_its_own_session_is_refused_and_past_anothers_lands() {
+    let w = World::new();
+    let commit_mine = |session: &str, file: &str| {
+        fs::write(w.work().join(file), format!("{file}\n")).unwrap();
+        let args = ["commit", "--mine", "-m", file, "--session", session, file];
+        let made = w.command(&args, &[]).output().unwrap();
+        assert!(made.status.success(), "{}", text(&made));
+        git(&w.work(), &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    commit_mine("s1", "one.txt");
+    let two = commit_mine("s1", "two.txt");
+    let refused = w.land_cli(&["land", &two], &[]);
+    let said = text(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("not named here: ") && said.contains(" one.txt (by s1)"),
+        "{said}"
+    );
+    assert_eq!(w.hub_file("two.txt"), None, "{said}");
+    let three = commit_mine("s2", "three.txt");
+    let theirs = w
+        .command(&["land", &three, "--session", "s2"], &[])
+        .output()
+        .unwrap();
+    let said = text(&theirs);
+    assert_eq!(theirs.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("not landing 2 unlanded commit(s) the named ones build on: ")
+            && said.contains(" one.txt (by s1); ")
+            && said.contains(" two.txt (by s1)"),
+        "{said}"
+    );
+    assert_eq!(w.hub_file("three.txt").as_deref(), Some("three.txt\n"));
+    assert_eq!(w.hub_file("one.txt"), None);
 }
 
 /// The `close_issue` command of the test below: records its words, and
@@ -534,7 +585,7 @@ fn the_first_failed_gate_keeps_its_reported_log_after_a_second_gate() {
     let (_, location) = message.split_once("its whole output is in ").unwrap();
     let (reported, _) = location.split_once(". Fix it here").unwrap();
     let passing = w.commit("Bob", "a.txt", "second gate\n");
-    let second = w.land_cli(&["land", &passing], &[]);
+    let second = w.land_cli(&["land", &passing, "--alone"], &[]);
     assert!(second.status.success(), "{}", text(&second));
     let original = fs::read_to_string(reported).unwrap();
     assert!(original.contains("FAIL inventory::counts"), "{original}");
@@ -665,7 +716,7 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     assert_eq!(runs().lines().count(), 4, "{}", runs());
 
     let another = w.commit("Carol", "y.txt", "y\n");
-    let landed = w.land_cli(&["land", &another], &env);
+    let landed = w.land_cli(&["land", &another, "--alone"], &env);
     assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
     assert!(w.hub_file("y.txt").is_some());
     assert_eq!(w.hub_file("failing.txt").as_deref(), Some("graph a_red\n"));
@@ -1112,7 +1163,7 @@ fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
         ("scripts/full.sh", "exit 0"),
     ] {
         let change = w.commit("Alice", path, body);
-        let refused = w.land_cli(&["land", &broken, &change], &[]);
+        let refused = w.land_cli(&["land", &broken, &change, "--alone"], &[]);
         assert_eq!(refused.status.code(), Some(1), "{path}: {}", text(&refused));
         assert!(
             text(&refused).contains("fail.txt says broken"),
@@ -1122,7 +1173,7 @@ fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
         assert_eq!(w.hub_trunk(), base);
     }
     let policy = git(&work, &["rev-parse", "HEAD"]);
-    let landed = w.land_cli(&["land", policy.trim()], &[]);
+    let landed = w.land_cli(&["land", policy.trim(), "--alone"], &[]);
     assert!(landed.status.success(), "{}", text(&landed));
     let next = w.land_cli(&["land", &broken], &[]);
     assert!(next.status.success(), "{}", text(&next));
@@ -1303,7 +1354,7 @@ fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
         Duration::from_secs(20),
         || !w.queue()["holder"].is_null(),
     );
-    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[]));
+    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2", "--alone"], &[]));
     support::wait_until(
         "the second landing to wait in line",
         Duration::from_secs(20),
@@ -1347,7 +1398,7 @@ fn batch_of(w: &World, files: &[(&str, &str)]) -> (Vec<String>, Vec<Output>) {
         let commit = w.commit(&format!("Dev{n}"), file, text);
         let session = format!("s{}", n + 1);
         landings.push(Owned::spawn(&mut w.command(
-            &["land", &commit, "--session", &session],
+            &["land", &commit, "--session", &session, "--alone"],
             &[("LAND_COUNT", count.as_path())],
         )));
         support::wait_until(
@@ -1457,7 +1508,7 @@ fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
         || !w.queue()["holder"].is_null(),
     );
     let holder = w.queue()["holder"]["turn_id"].clone();
-    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[]));
+    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2", "--alone"], &[]));
     support::wait_until(
         "the turn to outlive two of its deadlines with its first holder",
         Duration::from_secs(20),
@@ -1506,7 +1557,15 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
     fs::write(&hold, "").unwrap();
     let two = w
         .command(
-            &["land", &second, "--session", "s2", "--wait-s", "60"],
+            &[
+                "land",
+                &second,
+                "--session",
+                "s2",
+                "--wait-s",
+                "60",
+                "--alone",
+            ],
             &[("LANGSPAN_TEST_GATE_PATH", &second_path)],
         )
         .output()

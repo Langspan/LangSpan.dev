@@ -239,7 +239,13 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| matches!(before, ["land", _, ..]),
-        switches: &["--check-again", "--rebase", "--adapt-renames", "--submit"],
+        switches: &[
+            "--check-again",
+            "--rebase",
+            "--adapt-renames",
+            "--submit",
+            "--alone",
+        ],
         values: &[
             "--name",
             "--onto",
