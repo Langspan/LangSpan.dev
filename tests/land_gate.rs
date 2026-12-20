@@ -1013,6 +1013,37 @@ fn the_gate_comes_from_the_integration_branch_not_from_the_commits_landed() {
     assert_eq!(w.hub_trunk(), tip);
 }
 
+/// Issue #1886: a gate script that changes into its own directory once
+/// tested the whole base checkout it came from and passed on code it never
+/// ran. The policy checkout now holds only `.langspan/`, the script's own
+/// directory and what `land.json` lists, so such a gate fails.
+#[test]
+fn a_gate_script_that_changes_into_its_own_tree_fails_instead_of_testing_the_base() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join("tools")).unwrap();
+    let own_tree = "cd \"$(dirname \"$0\")/..\"\nsh gate.sh\n";
+    support::write_executable(work.join("tools/check.sh"), own_tree);
+    fs::write(
+        work.join(".langspan/land.json"),
+        r#"{"version": 1, "onto": "trunk", "gate": ["sh", "tools/check.sh"]}"#,
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "a gate that tests its own tree"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let base = w.hub_trunk();
+    let broken = w.commit("Alice", "fail.txt", "broken");
+    let refused = w.land_cli(&["land", &broken], &[]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert_eq!(w.hub_trunk(), base, "{}", text(&refused));
+    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert!(
+        log.contains("gate.sh") && !log.contains("gate ran on"),
+        "the base's project is not in the policy checkout: {log}"
+    );
+}
+
 #[test]
 fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
     let w = World::new();
@@ -1029,6 +1060,11 @@ fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
     )
     .unwrap();
     fs::write(work.join("scripts/full.sh"), GATE).unwrap();
+    fs::write(
+        work.join(".langspan/land.json"),
+        r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "policy": ["scripts"]}"#,
+    )
+    .unwrap();
     git(&work, &["add", "."]);
     git(&work, &["commit", "-qm", "delegate the gate"]);
     git(&work, &["push", "-q", "origin", "trunk"]);
@@ -1154,7 +1190,7 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
     assert!(lock.success());
     fs::write(
         work.join(".langspan/land.json"),
-        r#"{"version":1,"onto":"trunk","gate":["sh","scripts/land-gate.sh","tier1"]}"#,
+        r#"{"version":1,"onto":"trunk","gate":["sh","scripts/land-gate.sh","tier1"],"policy":["tools/gate-checks","rust-toolchain.toml",".config"]}"#,
     )
     .unwrap();
     git(&work, &["add", "."]);
