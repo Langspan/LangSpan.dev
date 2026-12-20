@@ -502,8 +502,11 @@ fn workspace_status_findings(
             Some(failure) => note(
                 false,
                 format!(
-                    "Workspace {id}: the last scan failed ({}). File observations, check staleness and the index are as of the last scan that completed.",
-                    failure.detail
+                    "Workspace {id} at {:?}: the last scan failed ({}). File observations, check staleness and the index are as of the last scan that completed. Run `git -C {} status` to see Git's own error; if you no longer use that checkout, remove the workspace with `langspan workspace remove {} --apply`.",
+                    workspace.root,
+                    failure.detail,
+                    crate::install::quote(&workspace.root),
+                    crate::install::quote(id)
                 ),
             ),
             None if state.workspace_git().contains_key(id) => match state.scan_coverage().get(id) {
