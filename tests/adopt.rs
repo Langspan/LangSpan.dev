@@ -1063,7 +1063,10 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
         ),
     )
     .unwrap();
-    git(&f.work(), &["commit", "-q", "-am", "gate notes its checkout"]);
+    git(
+        &f.work(),
+        &["commit", "-q", "-am", "gate notes its checkout"],
+    );
     let hook = f.work().join(".git/hooks/pre-commit");
     fs::write(
         &hook,
