@@ -747,19 +747,27 @@ impl Hooks {
     }
 
     /// Run hook `name` as `git commit` would, with the index being
-    /// committed. `Ok(true)` when it is absent or succeeded.
+    /// committed. `Ok(true)` when it is absent or succeeded. With `gated`, it is told
+    /// (`LANGSPAN_COMMIT_GATE=declared`) that the repository's declared gate
+    /// runs on this commit afterwards, so a hook that gates can leave it to.
     fn run(
         &self,
         root: &Path,
-        name: &str,
-        args: &[&str],
+        (name, args): (&str, &[&str]),
         index: &Path,
+        gated: bool,
         timeout: Duration,
     ) -> Result<bool, String> {
         let index = crate::git::plain(index.as_os_str());
+        let gate: &std::ffi::OsStr = if gated {
+            "declared".as_ref()
+        } else {
+            "".as_ref()
+        };
         let env = [
             ("GIT_INDEX_FILE", index.as_ref()),
             ("GIT_EDITOR", ":".as_ref()),
+            ("LANGSPAN_COMMIT_GATE", gate),
         ];
         let status = match self {
             Self::GitHookRun => crate::git::run_hook(root, name, args, &env, timeout),
@@ -788,7 +796,7 @@ impl Hooks {
         &self,
         root: &Path,
         index: &Path,
-        message_path: &str,
+        (message_path, gated): (&str, bool),
         head: &str,
         timeout: Duration,
     ) -> Result<(), Attempt> {
@@ -797,7 +805,7 @@ impl Hooks {
             ("prepare-commit-msg", vec![message_path, "message"]),
             ("commit-msg", vec![message_path]),
         ] {
-            match self.run(root, hook, &args, index, timeout) {
+            match self.run(root, (hook, &args), index, gated, timeout) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Err(Attempt::Failed(format!(
@@ -845,7 +853,7 @@ pub(crate) fn clean_message(message: &str) -> String {
 
 /// Why one attempt made no commit.
 #[derive(Debug)]
-enum Attempt {
+pub(super) enum Attempt {
     /// HEAD moved after it was read: nothing was changed.
     Moved,
     Failed(String),
@@ -857,6 +865,13 @@ enum Attempt {
 /// no commits named reads (issue #725).
 pub(crate) fn mine_reflog(session_id: &str) -> String {
     format!("langspan commit --mine {session_id}")
+}
+
+/// The reflog message of a `commit --shared` move: it names the session
+/// that made it, not whose its lines are, so the revert hold does not read
+/// it as that session's lines.
+pub(crate) fn shared_reflog(session_id: &str) -> String {
+    format!("langspan commit --shared {session_id}")
 }
 
 /// Session named by either an interactive move or a request-bound worker move.
@@ -875,17 +890,17 @@ pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
 }
 
 /// Make the commit of `staged` on `head`, atomically: a private index built
-/// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`, and
-/// the branch moved only if it still points at `head`, its reflog naming
-/// `session_id`.
-fn commit_on(
+/// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`,
+/// `check` on the commit and its tree, and the branch moved only if it still
+/// points at `head`, with the reflog message `reflog`.
+pub(super) fn commit_on(
     root: &Path,
     git_dir: &Path,
     head: &str,
     staged: &[(FileDiff, Choice)],
-    message: &str,
-    session_id: &str,
+    (message, reflog, gated): (&str, &str, bool),
     deadline: Instant,
+    check: &mut dyn FnMut(&str, &str) -> Result<(), crate::Error>,
 ) -> Result<String, Attempt> {
     let failed = Attempt::Failed;
     let name = private_name();
@@ -898,8 +913,8 @@ fn commit_on(
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let message_path = message_file.to_string_lossy().into_owned();
         let hooks = Hooks::find(root, deadline).map_err(failed)?;
-        hooks.approve(root, &index, &message_path, head, COMMIT_TIMEOUT)?;
-        let deadline = Instant::now() + Duration::from_secs(60);
+        hooks.approve(root, &index, (&message_path, gated), head, COMMIT_TIMEOUT)?;
+        let deadline = Instant::now() + step_budget();
         let cleaned = clean_message(
             &fs::read_to_string(&message_file)
                 .map_err(|e| failed(format!("cannot read the commit message: {e}")))?,
@@ -932,14 +947,18 @@ fn commit_on(
         }
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
         let commit = String::from_utf8_lossy(&commit).trim().to_owned();
+        check(&commit, &tree).map_err(|e| failed(e.to_string()))?;
+        // The check can run for as long as its own limit: the branch update
+        // after it gets a budget of its own.
+        let deadline = Instant::now() + step_budget();
         let target =
             crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
                 .ok()
                 .filter(|(status, _)| status.success())
                 .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
                 .unwrap_or_else(|| "HEAD".into());
-        publish_commit(root, &target, &commit, head, session_id, deadline)?;
-        let _ = hooks.run(root, "post-commit", &[], &index, COMMIT_TIMEOUT);
+        publish_commit(root, &target, &commit, head, reflog, deadline)?;
+        let _ = hooks.run(root, ("post-commit", &[]), &index, gated, COMMIT_TIMEOUT);
         Ok(commit)
     })();
     let _ = fs::remove_file(&index);
@@ -947,24 +966,29 @@ fn commit_on(
     result
 }
 
+/// The Git budget of each step of `commit_on` after the hooks. A test can
+/// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
+/// the branch update its own.
+pub(super) fn step_budget() -> Duration {
+    std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .map_or(Duration::from_secs(60), |ms| {
+            Duration::from_millis(ms.min(60_000))
+        })
+}
+
 fn publish_commit(
     root: &Path,
     target: &str,
     commit: &str,
     head: &str,
-    session_id: &str,
+    reflog: &str,
     deadline: Instant,
 ) -> Result<(), Attempt> {
     let update = crate::git::run_with_env(
         root,
-        &[
-            "update-ref",
-            "-m",
-            &mine_reflog(session_id),
-            target,
-            commit,
-            head,
-        ],
+        &["update-ref", "-m", reflog, target, commit, head],
         &[],
         deadline,
         MAX_DIFF_BYTES,
@@ -1091,7 +1115,7 @@ pub(super) fn checkout_paths(
 
 /// Each of `names` (relative to `base`, or absolute) as the checkout at
 /// `top` names it, or why one is not a path in it.
-fn named_paths(
+pub(super) fn named_paths(
     base: &Path,
     top: &Path,
     names: &[String],
@@ -1253,9 +1277,9 @@ pub fn commit_mine(
             &git_dir,
             &head,
             &planned.staged,
-            message,
-            session_id,
+            (message, &mine_reflog(session_id), false),
             deadline,
+            &mut |_, _| Ok(()),
         ) {
             Ok(commit) => break (report, commit, taken_lines(&planned.staged), entries),
             Err(Attempt::Moved) if !moved => {

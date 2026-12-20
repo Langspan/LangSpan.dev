@@ -174,6 +174,7 @@ pub(super) fn runs_commit_mine(command: &str) -> bool {
 fn is_commit_mine_args(args: &[String]) -> bool {
     let mut subcommand: Option<&str> = None;
     let mut mine = false;
+    let mut shared = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if arg == "--" {
@@ -181,6 +182,10 @@ fn is_commit_mine_args(args: &[String]) -> bool {
         }
         if arg == "--mine" {
             mine = true;
+            continue;
+        }
+        if arg == "--shared" {
+            shared = true;
             continue;
         }
         if arg.contains('=') && arg.starts_with("--") {
@@ -193,6 +198,9 @@ fn is_commit_mine_args(args: &[String]) -> bool {
                 | "--root"
                 | "--session"
                 | "--adopt"
+                | "--handoff"
+                | "--report"
+                | "--wait-s"
                 | "--message"
                 | "-m"
                 | "--after"
@@ -211,6 +219,7 @@ fn is_commit_mine_args(args: &[String]) -> bool {
     }
     matches!(subcommand, Some("adopt"))
         || (matches!(subcommand, Some("commit" | "status" | "check")) && mine)
+        || (matches!(subcommand, Some("commit")) && shared)
 }
 
 fn current_invocation() -> Option<SenderCall> {
@@ -796,6 +805,8 @@ mod tests {
             "langspan commit -m 'fix' --mine",
             "langspan check --mine -- cargo test",
             "langspan --state-dir /s check --mine --session claude-code.alice -- true",
+            "langspan commit --shared -m 'both' --wait-s 5 a.txt",
+            "langspan commit --mine --handoff claude-code.lead --report r.md -m done",
         ] {
             assert!(runs_commit_mine(matched), "expected match for {matched:?}");
         }
@@ -809,6 +820,7 @@ mod tests {
             "langspan commit -- --mine",
             "langspan check run w --name n -- true",
             "langspan check -- session",
+            "langspan status --shared",
         ] {
             assert!(
                 !runs_commit_mine(ignored),

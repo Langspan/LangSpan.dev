@@ -380,6 +380,53 @@ apply this check yet, and a commit made with `git commit-tree` runs no
 LangSpan code at all. Tests: `tests/commit_revert.rs`, and on Claude Code
 `tests/live/claude_revert_hold.rs` ([evidence](../evidence/revert-hold/README.md)).
 
+**`commit --shared PATH...`: a commit that takes other sessions' lines
+(20 December 2026).** A lead running five workers in one checkout found
+that their lines and its own were interleaved in the files it needed, and
+that a commit of only its own lines either could not be made or did not run.
+The workers never all ended at once, so adopting them was never possible,
+and the lead built its commits with `git read-tree`/`commit-tree`/`update-ref`
+instead. `commit --shared -m MESSAGE [--wait-s SECONDS] PATH...` commits the
+named files whole, as they are on disk, in the same private index and with
+the owner's hooks as `commit --mine`, and:
+
+- refuses (result `held`) while another session holds an active write lease
+  on a named file, so a half-written edit is never taken; `--wait-s` waits
+  for it up to an hour;
+- names each other session whose uncommitted lines it takes, with the files
+  and lines, in its report, and adds a `LangSpan-Co-author: SESSION` trailer
+  for each;
+- runs the gate `.langspan/land.json` declares at `HEAD`, with the policy
+  read from `HEAD` as `land` does, on exactly the commit, after `commit-tree`
+  and before the branch moves; a failure or timeout commits nothing (result
+  `gate_failed`, with the log). Without a declared gate only the hooks run;
+- then forgets every session's journal lines in those files and tells each
+  live co-author, once, that its lines are committed.
+
+Its reflog message is `langspan commit --shared SESSION`, not `--mine`: a
+reflog move names who made a commit, not whose its lines are, so the revert
+hold leaves it out; otherwise a co-author's next edit of its own committed
+line was held as reverting the committing session. `land --session` still
+finds the session's shared commits. The gate gets `LANGSPAN_GATE_CHECKOUT`
+(the checkout, to copy a cache from) and, when one is declared, the commit
+hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
+twice. A hook should skip only the checks the gate repeats, never a privacy
+or secrets check the gate lacks. An agent can export that variable before a
+plain `git commit` too: it is a hint to cooperative hooks, at the trust level
+of `--no-verify`, not a proof that a gate ran. The gate runs for as long as
+its own `timeout_s`; the branch update after it has a Git budget of its own.
+After the commit, the journal forgets only the entries the commit read (by
+their time), so a co-author's write made while the gate ran stays its own.
+Because shared moves don't feed the revert hold, lines committed with
+`--shared`, the committing session's own included, get no revert hold.
+
+Only named files are taken: committing every changed file would sweep in a
+live worker's unfinished scope. This changes the rule above that a live
+session's lines are never committed by another: they are, when named in
+`commit --shared` and not being written at that moment, and their session is
+told. Requested by the lead that reported it; Jon asked that the design be
+settled with that lead. Tests: `tests/adopt.rs` (`commit_shared_*`).
+
 ## Never covered
 
 - The hook fallback for Git before 2.36 (running files from the hooks

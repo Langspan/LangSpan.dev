@@ -497,7 +497,7 @@ The adoption is refused, and nothing changes, in these cases:
 | Error | Cause |
 | --- | --- |
 | `session_ended` | The adopting session has ended (the host reported its end, or its process exited). The refusal names that session ID and the `langspan session start` command to register again. |
-| `session_live` | The session has not ended. A killed session whose process LangSpan never observed counts as live. |
+| `session_live` | The session has not ended. Each adoption checks the process LangSpan watches for that session first, so an adoption made right after that process exits holds. The refusal names the process when it was still running. A killed session whose process LangSpan never observed counts as live. |
 | `other_workspace` | It worked in another workspace. |
 | `already_adopted` | Another session already adopted it. |
 
@@ -542,6 +542,66 @@ when both sessions have the same `Task:` line. It is refused, and its lines
 stay where they are, for another task (`different_task`), for a session that
 has not ended (`session_live`), and for one another session adopted. The
 commit's report starts with each adoption made (`adopted` in `--json`).
+
+### Commit files shared with live sessions
+
+When your lines and a live session's are interleaved in the files you need,
+and a commit of only yours would not work, commit the files whole:
+
+```sh
+langspan commit --shared -m MESSAGE [--wait-s SECONDS] PATH...
+```
+
+It takes only the files you name, as they are on disk, with every session's
+uncommitted lines in them. Its report names each other session whose lines
+it took, with the files and lines, and the commit message gets a
+`LangSpan-Co-author: SESSION` trailer for each. Those sessions are told their
+lines are committed, so they don't commit them again.
+
+It is refused (result `held`, exit 1) while another session is writing a
+named file, so a half-finished edit is never taken; `--wait-s` waits for
+the write to end. When the repository declares a gate in
+`.langspan/land.json`, the gate runs on exactly the commit before the branch
+moves, with the policy read from `HEAD`; if it fails or runs out of time,
+nothing is committed (result `gate_failed`, exit 1), and the report gives
+the log. Without a declared gate only the repository's commit hooks run.
+
+The gate runs in a temporary checkout of the commit. `LANGSPAN_GATE_CHECKOUT`
+names your checkout, so a gate script can copy a build or import cache from
+it (copy, don't share it). The repository's commit hooks still run first, on
+the same tree; when a gate is declared they get
+`LANGSPAN_COMMIT_GATE=declared`, so a hook can skip the checks the gate runs
+again. Skip only those: keep every check the gate doesn't run, above all a
+privacy or secrets check, on every commit.
+
+```sh
+./scripts/quick-checks.sh            # lint, formatting, secrets: always
+if [ "$LANGSPAN_COMMIT_GATE" != declared ]; then
+  ./scripts/full-tests.sh            # the gate runs these on this commit
+fi
+```
+
+A later `commit --mine` by a co-author that changes the lines it took is an
+ordinary change to the committed text: the shared commit's reflog names it
+as `langspan commit --shared SESSION`, so the revert hold doesn't read its
+lines as the committing session's.
+
+### Hand off what is left
+
+A worker's last commit can tell its lead what it left in the same step:
+
+```sh
+langspan commit --mine -m MESSAGE --handoff LEAD_SESSION [--report PATH]
+```
+
+After the commit, LEAD_SESSION gets one message. It names the commit, the
+number of files where this session's lines are still uncommitted (up to 8 of
+them as the message's paths), the `langspan adopt -- SESSION` command to take
+them over once this session ends, and the report path when given. The line
+`Handed off to LEAD_SESSION.` follows the commit report (`handoff` in
+`--json`); when the message can't be sent, the line says why and the commit
+stands. A message holds at most 400 bytes, so a long `--report` path is
+refused.
 
 ### The start briefing names ended work
 

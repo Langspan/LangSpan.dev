@@ -49,10 +49,14 @@ pub(super) fn adoptable<'a>(
         ));
     }
     if !super::finished(state, from) {
-        return Err(error(
-            "session_live",
-            "That session has not ended: LangSpan has neither its end nor its process's exit. Ask it to commit its own work, or adopt once it has ended",
-        ));
+        let message = match state.session_liveness.get(from) {
+            Some(liveness) if liveness.status == crate::LivenessStatus::Alive => format!(
+                "That session has not ended: its process {} was running when this adoption checked it. Adopt again once it exits; each adoption checks the process again",
+                liveness.process.pid
+            ),
+            _ => "That session has not ended: LangSpan has neither its end nor a process to watch for it. Ask it to commit its own work, or adopt once its host reports the end (`langspan session attach-pid SESSION PID` binds a process to watch)".to_owned(),
+        };
+        return Err(error("session_live", &message));
     }
     if same_task && !same_task_line(state, session_id, from) {
         return Err(error(

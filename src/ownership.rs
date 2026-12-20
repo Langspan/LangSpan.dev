@@ -6,6 +6,7 @@ pub mod commit;
 pub(crate) mod commit_diff;
 pub(crate) mod commit_mine;
 mod commit_notice;
+pub mod commit_shared;
 pub(crate) mod formatter;
 mod git_hook;
 pub mod journal;

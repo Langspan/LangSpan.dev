@@ -11,6 +11,7 @@
 mod baseline;
 mod batch;
 mod checkout;
+pub mod commit_gate;
 mod deferred;
 pub mod follow;
 mod full_result;

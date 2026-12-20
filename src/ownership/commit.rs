@@ -45,7 +45,8 @@ pub mod git_hook {
 pub use super::check_mine::check_mine;
 use super::commit_mine::git_in;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
-pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog};
+pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog, shared_reflog};
+pub use super::commit_notice::hand_off;
 use super::liveness::live_in;
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]

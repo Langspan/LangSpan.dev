@@ -501,7 +501,7 @@ Usage: langspan --help
                                  case; with --path, only notes about PATH or the whole
                                  workspace. Best first, --limit 1 to 50 (default 10).
                                  Reads only; no briefing changes
-  commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]
+  commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--handoff SESSION [--report PATH]] [--session ID] [--root DIR] [PATH...]
                                  Commit only this session's own uncommitted changes in
                                  a checkout other sessions share: whole files that are
                                  all its own, its hunks of files that hold others'
@@ -518,13 +518,28 @@ Usage: langspan --help
                                  over an ended session's lines, as adopt does;
                                  --same-task those of every ended session with this
                                  session's task line. A live session's lines stay its
-                                 own
+                                 own. --handoff then sends SESSION one message: the
+                                 commit, the files of this session's it left
+                                 uncommitted and the adopt command, with --report's
+                                 path
+  commit --shared -m MESSAGE [-m MESSAGE]... [--wait-s SECONDS] [--session ID] [--root DIR] PATH...
+                                 Commit the named files whole, as they are on disk,
+                                 other sessions' uncommitted lines in them included:
+                                 each is named with its lines and credited in a
+                                 LangSpan-Co-author trailer, and told once it is
+                                 committed. Refused while another session is writing
+                                 a named file (--wait-s waits). The gate
+                                 .langspan/land.json declares runs on exactly the
+                                 commit before the branch moves; a failure commits
+                                 nothing
   adopt SESSION [--session ID] [--root DIR]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then
                                  treat them as this session's; lines another session
                                  also wrote stay shared. Refused for a live session and
-                                 for one of another workspace. Recorded as an event.
+                                 for one of another workspace; each adoption checks the
+                                 ended session's process, so it holds as soon as that
+                                 process exits. Recorded as an event.
                                  Session found as for commit --mine
   git-hook install|remove [--root DIR] [--apply]
                                  A Git pre-commit hook that holds a commit made in a

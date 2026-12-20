@@ -67,7 +67,7 @@ fn each_hook_gets_a_fresh_deadline() {
             let result = Hooks::Directory(dir_ref.clone()).approve(
                 dir_ref,
                 &dir_ref.join("index"),
-                "msg",
+                ("msg", false),
                 "",
                 timeout,
             );
@@ -150,9 +150,9 @@ fn hook_timeout_message_names_the_real_deadline() {
     let error = Hooks::Directory(dir.clone())
         .run(
             &dir,
-            "pre-commit",
-            &[],
+            ("pre-commit", &[]),
             &dir.join("index"),
+            false,
             Duration::from_millis(200),
         )
         .unwrap_err();
@@ -233,7 +233,7 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
         let old_ref = &old;
         let done_ref = &done;
         let run = scope.spawn(move || {
-            let res = runner.approve(root_ref, index_ref, "", old_ref, timeout);
+            let res = runner.approve(root_ref, index_ref, ("", false), old_ref, timeout);
             done_ref.store(true, Ordering::Release);
             res
         });

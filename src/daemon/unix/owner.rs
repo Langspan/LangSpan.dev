@@ -260,7 +260,7 @@ impl Owner {
             forward_transfer(parts.store.state(), &parts.transfer_sender, job);
         } else if is_report(&job.request.command) {
             forward_report(&parts.store, &parts.report_sender, job);
-        } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&parts.store, job)
+        } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&mut parts.store, job)
             && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
         {
             let inputs = match probed {

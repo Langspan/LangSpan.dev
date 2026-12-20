@@ -117,3 +117,78 @@ fn queue_notice(
         _ => Err("coordinator did not confirm the message".into()),
     }
 }
+
+/// `commit --mine --handoff LEAD`: tell `to` what this session's commit
+/// left uncommitted of its own work, and how to take it over once this
+/// session ends, in one message. Returns the line to print.
+pub fn hand_off(
+    state_dir: &Path,
+    root: &Path,
+    report: &MineReport,
+    (sender_source, to): (&str, &str),
+    report_path: Option<&str>,
+    deadline: Instant,
+) -> Result<String, crate::Error> {
+    let me = report.session_id.as_str();
+    let mut leftovers: BTreeSet<&str> = report.refused.iter().map(|r| r.path.as_str()).collect();
+    leftovers.extend(
+        report
+            .left
+            .iter()
+            .filter(|left| left.sessions.iter().any(|s| is_own(s, me) || is_own(me, s)))
+            .map(|left| left.path.as_str()),
+    );
+    let done = match &report.commit {
+        Some(commit) => format!("Done; committed {commit}."),
+        None => "Done; nothing committed.".to_owned(),
+    };
+    let rest = if leftovers.is_empty() {
+        " Nothing of mine is left uncommitted.".to_owned()
+    } else {
+        format!(
+            " {} file(s) of mine left uncommitted: adopt them with `langspan adopt -- {me}` once this session ends.",
+            leftovers.len()
+        )
+    };
+    let report_part = report_path.map_or(String::new(), |path| format!(" Report: {path}"));
+    let text = format!("{done}{rest}{report_part}");
+    if text.len() > langspan_core::MESSAGE_BYTES {
+        return Err(format!(
+            "the handoff is {} bytes, over the {}-byte message limit; give a shorter --report path",
+            text.len(),
+            langspan_core::MESSAGE_BYTES
+        )
+        .into());
+    }
+    let workspace =
+        workspace_at(state_dir, root, deadline)?.ok_or("checkout has no registered workspace")?;
+    let paths: Vec<String> = leftovers.iter().take(8).map(|p| (*p).to_owned()).collect();
+    let id = crate::ids::wire_id(
+        "commit-handoff",
+        &[
+            &workspace,
+            me,
+            to,
+            report.commit.as_deref().unwrap_or(""),
+            &text,
+        ],
+    );
+    let command = Command::SendMessage {
+        workspace_id: workspace,
+        from: Some(me.into()),
+        to: Some(to.into()),
+        text,
+        paths,
+        to_paths: Vec::new(),
+        to_symbol: None,
+        sender_source: Some(sender_source.into()),
+        remote: false,
+        now: false,
+    };
+    let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
+    match reply.outcome {
+        Outcome::MessageSent { .. } => Ok(format!("Handed off to {to}.")),
+        Outcome::Error { message, .. } => Err(message.into()),
+        _ => Err("coordinator did not confirm the handoff".into()),
+    }
+}
