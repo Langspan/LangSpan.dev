@@ -603,6 +603,30 @@ type InflightAt = (String, crate::graph::InflightRow);
 static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, InflightAt>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
+/// The sessions already told that a worktree's index had no complete scan
+/// (issue #1890): one unfinished worktree had put the same line in every
+/// briefing for hours, which taught agents to skip the whole block.
+static PARTIAL_TOLD: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether `session`'s briefing says the index is partial: only the first
+/// time it is, and again only after a briefing that found every worktree
+/// scanned. Sessions not in `live` are forgotten.
+fn say_partial(
+    told: &mut std::collections::BTreeSet<String>,
+    live: impl Fn(&str) -> bool,
+    session: &str,
+    partial: bool,
+) -> bool {
+    told.retain(|told| live(told));
+    if partial {
+        told.insert(session.to_owned())
+    } else {
+        told.remove(session);
+        false
+    }
+}
+
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
 fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
@@ -835,10 +859,34 @@ fn brief_inflight(
         Some(next) => windows.insert(session_id.to_owned(), next),
         None => windows.remove(session_id),
     };
-    Ok((
-        found.into_iter().map(|(_, item)| item).collect(),
+    let say = say_partial(
+        &mut PARTIAL_TOLD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        |told| state.sessions().contains_key(told),
+        session_id,
         unscanned || !coverage.scanned,
-    ))
+    );
+    Ok((found.into_iter().map(|(_, item)| item).collect(), say))
+}
+
+#[cfg(test)]
+#[test]
+fn the_partial_index_line_is_said_once_until_a_full_scan_clears_it() {
+    let mut told = std::collections::BTreeSet::new();
+    let live = |session: &str| session != "gone";
+    let said: Vec<bool> = [true, true, true, false, true, true]
+        .into_iter()
+        .map(|partial| say_partial(&mut told, live, "s1", partial))
+        .collect();
+    assert_eq!(said, [true, false, false, false, true, false]);
+    assert!(
+        say_partial(&mut told, live, "s2", true),
+        "each session is told once"
+    );
+    told.insert("gone".into());
+    say_partial(&mut told, live, "s1", true);
+    assert!(!told.contains("gone"), "an ended session is forgotten");
 }
 
 mod brief;
