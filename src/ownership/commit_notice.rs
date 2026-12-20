@@ -130,6 +130,7 @@ pub fn hand_off(
     deadline: Instant,
 ) -> Result<String, crate::Error> {
     let me = report.session_id.as_str();
+    let mine = super::status_mine::status_mine(state_dir, root, me)?;
     let mut leftovers: BTreeSet<&str> = report.refused.iter().map(|r| r.path.as_str()).collect();
     leftovers.extend(
         report
@@ -138,15 +139,17 @@ pub fn hand_off(
             .filter(|left| left.sessions.iter().any(|s| is_own(s, me) || is_own(me, s)))
             .map(|left| left.path.as_str()),
     );
+    leftovers.extend(mine.files.iter().map(|file| file.path.as_str()));
     let done = match &report.commit {
         Some(commit) => format!("Done; committed {commit}."),
-        None => "Done; nothing committed.".to_owned(),
+        None => "Done; this commit took nothing.".to_owned(),
     };
     let rest = if leftovers.is_empty() {
         " Nothing of mine is left uncommitted.".to_owned()
     } else {
         format!(
-            " {} file(s) of mine left uncommitted: adopt them with `langspan adopt -- {me}` once this session ends.",
+            " {}{} file(s) of mine left uncommitted: adopt them with `langspan adopt -- {me}` once this session ends.",
+            if mine.truncated { "At least " } else { "" },
             leftovers.len()
         )
     };

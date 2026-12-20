@@ -577,9 +577,11 @@ fn file_key(root: &Path, key: &str, any_leaf: bool) -> Result<String, crate::Err
             .split('/')
             .any(|p| p.is_empty() || p == "." || p == "..")
     {
-        return Err(
-            "file keys must be normalized relative paths of 1..512 bytes without traversal".into(),
-        );
+        let shown: String = key.chars().take(120).collect();
+        return Err(format!(
+            "file key {shown:?} is not a normalized relative path of 1..512 bytes without traversal"
+        )
+        .into());
     }
     let mut ancestor = root.join(key);
     let mut suffix = Vec::new();
@@ -710,4 +712,19 @@ mod tests {
         );
         assert_eq!(own_child.unwrap(), ["a.rs"]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_refused_file_key_is_named() {
+    let root = std::env::temp_dir();
+    let error = file_key(&root, "src/../x.gd", false)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with("file key \"src/../x.gd\" is not"),
+        "{error}"
+    );
+    let error = file_key(&root, "", false).unwrap_err().to_string();
+    assert!(error.starts_with("file key \"\" is not"), "{error}");
 }
