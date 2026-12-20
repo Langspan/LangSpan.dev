@@ -137,10 +137,13 @@ pub fn findings(
             );
             match ask(state_dir, "read".into(), Command::Version) {
                 Ok(Outcome::Version { version, pid }) => {
-                    note(
-                        true,
-                        format!("Coordinator version {version}, process {pid}."),
+                    let (ok, text) = coordinator_version(
+                        &version,
+                        pid,
+                        crate::install::binary_version::VERSION,
+                        &restart_hint(home, state_dir, Some(pid)),
                     );
+                    note(ok, text);
                     running = Some((version, pid));
                 }
                 // A coordinator from before `version` refuses it as a
@@ -419,6 +422,38 @@ fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
     } else {
         format!("{kind}-{episode}")
     }
+}
+
+/// The coordinator's version against this command's own: an older
+/// coordinator keeps running the old build after an upgrade until it is
+/// restarted, and nothing else says so.
+fn coordinator_version(version: &str, pid: u32, cli: &str, restart: &str) -> (bool, String) {
+    match crate::install::binary_version::order(version, cli) {
+        Some(std::cmp::Ordering::Less) => (
+            false,
+            format!(
+                "Coordinator version {version}, process {pid}, is older than this langspan, version {cli}: it still runs the build from before the upgrade. Restart it: {restart}."
+            ),
+        ),
+        _ => (
+            true,
+            format!("Coordinator version {version}, process {pid}."),
+        ),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_coordinator_older_than_this_command_is_a_fix_with_its_restart() {
+    let (ok, text) = coordinator_version("0.65.1", 10876, "0.67.0", "`restart`");
+    assert!(!ok, "{text}");
+    assert!(text.contains("0.65.1") && text.contains("0.67.0"), "{text}");
+    assert!(text.ends_with("Restart it: `restart`."), "{text}");
+    assert_eq!(
+        coordinator_version("0.67.0", 1, "0.67.0", "`restart`"),
+        (true, "Coordinator version 0.67.0, process 1.".to_owned())
+    );
+    assert!(coordinator_version("0.68.0", 1, "0.67.0", "`restart`").0);
 }
 
 #[cfg(test)]
