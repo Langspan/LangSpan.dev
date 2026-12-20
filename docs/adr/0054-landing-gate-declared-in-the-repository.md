@@ -140,6 +140,16 @@ D5 a named flaky test can stop blocking Tier 1 only while its issue is open, for
 at most 14 days. Keep the failure visible and run and report the test in Tier 2.
 [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
 
+**Amended 20 December 2026 (#1886, owner decision).** The policy checkout of
+the base holds only `.langspan/`, the gate script's own directory and the
+paths `land.json` lists under `policy`, not the whole base. A gate script
+that found the project root from `$0` had tested that full base checkout
+and passed on a candidate it never ran; a team's integration branch broke
+on such a pass. With nothing but policy files there, such a gate fails. A
+gate that reads other base files lists them under `policy`. The checkout is
+checked against the base: its files match their index, and its index adds
+or changes nothing the base lacks.
+
 - **Fail closed.** Without the coordinator there is no push turn and no
   landing. A checkout that is not a registered workspace is refused.
 - **The real error first.** Each gate writes an owner-only log named for

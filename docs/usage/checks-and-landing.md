@@ -213,8 +213,32 @@ goes on, since that session lands its own work. The repository declares the
 branch and the gate once, in a committed `.langspan/land.json`:
 
 ```json
-{"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
+{"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"],
+ "policy": ["tools/gate-checks", "rust-toolchain.toml", ".config"], "timeout_s": 60}
 ```
+
+> **Test the current directory, never the script's own.** The gate runs in a
+> clean checkout of exactly the commit being landed, and that is its current
+> directory. The script itself comes from a separate checkout of the branch it
+> lands onto, so a commit can't change its own gate, and `$0` points there.
+> That policy checkout holds only `.langspan/`, the gate script's own
+> directory (the script alone when it sits at the top), and the paths
+> `land.json` lists under `policy`. A script that starts with
+> `cd "$(dirname "$0")/.."`, or finds the project root from `$0` some other
+> way, finds no project there and fails; earlier releases tested the
+> branch before the change and passed on code it never ran (issue #1886). Use
+> `$PWD` as the project root, and fail if the project isn't there:
+>
+> ```sh
+> [ -f project.godot ] || { echo "gate: run me in the checkout to test" >&2; exit 2; }
+> ```
+>
+> List under `policy` the other files your gate reads from the branch's
+> copy, such as helper scripts in another directory or a checker's source,
+> as paths from the repository's top, at most 63. `$LANGSPAN_GATE_POLICY`
+> names the policy checkout. This repository's `scripts/land-gate.sh` takes
+> its helpers from `dirname "$0"`, builds `tools/gate-checks` from the
+> policy, and tests the current directory.
 
 In this repository, Tier 1 checks content, generated docs, engineering
 knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
@@ -643,6 +667,7 @@ again. Until qualification the client holds the final merge. See
 | `version` | `1`. |
 | `onto` | The integration branch. |
 | `gate` | The gate command. |
+| `policy` | Optional: paths from the repository's top, besides `.langspan/` and the gate script's own directory, that the gate reads from the branch's policy checkout, at most 63. See [Land your own commits under the repository's gate](#land-your-own-commits-under-the-repositorys-gate). |
 | `remote` | Optional; default `origin`. |
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
