@@ -83,14 +83,45 @@ fn a_worktree_without_a_first_scan_makes_the_briefing_partial() {
     };
     assert!(partial(&index, &state), "neither worktree scanned");
     scan(&mut index, "main", &main);
-    assert!(partial(&index, &state), "the other worktree not scanned");
+    assert!(
+        !partial(&index, &state),
+        "the other worktree is still not scanned, but the session was told (issue #1890)"
+    );
     scan(&mut index, "tree", &tree);
     assert!(!partial(&index, &state), "both scanned");
+    for record in [
+        langspan_core::StatusRecord::Workspace {
+            key: "late".into(),
+            workspace: langspan_core::Workspace {
+                workspace_id: "late".into(),
+                root: directory.join("late").to_str().unwrap().into(),
+                verified_overlaps: Vec::new(),
+            },
+        },
+        langspan_core::StatusRecord::WorkspaceGit {
+            key: "late".into(),
+            git: langspan_core::WorkspaceGit {
+                workspace_id: "late".into(),
+                repository_id: "repository".into(),
+                branch_ref: None,
+            },
+        },
+    ] {
+        record.apply(&mut state).unwrap();
+    }
+    assert!(
+        partial(&index, &state),
+        "a new unscanned worktree, after a briefing that found every one scanned"
+    );
     let mut json = serde_json::to_value(&state).unwrap();
     json["workspace_git"]
         .as_object_mut()
         .unwrap()
         .remove("tree");
+    json["workspace_git"]
+        .as_object_mut()
+        .unwrap()
+        .remove("late");
     let state: State = serde_json::from_value(json).unwrap();
     let solo = crate::graph::Index::open(&directory.join("solo.sqlite3")).unwrap();
     assert!(!partial(&solo, &state));

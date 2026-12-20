@@ -532,6 +532,11 @@ so in one line instead of listing nothing:
 The source index has not finished scanning every worktree of this repository yet, so work in flight in another worktree may be missing here.
 ```
 
+Each session is told once. It is told again only after a briefing that
+found every worktree scanned, so one worktree whose scan never finishes
+doesn't put the line in every briefing. `langspan doctor` names a worktree
+whose last scan failed.
+
 List what other worktrees have in flight that any file of a workspace
 mentions:
 
