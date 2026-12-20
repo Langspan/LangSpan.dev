@@ -203,8 +203,11 @@ the evidence a later `land` with them uses. Through MCP, pass `rebase` and
 
 To put the commits `langspan commit --mine` printed on the team's integration
 branch, run `langspan land COMMIT...` from the checkout, oldest first, without
-`--onto`. The repository declares the branch and the gate once, in a committed
-`.langspan/land.json`:
+`--onto`. Only the named commits land, each applied on its own. When a named
+commit builds on an unlanded commit you didn't name, `land` says so first and
+prints the command that names both; the left-out commit's changes stay out,
+and the gate tests the result without them. The repository declares the
+branch and the gate once, in a committed `.langspan/land.json`:
 
 ```json
 {"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}

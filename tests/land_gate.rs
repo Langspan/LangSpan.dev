@@ -192,6 +192,11 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     assert_eq!(landed.status.code(), Some(0), "{said}");
     assert!(said.contains("LANDED "), "{said}");
     assert!(said.contains("1 commit(s)"), "{said}");
+    assert!(
+        said.contains("not landing 1 unlanded commit(s) the named ones build on: ")
+            && said.contains(" other.txt. Their changes stay out"),
+        "{said}"
+    );
     assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
     assert_eq!(w.hub_file("other.txt"), None, "only the named commit lands");
     let hub = w.hub();

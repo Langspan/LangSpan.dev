@@ -512,6 +512,22 @@ pub(crate) fn land_commits(
     let session =
         session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if !commits.is_empty() {
+        let parents = gate::unnamed_parents(&root, &commits).unwrap_or_default();
+        if !parents.is_empty() {
+            let shas: Vec<&str> = parents
+                .iter()
+                .filter_map(|p| p.split_whitespace().next())
+                .collect();
+            eprintln!(
+                "langspan land: not landing {} unlanded commit(s) the named ones build on: {}. Their changes stay out, and the gate tests the result without them. To land them too, name them, oldest first: `langspan land {} {}`.",
+                parents.len(),
+                parents.join("; "),
+                shas.join(" "),
+                commits.join(" ")
+            );
+        }
+    }
     if submit {
         let session = session
             .as_deref()
