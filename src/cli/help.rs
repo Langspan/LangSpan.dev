@@ -209,7 +209,7 @@ Usage: langspan --help
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
-  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit]
+  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit] [--alone]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -222,6 +222,9 @@ Usage: langspan --help
                                  file's close_issue for each issue they fix, then
                                  starts promote --follow in the background when the
                                  file sets "promote".
+                                 A COMMIT that builds on an unlanded commit of yours,
+                                 or one no session made, that isn't named is refused;
+                                 --alone lands it without that commit.
                                  --submit hands reviewed commit IDs to a supervised
                                  landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)

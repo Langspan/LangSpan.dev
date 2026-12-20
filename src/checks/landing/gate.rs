@@ -510,8 +510,13 @@ pub(super) fn registered(
 
 /// The commits `commits` build on that the integration branch, as last
 /// fetched, has no copy of and that are not named, oldest first, as
-/// `SHORT SUBJECT`: the landing leaves their changes out.
-pub fn unnamed_parents(root: &Path, commits: &[String]) -> Result<Vec<String>, crate::Error> {
+/// `SHORT SUBJECT` with the session whose `commit --mine` or `commit
+/// --shared` made each, when the checkout's reflog names one: the landing
+/// leaves their changes out.
+pub fn unnamed_parents(
+    root: &Path,
+    commits: &[String],
+) -> Result<Vec<(String, Option<String>)>, crate::Error> {
     let deadline = Instant::now() + BUDGET;
     let local = read(root, "HEAD", deadline)?;
     let tracking = format!("refs/remotes/{}/{}", local.remote, local.onto);
@@ -530,6 +535,9 @@ pub fn unnamed_parents(root: &Path, commits: &[String]) -> Result<Vec<String>, c
     for commit in &named {
         let listed = crate::git::output(root, &["cherry", &base, commit], deadline, 1 << 20)?;
         let text = String::from_utf8(listed)?;
+        if !text.lines().any(|line| line == format!("+ {commit}")) {
+            continue;
+        }
         missing.extend(
             text.lines()
                 .filter_map(|line| line.strip_prefix("+ "))
@@ -539,12 +547,30 @@ pub fn unnamed_parents(root: &Path, commits: &[String]) -> Result<Vec<String>, c
     }
     let mut seen = std::collections::BTreeSet::new();
     missing.retain(|sha| seen.insert(sha.clone()));
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = ["log", "--walk-reflogs", "--format=%H %gs", "HEAD", "--"];
+    let moves = crate::git::output(root, &args, deadline, UNLANDED_LIMIT).unwrap_or_default();
+    let moves = String::from_utf8_lossy(&moves);
+    let shared = crate::ownership::commit::shared_reflog("");
+    let maker = |sha: &str| {
+        moves
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .filter(|(commit, _)| *commit == sha)
+            .find_map(|(_, message)| {
+                crate::ownership::commit::mine_session_from_reflog(message)
+                    .or_else(|| message.strip_prefix(shared.as_str()))
+                    .map(str::to_owned)
+            })
+    };
     missing
         .iter()
         .map(|sha| {
             let line =
                 crate::git::output(root, &["log", "-1", "--format=%h %s", sha], deadline, 4096)?;
-            Ok(String::from_utf8(line)?.trim().to_owned())
+            Ok((String::from_utf8(line)?.trim().to_owned(), maker(sha)))
         })
         .collect()
 }
