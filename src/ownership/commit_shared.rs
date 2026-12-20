@@ -32,8 +32,9 @@ pub enum GateRun {
 }
 
 /// Runs the gate the workspace declares at `base` on `commit`, whose tree
-/// is `tree`: `(workspace, base, commit, tree)`.
-pub type Gate<'a> = &'a mut dyn FnMut([&str; 4]) -> Result<GateRun, crate::Error>;
+/// is `tree`: `[checkout, workspace, base, commit, tree]`, the checkout's
+/// top directory first.
+pub type Gate<'a> = &'a mut dyn FnMut([&str; 5]) -> Result<GateRun, crate::Error>;
 
 /// The trailer naming each other session whose lines a shared commit took.
 pub const TRAILER: &str = "LangSpan-Co-author";
@@ -201,8 +202,10 @@ pub fn commit_shared(
             .map(|file| (file, Choice::Whole))
             .collect();
         let base = head.clone();
+        let checkout = top.to_string_lossy();
+        let gated = declares_gate(&top, &head, deadline);
         let mut gate = |commit: &str, tree: &str| -> Result<(), crate::Error> {
-            let verdict = run_gate([&workspace, &base, commit, tree])
+            let verdict = run_gate([&checkout, &workspace, &base, commit, tree])
                 .map_err(|e| format!("the declared gate could not run: {e}"))?;
             let (name, log) = match verdict {
                 GateRun::NotDeclared => ("not_declared", None),
@@ -222,7 +225,11 @@ pub fn commit_shared(
             &git_dir,
             &head,
             &staged,
-            (&message, session_id),
+            (
+                &message,
+                &super::commit_mine::shared_reflog(session_id),
+                gated,
+            ),
             deadline,
             &mut gate,
         );
@@ -256,6 +263,13 @@ pub fn commit_shared(
 }
 
 const GATE_REFUSED: &str = "the declared gate refused the commit";
+
+/// Whether `head` declares a landing gate (`.langspan/land.json`).
+fn declares_gate(root: &Path, head: &str, deadline: Instant) -> bool {
+    let spec = format!("{head}:{}", crate::git::landing_policy::CONFIG_PATH);
+    crate::git::run_with_env(root, &["cat-file", "-e", &spec], &[], deadline, 64)
+        .is_ok_and(|(status, _)| status.success())
+}
 
 /// The named files other sessions are writing now: the holders an
 /// admission of them would meet.

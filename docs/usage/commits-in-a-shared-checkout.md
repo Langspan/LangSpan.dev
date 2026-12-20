@@ -566,6 +566,22 @@ moves, with the policy read from `HEAD`; if it fails or runs out of time,
 nothing is committed (result `gate_failed`, exit 1), and the report gives
 the log. Without a declared gate only the repository's commit hooks run.
 
+The gate runs in a temporary checkout of the commit. `LANGSPAN_GATE_CHECKOUT`
+names your checkout, so a gate script can copy a build or import cache from
+it (copy, don't share it). The repository's commit hooks still run first, on
+the same tree; when a gate is declared they get
+`LANGSPAN_COMMIT_GATE=declared`, so a hook that runs the same checks can skip
+them:
+
+```sh
+[ "$LANGSPAN_COMMIT_GATE" = declared ] && exit 0
+```
+
+A later `commit --mine` by a co-author that changes the lines it took is an
+ordinary change to the committed text: the shared commit's reflog names it
+as `langspan commit --shared SESSION`, so the revert hold doesn't read its
+lines as the committing session's.
+
 ### Hand off what is left
 
 A worker's last commit can tell its lead what it left in the same step:

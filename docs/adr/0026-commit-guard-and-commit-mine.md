@@ -403,6 +403,15 @@ the owner's hooks as `commit --mine`, and:
 - then forgets every session's journal lines in those files and tells each
   live co-author, once, that its lines are committed.
 
+Its reflog message is `langspan commit --shared SESSION`, not `--mine`: a
+reflog move names who made a commit, not whose its lines are, so the revert
+hold leaves it out; otherwise a co-author's next edit of its own committed
+line was held as reverting the committing session. `land --session` still
+finds the session's shared commits. The gate gets `LANGSPAN_GATE_CHECKOUT`
+(the checkout, to copy a cache from) and, when one is declared, the commit
+hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
+twice.
+
 Only named files are taken: committing every changed file would sweep in a
 live worker's unfinished scope. This changes the rule above that a live
 session's lines are never committed by another: they are, when named in

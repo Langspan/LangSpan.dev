@@ -291,13 +291,20 @@ fn unlanded(
     session: &str,
     deadline: Instant,
 ) -> Result<Vec<String>, crate::Error> {
-    let reflog = crate::ownership::commit::mine_reflog(session);
-    let grep = format!("--grep-reflog={reflog}");
+    let mine = format!(
+        "--grep-reflog={}",
+        crate::ownership::commit::mine_reflog(session)
+    );
+    let shared = format!(
+        "--grep-reflog={}",
+        crate::ownership::commit::shared_reflog(session)
+    );
     let args = [
         "log",
         "--walk-reflogs",
         "--fixed-strings",
-        &grep,
+        &mine,
+        &shared,
         "--format=%H %gs",
         "HEAD",
         "--",
@@ -309,6 +316,7 @@ fn unlanded(
         .filter_map(|line| line.split_once(' '))
         .filter(|(_, message)| {
             crate::ownership::commit::mine_session_from_reflog(message) == Some(session)
+                || *message == crate::ownership::commit::shared_reflog(session)
         })
         .map(|(commit, _)| commit)
         .collect();

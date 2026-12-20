@@ -748,18 +748,27 @@ impl Hooks {
 
     /// Run hook `name` as `git commit` would, with the index being
     /// committed. `Ok(true)` when it is absent or succeeded.
+    /// Run the hook `name`. With `gated`, it is told
+    /// (`LANGSPAN_COMMIT_GATE=declared`) that the repository's declared gate
+    /// runs on this commit afterwards, so a hook that gates can leave it to.
     fn run(
         &self,
         root: &Path,
-        name: &str,
-        args: &[&str],
+        (name, args): (&str, &[&str]),
         index: &Path,
+        gated: bool,
         timeout: Duration,
     ) -> Result<bool, String> {
         let index = crate::git::plain(index.as_os_str());
+        let gate: &std::ffi::OsStr = if gated {
+            "declared".as_ref()
+        } else {
+            "".as_ref()
+        };
         let env = [
             ("GIT_INDEX_FILE", index.as_ref()),
             ("GIT_EDITOR", ":".as_ref()),
+            ("LANGSPAN_COMMIT_GATE", gate),
         ];
         let status = match self {
             Self::GitHookRun => crate::git::run_hook(root, name, args, &env, timeout),
@@ -788,7 +797,7 @@ impl Hooks {
         &self,
         root: &Path,
         index: &Path,
-        message_path: &str,
+        (message_path, gated): (&str, bool),
         head: &str,
         timeout: Duration,
     ) -> Result<(), Attempt> {
@@ -797,7 +806,7 @@ impl Hooks {
             ("prepare-commit-msg", vec![message_path, "message"]),
             ("commit-msg", vec![message_path]),
         ] {
-            match self.run(root, hook, &args, index, timeout) {
+            match self.run(root, (hook, &args), index, gated, timeout) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Err(Attempt::Failed(format!(
@@ -859,6 +868,13 @@ pub(crate) fn mine_reflog(session_id: &str) -> String {
     format!("langspan commit --mine {session_id}")
 }
 
+/// The reflog message of a `commit --shared` move: it names the session
+/// that made it, not whose its lines are, so the revert hold does not read
+/// it as that session's lines.
+pub(crate) fn shared_reflog(session_id: &str) -> String {
+    format!("langspan commit --shared {session_id}")
+}
+
 /// Session named by either an interactive move or a request-bound worker move.
 pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
     let action = match message.strip_prefix("langspan worker-request ") {
@@ -877,13 +893,13 @@ pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
 /// Make the commit of `staged` on `head`, atomically: a private index built
 /// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`,
 /// `check` on the commit and its tree, and the branch moved only if it still
-/// points at `head`, its reflog naming `session_id`.
+/// points at `head`, with the reflog message `reflog`.
 pub(super) fn commit_on(
     root: &Path,
     git_dir: &Path,
     head: &str,
     staged: &[(FileDiff, Choice)],
-    (message, session_id): (&str, &str),
+    (message, reflog, gated): (&str, &str, bool),
     deadline: Instant,
     check: &mut dyn FnMut(&str, &str) -> Result<(), crate::Error>,
 ) -> Result<String, Attempt> {
@@ -898,7 +914,7 @@ pub(super) fn commit_on(
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let message_path = message_file.to_string_lossy().into_owned();
         let hooks = Hooks::find(root, deadline).map_err(failed)?;
-        hooks.approve(root, &index, &message_path, head, COMMIT_TIMEOUT)?;
+        hooks.approve(root, &index, (&message_path, gated), head, COMMIT_TIMEOUT)?;
         let deadline = Instant::now() + Duration::from_secs(60);
         let cleaned = clean_message(
             &fs::read_to_string(&message_file)
@@ -939,8 +955,8 @@ pub(super) fn commit_on(
                 .filter(|(status, _)| status.success())
                 .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
                 .unwrap_or_else(|| "HEAD".into());
-        publish_commit(root, &target, &commit, head, session_id, deadline)?;
-        let _ = hooks.run(root, "post-commit", &[], &index, COMMIT_TIMEOUT);
+        publish_commit(root, &target, &commit, head, reflog, deadline)?;
+        let _ = hooks.run(root, ("post-commit", &[]), &index, gated, COMMIT_TIMEOUT);
         Ok(commit)
     })();
     let _ = fs::remove_file(&index);
@@ -953,19 +969,12 @@ fn publish_commit(
     target: &str,
     commit: &str,
     head: &str,
-    session_id: &str,
+    reflog: &str,
     deadline: Instant,
 ) -> Result<(), Attempt> {
     let update = crate::git::run_with_env(
         root,
-        &[
-            "update-ref",
-            "-m",
-            &mine_reflog(session_id),
-            target,
-            commit,
-            head,
-        ],
+        &["update-ref", "-m", reflog, target, commit, head],
         &[],
         deadline,
         MAX_DIFF_BYTES,
@@ -1254,7 +1263,7 @@ pub fn commit_mine(
             &git_dir,
             &head,
             &planned.staged,
-            (message, session_id),
+            (message, &mine_reflog(session_id), false),
             deadline,
             &mut |_, _| Ok(()),
         ) {

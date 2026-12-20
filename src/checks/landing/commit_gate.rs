@@ -21,7 +21,8 @@ pub enum Verdict {
 
 /// Run the gate `base` declares on `commit` (whose tree is `tree`), in a
 /// temporary checkout of it, with the policy taken from `base` so a commit
-/// can't change its own gate.
+/// can't change its own gate. `LANGSPAN_GATE_CHECKOUT` names the checkout at
+/// `root`, so a gate can copy a build or import cache from it.
 pub fn run(
     state_dir: &Path,
     root: &Path,
@@ -41,7 +42,14 @@ pub fn run(
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);
     let (ran, _) = integrate::with_checkout(root, commit, deadline, |dir| {
-        checkout::run_policy(dir, base, &config.gate, limit, &file, &[])
+        checkout::run_policy(
+            dir,
+            base,
+            &config.gate,
+            limit,
+            &file,
+            &[("LANGSPAN_GATE_CHECKOUT", root)],
+        )
     })?;
     Ok(match ran {
         integrate::Ran::Exited(0) => Verdict::Passed(log),

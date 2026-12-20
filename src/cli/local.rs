@@ -70,11 +70,16 @@ fn commit_shared(
         "shell_hook"
     };
     let session = resolve_session(state_dir, &root, session)?;
-    let mut gate = |[workspace, base, commit, tree]: [&str; 4]| {
+    let mut gate = |[checkout, workspace, base, commit, tree]: [&str; 5]| {
         use langspan::checks::landing::commit_gate::{self, Verdict};
         use langspan::ownership::commit_shared::GateRun;
         Ok(
-            match commit_gate::run(state_dir, &root, workspace, (base, commit, tree))? {
+            match commit_gate::run(
+                state_dir,
+                Path::new(checkout),
+                workspace,
+                (base, commit, tree),
+            )? {
                 Verdict::NotDeclared => GateRun::NotDeclared,
                 Verdict::Passed(log) => GateRun::Passed(log),
                 Verdict::Failed(log) => GateRun::Failed(log),

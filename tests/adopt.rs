@@ -1053,6 +1053,27 @@ fn head(f: &Fixture) -> String {
 fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate_passes() {
     let f = Fixture::new();
     declare_gate(&f);
+    let seen = f.base.join("seen.txt");
+    fs::write(
+        f.work().join("gate.sh"),
+        format!(
+            "echo \"gate checkout=$LANGSPAN_GATE_CHECKOUT\" >> '{}'\n{}",
+            seen.display(),
+            fs::read_to_string(f.work().join("gate.sh")).unwrap()
+        ),
+    )
+    .unwrap();
+    git(&f.work(), &["commit", "-q", "-am", "gate notes its checkout"]);
+    let hook = f.work().join(".git/hooks/pre-commit");
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\necho \"hook gate=$LANGSPAN_COMMIT_GATE\" >> '{}'\n",
+            seen.display()
+        ),
+    )
+    .unwrap();
+    Process::new("chmod").arg("+x").arg(&hook).status().unwrap();
     f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
     f.lifecycle(BOB, "UserPromptSubmit", Some("Lead the release"));
     f.edit(
@@ -1090,6 +1111,12 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
     assert!(committed.contains("line 3, by Alice") && committed.contains("line 18, by Bob"));
     assert_eq!(f.status(), "", "the shared index and tree match the commit");
+    let top = fs::canonicalize(f.work()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&seen).unwrap(),
+        format!("hook gate=declared\ngate checkout={}\n", top.display()),
+        "the hook is told a gate follows; the gate where the checkout is"
+    );
     assert!(
         report["notices"]
             .as_array()
@@ -1171,4 +1198,55 @@ fn commit_shared_waits_for_no_write_in_progress_in_a_named_file() {
         "{report}"
     );
     assert_eq!(head(&f), before);
+}
+
+/// A live co-author keeps editing the lines `commit --shared` took: its
+/// later edit is a new change to the committed text, and its own next
+/// `commit --mine` commits exactly that, neither re-adding nor reverting.
+#[test]
+fn a_co_author_editing_the_same_line_after_a_shared_commit_commits_only_its_new_change() {
+    let f = Fixture::new();
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 10\n",
+        "line 10, by Alice\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    let shared = f.langspan(BOB, "bob-2", "commit --shared -m 'Both' shared.txt");
+    assert!(shared.status.success(), "{}", said(&shared));
+    let read = json!({
+        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
+        "tool_name": "Read", "tool_use_id": "alice-read",
+        "tool_input": {"file_path": f.work().join("shared.txt")},
+        "tool_response": {"type": "text"},
+    });
+    f.hook(read);
+    f.edit(
+        ALICE,
+        "alice-2",
+        "shared.txt",
+        "line 10, by Alice\n",
+        "line 10, by Alice, again\n",
+    );
+    let mine = f.langspan(ALICE, "alice-3", "commit --mine -m again --json");
+    let report: Value =
+        serde_json::from_slice(&mine.stdout).unwrap_or_else(|_| panic!("{}", said(&mine)));
+    assert_eq!(report["result"], "committed", "{report}");
+    let diff = git(&f.work(), &["show", "--format=", "-U0", "HEAD"]);
+    let changed: Vec<&str> = diff
+        .lines()
+        .filter(|line| {
+            (line.starts_with('+') || line.starts_with('-'))
+                && !line.starts_with("+++")
+                && !line.starts_with("---")
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        ["-line 10, by Alice", "+line 10, by Alice, again"],
+        "{diff}"
+    );
+    assert_eq!(f.status(), "");
 }
