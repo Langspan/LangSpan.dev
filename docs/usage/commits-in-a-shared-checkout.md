@@ -543,6 +543,29 @@ stay where they are, for another task (`different_task`), for a session that
 has not ended (`session_live`), and for one another session adopted. The
 commit's report starts with each adoption made (`adopted` in `--json`).
 
+### Commit files shared with live sessions
+
+When your lines and a live session's are interleaved in the files you need,
+and a commit of only yours would not work, commit the files whole:
+
+```sh
+langspan commit --shared -m MESSAGE [--wait-s SECONDS] PATH...
+```
+
+It takes only the files you name, as they are on disk, with every session's
+uncommitted lines in them. Its report names each other session whose lines
+it took, with the files and lines, and the commit message gets a
+`LangSpan-Co-author: SESSION` trailer for each. Those sessions are told their
+lines are committed, so they don't commit them again.
+
+It is refused (result `held`, exit 1) while another session is writing a
+named file, so a half-finished edit is never taken; `--wait-s` waits for
+the write to end. When the repository declares a gate in
+`.langspan/land.json`, the gate runs on exactly the commit before the branch
+moves, with the policy read from `HEAD`; if it fails or runs out of time,
+nothing is committed (result `gate_failed`, exit 1), and the report gives
+the log. Without a declared gate only the repository's commit hooks run.
+
 ### Hand off what is left
 
 A worker's last commit can tell its lead what it left in the same step:

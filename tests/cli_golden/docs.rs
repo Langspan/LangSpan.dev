@@ -597,6 +597,7 @@ fn parse_refusal(stderr: &str) -> Option<String> {
             .as_ref()
             .and_then(|v| v["message"].as_str())
             .or_else(|| line.strip_prefix("langspan commit --mine: "))
+            .or_else(|| line.strip_prefix("langspan commit --shared: "))
             .or_else(|| line.strip_prefix("langspan land: "));
         let Some(message) = message else {
             return Some(line.to_owned());

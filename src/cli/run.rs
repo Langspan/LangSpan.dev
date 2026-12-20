@@ -155,6 +155,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     }
     let parsed = parse_options(input)?;
     let action = match parsed.args.first().map(String::as_str) {
+        Some("commit") if parsed.options.contains_key("--shared") => Some("commit --shared"),
         Some("commit") if parsed.options.contains_key("--mine") => Some("commit --mine"),
         Some("land") => Some("land"),
         _ => None,

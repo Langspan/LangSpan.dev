@@ -845,7 +845,7 @@ pub(crate) fn clean_message(message: &str) -> String {
 
 /// Why one attempt made no commit.
 #[derive(Debug)]
-enum Attempt {
+pub(super) enum Attempt {
     /// HEAD moved after it was read: nothing was changed.
     Moved,
     Failed(String),
@@ -875,17 +875,17 @@ pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
 }
 
 /// Make the commit of `staged` on `head`, atomically: a private index built
-/// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`, and
-/// the branch moved only if it still points at `head`, its reflog naming
-/// `session_id`.
-fn commit_on(
+/// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`,
+/// `check` on the commit and its tree, and the branch moved only if it still
+/// points at `head`, its reflog naming `session_id`.
+pub(super) fn commit_on(
     root: &Path,
     git_dir: &Path,
     head: &str,
     staged: &[(FileDiff, Choice)],
-    message: &str,
-    session_id: &str,
+    (message, session_id): (&str, &str),
     deadline: Instant,
+    check: &mut dyn FnMut(&str, &str) -> Result<(), crate::Error>,
 ) -> Result<String, Attempt> {
     let failed = Attempt::Failed;
     let name = private_name();
@@ -932,6 +932,7 @@ fn commit_on(
         }
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
         let commit = String::from_utf8_lossy(&commit).trim().to_owned();
+        check(&commit, &tree).map_err(|e| failed(e.to_string()))?;
         let target =
             crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
                 .ok()
@@ -1091,7 +1092,7 @@ pub(super) fn checkout_paths(
 
 /// Each of `names` (relative to `base`, or absolute) as the checkout at
 /// `top` names it, or why one is not a path in it.
-fn named_paths(
+pub(super) fn named_paths(
     base: &Path,
     top: &Path,
     names: &[String],
@@ -1253,9 +1254,9 @@ pub fn commit_mine(
             &git_dir,
             &head,
             &planned.staged,
-            message,
-            session_id,
+            (message, session_id),
             deadline,
+            &mut |_, _| Ok(()),
         ) {
             Ok(commit) => break (report, commit, taken_lines(&planned.staged), entries),
             Err(Attempt::Moved) if !moved => {

@@ -522,6 +522,16 @@ Usage: langspan --help
                                  commit, the files of this session's it left
                                  uncommitted and the adopt command, with --report's
                                  path
+  commit --shared -m MESSAGE [-m MESSAGE]... [--wait-s SECONDS] [--session ID] [--root DIR] PATH...
+                                 Commit the named files whole, as they are on disk,
+                                 other sessions' uncommitted lines in them included:
+                                 each is named with its lines and credited in a
+                                 LangSpan-Co-author trailer, and told once it is
+                                 committed. Refused while another session is writing
+                                 a named file (--wait-s waits). The gate
+                                 .langspan/land.json declares runs on exactly the
+                                 commit before the branch moves; a failure commits
+                                 nothing
   adopt SESSION [--session ID] [--root DIR]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then

@@ -40,6 +40,64 @@ fn print_output<T: serde::Serialize>(
     Ok(())
 }
 
+/// `commit --shared PATH...`: commit the named files whole, other sessions'
+/// lines in them included and credited, once the declared gate passes on
+/// exactly the commit.
+fn commit_shared(
+    state_dir: &Path,
+    paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+    let message = options.remove("--message").ok_or(
+        "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
+    )?;
+    let root = root_dir(options)?;
+    let session = options.remove("--session");
+    let wait = match options.remove("--wait-s") {
+        Some(seconds) => seconds
+            .parse::<u64>()
+            .ok()
+            .filter(|seconds| *seconds <= 3600)
+            .ok_or("--wait-s takes whole seconds, at most 3600")?,
+        None => 0,
+    };
+    no_unused_options(options)?;
+    let sender_source = if session.is_some() {
+        "given"
+    } else {
+        "shell_hook"
+    };
+    let session = resolve_session(state_dir, &root, session)?;
+    let mut gate = |[workspace, base, commit, tree]: [&str; 4]| {
+        use langspan::checks::landing::commit_gate::{self, Verdict};
+        use langspan::ownership::commit_shared::GateRun;
+        Ok(
+            match commit_gate::run(state_dir, &root, workspace, (base, commit, tree))? {
+                Verdict::NotDeclared => GateRun::NotDeclared,
+                Verdict::Passed(log) => GateRun::Passed(log),
+                Verdict::Failed(log) => GateRun::Failed(log),
+                Verdict::Unfinished(log) => GateRun::Unfinished(log),
+            },
+        )
+    };
+    let report = langspan::ownership::commit_shared::commit_shared(
+        state_dir,
+        &root,
+        (&session, sender_source),
+        (&message, &paths),
+        Duration::from_secs(wait),
+        &mut gate,
+    )?;
+    if json {
+        println!("{}", serde_json::to_value(&report)?);
+    } else {
+        println!("{}", report.text());
+    }
+    Ok(report.exit_code())
+}
+
 /// `commit --mine [PATH...]`: commit only this session's own changes (ADR
 /// 0026), or only those of the named files (issue #685).
 fn commit_mine(
@@ -48,9 +106,12 @@ fn commit_mine(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
+    if options.remove("--shared").is_some() {
+        return commit_shared(state_dir, paths, options, json);
+    }
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--handoff SESSION [--report PATH]] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
+            "`commit` needs --mine or --shared: langspan commit --shared -m MESSAGE [--wait-s SECONDS] PATH... | langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--handoff SESSION [--report PATH]] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
                 .into(),
         );
     }

@@ -1021,3 +1021,154 @@ fn commit_mine_hands_off_what_it_left_to_the_named_lead_in_one_step() {
         said(&lone)
     );
 }
+
+/// A gate that fails when shared.txt says "broken" (`commit --shared` runs
+/// it on exactly the commit).
+fn declare_gate(f: &Fixture) {
+    let work = f.work();
+    fs::create_dir_all(work.join(".langspan")).unwrap();
+    fs::write(
+        work.join(".langspan/land.json"),
+        r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#,
+    )
+    .unwrap();
+    fs::write(
+        work.join("gate.sh"),
+        "if grep -q broken shared.txt; then echo 'error: shared.txt is broken'; exit 3; fi\n",
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "gate"]);
+}
+
+fn head(f: &Fixture) -> String {
+    git(&f.work(), &["rev-parse", "HEAD"]).trim().to_owned()
+}
+
+/// Issue: with workers' lines interleaved in the files a lead needed,
+/// `commit --mine` could never produce the commit, so the lead built it with
+/// Git plumbing. `--shared` commits the named files whole, credits and tells
+/// the live session whose lines it took, and gates exactly the commit.
+#[test]
+fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate_passes() {
+    let f = Fixture::new();
+    declare_gate(&f);
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    f.lifecycle(BOB, "UserPromptSubmit", Some("Lead the release"));
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3, by Alice\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+
+    let shared = f.langspan(BOB, "bob-2", "commit --shared -m 'Both' shared.txt --json");
+    let report: Value =
+        serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
+    assert!(shared.status.success(), "{report}");
+    assert_eq!(report["result"], "committed", "{report}");
+    assert_eq!(report["gate"], "passed", "{report}");
+    assert_eq!(report["co_authors"][0]["session_id"], id(ALICE), "{report}");
+    assert!(
+        report["co_authors"][0]["hunks"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("shared.txt ("),
+        "{report}"
+    );
+    assert!(
+        report["co_authors"].as_array().unwrap().len() == 1,
+        "{report}"
+    );
+    let message = git(&f.work(), &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains(&format!("LangSpan-Co-author: {}", id(ALICE))),
+        "{message}"
+    );
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert!(committed.contains("line 3, by Alice") && committed.contains("line 18, by Bob"));
+    assert_eq!(f.status(), "", "the shared index and tree match the commit");
+    assert!(
+        report["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().starts_with("Told ")),
+        "{report}"
+    );
+    let alice = f.langspan(ALICE, "alice-2", "commit --mine -m again --json");
+    assert!(alice.status.success(), "{}", said(&alice));
+    let again: Value = serde_json::from_slice(&alice.stdout).unwrap();
+    assert_eq!(again["result"], "nothing_to_commit", "{again}");
+}
+
+#[test]
+fn commit_shared_commits_nothing_when_the_gate_fails_on_exactly_its_commit() {
+    let f = Fixture::new();
+    declare_gate(&f);
+    let before = head(&f);
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3 broken\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+
+    let shared = f.langspan(BOB, "bob-2", "commit --shared -m 'Both' shared.txt");
+    let text = said(&shared);
+    assert_eq!(shared.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("the gate failed on exactly this commit"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&id(ALICE)),
+        "names whose lines it would take: {text}"
+    );
+    assert_eq!(head(&f), before);
+    assert_eq!(f.status(), " M shared.txt\n");
+    let log = text
+        .lines()
+        .find_map(|line| line.split("Its log: ").nth(1))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        fs::read_to_string(log)
+            .unwrap()
+            .contains("shared.txt is broken"),
+        "{log}"
+    );
+}
+
+#[test]
+fn commit_shared_waits_for_no_write_in_progress_in_a_named_file() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    let path = f.work().join("shared.txt");
+    let pre = f.hook(json!({
+        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PreToolUse",
+        "tool_name": "Edit", "tool_use_id": "alice-open",
+        "tool_input": {"file_path": path, "old_string": "line 3\n", "new_string": "line 3!\n"},
+    }));
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    let before = head(&f);
+
+    let held = f.langspan(
+        BOB,
+        "bob-2",
+        "commit --shared -m x --wait-s 1 shared.txt --json",
+    );
+    let report: Value =
+        serde_json::from_slice(&held.stdout).unwrap_or_else(|_| panic!("{}", said(&held)));
+    assert_eq!(held.status.code(), Some(1), "{report}");
+    assert_eq!(report["result"], "held", "{report}");
+    assert_eq!(
+        report["held"],
+        json!([{"path": "shared.txt", "session_id": id(ALICE)}]),
+        "{report}"
+    );
+    assert_eq!(head(&f), before);
+}

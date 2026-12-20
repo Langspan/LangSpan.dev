@@ -124,6 +124,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "decisions w",
     "recall w words",
     "commit --mine -m text",
+    "commit --shared -m text a.txt",
     "adopt s2",
     "git-hook install --root ROOT",
     "git-hook run pre-commit --root ROOT",
@@ -454,9 +455,12 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
                 (level, said("message"))
             }
             None => {
-                let message = ["commit --mine", "land"]
+                let message = ["commit --mine", "commit --shared", "land"]
                     .into_iter()
-                    .filter(|action| form.starts_with(&format!("{action} ")))
+                    .filter(|action| {
+                        let command = action.split(' ').next().unwrap_or(action);
+                        form.starts_with(&format!("{command} "))
+                    })
                     .find_map(|action| text.strip_prefix(&format!("langspan {action}: ")));
                 if option == Some("--json") || message.is_none() {
                     return Some(format!("stderr line not a JSON object: {text}"));
