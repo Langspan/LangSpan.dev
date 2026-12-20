@@ -1182,19 +1182,6 @@ pub(crate) fn catch_up(
     Ok(caught.exit_code())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::green_line;
-
-    #[test]
-    fn the_green_line_names_the_commit_it_checked_not_the_branch_tip() {
-        let said = green_line("trunk", "abc1234");
-        assert!(said.contains("abc1234"), "{said}");
-        assert!(said.contains("open pull request's commit"), "{said}");
-        assert!(!said.contains("trunk is green at"), "{said}");
-    }
-}
-
 /// After `land` (issue #1874): when the checked-out branch's tip has
 /// exactly the landed commit's tree, move the branch to the landed commit,
 /// guarded by its old tip. The working tree and index match both, so
@@ -1226,5 +1213,18 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
             "Your local {short} moved meanwhile and was not realigned. If its tree is still the landed commit's ({}), run: git update-ref {branch} {new} $(git rev-parse {branch})",
             landing.tree_oid
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::green_line;
+
+    #[test]
+    fn the_green_line_names_the_commit_it_checked_not_the_branch_tip() {
+        let said = green_line("trunk", "abc1234");
+        assert!(said.contains("abc1234"), "{said}");
+        assert!(said.contains("open pull request's commit"), "{said}");
+        assert!(!said.contains("trunk is green at"), "{said}");
     }
 }
