@@ -27,6 +27,9 @@ pub(crate) struct File {
     pub(crate) promote: Option<bool>,
     pub(crate) repair_checks: Option<BTreeMap<String, Vec<String>>>,
     pub(crate) quarantine: Option<String>,
+    /// Paths of the base, besides `.langspan/` and the gate script's own
+    /// directory, that the gate reads from its policy checkout (issue #1886).
+    pub(crate) policy: Option<Vec<String>>,
     #[serde(flatten)]
     #[cfg_attr(test, serde(skip_serializing))]
     keys_this_build_ignores: BTreeMap<String, serde::de::IgnoredAny>,
@@ -58,6 +61,7 @@ const KNOWN_KEYS: &[&str] = &[
     "promote",
     "repair_checks",
     "quarantine",
+    "policy",
 ];
 
 fn within_one_edit_or_transposition(a: &[char], b: &[char]) -> bool {

@@ -13,6 +13,68 @@ pub(super) fn policy_tree(root: &Path, base: &str) -> Result<String, Error> {
     Ok(String::from_utf8(bytes)?.trim().to_owned())
 }
 
+/// The word of a gate command that names its script, if it names one.
+fn gate_script(argv: &mut [String]) -> Option<&mut String> {
+    let (program, words) = argv.split_first_mut()?;
+    match Path::new(program.as_str())
+        .file_name()
+        .and_then(|name| name.to_str())
+    {
+        Some("sh" | "bash" | "python3") => words
+            .iter_mut()
+            .find(|arg| !matches!(arg.as_str(), "-I" | "-B" | "-E" | "-u" | "-e" | "-x" | "--"))
+            .filter(|arg| !arg.starts_with('-')),
+        _ if program.contains('/') => Some(program),
+        _ => None,
+    }
+}
+
+/// What the policy checkout of `base` holds: `.langspan/`, the gate
+/// script's own directory (the script alone when it is at the top), and
+/// the paths `base`'s `land.json` lists under `policy`.
+fn policy_paths(
+    root: &Path,
+    base: &str,
+    argv: &[String],
+    deadline: Instant,
+) -> Result<Vec<String>, Error> {
+    let mut paths = vec![".langspan".to_owned()];
+    let mut argv = argv.to_vec();
+    if let Some(script) = gate_script(&mut argv)
+        && Path::new(script.as_str()).is_relative()
+    {
+        let script = script.trim_start_matches("./");
+        paths.push(match script.rsplit_once('/') {
+            Some((dir, _)) => dir.to_owned(),
+            None => script.to_owned(),
+        });
+    }
+    let listed = crate::git::landing_policy::File::read(root, base, deadline)
+        .ok()
+        .and_then(|file| file.policy)
+        .unwrap_or_default();
+    for path in listed {
+        let bad = path.is_empty()
+            || path.len() > 1024
+            || path.starts_with('/')
+            || path.contains('\\')
+            || path.split('/').any(|part| part == "..");
+        if bad || paths.len() >= 64 {
+            return Err(format!(
+                ".langspan/land.json lists {path:?} under policy: give at most 63 paths relative to the repository's top, without \"..\""
+            )
+            .into());
+        }
+        paths.push(path.trim_end_matches('/').to_owned());
+    }
+    Ok(paths)
+}
+
+fn index_tree(dir: &Path, deadline: Instant) -> Result<String, Error> {
+    let bytes = git::output(dir, &["write-tree"], deadline, 128)?;
+    Ok(String::from_utf8(bytes)?.trim().to_owned())
+}
+
 pub(super) fn run_policy(
     candidate: &Path,
     base: &str,
@@ -22,27 +84,31 @@ pub(super) fn run_policy(
     env: &[(&str, &Path)],
 ) -> Result<(integrate::Ran, u64), Error> {
     let deadline = Instant::now() + GIT_BUDGET;
-    integrate::with_checkout(candidate, base, deadline, |policy| {
-        if integrate::working_tree(policy, deadline)?.1 != policy_tree(candidate, base)? {
+    if argv.is_empty() {
+        return Err("gate policy has no command".into());
+    }
+    let paths = policy_paths(candidate, base, argv, deadline)?;
+    integrate::with_policy_checkout(candidate, base, &paths, deadline, |policy| {
+        if integrate::working_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
+            || git::output(
+                policy,
+                &[
+                    "diff",
+                    "--cached",
+                    "--name-only",
+                    "--diff-filter=ACMRT",
+                    "HEAD",
+                    "--",
+                ],
+                deadline,
+                4096,
+            )
+            .map_or(true, |changed| !changed.is_empty())
+        {
             return Err("the checked-out gate policy differs from the fetched tree".into());
         }
         let mut argv = argv.to_vec();
-        let Some(program) = argv.first() else {
-            return Err("gate policy has no command".into());
-        };
-        let script = match Path::new(program)
-            .file_name()
-            .and_then(|name| name.to_str())
-        {
-            Some("sh" | "bash" | "python3") => argv
-                .iter_mut()
-                .skip(1)
-                .find(|arg| !matches!(arg.as_str(), "-I" | "-B" | "-E" | "-u" | "-e" | "-x" | "--"))
-                .filter(|arg| !arg.starts_with('-')),
-            _ if program.contains('/') => argv.first_mut(),
-            _ => None,
-        };
-        if let Some(script) = script
+        if let Some(script) = gate_script(&mut argv)
             && Path::new(script).is_relative()
         {
             let path = policy.join(&*script).canonicalize()?;
