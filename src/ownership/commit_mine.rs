@@ -969,7 +969,7 @@ pub(super) fn commit_on(
 /// The Git budget of each step of `commit_on` after the hooks. A test can
 /// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
 /// the branch update its own.
-fn step_budget() -> Duration {
+pub(super) fn step_budget() -> Duration {
     std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
         .ok()
         .and_then(|ms| ms.parse::<u64>().ok())

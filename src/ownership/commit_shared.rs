@@ -8,6 +8,7 @@ use super::commit::workspace_at;
 use super::commit_diff::FileDiff;
 use super::commit_mine::{
     Attempt, Choice, changed_files, checkout_paths, commit_on, named_paths, no_operation_under_way,
+    step_budget,
 };
 use super::liveness::live_in;
 use super::status_mine::current_head;
@@ -159,7 +160,8 @@ pub fn commit_shared(
     if names.is_empty() {
         return Err("name the files to commit: langspan commit --shared -m MESSAGE PATH...".into());
     }
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let fresh = || Instant::now() + step_budget();
+    let deadline = fresh();
     let (top, git_dir) = checkout_paths(root, deadline)?;
     let named = named_paths(root, &top, names)?;
     no_operation_under_way(&git_dir)?;
@@ -178,7 +180,7 @@ pub fn commit_shared(
     };
     let until = Instant::now() + wait;
     loop {
-        report.held = writing(state_dir, session_id, &named, deadline)?;
+        report.held = writing(state_dir, session_id, &named, fresh())?;
         if report.held.is_empty() {
             break;
         }
@@ -188,18 +190,21 @@ pub fn commit_shared(
         }
         crate::process::bounded::wait_for_deadline((now + Duration::from_millis(500)).min(until));
     }
-    let mut head = current_head(&top, deadline)
+    let mut head = current_head(&top, fresh())
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
     let mut moved = false;
     loop {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = fresh();
         let entries = journal::entries_and_unread(state_dir, &top).0;
         let mut files = changed_files(&top, &head, &named, deadline)?;
         report.co_authors = credit(session_id, &top, &mut files, &entries, &head, deadline);
         let message = with_trailers(message, &report.co_authors);
         let staged: Vec<_> = files
             .into_iter()
-            .map(|file| (file, Choice::Whole))
+            .map(|mut file| {
+                file.whole = true;
+                (file, Choice::Whole)
+            })
             .collect();
         let base = head.clone();
         let checkout = top.to_string_lossy();
@@ -235,8 +240,8 @@ pub fn commit_shared(
         );
         match made {
             Ok(commit) => {
-                finish(state_dir, &top, &mut report, &commit, &entries, deadline);
-                tell(state_dir, &workspace, &mut report, sender_source, deadline);
+                finish(state_dir, &top, &mut report, &commit, &entries, fresh());
+                tell(state_dir, &workspace, &mut report, sender_source, fresh());
                 return Ok(report);
             }
             Err(Attempt::Failed(why)) if why == GATE_REFUSED => {
@@ -245,8 +250,8 @@ pub fn commit_shared(
             }
             Err(Attempt::Moved) if !moved => {
                 moved = true;
-                head = current_head(&top, deadline)?;
-                report.held = writing(state_dir, session_id, &named, deadline)?;
+                head = current_head(&top, fresh())?;
+                report.held = writing(state_dir, session_id, &named, fresh())?;
                 if !report.held.is_empty() {
                     return Ok(report);
                 }

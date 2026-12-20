@@ -12,7 +12,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -1283,6 +1283,13 @@ fn commit_shared_moves_the_branch_after_a_gate_longer_than_a_git_step() {
     )
     .unwrap();
     git(&f.work(), &["commit", "-q", "-am", "a slower gate"]);
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3, by Alice\n",
+    );
     f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
     let shared = f.langspan_env(
         BOB,
@@ -1295,7 +1302,123 @@ fn commit_shared_moves_the_branch_after_a_gate_longer_than_a_git_step() {
         serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
     assert_eq!(report["result"], "committed", "{report}");
     assert_eq!(report["gate"], "passed", "{report}");
+    assert_eq!(f.status(), "", "{report}");
+    assert!(
+        report["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().starts_with("Told ")),
+        "{report}"
+    );
+}
+
+/// Review of #1866: two sessions' changes on adjacent lines fall in one Git
+/// hunk. `commit --shared` takes the file whole; it does not refuse it as
+/// `commit --mine` refuses a hunk it would have to split.
+#[test]
+fn commit_shared_takes_adjacent_lines_of_two_sessions_in_one_hunk() {
+    let f = Fixture::new();
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3, by Alice\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 4\n", "line 4, by Bob\n");
+    let shared = f.langspan(
+        BOB,
+        "bob-2",
+        "commit --shared -m 'Adjacent' shared.txt --json",
+    );
+    let report: Value =
+        serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
+    assert_eq!(report["result"], "committed", "{report}");
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert!(
+        committed.contains("line 3, by Alice\nline 4, by Bob\n"),
+        "{committed}"
+    );
     assert_eq!(f.status(), "");
+}
+
+/// Review of #1866: a named file is committed as it is on disk, its mode
+/// included, not only its lines.
+#[cfg(unix)]
+#[test]
+fn commit_shared_keeps_a_named_files_mode_change() {
+    let f = Fixture::new();
+    fs::write(f.work().join("tool.sh"), "#!/bin/sh\necho one\n").unwrap();
+    git(&f.work(), &["add", "tool.sh"]);
+    git(&f.work(), &["commit", "-q", "-m", "a script"]);
+    f.edit(BOB, "bob-1", "tool.sh", "echo one\n", "echo two\n");
+    let path = f.work().join("tool.sh");
+    support::write_prewarmed_executable(&path, fs::read_to_string(&path).unwrap());
+    let shared = f.langspan(
+        BOB,
+        "bob-2",
+        "commit --shared -m 'Executable' tool.sh --json",
+    );
+    let report: Value =
+        serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
+    assert_eq!(report["result"], "committed", "{report}");
+    let tree = git(&f.work(), &["ls-tree", "HEAD", "tool.sh"]);
+    assert!(tree.starts_with("100755 "), "{tree}");
+    assert!(git(&f.work(), &["show", "HEAD:tool.sh"]).contains("echo two"));
+    assert_eq!(f.status(), "");
+}
+
+/// Review of #1866: `--wait-s` waits for as long as it says, past the budget
+/// of one coordinator call; each check of the holders gets its own.
+#[test]
+fn commit_shared_waits_longer_than_one_step_for_a_write_to_end() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    let path = f.work().join("shared.txt");
+    let event = |phase: &str| {
+        let mut event = json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "alice-slow",
+            "tool_input": {"file_path": path, "old_string": "line 3\n", "new_string": "line 3!\n"},
+        });
+        if phase == "PostToolUse" {
+            event["tool_response"] = json!({"filePath": path});
+        }
+        event
+    };
+    let pre = f.hook(event("PreToolUse"));
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    let report: Value = std::thread::scope(|scope| {
+        let commit = scope.spawn(|| {
+            f.langspan_env(
+                BOB,
+                None,
+                "bob-2",
+                "commit --shared -m 'After the write' --wait-s 30 shared.txt --json",
+                &[("LANGSPAN_TEST_COMMIT_STEP_MS", "500")],
+            )
+        });
+        let started = Instant::now();
+        support::wait_for(
+            "three step budgets to pass",
+            Duration::from_secs(10),
+            || {
+                (started.elapsed() >= Duration::from_millis(1500))
+                    .then_some(())
+                    .ok_or("not yet".to_owned())
+            },
+        );
+        let content = fs::read_to_string(&path).unwrap();
+        fs::write(&path, content.replacen("line 3\n", "line 3!\n", 1)).unwrap();
+        let post = f.hook(event("PostToolUse"));
+        assert_eq!(post.coverage, "observed", "{post:?}");
+        let output = commit.join().unwrap();
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{}", said(&output)))
+    });
+    assert_eq!(report["result"], "committed", "{report}");
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert!(committed.contains("line 3!\n"), "{committed}");
 }
 
 /// Review of `commit --shared`: a co-author writing the named file while the
