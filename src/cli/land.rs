@@ -1249,6 +1249,12 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
         return None;
     }
     let short = branch.strip_prefix("refs/heads/").unwrap_or(&branch);
+    let contains = ["merge-base", "--is-ancestor", new, &old];
+    if langspan::git::output(root, &contains, deadline, 64).is_ok() {
+        return Some(format!(
+            "Your local {short} already contains the landed commit, so it was not moved."
+        ));
+    }
     if git(&["rev-parse", "--verify", "HEAD^{tree}"])? != landing.tree_oid {
         return Some(format!(
             "Your local {short} was not moved: its tree is not the landed commit's."
