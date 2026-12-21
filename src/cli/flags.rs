@@ -245,6 +245,7 @@ const COMMANDS: &[Flags] = &[
             "--adapt-renames",
             "--submit",
             "--alone",
+            "--ready",
         ],
         values: &[
             "--name",

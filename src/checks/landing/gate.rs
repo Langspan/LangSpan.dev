@@ -584,7 +584,7 @@ pub fn unnamed_parents(
 /// The commits landings of the workspace at `root` wait to land: in the
 /// batch queue for the push turn, or held while the branch is red. A
 /// commit there is not left out (issue #1884).
-fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
+pub(super) fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
     let mut queued: Vec<String> = crate::store::land_queue::waiting(state_dir)
         .into_iter()
         .flat_map(|(_, waiting)| waiting.commits)

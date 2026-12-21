@@ -210,6 +210,7 @@ Usage: langspan --help
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
   land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit] [--alone]
+       [--ready]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -228,6 +229,11 @@ Usage: langspan --help
                                  A COMMIT that builds on an unlanded commit of yours,
                                  or one no session made, that isn't named is refused;
                                  --alone lands it without that commit.
+                                 --ready also lands every commit other sessions
+                                 handed to this one (commit --mine --handoff) that
+                                 the branch lacks, oldest first, in one batch. While
+                                 any is ready, land without --ready is refused and
+                                 names them; --alone lands only your commits.
                                  --submit hands reviewed commit IDs to a supervised
                                  landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)

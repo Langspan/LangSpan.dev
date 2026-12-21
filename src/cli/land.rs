@@ -3,7 +3,6 @@
 
 use crate::check::{check_name, unique};
 use crate::flags::number;
-use langspan::checks::landing::gate::AfterLand;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
@@ -542,7 +541,7 @@ pub(crate) fn land_commits(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::checks::landing::{self, Landed, gate};
+    use langspan::checks::landing::{self, gate};
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -550,11 +549,15 @@ pub(crate) fn land_commits(
     let session = options.remove("--session");
     let submit = options.remove("--submit").is_some();
     let alone = options.remove("--alone").is_some();
+    let ready = options.remove("--ready").is_some();
     if submit && (options.contains_key("--wait-s") || options.contains_key("--request-id")) {
         return Err(
             "--submit uses the producer and commit IDs for retries and waits in the background"
                 .into(),
         );
+    }
+    if ready && (submit || alone) {
+        return Err("--ready lands every ready handoff with the named commits in one batch; it goes without --alone and --submit".into());
     }
     let wait_s = number(options, "--wait-s", landing::DEFAULT_WAIT_S)?;
     let request_id = options
@@ -564,8 +567,25 @@ pub(crate) fn land_commits(
     let session =
         session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if ready {
+        let lead = session.as_deref().ok_or(
+            "--ready needs the ID of the session the commits were handed off to (--session ID)",
+        )?;
+        return land_ready(
+            state_dir,
+            &root,
+            (&request_id, &commits, lead),
+            wait_s,
+            json,
+        );
+    }
     if !alone {
         unnamed_parents(state_dir, &root, &commits, submit)?;
+        if !submit
+            && let Some(code) = others_ready(state_dir, &root, &commits, session.as_deref(), json)?
+        {
+            return Ok(code);
+        }
     }
     if submit {
         let session = session
@@ -588,14 +608,193 @@ pub(crate) fn land_commits(
         wait_s,
     )?;
     let code = result.landing.exit_code();
-    let realigned = match &result.landing {
-        Landed::Landed { landing, .. } => realign(&root, landing),
-        _ => None,
-    };
+    let realigned = realigned(&root, &result);
     if json {
         println!("{}", serde_json::to_string(&result)?);
         return Ok(code);
     }
+    if commits.is_empty() && result.picked.is_empty() {
+        println!(
+            "No unlanded `commit --mine` commit of this session's is on HEAD; name the commits to land."
+        );
+    }
+    print_gated(&result, realigned.as_deref(), wait_s);
+    Ok(code)
+}
+
+/// The full IDs of `commits` in the checkout at `root`; one that is not a
+/// commit is left out.
+fn full_ids(root: &std::path::Path, commits: &[String]) -> Vec<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    commits
+        .iter()
+        .filter_map(|commit| {
+            let spec = format!("{commit}^{{commit}}");
+            let out = langspan::git::output(root, &["rev-parse", "--verify", &spec], deadline, 128);
+            Some(String::from_utf8_lossy(&out.ok()?).trim().to_owned())
+        })
+        .collect()
+}
+
+/// The `ready` list of `--json`.
+fn ready_json(ready: &[(String, String, String)]) -> serde_json::Value {
+    ready
+        .iter()
+        .map(|(commit, short, session)| {
+            serde_json::json!({"commit": commit, "short": short, "session": session})
+        })
+        .collect()
+}
+
+/// Issue #1936, owner decision of 21 December 2026: a landing that would
+/// leave other sessions' ready handoffs for a later gate run is refused,
+/// naming them and the command that lands them all in one run. `Some` is
+/// the exit code of a `--json` refusal.
+fn others_ready(
+    state_dir: &std::path::Path,
+    root: &std::path::Path,
+    commits: &[String],
+    session: Option<&str>,
+    json: bool,
+) -> Result<Option<u8>, langspan::Error> {
+    let Some(lead) = session else {
+        return Ok(None);
+    };
+    let named = full_ids(root, commits);
+    let ready: Vec<_> = langspan::checks::landing::gate::handed_off(state_dir, root, lead)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(commit, _, _)| !named.contains(commit))
+        .collect();
+    if ready.is_empty() {
+        return Ok(None);
+    }
+    let lines: Vec<String> = ready
+        .iter()
+        .map(|(_, short, session)| format!("{short} (from {session})"))
+        .collect();
+    let command = ["langspan land"]
+        .into_iter()
+        .chain(commits.iter().map(String::as_str))
+        .chain(["--ready"])
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mine = if commits.is_empty() {
+        "this session's own commits"
+    } else {
+        "the named commits"
+    };
+    let reason = format!(
+        "{} other commit(s) handed off to this session are ready to land: {}. Landing without them leaves them for a gate run of their own. Land them together in one gate run: `{command}`; or pass --alone to land only {mine}.",
+        ready.len(),
+        lines.join(", ")
+    );
+    if !json {
+        return Err(reason.into());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"result": "refused", "reason": reason, "ready": ready_json(&ready)})
+    );
+    Ok(Some(1))
+}
+
+/// `land [COMMIT...] --ready` (issue #1936): the commits other sessions
+/// handed off to `lead` that are ready, and the named ones, in one batch.
+fn land_ready(
+    state_dir: &std::path::Path,
+    root: &std::path::Path,
+    (request_id, own, lead): (&str, &[String], &str),
+    wait_s: u64,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::checks::landing::gate as ready;
+    let named = full_ids(root, own);
+    let handed: Vec<_> = ready::handed_off(state_dir, root, lead)?
+        .into_iter()
+        .filter(|(commit, _, _)| !named.contains(commit))
+        .collect();
+    if handed.is_empty() && own.is_empty() {
+        if json {
+            println!("{}", serde_json::json!({"ready": [], "landings": []}));
+        } else {
+            println!("Nothing handed off to this session is ready to land.");
+        }
+        return Ok(0);
+    }
+    let all: Vec<String> = handed
+        .iter()
+        .map(|(commit, _, _)| commit.clone())
+        .chain(named)
+        .collect();
+    unnamed_parents(state_dir, root, &all, false)?;
+    let landed = ready::land_ready(
+        state_dir,
+        root,
+        request_id,
+        (&handed, own, Some(lead)),
+        wait_s,
+    )?;
+    let code = landed
+        .iter()
+        .map(|(_, result)| result.as_ref().map_or(1, |r| r.landing.exit_code()))
+        .find(|code| *code != 0)
+        .unwrap_or(0);
+    let realigned: Vec<Option<String>> = landed
+        .iter()
+        .map(|(_, result)| result.as_ref().ok().and_then(|r| realigned(root, r)))
+        .collect();
+    if json {
+        let landings: Vec<serde_json::Value> = landed
+            .iter()
+            .map(|(commits, result)| match result {
+                Ok(result) => serde_json::json!({"commits": commits, "landing": result}),
+                Err(error) => serde_json::json!({"commits": commits, "error": error.to_string()}),
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({"ready": ready_json(&handed), "landings": landings})
+        );
+        return Ok(code);
+    }
+    let lines: Vec<String> = handed
+        .iter()
+        .map(|(_, short, session)| format!("{short} (from {session})"))
+        .collect();
+    println!(
+        "Landing {} handed-off commit(s) in one batch: {}.",
+        handed.len(),
+        lines.join(", ")
+    );
+    for ((commits, result), realigned) in landed.iter().zip(&realigned) {
+        println!("{}:", commits.join(" "));
+        match result {
+            Ok(result) => print_gated(result, realigned.as_deref(), wait_s),
+            Err(error) => println!("Not landed: {error}"),
+        }
+    }
+    Ok(code)
+}
+
+/// After a landing: the local branch moved to it when the trees match.
+fn realigned(
+    root: &std::path::Path,
+    result: &langspan::checks::landing::gate::GatedLanding,
+) -> Option<String> {
+    match &result.landing {
+        langspan::checks::landing::Landed::Landed { landing, .. } => realign(root, landing),
+        _ => None,
+    }
+}
+
+/// A gated landing's result for a person, the gate's real error first.
+fn print_gated(
+    result: &langspan::checks::landing::gate::GatedLanding,
+    realigned: Option<&str>,
+    wait_s: u64,
+) {
+    use langspan::checks::landing::{self, Landed, gate::AfterLand};
     let config = &result.config;
     let target = landing::Target {
         workspace_id: String::new(),
@@ -606,11 +805,6 @@ pub(crate) fn land_commits(
         shape: langspan::checks::integrate::Shape::default(),
     };
     let (remote, onto) = (&config.remote, &config.onto);
-    if commits.is_empty() && result.picked.is_empty() {
-        println!(
-            "No unlanded `commit --mine` commit of this session's is on HEAD; name the commits to land."
-        );
-    }
     for line in &result.first_errors {
         println!("{line}");
     }
@@ -628,7 +822,7 @@ pub(crate) fn land_commits(
                 "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
                 landing.commit_oid, result.commits
             );
-            if let Some(realigned) = &realigned {
+            if let Some(realigned) = realigned {
                 println!("{realigned}");
             }
             if !result.closed.is_empty() {
@@ -665,7 +859,6 @@ pub(crate) fn land_commits(
         ),
         _ => {}
     }
-    Ok(code)
 }
 
 /// `promote [--merge] [--dry-run]`: the operation in
