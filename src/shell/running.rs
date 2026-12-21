@@ -179,7 +179,7 @@ mod tests {
         );
         let agy = (11, 10, "agy -p brief --model m".to_owned());
         let worker = (12, 11, "antigravity -p brief".to_owned());
-        let table = [shell.clone(), agy.clone(), worker.clone()];
+        let table = [shell, agy, worker.clone()];
         let none = BTreeSet::new();
         assert_eq!(classify(&launch, &table, &none), Running::Writing);
         assert_eq!(
@@ -190,7 +190,10 @@ mod tests {
             classify(&launch, &table, &BTreeSet::from([99])),
             Running::Writing
         );
-        assert_eq!(classify(&launch, &[worker.clone()], &none), Running::Ended);
+        assert_eq!(
+            classify(&launch, std::slice::from_ref(&worker), &none),
+            Running::Ended
+        );
         let codex = record("codex.lead", "cd /repo && agy -p brief --model m");
         assert_eq!(
             classify(&codex, &[], &none),
