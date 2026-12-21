@@ -19,6 +19,8 @@ mod checkout;
 mod direct;
 #[path = "land_gate/land_json.rs"]
 mod land_json;
+#[path = "land_gate/ready.rs"]
+mod ready;
 #[path = "land_gate/submission.rs"]
 mod submission;
 mod support;

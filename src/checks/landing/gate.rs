@@ -17,6 +17,7 @@
 //! commits being landed, so a commit cannot change the gate it lands under.
 //! Its output goes to a log in the state directory, not to the caller.
 
+pub use super::ready::{handed_off, land_ready};
 pub(crate) use super::submission::submit_reviewed;
 pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
@@ -583,7 +584,7 @@ pub fn unnamed_parents(
 /// The commits landings of the workspace at `root` wait to land: in the
 /// batch queue for the push turn, or held while the branch is red. A
 /// commit there is not left out (issue #1884).
-fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
+pub(super) fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
     let mut queued: Vec<String> = crate::store::land_queue::waiting(state_dir)
         .into_iter()
         .flat_map(|(_, waiting)| waiting.commits)

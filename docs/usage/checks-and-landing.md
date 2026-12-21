@@ -209,8 +209,26 @@ out and the gate would test the result without them, so `land` refuses
 before the gate, whoever made that commit, and prints the command that names
 both. The refusal names the session that made each commit, from this
 checkout's reflog of `commit --mine`, `commit --shared` and worker commits.
-`--alone` lands only the named commits on purpose. The repository declares the
-branch and the gate once, in a committed `.langspan/land.json`:
+`--alone` lands only the named commits on purpose.
+
+A lead whose workers hand it their commits with `commit --mine --handoff
+LEAD` lands them all with `langspan land --ready`: every handed-off commit
+the integration branch, as last fetched, has no copy of and no landing
+already waits to land, oldest first, in one batch (see
+[Landings in batches](#landings-in-batches)). Each producing session's
+commits are one landing, so a failing gate is bisected between workers,
+and each landing prints its own result; `--json` gives `ready` and one
+`landings` entry each. Commits named with `--ready` join the batch as the
+lead's own landing. While any handed-off commit is ready, `land` without
+`--ready` is refused before the gate (issue #1936): the refusal names each
+ready commit by short ID and producing session and gives the `--ready`
+command, and with `--json` lists them under `ready`. `--alone` lands only
+the named commits, or the session's own, anyway. Handoffs are read from the
+coordinator's latest 64 messages of the workspace; one older than that, or
+withdrawn, is not counted, and you land it by name. The handoff's text is
+the sender's claim, not authentication: a ready commit lands only through
+the gate. The repository declares the branch and the gate once, in a
+committed `.langspan/land.json`:
 
 ```json
 {"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"],
@@ -797,6 +815,8 @@ A gate as thorough as CI's full lane can take most of an hour, and one
 landing runs it at a time. So landings go in batches: each `land` records
 its commits, then waits for the push turn, and the landing that gets the
 turn gates every recorded landing together, oldest first, in one run.
+`land --ready` records every ready handoff's landing before any of them
+waits, so they share one run instead of one each.
 
 ```mermaid
 flowchart LR

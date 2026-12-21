@@ -193,12 +193,26 @@ pub(super) fn enqueue(
     session: Option<&str>,
     commits: &[String],
 ) -> Result<String, crate::Error> {
+    enqueue_after(state_dir, workspace_id, session, commits, 0)
+}
+
+/// [`enqueue`], recorded as queued after `after_ms` when it is new, so
+/// landings recorded in one millisecond keep their order (issue #1936).
+pub(super) fn enqueue_after(
+    state_dir: &Path,
+    workspace_id: &str,
+    session: Option<&str>,
+    commits: &[String],
+    after_ms: u64,
+) -> Result<String, crate::Error> {
     let directory = directory(state_dir, workspace_id);
     private_dir(&directory)?;
     let key = super::submission::current_key(state_dir, workspace_id, &key(session, commits))?;
     let path = directory.join(format!("{key}.json"));
     let previous = read_entry(&path);
-    let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
+    let queued_ms = previous
+        .as_ref()
+        .map_or_else(|| now_ms().max(after_ms + 1), |e| e.queued_ms);
     let receipt = super::submission::directory(state_dir, workspace_id, &key);
     let entry = Entry {
         key: key.clone(),
