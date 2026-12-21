@@ -109,6 +109,7 @@ pub fn check_mine(
             deadline,
             made: None,
             named: None,
+            versions: Some(state_dir),
         },
     );
     let name = private_name();

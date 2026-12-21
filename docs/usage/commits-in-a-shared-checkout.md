@@ -87,7 +87,8 @@ listed.
 | --- | --- |
 | Git joins the session's lines and another session's into one hunk (two entries added one below the other to a list) | Split between them; only the session's own lines are committed. |
 | It mixes the session's lines with lines no session wrote | Left out and named, with the reason and the other sessions that wrote some of it. |
-| One session's line there replaced another's | Left out and named. |
+| One session's line there replaced another's | Left out and named, unless the journal's kept versions place every line (below). |
+| Two sessions appended blocks at the same place, such as the end of a list, and each changed the line before its block (a comma after the last entry's `}`) | Each block is its writer's; a line both changed is left out for both and named as one that needs a decision. |
 | The two sessions' lines there could be in more than one order (one session changed "A B C" to "B X" and the other removed B: X could go above B or below it) | Left out and named. |
 | Another session changed the file in a write whose lines are not known | Committed, unless one of its lines appears in the file's changes since `HEAD` more often than the session wrote it, or the session's earlier write of that line may already have been committed through Git; that hunk is then named, with the reason. |
 | A formatter reflowed lines only | Each line stays with the session that wrote it. |
@@ -95,6 +96,23 @@ listed.
 
 Lines are matched by content, not position, so sessions editing one file in
 turn keep their own hunks however their edits shift each other's lines.
+
+Content alone cannot tell whose a common line is when both sessions wrote
+one like it (`},`, `{`, a blank line). For a hunk that holds both sessions'
+lines, `status --mine` and `commit --mine` then replay the file's journaled
+versions from `HEAD`, in order, to place each line: a line is the session's
+whose write put it there, and a line one session wrote and the other then
+changed is both sessions'. Each run of one session's lines is split off as
+its own, if the journal also credits one of that run's lines to that session
+alone. A line both changed is left out for both (`unknown`, "this session
+and another both changed these lines"), and the two decide which commits it;
+once one has committed its own lines, the journal no longer credits it with
+that line, so the other's next `commit --mine` takes it.
+
+The lines are not placed, and the hunk is split by content as above, when
+any version is no longer kept, a write's lines are not known, a write the
+journal did not see changed the file, the file has more than 64 journaled
+writes since `HEAD`, or a removed line is both sessions'.
 
 | Outcome | Exit |
 | --- | --- |

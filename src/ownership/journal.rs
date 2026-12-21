@@ -309,6 +309,19 @@ fn blob(state_dir: &Path, digest: &str) -> Option<Vec<u8>> {
     (sha256::hex(&sha256::digest(&bytes)) == digest).then_some(bytes)
 }
 
+/// The content a journaled write left, empty for a removed file; `None`
+/// when its version is no longer kept.
+pub(crate) fn kept_version(state_dir: &Path, state: &FileState) -> Option<Vec<u8>> {
+    match state {
+        FileState::Missing => Some(Vec::new()),
+        FileState::Present {
+            digest,
+            kind: langspan_core::FileKind::Regular,
+        } => blob(state_dir, digest),
+        FileState::Present { .. } => None,
+    }
+}
+
 /// A workspace file's version and content (`None` when it does not exist),
 /// or `None` when it is not a regular file within the bound. A symbolic
 /// link at the path itself is not read.

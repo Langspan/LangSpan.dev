@@ -13,6 +13,7 @@ pub mod journal;
 pub(crate) mod lines;
 mod liveness;
 mod overwrites;
+mod placement;
 pub(crate) mod reformat;
 pub(crate) use overwrites::overwritten;
 pub(crate) mod reverts;

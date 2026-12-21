@@ -3501,3 +3501,163 @@ fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
     }
     assert_eq!(f.status(), "");
 }
+
+/// A JSON list of one model entry, committed as `manifest.json`.
+const MANIFEST: &str = "{\n  \"models\": [\n    {\n      \"id\": \"base\"\n    }\n  ]\n}\n";
+
+/// The manifest with one entry per id appended, as the sessions leave it.
+fn manifest_with(ids: &[&str]) -> String {
+    let entries: Vec<String> = ["base"]
+        .iter()
+        .chain(ids)
+        .map(|id| format!("    {{\n      \"id\": \"{id}\"\n    }}"))
+        .collect();
+    format!("{{\n  \"models\": [\n{}\n  ]\n}}\n", entries.join(",\n"))
+}
+
+impl Fixture {
+    fn commit_manifest(&self) {
+        fs::write(self.work().join("manifest.json"), MANIFEST).unwrap();
+        git(&self.work(), &["add", "manifest.json"]);
+        git(&self.work(), &["commit", "-q", "-m", "manifest"]);
+    }
+
+    /// `session` appends an entry to the manifest as an agent often does:
+    /// a comma after the last entry's closing brace, then its own entry.
+    fn append_entry(&self, session: &str, after: &str, id: &str) {
+        let last = format!("\"{after}\"\n    }}\n");
+        let closed = format!("\"{after}\"\n    }},\n");
+        self.reread_and_edit(
+            session,
+            &format!("{id}-comma"),
+            "manifest.json",
+            &last,
+            &closed,
+        );
+        let entry = format!("    }},\n    {{\n      \"id\": \"{id}\"\n    }}\n  ]");
+        self.reread_and_edit(
+            session,
+            &format!("{id}-entry"),
+            "manifest.json",
+            "    },\n  ]",
+            &entry,
+        );
+    }
+
+    fn manifest_hunks(&self, session: &str, call: &str) -> Value {
+        let value = self.status_mine(session, call);
+        let file = value["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == "manifest.json")
+            .cloned();
+        file.unwrap_or_else(|| panic!("{value}"))["hunks"].clone()
+    }
+}
+
+/// Two sessions append an entry each to the end of one JSON list, and each
+/// first adds a comma to the closing brace of the list's last entry. Git
+/// makes both entries one hunk, and the line keys alone cannot say whose
+/// `},` and `{` are, so the hunk was refused as one that cannot be split
+/// (issue #1918). The journal's kept versions place each line: each entry
+/// is its writer's, and only Bob's comma on Alice's brace, a line both
+/// changed, is held back from both until one of them commits.
+#[test]
+fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_waits() {
+    let f = Fixture::new();
+    f.commit_manifest();
+    f.append_entry(ALICE, "base", "alice");
+    f.append_entry(BOB, "alice", "bob");
+    let both = f.read("manifest.json");
+    assert_eq!(both, manifest_with(&["alice", "bob"]));
+    let (alice, bob) = (format!("claude-code.{ALICE}"), format!("claude-code.{BOB}"));
+
+    let shared = json!({"start_line": 8, "line_count": 1, "owner": "unknown",
+        "reason": "this session and another both changed these lines, so they are left out until the two decide which of them commits them"});
+    assert_eq!(
+        f.manifest_hunks(ALICE, "alice-status"),
+        json!([
+            {"start_line": 5, "line_count": 3, "owner": "mine"},
+            shared,
+            {"start_line": 9, "line_count": 2, "owner": "others", "sessions": [bob]},
+        ])
+    );
+    assert_eq!(
+        f.manifest_hunks(BOB, "bob-status"),
+        json!([
+            {"start_line": 5, "line_count": 3, "owner": "others", "sessions": [alice]},
+            shared,
+            {"start_line": 9, "line_count": 2, "owner": "mine"},
+        ])
+    );
+
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_command("Alice"));
+    let ran = ran.unwrap();
+    assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
+    assert!(said(&ran).contains("line 8"), "{}", said(&ran));
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:manifest.json"]),
+        manifest_with(&["alice"])
+    );
+    assert_eq!(f.read("manifest.json"), both);
+
+    assert_eq!(
+        f.manifest_hunks(BOB, "bob-status-2"),
+        json!([{"start_line": 8, "line_count": 3, "owner": "mine"}])
+    );
+    let (_, ran) = f.bash_call(BOB, "bob-commit", &f.commit_mine_command("Bob"));
+    let ran = ran.unwrap();
+    assert!(ran.status.success(), "{}", said(&ran));
+    assert_eq!(git(&f.work(), &["show", "HEAD:manifest.json"]), both);
+    assert_eq!(f.status(), "");
+}
+
+/// The same appends made in one edit each: no line is changed by both, and
+/// each session's entry, with the `},` and `{` it wrote, is its own alone
+/// in both sessions' views (before, the first writer also took the
+/// second's `},` and `{`).
+#[test]
+fn appends_made_in_one_edit_each_split_the_same_way_for_both_writers() {
+    let f = Fixture::new();
+    f.commit_manifest();
+    let entry = |after: &str, id: &str| {
+        (
+            format!("\"{after}\"\n    }}\n"),
+            format!("\"{after}\"\n    }},\n    {{\n      \"id\": \"{id}\"\n    }}\n"),
+        )
+    };
+    let (old, new) = entry("base", "alice");
+    f.reread_and_edit(ALICE, "alice-1", "manifest.json", &old, &new);
+    let (old, new) = entry("alice", "bob");
+    f.reread_and_edit(BOB, "bob-1", "manifest.json", &old, &new);
+    let (alice, bob) = (format!("claude-code.{ALICE}"), format!("claude-code.{BOB}"));
+    assert_eq!(
+        f.manifest_hunks(ALICE, "alice-status"),
+        json!([
+            {"start_line": 5, "line_count": 3, "owner": "mine"},
+            {"start_line": 8, "line_count": 3, "owner": "others", "sessions": [bob]},
+        ])
+    );
+    assert_eq!(
+        f.manifest_hunks(BOB, "bob-status"),
+        json!([
+            {"start_line": 5, "line_count": 3, "owner": "others", "sessions": [alice]},
+            {"start_line": 8, "line_count": 3, "owner": "mine"},
+        ])
+    );
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_command("Alice"));
+    let ran = ran.unwrap();
+    assert!(ran.status.success(), "{}", said(&ran));
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:manifest.json"]),
+        manifest_with(&["alice"])
+    );
+    let (_, ran) = f.bash_call(BOB, "bob-commit", &f.commit_mine_command("Bob"));
+    assert!(ran.unwrap().status.success());
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:manifest.json"]),
+        manifest_with(&["alice", "bob"])
+    );
+    assert_eq!(f.status(), "");
+}

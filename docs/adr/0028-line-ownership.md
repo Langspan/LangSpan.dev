@@ -228,6 +228,40 @@ were taken at their smallest:
   - A line a session added and a later write removed and then put back is
     still the first session's.
   - The trivial-line rule keeps the commonest false matches out.
+- **Placing a hunk's lines by kept versions** (added 21 December 2026,
+  issue #1918). Two sessions each appended an entry to the end of one JSON
+  list, and each first added a comma to the brace that closed the list's last
+  entry. Git made both entries one hunk. By content, `},` and `{` were both
+  sessions', and the second session's comma had removed a `}` the first one
+  added, so the hunk was refused as one that cannot be split, and neither
+  could commit its entry. When this session and another both wrote lines of
+  a file, `status --mine` and `commit --mine` (and its re-plan after the
+  commit, and `check --mine`) now replay the file's journaled writes:
+  - From the file in `HEAD`, or from the last write that left it as `HEAD`
+    has it, each write's kept "after" version in time order, at most 64. Each
+    write's recorded lines must be exactly the content difference from the
+    version before it, and the last version must be the file on disk; else
+    nothing is placed.
+  - Each write is compared with the version before it as admission compares
+    an edit (Myers, with the same bounds). A line it added is its writer's;
+    a line that took the place of lines it removed also names their writers.
+    A `HEAD` line it removed names its writer, and every session that later
+    changed a line in its place.
+  - A hunk is placed when every line is where the diff says. A line of only
+    this session's writes is this session's; of only others', theirs; a line
+    named by both is a line both changed. Each run of one side's lines must
+    hold a line the content journal credits to that side alone, so the two
+    readings agree; a removed line both changed is not placed. A placed hunk
+    is split in its one order as before, and a line both changed is a piece
+    of its own, left out for both with the reason that both changed it.
+  - Otherwise, or when the placed lines do not hold both sessions' lines,
+    the hunk is split by content as before, so the refusal stays.
+  - The commit guard and the co-author credit of a shared commit do not
+    replay versions; they read content keys only, as before.
+  - Nothing new is kept: the versions are the ones each write already keeps,
+    so a version pruned from the journal leaves the file unplaced. Line keys
+    still decide each piece's owner; the places only decide where the hunk
+    is cut.
 - **Unknown-lines entries name their writer.** A write the journal holds with
   unknown lines names its writer for any changed line of the file, for 30
   minutes. Shell writes are journaled line by line when the version before
@@ -294,6 +328,9 @@ Tests:
   deadline.
 - `crates/langspan-core/tests/line_ownership.rs`: the rule and its bounds.
 - `src/ownership/lines.rs`: the changed lines and the journal lookup.
+- `tests/commit_guard.rs` (`appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_waits`,
+  `appends_made_in_one_edit_each_split_the_same_way_for_both_writers`):
+  placing a hunk's lines by kept versions, with real hooks, daemon and Git.
 - `tests/adopt.rs` and `crates/langspan-core/tests/adoption.rs`: adoption,
   with a killed session's host, a third session's lines, a daemon restart and
   the MCP tool; `src/journal.rs`: crediting entries in place.
