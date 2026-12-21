@@ -1,7 +1,8 @@
 //! Named commits replayed onto a tip in the object database, for `ship` and
 //! `land COMMIT...` (issues #683 and #725). Each commit is cherry-picked
 //! with `git merge-tree` from its own parent, its author and message kept;
-//! a commit whose change the tip already has is left out. Nothing is
+//! a commit whose change the tip already has is left out, and one whose
+//! parent is the tip so far is kept as it is (issue #1883). Nothing is
 //! checked out, and no ref or working tree is read into or changed.
 
 use super::{ConflictFile, Merge, merge_tree, new_commit, text, tree_of};
@@ -16,7 +17,8 @@ pub(crate) struct Pick {
 /// How replaying the commits ended.
 pub(crate) enum Picked {
     /// `tip` holds every change; it is the base when none was new.
-    /// `replayed` maps each replayed original commit OID to its picked OID.
+    /// `replayed` maps each replayed original commit OID to its picked OID,
+    /// the same OID for a commit kept as it is.
     Tip {
         tip: String,
         count: usize,
@@ -80,6 +82,12 @@ pub(crate) fn pick_onto(
             }
         };
         if tree == tree_of(root, &tip, deadline)? {
+            continue;
+        }
+        if pick.parent == tip {
+            tip = pick.commit.clone();
+            replayed.push((pick.commit.clone(), tip.clone()));
+            count += 1;
             continue;
         }
         let original = crate::checks::rewrite::original(root, &pick.commit, deadline)?;

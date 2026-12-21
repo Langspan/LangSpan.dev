@@ -238,10 +238,20 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
 /// every lead realigned it by hand. When the local tip's tree is exactly
 /// the landed tree, `land` moves the branch to the landed commit, and
 /// nobody's uncommitted work changes. A tip with other content stays.
+/// A commit whose parent is the remote tip lands as it is (#1883), so the
+/// remote here already holds Bob's change under another ID, as an earlier
+/// landing that rebuilt it leaves it, and Alice's commit is replayed.
 #[test]
 fn land_moves_the_local_branch_to_the_landed_commit_only_when_the_trees_match() {
     let w = World::new();
     let work = w.work();
+    let bobs = w.commit("Bob", "bobs.txt", "bobs\n");
+    let tree = git(&work, &["rev-parse", &format!("{bobs}^{{tree}}")]);
+    let parent = format!("{bobs}~1");
+    let rebuilt = ["commit-tree", tree.trim(), "-p", &parent, "-m", "bobs.txt"];
+    let rebuilt = git(&work, &rebuilt).trim().to_owned();
+    let to_trunk = format!("{rebuilt}:refs/heads/trunk");
+    git(&work, &["push", "-q", "origin", &to_trunk]);
     let mine = w.commit("Alice", "mine.txt", "mine\n");
     fs::write(work.join("a.txt"), "uncommitted by Bob\n").unwrap();
     let landed = w.land_cli(&["land", &mine], &[]);
