@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.69.0](https://github.com/Langspan/LangSpan.dev/compare/v0.68.1...v0.69.0) (2026-12-21)
+
+
+### Features
+
+* **store:** snapshot every 50,000 events without deleting any, for a fast start ([#1929](https://github.com/Langspan/LangSpan.dev/issues/1929)) ([cc3f7ee](https://github.com/Langspan/LangSpan.dev/commit/cc3f7ee0e723e5e313ce6e3612678a31402e705f))
+
+
+### Bug fixes
+
+* **commit-shared:** record and run the gate on the integration tip land uses ([#1928](https://github.com/Langspan/LangSpan.dev/issues/1928)) ([50c7aae](https://github.com/Langspan/LangSpan.dev/commit/50c7aae3513e14a0d3637a2f42cab290de4b5ef5))
+* **land:** say the local branch already contains the landed commit ([#1923](https://github.com/Langspan/LangSpan.dev/issues/1923)) ([277faa9](https://github.com/Langspan/LangSpan.dev/commit/277faa95b9b203f129f626c2070944a6c19eb55c))
+* **ownership:** split concurrent appends by the journal's kept versions ([#1931](https://github.com/Langspan/LangSpan.dev/issues/1931)) ([da4e440](https://github.com/Langspan/LangSpan.dev/commit/da4e44033d1cb5564597b1dfaba96ff86f46f1f6))
+
 ## [0.68.1](https://github.com/Langspan/LangSpan.dev/compare/v0.68.0...v0.68.1) (2026-12-21)
 
 
