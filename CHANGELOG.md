@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.67.5](https://github.com/Langspan/LangSpan.dev/compare/v0.67.4...v0.67.5) (2026-12-21)
+
+
+### Bug fixes
+
+* **land:** refuse past any unlanded commit, whoever made it ([aeea216](https://github.com/Langspan/LangSpan.dev/commit/aeea216a599715971963c39996fce99830c689ab))
+* **shell:** an open or background run contests only while its process runs ([4cf93e0](https://github.com/Langspan/LangSpan.dev/commit/4cf93e0bb723922d7fe8f94baba130bc3df0537d)), Fixes [#1903](https://github.com/Langspan/LangSpan.dev/issues/1903)
+
 ## [0.67.4](https://github.com/Langspan/LangSpan.dev/compare/v0.67.3...v0.67.4) (2026-12-20)
 
 
