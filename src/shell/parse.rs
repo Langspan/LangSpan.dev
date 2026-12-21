@@ -488,7 +488,6 @@ fn simple_command<'a>(
     match name {
         "echo" | "printf" | "cat" | "true" | "grep" | "ls" | "wc" | "head" | "tail" | "pwd"
         | "sleep" => Ok(()),
-        "git" => git_reads_only(args),
         "langspan" if matches!(args.first(), Some(&"land" | &"status")) => Ok(()),
         "tee" => add(&operands(
             args,
@@ -520,41 +519,6 @@ fn simple_command<'a>(
         }
         _ => Err("a command outside the supported set"),
     }
-}
-
-/// A Git command that writes no file of the working tree: one of a few
-/// subcommands that only read it, after `-C DIR` or `--no-pager` at most,
-/// with no `--output` option. `-c` is refused: a setting can run a command.
-fn git_reads_only(args: &[&str]) -> Result<(), &'static str> {
-    let mut args = args.iter();
-    let subcommand = loop {
-        match args.next() {
-            Some(&"-C") => {
-                args.next().ok_or("`git -C` without a directory")?;
-            }
-            Some(&"--no-pager") => {}
-            Some(word) => break *word,
-            None => return Err("git without a subcommand"),
-        }
-    };
-    let reads = [
-        "status",
-        "log",
-        "diff",
-        "show",
-        "rev-parse",
-        "fetch",
-        "ls-files",
-        "merge-base",
-        "describe",
-    ];
-    if !reads.contains(&subcommand) {
-        return Err("a git subcommand that may write the working tree");
-    }
-    if args.any(|arg| arg.starts_with("--output")) {
-        return Err("git with --output, which writes a file");
-    }
-    Ok(())
 }
 
 /// Non-option arguments, after checking every option is one of `flags`

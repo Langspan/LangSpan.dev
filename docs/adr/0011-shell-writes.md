@@ -711,10 +711,7 @@ kept a worker's Blender output from being credited to it. The run record keeps
 `writes_only_named`; a record without it is read as before.
 
 The parser also takes, as writing nothing: `grep`, `ls`, `wc`, `head`, `tail`,
-`pwd` and `sleep`; `git status`, `log`, `diff`, `show`, `rev-parse`, `fetch`,
-`ls-files`, `merge-base` and `describe`, after `-C DIR` or `--no-pager` and with
-no `--output` option (`git -c` is refused, since a setting can run a command);
-and `langspan land` and `langspan status`, which change no file of the
+`pwd` and `sleep`; and `langspan land` and `langspan status`, which change no file of the
 caller's checkout. `cd DIR` is followed only when no part writes a file, since
 a target after it would be relative to a directory not tracked.
 

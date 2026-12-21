@@ -39,7 +39,7 @@ exit: Some(0)
 --- stdout
 {"decision":"allow"}
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_observing","detail":"writes no file by its parse; changes compared after (N ms)"}
+{"level":"info","event":"langspan_hook","coverage":"shell_observing","detail":"no decision: write set unknown (a command outside the supported set); changes compared after (N ms)"}
 === session-start as SessionStart
 exit: Some(0)
 --- stdout
