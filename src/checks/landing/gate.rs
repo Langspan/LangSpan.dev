@@ -19,6 +19,7 @@
 
 pub(crate) use super::submission::submit_reviewed;
 pub use super::submission::{resume as resume_submission, submit};
+pub use super::ready::{handed_off, land_ready};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::checks::integrate::{
     self, Shape,

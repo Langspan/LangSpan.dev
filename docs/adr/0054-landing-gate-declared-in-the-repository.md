@@ -369,6 +369,20 @@ batch fails, at most 15 for a batch of 8; a merge queue that tests batches
 speculatively in parallel would be faster, and needs more than one machine's
 worth of builds.
 
+Issue #1936, owner decision of 21 December 2026. Batches only form when
+landings wait together, and a lead with five workers still ran one `land`
+at a time, each waiting out a 17 to 20 minute gate while other handed-off
+commits were ready. `land --ready` lands every commit handed off to the
+lead (`commit --mine --handoff`) that the integration branch lacks, one
+landing per producing session, all recorded before any waits, so one run
+gates them. A plain `land` is refused while any is ready, naming them and
+the `--ready` command; `--alone`, already the deliberate way past an
+unnamed unlanded parent, also lands past ready handoffs. Refusing rather
+than warning makes serial gating take a typed flag. Ready handoffs are read
+from the `commit-handoff` messages the coordinator keeps (the latest 64 per
+workspace), so no record or wire format changed; an older handoff is not
+counted and is landed by name.
+
 ## Snapshots and release titles
 
 Issue #877, 30 November 2026. On this repository a landing arrives every few

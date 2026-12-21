@@ -25,6 +25,7 @@ mod hold;
 mod line;
 pub mod promote;
 mod quarantine;
+mod ready;
 mod retention;
 mod submission;
 
