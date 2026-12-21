@@ -701,6 +701,20 @@ in `src/shell/running.rs`. On a real host: a Claude Code background launch of
 Antigravity CLI 1.6.1 whose agent wrote a file through `python3 -c`; the file
 was contested before the change and credited to the agent after.
 
+## Amendment (21 December 2026): a command that parses whole writes only what it names
+
+When another session's command parsed whole, its named files are every file it
+can write, so it contests only a change to one of those, whether it is still
+running or finished. Before, a parsed command that named nothing still
+contested every unnamed change while it ran: a 16-minute `langspan land` line
+kept a worker's Blender output from being credited to it. The run record keeps
+`writes_only_named`; a record without it is read as before.
+
+The parser also takes, as writing nothing: `grep`, `ls`, `wc`, `head`, `tail`,
+`pwd` and `sleep`; and `langspan land` and `langspan status`, which change no file of the
+caller's checkout. `cd DIR` is followed only when no part writes a file, since
+a target after it would be relative to a directory not tracked.
+
 ## Known limit: BSD `sed -i` on macOS
 
 The parser reads `sed -i` in its GNU form, where `-i` takes no argument. BSD

@@ -119,6 +119,7 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
         .collect();
     let mut targets = BTreeSet::new();
     let mut values = BTreeMap::new();
+    let mut moved = false;
     for (at, part) in tokens
         .split(|token| matches!(token, Token::Separator(_)))
         .enumerate()
@@ -131,7 +132,16 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
             assign(part, &mut values)?;
             continue;
         }
+        if let [Token::Word(name), Token::Word(_)] = part
+            && name == "cd"
+        {
+            moved = true;
+            continue;
+        }
         simple_command(part, &values, &mut targets)?;
+        if moved && !targets.is_empty() {
+            return Err("a write target after `cd`, relative to a directory not followed");
+        }
         if targets.len() > MAX_TARGETS {
             return Err("command names more than 64 write targets");
         }
@@ -476,7 +486,9 @@ fn simple_command<'a>(
         Ok(())
     };
     match name {
-        "echo" | "printf" | "cat" | "true" => Ok(()),
+        "echo" | "printf" | "cat" | "true" | "grep" | "ls" | "wc" | "head" | "tail" | "pwd"
+        | "sleep" => Ok(()),
+        "langspan" if matches!(args.first(), Some(&"land" | &"status")) => Ok(()),
         "tee" => add(&operands(
             args,
             "aip",

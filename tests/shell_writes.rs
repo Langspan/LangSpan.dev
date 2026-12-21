@@ -967,3 +967,38 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let _ = shell.wait();
     assert_eq!(after.unwrap().coverage, "contested");
 }
+
+/// A command that parses whole, such as a long `langspan land` or `git
+/// fetch` line, writes only the files it names. While it still runs it
+/// contests another session's change to one of those, and nothing else.
+#[test]
+fn a_running_command_that_parses_contests_only_the_files_it_names() {
+    let f = Fixture::new();
+    let reading = format!(
+        "sleep 120; ls langspan-reads-{} 2>&1 | tail -3",
+        std::process::id()
+    );
+    let mut shell = spawn_shell(&reading);
+    assert_eq!(
+        f.bash(ALICE, "PreToolUse", "alice-1", &reading).coverage,
+        "shell_observing"
+    );
+    let unnamed = |n: u32| format!("for f in gen{n}.txt*; do printf g > $f; done");
+    let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(1));
+    assert_eq!(carol.unwrap().coverage, "shell_observed");
+    f.bash(
+        ALICE,
+        "PreToolUse",
+        "alice-2",
+        "sleep 120; printf x > gen2.txt",
+    );
+    let (_, named) = f.bash_call(CAROL, "carol-2", "sh -c 'printf g > gen2.txt'");
+    assert_eq!(
+        named.unwrap().coverage,
+        "contested",
+        "alice-2 names gen2.txt"
+    );
+    assert_eq!(credited(&f, CAROL), ["gen1.txt*"]);
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+}

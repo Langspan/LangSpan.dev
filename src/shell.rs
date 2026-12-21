@@ -77,6 +77,10 @@ pub struct Record {
     /// a change to one of these unless it names the file too.
     #[serde(default)]
     pub named: Vec<String>,
+    /// The whole command parsed, so `named` is every file it can write.
+    /// Another session's change to any other file is not this run's.
+    #[serde(default)]
+    pub writes_only_named: bool,
     /// Started in the background (Claude Code's `run_in_background`): it
     /// may still be running after its call returns, so until
     /// `RUN_LIFETIME_MS` after it started it contests other sessions' changes
@@ -432,6 +436,15 @@ pub(crate) fn contested(
             None => still_running(other.started_ms),
         };
         if !overlapping {
+            continue;
+        }
+        if other.writes_only_named {
+            contested.extend(
+                changed
+                    .iter()
+                    .filter(|path| other.named.contains(path))
+                    .cloned(),
+            );
             continue;
         }
         let theirs_too = |path: &&String| !run.named.contains(path) || other.named.contains(path);
@@ -1132,6 +1145,27 @@ mod parser {
     }
 
     #[test]
+    fn a_command_that_only_reads_the_working_tree_writes_nothing() {
+        for command in [
+            "cd /work/aegis && langspan land 1a2b3c 4d5e6f 2>&1 | tail -20",
+            "langspan status; sleep 30; grep -rn todo src | wc -l",
+            "ls -la src > /dev/null",
+        ] {
+            assert_eq!(targets(command), Vec::<String>::new(), "{command}");
+        }
+        for command in [
+            "git status --short",
+            "git checkout main",
+            "langspan commit --mine -m x",
+            "langspan",
+            "cd src && grep x a.rs > hits.txt",
+        ] {
+            unknown(command);
+        }
+        assert_eq!(targets("grep x a.rs > hits.txt; cd src"), ["hits.txt"]);
+    }
+
+    #[test]
     fn a_heredoc_body_is_never_read_as_shell() {
         assert_eq!(targets("cat <<'EOF' > a.txt\ndon't\nEOF"), ["a.txt"]);
         assert_eq!(targets("cat > a.txt <<'EOF'\nx; rm x\n> y\nEOF"), ["a.txt"]);
@@ -1616,6 +1650,7 @@ mod diff {
             contested: Vec::new(),
             pending: false,
             named: Vec::new(),
+            writes_only_named: false,
             background: false,
             commit_mine: false,
             names_sender: false,
