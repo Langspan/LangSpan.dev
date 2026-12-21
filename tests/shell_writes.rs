@@ -103,6 +103,12 @@ impl Fixture {
     /// A hook call for the repository `BASE/name`, registered as workspace
     /// `name`, with the same state directory and daemon as every other.
     fn run_in(&self, name: &str, vendor: &str, event: Value) -> Run {
+        self.run_as(name, vendor, event, None)
+    }
+
+    /// A hook call whose host process is `host`, as the coordinator
+    /// records for the session.
+    fn run_as(&self, name: &str, vendor: &str, event: Value, host: Option<u32>) -> Run {
         let mut command = support::hook_command(
             &self.base.join("state"),
             vendor,
@@ -113,6 +119,9 @@ impl Fixture {
         command
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        if let Some(host) = host {
+            command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
+        }
         let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -825,4 +834,136 @@ fn a_running_background_command_contests_changes_no_command_names() {
     let (_, bob) = f.bash_call(BOB, "bob-1", "printf b > b.txt");
     assert_eq!(bob.unwrap().coverage, "shell_observed");
     assert_eq!(credited(&f, BOB), ["b.txt"]);
+}
+
+/// A background Bash call of `command` by `session`, started and returned.
+fn background(f: &Fixture, session: &str, call: &str, command: &str) {
+    for phase in ["PreToolUse", "PostToolUse"] {
+        f.run(
+            "claude-code",
+            json!({
+                "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Bash", "tool_use_id": call,
+                "tool_input": {"command": command, "run_in_background": true},
+                "tool_response": {"stdout": "", "stderr": "", "interrupted": false,
+                                  "backgroundTaskId": call},
+            }),
+        );
+    }
+}
+
+/// `command` running as Claude Code runs a background command: a shell
+/// whose arguments hold it.
+fn spawn_shell(command: &str) -> Child {
+    Process::new("/bin/sh")
+        .args(["-c", command])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// Issue #1903: a background command kept every unnamed change from every
+/// other session for two hours. Once its process is seen to have ended,
+/// runs that start after that are credited again.
+#[test]
+fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
+    let f = Fixture::new();
+    let command = format!("sleep 120; : langspan-1903-ended-{}", std::process::id());
+    let mut shell = spawn_shell(&command);
+    background(&f, ALICE, "alice-bg", &command);
+    let unnamed = |n: u32| format!("for f in gen{n}.txt*; do printf g > $f; done");
+    let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(1));
+    assert_eq!(carol.unwrap().coverage, "contested", "still running");
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    let (_, seen) = f.bash_call(CAROL, "carol-2", &unnamed(2));
+    assert_eq!(
+        seen.unwrap().coverage,
+        "contested",
+        "it ended at some time before this run's end, maybe while it ran"
+    );
+    let (_, after) = f.bash_call(CAROL, "carol-3", &unnamed(3));
+    assert_eq!(after.unwrap().coverage, "shell_observed", "started after");
+    assert_eq!(credited(&f, CAROL), ["gen3.txt*"]);
+}
+
+/// Issue #1903: a lead's background launch of an agent lasts as long as
+/// the agent, and contested every file the agent's or a parallel agent's
+/// own commands wrote. A live launch with a registered session's process
+/// among its descendants contests only what it names.
+#[test]
+fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
+    let f = Fixture::new();
+    let launch = format!(
+        "sleep 120 & sleep 120 # langspan-1903-launch-{}",
+        std::process::id()
+    );
+    let mut shell = spawn_shell(&launch);
+    let mut agent = 0;
+    support::wait_until(
+        "the launch starts its agent",
+        Duration::from_secs(10),
+        || {
+            let out = Process::new("pgrep")
+                .args(["-P", &shell.id().to_string()])
+                .output()
+                .unwrap();
+            agent = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .and_then(|pid| pid.trim().parse().ok())
+                .unwrap_or(0);
+            agent != 0
+        },
+    );
+    background(&f, ALICE, "alice-launch", &launch);
+    let unnamed = |n: u32| format!("for f in agent{n}.txt*; do printf a > $f; done");
+    let run = |session: &str, call: &str, command: &str, phase: &str| {
+        f.run_as(
+            "work",
+            "claude-code",
+            json!({
+                "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Bash", "tool_use_id": call,
+                "tool_input": {"command": command, "description": "test command"},
+            }),
+            Some(agent),
+        )
+    };
+    f.run_as(
+        "work",
+        "claude-code",
+        json!({
+            "session_id": BOB, "transcript_path": "/dev/null", "cwd": f.work(),
+            "hook_event_name": "UserPromptSubmit", "prompt": "work",
+        }),
+        Some(agent),
+    );
+    run(BOB, "bob-1", &unnamed(1), "PreToolUse");
+    f.shell(&unnamed(1));
+    let bob = run(BOB, "bob-1", &unnamed(1), "PostToolUse");
+    assert_eq!(bob.coverage, "shell_observed", "{bob:?}");
+    assert_eq!(credited(&f, BOB), ["agent1.txt*"]);
+    // A parallel worker the launch did not start is credited too.
+    let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(2));
+    assert_eq!(carol.unwrap().coverage, "shell_observed");
+    assert_eq!(credited(&f, CAROL), ["agent2.txt*"]);
+    // With its agent gone and the launch still running, the launch may
+    // write anything again.
+    Process::new("kill")
+        .arg(agent.to_string())
+        .status()
+        .unwrap();
+    support::wait_until("the agent exits", Duration::from_secs(10), || {
+        !Process::new("kill")
+            .args(["-0", &agent.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    });
+    let (_, after) = f.bash_call(CAROL, "carol-2", &unnamed(3));
+    let _ = shell.kill();
+    let _ = shell.wait();
+    assert_eq!(after.unwrap().coverage, "contested");
 }

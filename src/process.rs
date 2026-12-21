@@ -545,6 +545,73 @@ pub(crate) fn caller_host() -> Option<ProcessIdentity> {
     }
 }
 
+/// This user's processes as (`pid`, `parent`, arguments joined by
+/// spaces), or `None` when the whole table cannot be read: a process left
+/// out would read as one that ended.
+pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, String)>> {
+    #[cfg(target_os = "macos")]
+    {
+        let uid = rustix::process::geteuid().as_raw().to_string();
+        let text = macos::listing(
+            "/bin/ps",
+            &["-x", "-U", &uid, "-ww", "-o", "pid=,ppid=,args="],
+            timeout,
+        )
+        .ok()?;
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                let mut rest = line.trim_start();
+                let mut number = || {
+                    let (field, tail) = rest.split_once(char::is_whitespace)?;
+                    rest = tail.trim_start();
+                    field.parse::<u32>().ok()
+                };
+                let (pid, parent) = (number()?, number()?);
+                Some((pid, parent, rest.trim_end().to_owned()))
+            })
+            .collect()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = timeout;
+        let mut table = Vec::new();
+        for entry in std::fs::read_dir("/proc").ok()?.filter_map(Result::ok) {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let sample = match linux::sample(pid) {
+                Ok(sample) => sample,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    continue;
+                }
+                Err(_) => return None,
+            };
+            let args = match std::fs::read(format!("/proc/{pid}/cmdline")) {
+                Ok(bytes) => String::from_utf8_lossy(&bytes).replace('\0', " "),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            table.push((pid, sample.parent, args.trim_end().to_owned()));
+        }
+        Some(table)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = timeout;
+        None
+    }
+}
+
 /// Up to `max_depth` live ancestors of the current process, nearest first.
 /// Returns `None` when the process table cannot be read (for example, a sandbox
 /// that blocks `/bin/ps` on macOS).
