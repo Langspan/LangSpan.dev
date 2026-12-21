@@ -234,10 +234,14 @@ state the daemon holds.*
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
 built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. It starts from the newest snapshot and
-replays only the events after it. With `retention_days` in `config.json` the
-daemon does the same when it starts and then once a day, logging a `compacted`
-line.
+receipts recorded before the window. With `retention_days` in `config.json`
+the daemon does the same when it starts and then once a day, logging a
+`compacted` line.
+
+The daemon also writes a snapshot every 50,000 events, which deletes nothing,
+so a start replays at most about that many events, however old the store. The
+first start after upgrading replays the whole log once. Each start loads the
+newest snapshot and replays only the events after it.
 
 | Rule | Detail |
 | --- | --- |
@@ -249,6 +253,7 @@ line.
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The freed space is reused by SQLite; the file does not shrink. |
 | Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
+| Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
 ## Checking the event log
 
@@ -295,8 +300,8 @@ Run `langspan events verify` for the full result. LangSpan sends the head nowher
 ### Replay the log
 
 `langspan replay --at SEQ` rebuilds what the coordinator held when its log
-ended at event SEQ, from the store file alone: the newest compaction snapshot,
-then each event after it, folded as the coordinator folds them when it starts.
+ended at event SEQ, from the store file alone: the newest snapshot at or before
+SEQ, then each event after it, folded as the coordinator folds them when it starts.
 It runs beside the coordinator or without it and writes nothing to the store.
 
 It prints the parts a session would have been told; `--session ID` narrows them

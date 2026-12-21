@@ -1,7 +1,8 @@
 //! The coordinator's state at a past event, rebuilt from the log alone
 //! (roadmap J9, issue #91; ADR 0043, "Determinism and replay"): the newest
-//! snapshot, then each event after it up to that sequence, folded as the
-//! coordinator folds them when it starts. Nothing is written.
+//! snapshot at or below that sequence, then each event after it up to that
+//! sequence, folded as the coordinator folds them when it starts. Nothing is
+//! written.
 
 use super::{StoreResult, chain, retention};
 use langspan_core::State;

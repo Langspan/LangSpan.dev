@@ -375,7 +375,7 @@ impl Store {
 
     /// Just before sequence number `seq`: the sessions holding an intent,
     /// each with its intent's workspace, and each session's workspace, from
-    /// the newest snapshot (a compaction removed the events before it) and
+    /// the snapshot of the last compaction that removed events before it and
     /// the intent events, session registrations and workspace removals
     /// after it and before `seq`. At most `REPORT_HISTORY_EVENTS` of those
     /// are read, the newest: when more exist, the snapshot is not used and

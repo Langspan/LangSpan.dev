@@ -451,6 +451,44 @@ is kept in the coordinator's memory, to spare a hook a second probe within
 receipt, as `session_seen` already did; a refused one, such as a process
 that isn't the session's, still keeps its receipt with the refusal.
 
+## J7 amendment (21 December 2026): a snapshot that deletes nothing
+
+A store that was never compacted had no snapshot, so every start replayed
+the whole log: 145 s for one customer's 10.7 million events
+([issue #1921](https://github.com/Langspan/LangSpan.dev/issues/1921)). The
+coordinator now also writes a snapshot of its state every 50,000 events it
+commits, and deletes nothing. A start loads the newest snapshot of either kind
+and replays only the events after it; the first start after the upgrade
+replays the log once and writes the first one.
+
+- **Same table and format.** It is a `snapshots` row with `cutoff_ms` zero,
+  in the snapshot format compaction writes; no schema or marker change. A
+  compaction that deletes events always writes a nonzero `cutoff_ms`, so the
+  store is compacted through the newest row with a nonzero one, or nowhere.
+  That, not the newest row, is what refuses a retry or a `replay --at`
+  whose events a compaction removed, and where `report` starts its history.
+  "Only the newest snapshot is kept" now reads: the newest one, and the one
+  of the last compaction that deleted events.
+- **Retries.** A retry from before a snapshot that deleted nothing is
+  answered as before: from its receipt, or, when the receipt cannot be read,
+  from the newest snapshot at or below the retry's position and the events
+  after it.
+- **Checked as compaction's is.** The snapshot is read back from its JSON and
+  must equal the state the coordinator holds, or it is not written and a
+  `snapshot_skipped` line names the fields that differ. A failed write is
+  logged the same way and never fails the commit before it.
+- **Cost.** The write blocks the coordinator. Measured once, release build,
+  on a copy of a 564,000-event store (348 MB of receipts): writing its 2.4 MB
+  state took 13 ms; the first start replayed for 5.1 s, a start after the
+  snapshot for 2 ms. At the field's 13.5 µs an event, 50,000 events replay in
+  under 0.7 s. Start also reads every receipt once to count those this build
+  cannot read: 0.7 s (2.3 s cold) for those 348 MB, so roughly 13 to 43 s for
+  the customer's 6.5 GB. That scan is not bounded by this change.
+- **Rolling back.** An earlier build opens the store and starts from the
+  newest snapshot correctly, but takes it for a compaction: it refuses a
+  retry with an unreadable receipt from before it, refuses `replay --at`
+  below it, and reads `report`'s open intents from it.
+
 ## Roadmap
 
 These rows are on the public roadmap. They are worked on in the open after the first

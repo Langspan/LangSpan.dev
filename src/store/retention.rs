@@ -7,6 +7,13 @@
 //! checked first: the snapshot read back from its JSON, with the events
 //! after N applied, must equal the state the daemon holds, or nothing is
 //! deleted.
+//!
+//! The coordinator also writes a snapshot that deletes nothing every
+//! `SNAPSHOT_EVERY` events, so a start replays only the events after it.
+//! Its `cutoff_ms` is zero, so it never reads as a compaction: the store is
+//! compacted through the newest snapshot with a nonzero `cutoff_ms`, which
+//! only a compaction that deleted events writes, and every event after that
+//! one is still in the log.
 
 use super::{Store, StoreResult, redact_event};
 use langspan_core::{
@@ -18,22 +25,57 @@ use std::collections::BTreeMap;
 
 const DAY_MS: u64 = 86_400_000;
 
+/// How many events the coordinator commits between two snapshots that
+/// delete nothing: a start replays at most this many plus its own. Measured
+/// in issue #1921 on a 564,000-event store: a write of its 2.4 MB state
+/// took 13 ms, and replay 9 µs an event (13.5 µs in the field), so a start
+/// replays for under 0.7 s.
+pub(super) const SNAPSHOT_EVERY: u64 = 50_000;
+
 /// The newest snapshot and its sequence, or the empty state at zero.
 pub(super) fn snapshot(connection: &Connection) -> StoreResult<(State, u64)> {
+    Ok(snapshot_row(connection, i64::MAX)?.unwrap_or_default())
+}
+
+/// The newest snapshot at or below `at`, if there is one.
+fn snapshot_row(connection: &Connection, at: i64) -> StoreResult<Option<(State, u64)>> {
     let newest: Option<(i64, String)> = connection
         .query_row(
-            "SELECT seq, state_json FROM snapshots ORDER BY seq DESC LIMIT 1",
-            [],
+            "SELECT seq, state_json FROM snapshots WHERE seq <= ?1 ORDER BY seq DESC LIMIT 1",
+            [at],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
     let Some((sequence, json)) = newest else {
-        return Ok((State::default(), 0));
+        return Ok(None);
     };
     let record: SnapshotRecord = serde_json::from_str(&json).map_err(|error| {
         format!("the state snapshot at event {sequence} cannot be read by this build: {error}")
     })?;
-    Ok((record.into_state(), u64::try_from(sequence)?))
+    Ok(Some((record.into_state(), u64::try_from(sequence)?)))
+}
+
+/// The sequence through which a compaction removed events: the newest
+/// snapshot a compaction that deleted events wrote, or zero when none did.
+pub(super) fn compacted_seq(connection: &Connection) -> StoreResult<u64> {
+    let seq: i64 = connection.query_row(
+        "SELECT coalesce(max(seq), 0) FROM snapshots WHERE cutoff_ms > 0",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(seq)?)
+}
+
+/// The newest snapshot at or below `at`, or the empty state at zero when
+/// there is none; `None` when a compaction removed events after `at`, so
+/// the state at `at` cannot be rebuilt.
+pub(super) fn snapshot_at(connection: &Connection, at: u64) -> StoreResult<Option<(State, u64)>> {
+    if compacted_seq(connection)? > at {
+        return Ok(None);
+    }
+    Ok(Some(
+        snapshot_row(connection, i64::try_from(at).unwrap_or(i64::MAX))?.unwrap_or_default(),
+    ))
 }
 
 /// Apply the events after `from`, up to `to` when given, to `state` in
@@ -218,7 +260,7 @@ impl Store {
         let chained = apply.then(|| self.chain_all()).transpose()?;
         let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
         let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
-        let previous = self.snapshot_seq;
+        let previous = self.compacted_seq;
         let candidate: Option<i64> = self.connection.query_row(
             "SELECT max(seq) FROM events WHERE seq > ?1 AND recorded_at_ms < ?2",
             params![i64::try_from(previous)?, cutoff_sql],
@@ -309,7 +351,6 @@ impl Store {
         }
         self.apply_compaction(
             chained,
-            target,
             target_sql,
             cutoff,
             cutoff_sql,
@@ -324,7 +365,6 @@ impl Store {
     fn apply_compaction(
         &mut self,
         _chained: ChainedLog,
-        target: u64,
         target_sql: i64,
         cutoff: u64,
         cutoff_sql: i64,
@@ -341,7 +381,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(json) = snapshot {
             transaction.execute(
-                "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
+                "INSERT OR REPLACE INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
                 params![target_sql, json, since_sql, created],
             )?;
@@ -370,7 +410,52 @@ impl Store {
             super::fixture_gate::wait(&gate, std::time::Duration::from_secs(10))?;
         }
         transaction.commit()?;
-        self.snapshot_seq = target;
+        self.compacted_seq = compacted_seq(&self.connection)?;
+        Ok(())
+    }
+
+    /// Write the state at the newest event as a snapshot that deletes
+    /// nothing, so that a start replays only the events after it. It is
+    /// checked as a compaction's is: read back from its JSON, it must equal
+    /// the state the daemon holds, or it is not written and the fields that
+    /// differ are logged. Snapshots older than it that no compaction wrote
+    /// are replaced; the one a compaction wrote stays.
+    pub(super) fn write_snapshot(&mut self) -> StoreResult<()> {
+        let (head, newest): (i64, i64) = self.connection.query_row(
+            "SELECT coalesce((SELECT max(seq) FROM events), 0),
+                    coalesce((SELECT max(seq) FROM snapshots), 0)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if head <= newest {
+            return Ok(());
+        }
+        let json = serde_json::to_string(&SnapshotRecord::of(&self.state))?;
+        let read_back = serde_json::from_str::<SnapshotRecord>(&json)?.into_state();
+        if read_back != *self.state {
+            crate::text::log_line::log_json(&serde_json::json!({
+                "level": "warn",
+                "event": "snapshot_skipped",
+                "snapshot_seq": head,
+                "differs": differences(&read_back, &self.state),
+                "detail": "the snapshot read back does not give the state the daemon holds; it was not written, and the next start replays the events instead",
+            }));
+            return Ok(());
+        }
+        let created = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
+             VALUES (?1, ?2, 0, ?3)",
+            params![head, json, created],
+        )?;
+        transaction.execute(
+            "DELETE FROM snapshots WHERE seq < ?1 AND cutoff_ms <= 0",
+            [head],
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -378,7 +463,8 @@ impl Store {
     /// with the events after it applied gives the state the daemon holds;
     /// otherwise the fields that differ.
     fn verified_snapshot(&self, target: u64) -> StoreResult<Result<String, Vec<String>>> {
-        let (mut state, from) = snapshot(&self.connection)?;
+        let (mut state, from) = snapshot_at(&self.connection, target)?
+            .ok_or("a compaction removed events after the snapshot it would write")?;
         let mut taken = None;
         replay_after(
             &self.connection,
