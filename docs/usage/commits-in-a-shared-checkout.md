@@ -289,7 +289,8 @@ memory and pushes a fast-forward, without touching the checkout.*
 
 Name the commits `commit --mine` printed, oldest first. Each is cherry-picked
 in memory (`git merge-tree`) onto the remote's `BRANCH`, or onto its default
-branch when `BRANCH` does not exist yet, keeping its author and message. The
+branch when `BRANCH` does not exist yet, keeping its author and message; one
+whose parent is already that tip is kept as it is, with its ID. The
 result is pushed as a fast-forward, and the push is never forced. A commit
 whose change the branch already has is left out, so shipping the same commits
 again pushes nothing.

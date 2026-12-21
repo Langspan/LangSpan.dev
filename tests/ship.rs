@@ -160,6 +160,28 @@ fn ships_only_the_named_commits_onto_a_new_branch_from_the_default_branch() {
     assert_eq!(world.checkout_state(), before);
 }
 
+/// Issue #1883 field report: named commits that already sit on the remote
+/// tip were re-created with a new committer date, so the hashes workers had
+/// cited were gone from the branch. A commit whose parent is the tip so far
+/// is kept as it is.
+#[test]
+fn named_commits_that_already_sit_on_the_tip_are_shipped_as_they_are() {
+    let world = World::new();
+    git_out(
+        &world.work(),
+        &["reset", "--quiet", "--hard", "origin/main"],
+    );
+    let first = world.commit("a.txt", "one\n", "me");
+    let second = world.commit("c.txt", "two\n", "me");
+
+    let (code, out, err) = world.ship(&["feat", &first, &second]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Shipped 2 commit(s) to origin/feat"), "{out}");
+    let hub = world.hub();
+    assert_eq!(git_out(&hub, &["rev-parse", "feat"]), second);
+    assert_eq!(git_out(&hub, &["rev-parse", "feat~1"]), first);
+}
+
 #[test]
 fn a_second_ship_fast_forwards_the_branch_and_a_repeat_ships_nothing() {
     let world = World::new();

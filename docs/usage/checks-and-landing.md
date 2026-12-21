@@ -707,7 +707,8 @@ session as `--session` does, by default the one running it.
 `land` reads `onto` from your `HEAD` commit and the gate from the integration
 branch as fetched, so a commit can't change the gate it lands under. It
 cherry-picks the named commits in memory onto that branch, leaving out any
-whose change is already there. Then it lands them as `land --rebase
+whose change is already there. A commit whose parent is the branch's tip, or
+the commit before it in the landing, is kept as it is, with its ID. Then it lands them as `land --rebase
 --check-again` does: it waits for the push turn (`--wait-s`, default 240),
 fetches, runs the gate in a detached checkout of exactly the result, and
 pushes without force, combining again when the branch moved.
@@ -734,8 +735,8 @@ read files the gate copied from `LANGSPAN_GATE_CHECKOUT`, so a gate that
 copies anything more than a cache should not count on that reuse.
 
 Your checkout and index are not changed, so other sessions' uncommitted work
-in a shared checkout stays as it is. The landing is a cherry-pick with a new
-commit ID. When your checked-out branch's tip has exactly the landed commit's
+in a shared checkout stays as it is. A replayed commit gets a new commit ID.
+When your checked-out branch's tip has exactly the landed commit's
 tree, `land` moves the branch to the landed commit, guarded by its old tip,
 and says so; nothing in the working tree or index changes. Otherwise the
 branch stays where it is, and `land` says why.
