@@ -68,11 +68,38 @@ pub fn run(
     })
 }
 
+/// The inputs `land` would gate `commit` with (issue #1883): the fetched
+/// tip of the integration branch `base` names, then the commits from it to
+/// `commit`, oldest first. `None`, so the pass is recorded against `base`,
+/// when the tip can't be fetched, isn't an ancestor of `base`, or would
+/// run a gate policy other than `base`'s, the one that passed.
+fn landing_inputs(root: &Path, base: &str, commit: &str, gate: &[String]) -> Option<Vec<String>> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let local = gate::read(root, base, deadline).ok()?;
+    let tip = integrate::remote_tip(root, &local.remote, &local.onto, deadline).ok()?;
+    if tip == base
+        || !integrate::is_ancestor(root, &tip, base, deadline).ok()?
+        || !checkout::same_policy(root, (&tip, base), gate, deadline).ok()?
+    {
+        return None;
+    }
+    let range = format!("{tip}..{commit}");
+    let listed = crate::git::output(root, &["rev-list", "--reverse", &range], deadline, 1 << 20);
+    let listed = String::from_utf8(listed.ok()?).ok()?;
+    Some(
+        std::iter::once(tip)
+            .chain(listed.lines().map(str::to_owned))
+            .collect(),
+    )
+}
+
 /// Record the gate's pass on `tree` as `land` records its own (issue
-/// #1883): under the name `land-gate`, the command with `base`'s policy
-/// tree, and `base` first among the inputs. A `land` whose combined result
-/// is exactly this tree on this base then reuses it instead of running the
-/// gate again.
+/// #1883): under the name `land-gate`, the command with the landing base's
+/// policy tree, and that base first among the inputs. The base is the
+/// fetched integration tip `land` would combine onto when `base` sits on it
+/// with the same gate policy (see `landing_inputs`), otherwise `base`. A
+/// `land` whose combined result is exactly this tree on this base then
+/// reuses it instead of running the gate again.
 fn record_pass(
     state_dir: &Path,
     root: &Path,
@@ -82,10 +109,12 @@ fn record_pass(
     duration_ms: u64,
 ) -> Result<(), crate::Error> {
     use langspan_core::{CheckResult, Command, Outcome};
+    let inputs = landing_inputs(root, base, commit, gate)
+        .unwrap_or_else(|| vec![base.to_owned(), commit.to_owned()]);
     let command = format!(
         "{} # policy-tree {}",
         super::command_line(gate),
-        checkout::policy_tree(root, base)?
+        checkout::policy_tree(root, &inputs[0])?
     );
     let reply = super::ask(
         state_dir,
@@ -96,7 +125,7 @@ fn record_pass(
             command,
             tree_oid: tree.to_owned(),
             head_oid: Some(commit.to_owned()),
-            inputs: vec![base.to_owned(), commit.to_owned()],
+            inputs,
             result: CheckResult::Passed {},
             duration_ms,
             report: None,
