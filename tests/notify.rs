@@ -306,7 +306,15 @@ fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
         assert!(Instant::now() < deadline, "{:?}", fixture.log());
         std::thread::sleep(Duration::from_millis(20));
     }
-    let dropped = fixture.logged("notice_dropped");
+    let mut dropped = fixture.logged("notice_dropped");
+    assert!(
+        dropped[0]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("at")
+            .is_some(),
+        "{dropped:?}"
+    );
     assert_eq!(
         dropped[0],
         json!({"level":"info","event":"notice_dropped","kind":"refusal","reason":"kind_limit"})

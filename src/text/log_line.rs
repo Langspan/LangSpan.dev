@@ -2,8 +2,29 @@ use serde_json::Value;
 use std::fmt::Display;
 use std::io::{self, Write};
 
+static STAMP: std::sync::OnceLock<fn() -> String> = std::sync::OnceLock::new();
+
+/// From now on, each JSON record this process logs starts with `at`, the
+/// time `now` gives. The coordinator asks, since its standard error is its
+/// log file.
+pub(crate) fn stamp_records(now: fn() -> String) {
+    let _ = STAMP.set(now);
+}
+
 pub(crate) fn write_json_line(out: &mut impl Write, value: &Value) -> io::Result<()> {
-    let mut line = serde_json::to_vec(value)?;
+    let mut line = match value {
+        Value::Object(fields) if let Some(now) = STAMP.get() => {
+            let mut stamped = serde_json::Map::with_capacity(fields.len() + 1);
+            stamped.insert("at".into(), now().into());
+            stamped.extend(
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            );
+            serde_json::to_vec(&stamped)?
+        }
+        value => serde_json::to_vec(value)?,
+    };
     line.push(b'\n');
     out.write_all(&line)
 }
