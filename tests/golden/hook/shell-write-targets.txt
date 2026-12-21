@@ -16,7 +16,7 @@ exit: Some(0)
 
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"shell_observing","detail":"no decision: write set unknown (a write target that is a directory); changes compared after (N ms)"}
-=== unsupported: git status
+=== unsupported: python3 fix.py
 exit: Some(0)
 --- stdout
 

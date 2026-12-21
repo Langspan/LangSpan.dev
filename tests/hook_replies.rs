@@ -549,7 +549,7 @@ fn a_shell_commands_write_targets_are_the_files_it_holds() {
         ),
         ("outside", "printf x > /tmp/langspan-outside.txt", &[]),
         ("directory", "printf x > src", &[]),
-        ("unsupported", "git status", &[]),
+        ("unsupported", "python3 fix.py", &[]),
     ];
     let mut transcript = String::new();
     for (name, command, held) in cases {
