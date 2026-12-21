@@ -107,6 +107,77 @@ fn stopping_line(log: &str) -> serde_json::Value {
         .unwrap_or_else(|| panic!("no daemon_stopping line in: {log}"))
 }
 
+/// Unix milliseconds of an `at` stamp, `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+fn stamp_ms(at: &str) -> u64 {
+    let digits: Vec<u64> = at
+        .split(['-', 'T', ':', '.', 'Z'])
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse().unwrap_or_else(|_| panic!("not a stamp: {at}")))
+        .collect();
+    let [year, month, day, hour, minute, second, ms] = digits[..] else {
+        panic!("not a stamp: {at}");
+    };
+    assert_eq!(at.len(), 24, "not a stamp: {at}");
+    let days = (1970..year)
+        .map(|y| {
+            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                366
+            } else {
+                365
+            }
+        })
+        .sum::<u64>()
+        + [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][..(month - 1) as usize]
+            .iter()
+            .sum::<u64>()
+        + u64::from(month > 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0))
+        + day
+        - 1;
+    ((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + ms
+}
+
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// Every record in the coordinator's log starts with `at`, when it was
+/// written, so a slow start or stop can be timed from the log alone.
+#[test]
+fn every_record_the_coordinator_logs_starts_with_when_it_was_written() {
+    let root = Root::new();
+    let before = wall_ms();
+    let mut daemon = start(&root.0, None);
+    fs::remove_dir_all(root.0.join("state")).unwrap();
+    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
+    let after = wall_ms();
+    let records: Vec<serde_json::Map<String, serde_json::Value>> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("not a record: {line}")))
+        .collect();
+    let events: Vec<&str> = records.iter().filter_map(|r| r["event"].as_str()).collect();
+    assert!(
+        events.contains(&"daemon_ready") && events.contains(&"daemon_stopping"),
+        "{log}"
+    );
+    let mut previous = before;
+    for record in &records {
+        assert_eq!(
+            record.keys().next().map(String::as_str),
+            Some("at"),
+            "{log}"
+        );
+        let at = stamp_ms(record["at"].as_str().unwrap());
+        assert!(
+            previous <= at && at <= after,
+            "{at} not in {previous}..={after}: {log}"
+        );
+        previous = at;
+    }
+}
+
 #[test]
 fn a_coordinator_exits_within_ten_seconds_when_its_state_directory_is_removed() {
     let root = Root::new();

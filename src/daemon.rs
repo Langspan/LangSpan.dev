@@ -511,6 +511,10 @@ mod unix {
 
     pub async fn run(state_dir: PathBuf) -> Result<(), crate::Error> {
         let _ = STARTED_MS.set(now_ms());
+        crate::text::log_line::stamp_records(|| {
+            let ms = crate::store::wall_now_ms();
+            crate::time::clock::utc(ms).replace('Z', &format!(".{:03}Z", ms % 1000))
+        });
         let directory = local::prepare_directory(&state_dir)
             .map_err(|e| format!("prepare state directory: {e}"))?;
         let anchor =

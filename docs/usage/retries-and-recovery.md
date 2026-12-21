@@ -298,7 +298,8 @@ If the socket accepts connections but requests time out, pause new landings.
 Save the daemon log tail and a stack sample while the process is still stuck.
 On macOS, use `sample PID 5 -file sample.txt` with the coordinator's PID.
 Copy the last few hundred lines of `daemon.log` from the configured state
-directory. Keep both files in a private evidence directory outside it. Record
+directory; each record starts with `at`, the UTC time it was written to the
+millisecond, so the lines show how long a stop or start took. Keep both files in a private evidence directory outside it. Record
 the time, load and outstanding operations. Restarting ends every session's
 leases and loses the blocked stacks. [Incident #1247](https://github.com/Langspan/LangSpan.dev/issues/1247)
 
