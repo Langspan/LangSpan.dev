@@ -405,9 +405,16 @@ pub struct Store {
     semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
     state: Arc<State>,
-    /// The newest snapshot's sequence: events at or below it are not
-    /// replayed at start. Zero when there is none.
-    snapshot_seq: u64,
+    /// The sequence through which a compaction removed events
+    /// (`retention::compacted_seq`). Zero when none did.
+    compacted_seq: u64,
+    /// The events committed since the newest snapshot, counting those the
+    /// start replayed; at `snapshot_every` the next commit writes one.
+    since_snapshot: u64,
+    /// `retention::SNAPSHOT_EVERY`, which a test lowers.
+    snapshot_every: u64,
+    /// The events the start replayed after the newest snapshot.
+    replayed_at_open: u64,
     /// Wall-clock Unix milliseconds, stamped on every event and receipt so
     /// that retention can tell their age. Not the daemon's monotonic clock,
     /// which starts again at every boot.
@@ -540,8 +547,9 @@ impl Store {
             faults.at(FaultPoint::AfterFreshSchema)?;
         }
 
-        let (state, snapshot_seq) =
+        let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        let compacted_seq = retention::compacted_seq(&connection)?;
         replay::add_settlement_columns(&connection)?;
         conflict_receipts::index(&connection)?;
         let head = chain::start(&connection)?;
@@ -555,7 +563,10 @@ impl Store {
             semantic_claims: Default::default(),
             connection,
             state: Arc::new(state),
-            snapshot_seq,
+            compacted_seq,
+            since_snapshot: replayed_at_open,
+            snapshot_every: retention::SNAPSHOT_EVERY,
+            replayed_at_open,
             wall_ms,
             #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
@@ -572,6 +583,18 @@ impl Store {
         faults.at(FaultPoint::BeforeBoot)?;
         store.commit(&boot_events(generation, anchor)?, None)?;
         Ok(store)
+    }
+
+    /// Test hook for issue #1921: with `Some(events)`, write a snapshot that
+    /// deletes nothing every `events` events instead of every
+    /// `retention::SNAPSHOT_EVERY`, so a test can cross it. Returns how many
+    /// events this store's start replayed after its newest snapshot.
+    #[doc(hidden)]
+    pub fn snapshot_hook(&mut self, every: Option<u64>) -> u64 {
+        if let Some(events) = every {
+            self.snapshot_every = events.max(1);
+        }
+        self.replayed_at_open
     }
 
     pub(crate) fn state_snapshot(&self) -> Arc<State> {
@@ -1012,6 +1035,19 @@ impl Store {
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);
         }
+        self.since_snapshot = self
+            .since_snapshot
+            .saturating_add(u64::try_from(events.len()).unwrap_or(u64::MAX));
+        if self.since_snapshot >= self.snapshot_every {
+            self.since_snapshot = 0;
+            if let Err(error) = self.write_snapshot() {
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "event": "snapshot_skipped",
+                    "detail": format!("the snapshot was not written, and the next start replays the events instead: {error}"),
+                }));
+            }
+        }
         if let Some(tap) = &mut self.tap {
             let room = TAP_LIMIT.saturating_sub(tap.events.len());
             let keep = tap.keep;
@@ -1090,11 +1126,15 @@ impl Store {
         Ok(recovered)
     }
 
-    /// The state the newest snapshot and the events after it give, and the
-    /// snapshot's sequence.
+    /// The state the newest snapshot and the events after it give, and how
+    /// many events were replayed.
     fn recover(connection: &Connection) -> StoreResult<(State, u64)> {
         let (mut state, snapshot_seq) = retention::snapshot(connection)?;
-        retention::replay_after(connection, &mut state, snapshot_seq, None, |_, _| Ok(()))?;
+        let mut replayed = 0u64;
+        retention::replay_after(connection, &mut state, snapshot_seq, None, |_, _| {
+            replayed += 1;
+            Ok(())
+        })?;
 
         // Receipts only answer retries. One this build cannot read (written
         // by another version, or damaged) does not stop the store opening:
@@ -1120,7 +1160,7 @@ impl Store {
                 "detail": "receipts this build cannot read were skipped; a retry of one of their requests is answered from the event log when it can be worked out again, and otherwise refused without running the request again",
             }));
         }
-        Ok((state, snapshot_seq))
+        Ok((state, replayed))
     }
 }
 

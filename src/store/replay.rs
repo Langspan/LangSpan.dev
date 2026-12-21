@@ -208,10 +208,10 @@ impl Store {
         ) else {
             return Ok(None);
         };
-        let (mut state, snapshot_seq) = retention::snapshot(&self.connection)?;
-        if snapshot_seq > before {
+        let Some((mut state, snapshot_seq)) = retention::snapshot_at(&self.connection, before)?
+        else {
             return Ok(None);
-        }
+        };
         retention::replay_after(
             &self.connection,
             &mut state,
