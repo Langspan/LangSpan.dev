@@ -1402,6 +1402,43 @@ fn a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_
     }
 }
 
+/// A liveness reading that changes nothing keeps no receipt, but one the
+/// coordinator refuses keeps its refusal, so a hook's advisory rejection
+/// can be read back by its request ID.
+#[test]
+fn a_refused_liveness_reading_keeps_its_receipt_and_an_unchanged_one_does_not() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    register(&mut store);
+    let observe = |pid| Command::ObserveSessionLiveness {
+        session_id: "session".into(),
+        process: langspan_core::ProcessIdentity {
+            pid,
+            start_token: format!("start-{pid}"),
+        },
+        status: langspan_core::LivenessStatus::Alive,
+    };
+    let receipts = |id: &str| -> i64 {
+        database
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM receipts WHERE request_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let first = execute(&mut store, "first", observe(7), 1);
+    assert!(!matches!(first, Outcome::Error { .. }), "{first:?}");
+    assert_eq!(receipts("first"), 1);
+    let unchanged = execute(&mut store, "unchanged", observe(7), 20_000);
+    assert!(!matches!(unchanged, Outcome::Error { .. }), "{unchanged:?}");
+    assert_eq!(receipts("unchanged"), 0);
+    let refused = execute(&mut store, "refused", observe(8), 30_000);
+    assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
+    assert_eq!(receipts("refused"), 1);
+}
+
 #[test]
 fn a_retry_whose_events_a_compaction_removed_is_refused() {
     const DAY_MS: u64 = 86_400_000;
@@ -2030,7 +2067,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "session_seen",
         "between_steps",
         "observe_note_anchors",
-        "observe_session_liveness",
     ];
     for (index, (op, command)) in commands.iter().enumerate() {
         let id = format!("route-{index}");

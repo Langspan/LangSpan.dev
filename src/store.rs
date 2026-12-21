@@ -6,6 +6,21 @@
 
 use crate::time::clock::{BootMs, UnixMs};
 use faults::{FaultPoint, Faults, StoreEnv};
+/// An observation that changed nothing keeps no receipt; a refused
+/// liveness reading keeps one, so its refusal can be read back.
+fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
+    decision.events.is_empty()
+        && match original {
+            Command::SessionSeen { .. }
+            | Command::BetweenSteps { .. }
+            | Command::ObserveNoteAnchors { .. } => true,
+            Command::ObserveSessionLiveness { .. } => {
+                !matches!(decision.outcome, Outcome::Error { .. })
+            }
+            _ => false,
+        }
+}
+
 #[cfg(test)]
 use langspan_core::LeaseStatus;
 use langspan_core::{
@@ -746,14 +761,7 @@ impl Store {
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
                 let (decision, snapshot) = self.decide_admission(prepared, request_id, now_ms);
-                let quiet = matches!(
-                    original,
-                    Command::SessionSeen { .. }
-                        | Command::BetweenSteps { .. }
-                        | Command::ObserveNoteAnchors { .. }
-                        | Command::ObserveSessionLiveness { .. }
-                ) && decision.events.is_empty();
-                if !quiet
+                if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
                         Some((request_id, original, &decision.outcome)),
