@@ -130,6 +130,29 @@ fn every_command_the_skill_names_is_in_the_help() {
     }
 }
 
+/// A lead that read only `--help` ran one land at a time for a day, waiting
+/// a full gate for each, because nothing there said that lands waiting
+/// during a gate are gated together (field report, 21 Dec 2026).
+#[test]
+fn help_says_that_concurrent_lands_share_a_gate() {
+    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        help.contains(
+            "Landings that wait while a gate runs are gated together, up to 8 in one run"
+        ),
+        "{help}"
+    );
+}
+
 fn help_has_command(help: &str, command: &str) -> bool {
     let words = command.split_whitespace().skip(1);
     let name: Vec<&str> = words

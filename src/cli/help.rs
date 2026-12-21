@@ -217,6 +217,9 @@ Usage: langspan --help
                                  passes on exactly the result. Lands when run. Waits
                                  for the push turn, then pushes and retries as above.
                                  A failing gate prints the end of its output first.
+                                 Landings that wait while a gate runs are gated
+                                 together, up to 8 in one run: start several lands
+                                 at once rather than one after another.
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
                                  file's close_issue for each issue they fix, then
