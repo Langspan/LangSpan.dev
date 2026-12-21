@@ -448,7 +448,8 @@ status, process or generation is still an event. `observed_at_ms` now gives
 when the reading last changed; the time a process was last confirmed alive
 is kept in the coordinator's memory, to spare a hook a second probe within
 15 s, and is lost on restart. An observation that records nothing keeps no
-receipt, as `session_seen` already did.
+receipt, as `session_seen` already did; a refused one, such as a process
+that isn't the session's, still keeps its receipt with the refusal.
 
 ## Roadmap
 
