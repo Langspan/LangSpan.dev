@@ -1425,6 +1425,114 @@ fn land_reuses_the_gate_commit_shared_passed_on_the_same_tree_and_base() {
     );
 }
 
+/// Issue #1883, reopened: `commit --shared` made its commit on a local
+/// commit not yet landed, and recorded its pass against that local commit.
+/// `land` of both combines them on the integration tip, so it passed the
+/// record over and ran the same gate on the same tree again (17 minutes in
+/// the field). The pass is now recorded against the fetched tip.
+#[test]
+fn land_reuses_the_gate_commit_shared_passed_on_an_unlanded_local_commit() {
+    let f = Fixture::new();
+    let (runs, _) = shared_then_land_on_an_unlanded_commit(&f, false);
+    assert_eq!(runs, "ran\n", "land reused the pass");
+}
+
+/// Review of #1883: a pass recorded against the integration tip must come
+/// from a gate run on that base, or a gate that checks the commits from
+/// `LANGSPAN_GATE_BASE` (messages, diffs) never checked the unlanded one.
+#[test]
+fn commit_shared_runs_its_gate_on_the_integration_tip_it_records() {
+    let f = Fixture::new();
+    let (_, tip) = shared_then_land_on_an_unlanded_commit(&f, false);
+    let bases = fs::read_to_string(f.base.join("bases.txt")).unwrap();
+    assert_eq!(bases, format!("{tip}\n"), "the gate's base was the tip");
+}
+
+/// Review of #1883: when the unlanded local commit changes the gate's
+/// policy, `commit --shared` ran a gate other than the one `land` runs from
+/// the integration tip, so `land` must run its own.
+#[test]
+fn land_runs_the_gate_again_when_an_unlanded_commit_changed_its_policy() {
+    let f = Fixture::new();
+    let (runs, _) = shared_then_land_on_an_unlanded_commit(&f, true);
+    assert_eq!(runs, "ran\nran\n", "land ran the tip's gate");
+}
+
+/// Declares a gate that counts its runs, pushes it as `trunk`, commits a
+/// new file (or, with `change_gate`, a change to the gate's script) locally
+/// without landing it, then has Bob
+/// `commit --shared` on top and land both. Returns the gate's run log and
+/// the pushed tip; each run's `LANGSPAN_GATE_BASE` is in `bases.txt`.
+fn shared_then_land_on_an_unlanded_commit(f: &Fixture, change_gate: bool) -> (String, String) {
+    declare_gate(f);
+    let runs = f.base.join("runs.txt");
+    fs::write(
+        f.work().join("gate.sh"),
+        format!(
+            "echo ran >> '{}'\necho \"$LANGSPAN_GATE_BASE\" >> '{}'\n{}",
+            runs.display(),
+            f.base.join("bases.txt").display(),
+            fs::read_to_string(f.work().join("gate.sh")).unwrap()
+        ),
+    )
+    .unwrap();
+    git(
+        &f.work(),
+        &["commit", "-q", "-am", "a gate that counts its runs"],
+    );
+    let tip = head(f);
+    let hub = f.base.join("hub.git");
+    git(&f.base, &["init", "-q", "--bare", hub.to_str().unwrap()]);
+    git(
+        &f.work(),
+        &["remote", "add", "origin", hub.to_str().unwrap()],
+    );
+    git(&f.work(), &["push", "-q", "origin", "HEAD:trunk"]);
+    git(&f.work(), &["fetch", "-q", "origin"]);
+    let (file, content) = match change_gate {
+        true => (
+            "gate.sh",
+            format!(
+                "{}true\n",
+                fs::read_to_string(f.work().join("gate.sh")).unwrap()
+            ),
+        ),
+        false => ("local.txt", "not landed yet\n".to_owned()),
+    };
+    fs::write(f.work().join(file), content).unwrap();
+    git(&f.work(), &["add", file]);
+    git(
+        &f.work(),
+        &["commit", "-q", "-m", "an unlanded local commit"],
+    );
+    let unlanded = head(f);
+    f.edit(
+        ALICE,
+        "alice-1",
+        "shared.txt",
+        "line 3\n",
+        "line 3, by Alice\n",
+    );
+    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    let shared = f.langspan(
+        BOB,
+        "bob-2",
+        "commit --shared -m 'Gated once' shared.txt --json",
+    );
+    let report: Value =
+        serde_json::from_slice(&shared.stdout).unwrap_or_else(|_| panic!("{}", said(&shared)));
+    assert_eq!(report["gate"], "passed", "{report}");
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "ran\n");
+    let commit = head(f);
+    let landed = f.langspan(BOB, "bob-3", &format!("land {unlanded} {commit}"));
+    assert!(landed.status.success(), "{}", said(&landed));
+    assert_eq!(
+        git(&hub, &["rev-parse", "trunk^{tree}"]),
+        git(&f.work(), &["rev-parse", &format!("{commit}^{{tree}}")])
+    );
+    (fs::read_to_string(&runs).unwrap(), tip)
+}
+
 /// Review of #1866: two sessions' changes on adjacent lines fall in one Git
 /// hunk. `commit --shared` takes the file whole; it does not refuse it as
 /// `commit --mine` refuses a hunk it would have to split.

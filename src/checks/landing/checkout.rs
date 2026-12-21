@@ -70,6 +70,36 @@ fn policy_paths(
     Ok(paths)
 }
 
+/// Whether a gate of `argv` would run the same policy taken from `a` as
+/// from `b`: the same policy paths, each with the same content (or absent
+/// from both).
+pub(super) fn same_policy(
+    root: &Path,
+    (a, b): (&str, &str),
+    argv: &[String],
+    deadline: Instant,
+) -> Result<bool, Error> {
+    let paths = policy_paths(root, a, argv, deadline)?;
+    if paths != policy_paths(root, b, argv, deadline)? {
+        return Ok(false);
+    }
+    let object = |revision: &str, path: &str| {
+        git::output(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{revision}:{path}"),
+            ],
+            deadline,
+            128,
+        )
+        .ok()
+    };
+    Ok(paths.iter().all(|path| object(a, path) == object(b, path)))
+}
+
 fn index_tree(dir: &Path, deadline: Instant) -> Result<String, Error> {
     let bytes = git::output(dir, &["write-tree"], deadline, 128)?;
     Ok(String::from_utf8(bytes)?.trim().to_owned())

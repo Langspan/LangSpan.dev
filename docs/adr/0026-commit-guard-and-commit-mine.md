@@ -427,6 +427,21 @@ session's lines are never committed by another: they are, when named in
 told. Requested by the lead that reported it; Jon asked that the design be
 settled with that lead. Tests: `tests/adopt.rs` (`commit_shared_*`).
 
+A passing gate is recorded as `land` records its own, so a `land` of
+exactly that tree reuses it (#1883). The gate runs with, and the record
+names, one base, so a gate that checks the commits from
+`LANGSPAN_GATE_BASE` (messages, diffs, ratchets) has checked every commit
+the reused pass covers. That base is what `land` would combine onto: the fetched integration tip, with the unlanded commits from
+it to the new one as the other inputs, when that tip is an ancestor of
+`HEAD` and every policy path the gate would check out has the same content
+there as at `HEAD`. Otherwise the base is `HEAD`, and a `land` onto any
+other tip runs the gate itself, so a pass is never reused under a policy
+other than the one that ran. A record is written only after this
+command's own gate run passed. Tests: `tests/adopt.rs`
+(`land_reuses_the_gate_commit_shared_*`,
+`land_runs_the_gate_again_when_an_unlanded_commit_changed_its_policy`,
+`commit_shared_runs_its_gate_on_the_integration_tip_it_records`).
+
 ## Never covered
 
 - The hook fallback for Git before 2.36 (running files from the hooks
