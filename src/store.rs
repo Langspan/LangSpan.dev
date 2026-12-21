@@ -585,17 +585,16 @@ impl Store {
         Ok(store)
     }
 
-    /// How many events this store's start replayed after its newest
-    /// snapshot.
-    pub fn replayed_at_open(&self) -> u64 {
-        self.replayed_at_open
-    }
-
-    /// Write a snapshot that deletes nothing every `events` events instead
-    /// of every `retention::SNAPSHOT_EVERY`, so a test can cross it.
+    /// Test hook for issue #1921: with `Some(events)`, write a snapshot that
+    /// deletes nothing every `events` events instead of every
+    /// `retention::SNAPSHOT_EVERY`, so a test can cross it. Returns how many
+    /// events this store's start replayed after its newest snapshot.
     #[doc(hidden)]
-    pub fn set_snapshot_every(&mut self, events: u64) {
-        self.snapshot_every = events.max(1);
+    pub fn snapshot_hook(&mut self, every: Option<u64>) -> u64 {
+        if let Some(events) = every {
+            self.snapshot_every = events.max(1);
+        }
+        self.replayed_at_open
     }
 
     pub(crate) fn state_snapshot(&self) -> Arc<State> {

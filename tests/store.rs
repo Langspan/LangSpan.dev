@@ -1510,7 +1510,7 @@ fn register_others(store: &mut Store, count: usize) {
 fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
-    store.set_snapshot_every(8);
+    store.snapshot_hook(Some(8));
     register(&mut store);
     register_others(&mut store, 40);
     drop(store);
@@ -1539,14 +1539,11 @@ fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
     let from_snapshot = langspan::store::rebuild::state_at(&database.path(), Some(at)).unwrap();
     let full = langspan::store::rebuild::state_at(&copy, Some(at)).unwrap();
     assert!(from_snapshot == full, "the snapshot and full replay differ");
-    let store = Store::open(&database.path()).unwrap();
-    assert!(
-        store.replayed_at_open() < 8,
-        "replayed {} of {head} events",
-        store.replayed_at_open()
-    );
-    let full_store = Store::open(&copy).unwrap();
-    assert!(full_store.replayed_at_open() >= at);
+    let mut store = Store::open(&database.path()).unwrap();
+    let replayed = store.snapshot_hook(None);
+    assert!(replayed < 8, "replayed {replayed} of {head} events");
+    let mut full_store = Store::open(&copy).unwrap();
+    assert!(full_store.snapshot_hook(None) >= at);
     assert_eq!(
         store.state().sessions().len(),
         full_store.state().sessions().len()
@@ -1560,7 +1557,7 @@ fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
 fn a_retry_from_before_a_snapshot_that_deleted_nothing_is_answered_as_before() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
-    store.set_snapshot_every(4);
+    store.snapshot_hook(Some(4));
     register(&mut store);
     let command = |id: &str| Command::SessionRegister {
         session_id: id.into(),
