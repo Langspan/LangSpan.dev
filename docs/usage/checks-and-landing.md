@@ -729,16 +729,18 @@ gate can copy files from there; `land` doesn't set it.
 A pass of `commit --shared`'s gate is recorded as `land` records its own.
 A later `land` whose combined result is exactly that commit's tree, on the
 same base and under the same gate policy, reuses it instead of running the
-gate again. `commit --shared` fetches the integration branch and records
-the pass against its tip when your branch sits on that tip, with any
-unlanded commits of yours in between, and the gate's policy there is the
-same as at your `HEAD`. So `land A B` of an unlanded commit `A` and the
-shared commit `B` on it reuses the pass, as long as nothing has landed
-since. When the tip can't be fetched, your branch doesn't contain it, or
-an unlanded commit changed the gate's policy, the pass is recorded against
-your `HEAD` and `land` runs the gate itself. The reused pass may have
-read files the gate copied from `LANGSPAN_GATE_CHECKOUT`, so a gate that
-copies anything more than a cache should not count on that reuse.
+gate again. `commit --shared` fetches the integration branch first. It
+runs its gate with that tip as `LANGSPAN_GATE_BASE`, so the gate checks
+your unlanded commits too, and records the pass against the tip, when your
+branch sits on that tip, with any unlanded commits of yours in between,
+and the gate's policy there is the same as at your `HEAD`. So `land A B`
+of an unlanded commit `A` and the shared commit `B` on it reuses the pass,
+as long as nothing has landed since. When the tip can't be fetched, your
+branch doesn't contain it, or an unlanded commit changed the gate's
+policy, the gate runs with your `HEAD` as its base, the pass is recorded
+against it, and `land` runs the gate itself. The reused pass may have read
+files the gate copied from `LANGSPAN_GATE_CHECKOUT`, so a gate that copies
+anything more than a cache should not count on that reuse.
 
 Your checkout and index are not changed, so other sessions' uncommitted work
 in a shared checkout stays as it is. A replayed commit gets a new commit ID.

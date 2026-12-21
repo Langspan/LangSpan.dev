@@ -22,7 +22,11 @@ pub enum Verdict {
 /// Run the gate `base` declares on `commit` (whose tree is `tree`), in a
 /// temporary checkout of it, with the policy taken from `base` so a commit
 /// can't change its own gate. `LANGSPAN_GATE_CHECKOUT` names the checkout at
-/// `root`, so a gate can copy a build or import cache from it.
+/// `root`, so a gate can copy a build or import cache from it. The gate's
+/// base (`LANGSPAN_GATE_BASE`, and the policy) is the one `land` would use
+/// when `landing_inputs` finds it, so a gate that checks the commits from
+/// its base checks every unlanded one; otherwise it is `base`. The pass is
+/// recorded against the base the gate ran with.
 pub fn run(
     state_dir: &Path,
     root: &Path,
@@ -41,10 +45,12 @@ pub fn run(
     let (_, log) = gate_log::start(&gate_log::latest(state_dir, workspace_id), tree)?;
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);
+    let inputs = landing_inputs(root, base, commit, &config.gate)
+        .unwrap_or_else(|| vec![base.to_owned(), commit.to_owned()]);
     let (ran, duration_ms) = integrate::with_checkout(root, commit, deadline, |dir| {
         checkout::run_policy(
             dir,
-            base,
+            &inputs[0],
             &config.gate,
             limit,
             &file,
@@ -56,7 +62,7 @@ pub fn run(
             state_dir,
             root,
             workspace_id,
-            (base, commit, tree),
+            (inputs, commit, tree),
             &config.gate,
             duration_ms,
         )?;
@@ -70,9 +76,9 @@ pub fn run(
 
 /// The inputs `land` would gate `commit` with (issue #1883): the fetched
 /// tip of the integration branch `base` names, then the commits from it to
-/// `commit`, oldest first. `None`, so the pass is recorded against `base`,
-/// when the tip can't be fetched, isn't an ancestor of `base`, or would
-/// run a gate policy other than `base`'s, the one that passed.
+/// `commit`, oldest first. `None`, so the gate runs and its pass is
+/// recorded against `base`, when the tip can't be fetched, isn't an ancestor of `base`, or would
+/// run a gate policy other than `base`'s.
 fn landing_inputs(root: &Path, base: &str, commit: &str, gate: &[String]) -> Option<Vec<String>> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let local = gate::read(root, base, deadline).ok()?;
@@ -94,23 +100,19 @@ fn landing_inputs(root: &Path, base: &str, commit: &str, gate: &[String]) -> Opt
 }
 
 /// Record the gate's pass on `tree` as `land` records its own (issue
-/// #1883): under the name `land-gate`, the command with the landing base's
-/// policy tree, and that base first among the inputs. The base is the
-/// fetched integration tip `land` would combine onto when `base` sits on it
-/// with the same gate policy (see `landing_inputs`), otherwise `base`. A
+/// #1883): under the name `land-gate`, the command with the policy tree of
+/// the base the gate ran with, `inputs[0]`, and `inputs` as its inputs. A
 /// `land` whose combined result is exactly this tree on this base then
 /// reuses it instead of running the gate again.
 fn record_pass(
     state_dir: &Path,
     root: &Path,
     workspace_id: &str,
-    (base, commit, tree): (&str, &str, &str),
+    (inputs, commit, tree): (Vec<String>, &str, &str),
     gate: &[String],
     duration_ms: u64,
 ) -> Result<(), crate::Error> {
     use langspan_core::{CheckResult, Command, Outcome};
-    let inputs = landing_inputs(root, base, commit, gate)
-        .unwrap_or_else(|| vec![base.to_owned(), commit.to_owned()]);
     let command = format!(
         "{} # policy-tree {}",
         super::command_line(gate),
