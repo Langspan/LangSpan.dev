@@ -31,7 +31,13 @@ pub(super) struct Worker {
     sender: mpsc::SyncSender<Work>,
     periodic: mpsc::Receiver<Vec<(SessionLiveness, LivenessStatus)>>,
     periodic_pending: bool,
+    confirmed: Confirmed,
 }
+
+/// When each session's process was last seen alive, kept in memory only: an
+/// unchanged reading is not a durable event, so this is what spares a hook
+/// a second probe within `LIVENESS_COALESCE_MS`.
+type Confirmed = std::cell::RefCell<std::collections::HashMap<String, (ProcessIdentity, u64)>>;
 
 impl Worker {
     pub(super) fn start(
@@ -48,6 +54,7 @@ impl Worker {
             sender,
             periodic,
             periodic_pending: false,
+            confirmed: Confirmed::default(),
         })
     }
 
@@ -74,7 +81,7 @@ impl Worker {
                     .filter(|c| c.process == prior.process && c.status != LivenessStatus::Exited)
                     .cloned()
                 {
-                    record(store, current, status, now_ms());
+                    record(store, &self.confirmed, current, status, now_ms());
                 }
             }
             return Some((job, None));
@@ -84,6 +91,16 @@ impl Worker {
             if done.generation == state.generation()
                 && state.session_liveness().get(&done.session_id) == done.prior.as_ref()
             {
+                if let Command::ObserveSessionLiveness {
+                    session_id,
+                    process,
+                    status: LivenessStatus::Alive,
+                } = &done.prepared
+                {
+                    self.confirmed
+                        .borrow_mut()
+                        .insert(session_id.clone(), (process.clone(), now_ms()));
+                }
                 return Some((job, Some(done.prepared)));
             }
             if job.reply.is_closed() {
@@ -101,7 +118,7 @@ impl Worker {
                 process,
                 ..
             } => {
-                if coalesced_alive(state, session_id, process) {
+                if coalesced_alive(state, &self.confirmed, session_id, process) {
                     let prepared = Command::ObserveSessionLiveness {
                         session_id: session_id.clone(),
                         process: process.clone(),
@@ -122,7 +139,7 @@ impl Worker {
                     .is_some_and(|prior| {
                         prior.generation == state.generation() && prior.process != *process
                     });
-                if !differs && coalesced_alive(state, session_id, process) {
+                if !differs && coalesced_alive(state, &self.confirmed, session_id, process) {
                     let prepared = Command::ObserveSessionLiveness {
                         session_id: session_id.clone(),
                         process: process.clone(),
@@ -174,7 +191,7 @@ impl Worker {
     pub(super) fn drain_periodic(&mut self, store: &mut Store, now: u64) {
         if let Ok(batch) = self.periodic.try_recv() {
             self.periodic_pending = false;
-            record_batch(store, batch, now);
+            record_batch(store, &self.confirmed, batch, now);
         }
     }
 }
@@ -193,12 +210,22 @@ fn probes_on_adopt(state: &State, from: &str) -> bool {
             .is_some_and(|prior| prior.status != LivenessStatus::Exited)
 }
 
-fn coalesced_alive(state: &State, session: &str, process: &ProcessIdentity) -> bool {
+fn coalesced_alive(
+    state: &State,
+    confirmed: &Confirmed,
+    session: &str,
+    process: &ProcessIdentity,
+) -> bool {
+    let seen = confirmed
+        .borrow()
+        .get(session)
+        .filter(|(seen, _)| seen == process)
+        .map_or(0, |(_, at)| *at);
     state.session_liveness().get(session).is_some_and(|prior| {
         prior.process == *process
             && prior.generation == state.generation()
             && prior.status == LivenessStatus::Alive
-            && now_ms().saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS
+            && now_ms().saturating_sub(prior.observed_at_ms.max(seen)) < LIVENESS_COALESCE_MS
     })
 }
 
@@ -342,26 +369,39 @@ fn select_batch(state: &State, after: Option<&str>) -> Vec<SessionLiveness> {
     observations
 }
 
-fn record_batch(store: &mut Store, batch: Vec<(SessionLiveness, LivenessStatus)>, now: u64) {
+fn record_batch(
+    store: &mut Store,
+    confirmed: &Confirmed,
+    batch: Vec<(SessionLiveness, LivenessStatus)>,
+    now: u64,
+) {
     for (prior, status) in batch {
-        record(store, prior, status, now);
+        record(store, confirmed, prior, status, now);
     }
 }
 
 /// Record one probe of `prior`'s process, unless the binding changed since
-/// or the observation adds nothing.
-fn record(store: &mut Store, prior: SessionLiveness, status: LivenessStatus, now: u64) {
+/// or the observation adds nothing: an unchanged reading is only noted in
+/// `confirmed`, never written as an event.
+fn record(
+    store: &mut Store,
+    confirmed: &Confirmed,
+    prior: SessionLiveness,
+    status: LivenessStatus,
+    now: u64,
+) {
     let Some(current) = store.state().session_liveness().get(&prior.session_id) else {
         return;
     };
     if current != &prior {
         return;
     }
-    let same = current.generation == store.state().generation() && current.status == status;
-    if same
-        && (status == LivenessStatus::Exited
-            || now.saturating_sub(current.observed_at_ms) < LIVENESS_COALESCE_MS)
-    {
+    if current.generation == store.state().generation() && current.status == status {
+        if status == LivenessStatus::Alive {
+            confirmed
+                .borrow_mut()
+                .insert(prior.session_id, (prior.process, now));
+        }
         return;
     }
     let command = Command::ObserveSessionLiveness {
@@ -457,6 +497,41 @@ mod tests {
         }
     }
 
+    /// A probe that finds the process still alive writes nothing, however
+    /// long since the last event, and still spares a hook its own probe.
+    #[test]
+    fn an_unchanged_alive_probe_writes_nothing_and_coalesces_in_memory() {
+        let mut fixture = TempStore::new("unchanged-alive");
+        let proc_id = process(4243, "tok-4243");
+        seed_session(&mut fixture.store, "session", &proc_id, 1);
+        let prior = fixture.store.state().session_liveness()["session"].clone();
+        let (sender, _work_rx) = mpsc::sync_channel(4);
+        let (periodic_tx, periodic) = mpsc::sync_channel(1);
+        let mut worker = Worker {
+            sender,
+            periodic,
+            periodic_pending: true,
+            confirmed: Confirmed::default(),
+        };
+        assert!(!coalesced_alive(
+            fixture.store.state(),
+            &worker.confirmed,
+            "session",
+            &proc_id
+        ));
+        periodic_tx
+            .try_send(vec![(prior.clone(), LivenessStatus::Alive)])
+            .unwrap();
+        worker.drain_periodic(&mut fixture.store, now_ms());
+        assert_eq!(fixture.store.state().session_liveness()["session"], prior);
+        assert!(coalesced_alive(
+            fixture.store.state(),
+            &worker.confirmed,
+            "session",
+            &proc_id
+        ));
+    }
+
     #[test]
     fn stale_periodic_result_does_not_overwrite_newer_evidence() {
         let mut fixture = TempStore::new("stale-periodic");
@@ -488,6 +563,7 @@ mod tests {
             sender,
             periodic,
             periodic_pending: true,
+            confirmed: Confirmed::default(),
         };
         periodic_tx
             .try_send(vec![(prior, LivenessStatus::Alive)])
@@ -536,6 +612,7 @@ mod tests {
             sender,
             periodic,
             periodic_pending: false,
+            confirmed: Confirmed::default(),
         };
 
         let (tx_open, mut rx_open) = oneshot::channel();
@@ -659,6 +736,7 @@ mod tests {
             sender,
             periodic,
             periodic_pending: false,
+            confirmed: Confirmed::default(),
         };
 
         let mut after = None;

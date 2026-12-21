@@ -2030,6 +2030,7 @@ fn store_records_and_replays_each_command_by_its_route() {
         "session_seen",
         "between_steps",
         "observe_note_anchors",
+        "observe_session_liveness",
     ];
     for (index, (op, command)) in commands.iter().enumerate() {
         let id = format!("route-{index}");

@@ -14,6 +14,16 @@ impl State {
     }
 }
 
+/// Whether `next` says nothing `prior` did not: the same process, status
+/// and generation. Only the time differs, and a durable event for that
+/// alone grew one store to 9.9 million liveness events.
+fn same_reading(prior: &SessionLiveness, next: &SessionLiveness) -> bool {
+    prior.session_id == next.session_id
+        && prior.process == next.process
+        && prior.status == next.status
+        && prior.generation == next.generation
+}
+
 pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
     let (session_id, process, status, exited) = match command {
         Command::ObserveSessionLiveness {
@@ -52,7 +62,11 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             exited: exited.clone(),
             liveness: liveness.clone(),
         }]
-    } else if state.session_liveness.get(session_id) == Some(&liveness) {
+    } else if state
+        .session_liveness
+        .get(session_id)
+        .is_some_and(|prior| same_reading(prior, &liveness))
+    {
         Vec::new()
     } else {
         vec![Event::SessionLivenessObserved {
