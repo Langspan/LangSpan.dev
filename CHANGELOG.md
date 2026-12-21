@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.68.1](https://github.com/Langspan/LangSpan.dev/compare/v0.68.0...v0.68.1) (2026-12-21)
+
+
+### Bug fixes
+
+* **land:** keep a named commit whose parent is already the tip ([#1919](https://github.com/Langspan/LangSpan.dev/issues/1919)) ([3ed8ddc](https://github.com/Langspan/LangSpan.dev/commit/3ed8ddccb621492232627d7676527e18c5c504c7)), Refs [#1883](https://github.com/Langspan/LangSpan.dev/issues/1883)
+
 ## [0.68.0](https://github.com/Langspan/LangSpan.dev/compare/v0.67.5...v0.68.0) (2026-12-21)
 
 
