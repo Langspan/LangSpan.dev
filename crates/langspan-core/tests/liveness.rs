@@ -345,3 +345,27 @@ fn liveness_command_has_a_stable_strict_wire_shape() {
     let extra = wire.replace("\"pid\":42", "\"pid\":42,\"allow\":true");
     assert!(serde_json::from_str::<Command>(&extra).is_err());
 }
+
+/// The same process seen alive again later is no event: one store grew to
+/// 9.9 million liveness events, a heartbeat per session every 15 s, all
+/// replayed at each start. A change of status still is one.
+#[test]
+fn an_unchanged_reading_later_in_time_records_nothing() {
+    let mut state = ready();
+    run(&mut state, "first", probe("alive", 42, "host"), 20);
+    for at in [21, 15_020, 86_400_020] {
+        let again = decide(
+            &state,
+            &probe("alive", 42, "host"),
+            &format!("again-{at}"),
+            at,
+        );
+        assert!(again.events.is_empty(), "{at}: {:?}", again.events);
+        assert!(matches!(again.outcome, Outcome::SessionLiveness { .. }));
+    }
+    let unknown = decide(&state, &probe("unknown", 42, "host"), "unknown", 30);
+    assert!(matches!(
+        unknown.events.as_slice(),
+        [Event::SessionLivenessObserved { .. }]
+    ));
+}

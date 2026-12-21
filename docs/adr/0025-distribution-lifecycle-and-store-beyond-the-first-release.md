@@ -436,6 +436,20 @@ and the head in `doctor` are built
   event's digest, the digest it chains from and its stored JSON in event
   pages and subscription frames (issue #631).
 
+## J12 amendment (21 December 2026): an unchanged process reading is not an event
+
+A process probe that finds a session's process as it was (the same process,
+status and generation) records nothing. Before, the core compared the whole
+reading, time included, so every probe and every hook within the 15 s window
+wrote a `session_liveness_observed` event and a receipt: one customer store
+held 9.9 million of them (2.8 GB of its 3 GB of events, plus 6.5 GB of
+receipts) and replayed them all at each start, which took 204 s. A change of
+status, process or generation is still an event. `observed_at_ms` now gives
+when the reading last changed; the time a process was last confirmed alive
+is kept in the coordinator's memory, to spare a hook a second probe within
+15 s, and is lost on restart. An observation that records nothing keeps no
+receipt, as `session_seen` already did.
+
 ## Roadmap
 
 These rows are on the public roadmap. They are worked on in the open after the first

@@ -751,6 +751,7 @@ impl Store {
                     Command::SessionSeen { .. }
                         | Command::BetweenSteps { .. }
                         | Command::ObserveNoteAnchors { .. }
+                        | Command::ObserveSessionLiveness { .. }
                 ) && decision.events.is_empty();
                 if !quiet
                     && let Err(error) = self.commit_receipted(
