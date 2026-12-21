@@ -15,6 +15,7 @@ mod git_commands;
 mod git_push;
 mod git_trouble;
 mod parse;
+pub(crate) mod running;
 pub mod sender;
 mod snapshot;
 pub(crate) use formatters::GOLDEN;
@@ -399,16 +400,20 @@ pub fn finish(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(
 /// and changed the same path, or whose changes are unknown (still running,
 /// or not observed). Runs in other workspaces sharing the state directory
 /// never contest: their paths name other files.
-pub fn contested(
+pub(crate) fn contested(
     state_dir: &Path,
     operation_id: &str,
     run: &Record,
     changed: &[String],
+    running: &mut dyn FnMut(&Record) -> running::Running,
 ) -> Vec<String> {
     let now = now_ms();
     let mut contested = BTreeSet::new();
     for (path, _, _) in listing(state_dir) {
-        if path.file_stem().and_then(|s| s.to_str()) == Some(operation_id) {
+        let Some(other_id) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if other_id == operation_id {
             continue;
         }
         let Some(other) = read_json::<Record>(&path) else {
@@ -430,6 +435,25 @@ pub fn contested(
             continue;
         }
         let theirs_too = |path: &&String| !run.named.contains(path) || other.named.contains(path);
+        let lasts_while_its_process_runs = other.finished_ms.is_none() || other.background;
+        if lasts_while_its_process_runs {
+            if running::ended_by(state_dir, other_id).is_some_and(|ended| ended < run.started_ms) {
+                continue;
+            }
+            match running(&other) {
+                running::Running::Ended => running::note_ended(state_dir, other_id, now),
+                running::Running::Launcher => {
+                    contested.extend(
+                        changed
+                            .iter()
+                            .filter(|path| other.named.contains(path))
+                            .cloned(),
+                    );
+                    continue;
+                }
+                running::Running::Writing => {}
+            }
+        }
         match (&other.finished_ms, &other.changed) {
             (Some(_), Some(theirs)) if !other.background => contested.extend(
                 changed

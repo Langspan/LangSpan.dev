@@ -184,6 +184,45 @@ fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<Strin
     Ok(keys.into_iter().collect())
 }
 
+/// What another session's open or background run is (issue #1903), read
+/// from this user's processes and the coordinator's registered sessions
+/// once, on first use. Either unreadable, every such run counts as writing.
+fn live_runs(
+    state_dir: &Path,
+    deadline: Instant,
+) -> impl FnMut(&crate::shell::Record) -> crate::shell::running::Running {
+    use crate::shell::running::{Running, classify};
+    type Tables = (Vec<(u32, u32, String)>, Vec<(String, u32)>);
+    let mut read: Option<Option<Tables>> = None;
+    move |run| {
+        let tables = read.get_or_insert_with(|| {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let table =
+                crate::process::own_command_lines(left.min(crate::process::LISTING_TIMEOUT))?;
+            let (state, _) =
+                crate::ipc::client::status_from(state_dir, &["session_liveness"]).ok()?;
+            let agents = state
+                .session_liveness()
+                .values()
+                .filter(|seen| seen.status != langspan_core::LivenessStatus::Exited)
+                .map(|seen| (seen.session_id.clone(), seen.process.pid))
+                .collect();
+            Some((table, agents))
+        });
+        match tables {
+            None => Running::Writing,
+            Some((table, agents)) => {
+                let others = agents
+                    .iter()
+                    .filter(|(session, _)| *session != run.session_id)
+                    .map(|(_, pid)| *pid)
+                    .collect();
+                classify(run, table, &others)
+            }
+        }
+    }
+}
+
 fn new_shell_record(
     session_id: String,
     root: &Path,
@@ -449,8 +488,14 @@ impl Session<'_> {
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
                     Ok(changed) => {
-                        run.contested =
-                            crate::shell::contested(state_dir, &ids.operation_id, &run, &changed);
+                        let mut running = live_runs(state_dir, self.deadline);
+                        run.contested = crate::shell::contested(
+                            state_dir,
+                            &ids.operation_id,
+                            &run,
+                            &changed,
+                            &mut running,
+                        );
                         if let Ok(before) = &run.before {
                             let edits = crate::shell::overlapping_edits(state_dir, &run);
                             let (theirs, unknown) = crate::shell::classify_edits(

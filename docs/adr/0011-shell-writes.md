@@ -459,8 +459,9 @@ is used.
 - Writes by a process that outlives the tool call: a background job, a
   daemon, Claude Code's `run_in_background`. Only what changed by the time the
   post hook ran is attributed to it. A `run_in_background` call does contest
-  other sessions' unnamed changes for two hours after it started (see
-  "Contested changes"); a job a command backgrounds itself (`&`, `nohup`) is
+  other sessions' unnamed changes while its process runs, for at most two
+  hours after it started (see "Contested changes" and the amendment of 20
+  December 2026); a job a command backgrounds itself (`&`, `nohup`) is
   not known to be running and contests nothing.
 - Changes made by anything outside the hooks while the command ran (an
   editor, the owner, an unhooked tool) are attributed to the command's
@@ -659,6 +660,46 @@ script that changed only its own lines gets none). On a real Claude Code
 session it reached the agent after a heredoc with a command after it, which
 had no decision, rewrote a peer's line
 ([evidence](../evidence/heredoc-rewrite/README.md)).
+
+## Amendment (20 December 2026): an open or background run lasts while its process does
+
+An open run, or one started in the background, contested every unnamed change
+for two hours. A lead's background `agy -p` launch lasts as long as its agent,
+so every file the agent's commands wrote (Blender exports, ffmpeg output,
+generated files) went to no session, as did a parallel agent's. A foreground
+record whose post hook never came did the same for two hours (issue #1903).
+
+When a comparison meets another session's open or background run, LangSpan
+now reads this user's processes once (`process::own_command_lines`) and the
+coordinator's registered sessions (`shell::running`):
+
+- **Ended.** No live process's arguments hold the start of the run's
+  recorded command. The time it was first seen ended is noted
+  (`shell/ended/`). A run that started after that note no longer overlaps
+  it; the run that saw it, and any run already going, is still contested,
+  since the end could have fallen inside it.
+- **Launcher.** It is alive and a registered session's process (not known
+  to have exited) is among its descendants. The agent's own commands and
+  edits are recorded under the agent's session, so the launch contests only
+  the files it names, for every session.
+- **Writing.** Alive otherwise: it contests as before.
+
+The match uses the command up to the first character a record or host may
+have changed (a quote, an escape, `[redacted]`, a control or non-ASCII
+character), at least 12 bytes, and only for Claude Code (`zsh -c … eval
+'<command>'`) and Antigravity (`zsh -c <command>`), whose shells were seen to
+keep it in their arguments. A shorter key, another host, or an unreadable
+process table leaves the run writing. Two runs whose commands start alike
+match each other's process: one that ended then counts as alive, or as a
+launcher when the live one launched a registered agent; it never counts as
+ended while either runs.
+
+Tests: `a_background_command_seen_ended_stops_contesting_runs_that_start_after`,
+`a_background_launch_of_a_registered_agent_contests_only_what_it_names`
+(`tests/shell_writes.rs`; real processes, hook and daemon) and the unit tests
+in `src/shell/running.rs`. On a real host: a Claude Code background launch of
+Antigravity CLI 1.6.1 whose agent wrote a file through `python3 -c`; the file
+was contested before the change and credited to the agent after.
 
 ## Known limit: BSD `sed -i` on macOS
 
