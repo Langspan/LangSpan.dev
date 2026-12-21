@@ -511,6 +511,13 @@ mod unix {
 
     pub async fn run(state_dir: PathBuf) -> Result<(), crate::Error> {
         let _ = STARTED_MS.set(now_ms());
+        let starting = std::time::Instant::now();
+        let phase = |name: &str| {
+            crate::text::log_line::log_json(&serde_json::json!({
+                "level": "info", "event": "daemon_starting", "phase": name,
+                "ms": starting.elapsed().as_millis() as u64,
+            }));
+        };
         crate::text::log_line::stamp_records(|| {
             let ms = crate::store::wall_now_ms();
             crate::time::clock::utc(ms).replace('Z', &format!(".{:03}Z", ms % 1000))
@@ -538,6 +545,7 @@ mod unix {
         }
         let mut store = Store::open(&directory.join("state.sqlite3"))
             .map_err(|e| format!("open coordination store: {e}"))?;
+        phase("store_opened");
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
@@ -566,6 +574,7 @@ mod unix {
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
+            phase("index_opened");
             let cache = crate::graph::semantic_cache::SemanticCache::default();
             let semantic = crate::graph::semantic_cache::SemanticRefresh::start(
                 graph_path.clone(),
@@ -737,7 +746,7 @@ mod unix {
             websocket.serve(&context);
         }
         crate::text::log_line::log_json(
-            &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation}),
+            &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );
         accept_socket(listener, context).await
     }

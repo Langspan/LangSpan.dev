@@ -162,6 +162,19 @@ fn every_record_the_coordinator_logs_starts_with_when_it_was_written() {
         events.contains(&"daemon_ready") && events.contains(&"daemon_stopping"),
         "{log}"
     );
+    let phases: Vec<(&str, u64)> = records
+        .iter()
+        .filter(|r| r["event"] == "daemon_starting" || r["event"] == "daemon_ready")
+        .map(|r| {
+            (
+                r.get("phase").and_then(|p| p.as_str()).unwrap_or("ready"),
+                r["ms"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    let names: Vec<&str> = phases.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["store_opened", "index_opened", "ready"], "{log}");
+    assert!(phases.windows(2).all(|w| w[0].1 <= w[1].1), "{log}");
     let mut previous = before;
     for record in &records {
         assert_eq!(
