@@ -407,7 +407,7 @@ impl Store {
                 Some(langspan_core::ReportKnown::default()),
             )
         } else if from > 0 {
-            let (snapshot, _) = retention::snapshot(connection)?;
+            let (snapshot, _) = retention::snapshot_at(connection, from)?.unwrap_or_default();
             (
                 snapshot
                     .intents()
@@ -446,7 +446,7 @@ impl Store {
         let limits = (self.today_events, self.report_history_events);
         Self::read_report(
             &self.connection,
-            self.snapshot_seq,
+            self.compacted_seq,
             limits,
             workspace_id,
             from_ms,
@@ -465,8 +465,8 @@ impl Store {
         self.refused_window(Some(workspace_id), from_ms, wall_ms)
     }
 
-    /// The report from the log on `connection`, whose newest snapshot is
-    /// at `snapshot_seq`, reading at most `limits` (`today_events`, then
+    /// The report from the log on `connection`, compacted through
+    /// `snapshot_seq`, reading at most `limits` (`today_events`, then
     /// the older history events folded): on the state owner's connection,
     /// or a [`super::ReportReader`]'s own (issue #581).
     pub(super) fn read_report(

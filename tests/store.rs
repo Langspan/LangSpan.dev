@@ -1487,6 +1487,108 @@ fn a_retry_whose_events_a_compaction_removed_is_refused() {
     assert!(refused_unsettled(&retry), "{retry:?}");
 }
 
+fn register_others(store: &mut Store, count: usize) {
+    for n in 0..count {
+        let id = format!("other-{n}");
+        let command = Command::SessionRegister {
+            session_id: id.clone(),
+            workspace_id: "workspace".into(),
+            parent: None,
+            headless: false,
+        };
+        assert!(matches!(
+            execute(store, &id, command, 1),
+            Outcome::Session { .. }
+        ));
+    }
+}
+
+/// The coordinator writes a snapshot that deletes nothing every so many
+/// events, so a start replays only the events after the newest one, and
+/// rebuilds the state full replay gives (issue #1921).
+#[test]
+fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    store.set_snapshot_every(8);
+    register(&mut store);
+    register_others(&mut store, 40);
+    drop(store);
+    let connection = database.connection();
+    let (events, head): (i64, i64) = connection
+        .query_row("SELECT count(*), max(seq) FROM events", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(events, head, "a snapshot deleted no event");
+    let (snapshots, removing): (i64, i64) = connection
+        .query_row(
+            "SELECT count(*), count(*) FILTER (WHERE cutoff_ms > 0) FROM snapshots",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((snapshots, removing), (1, 0), "only the newest snapshot");
+    let copy = database.directory.join("full-replay.sqlite");
+    fs::copy(database.path(), &copy).unwrap();
+    Connection::open(&copy)
+        .unwrap()
+        .execute("DELETE FROM snapshots", [])
+        .unwrap();
+    let at = u64::try_from(head).unwrap();
+    let from_snapshot = langspan::store::rebuild::state_at(&database.path(), Some(at)).unwrap();
+    let full = langspan::store::rebuild::state_at(&copy, Some(at)).unwrap();
+    assert!(from_snapshot == full, "the snapshot and full replay differ");
+    let store = Store::open(&database.path()).unwrap();
+    assert!(
+        store.replayed_at_open() < 8,
+        "replayed {} of {head} events",
+        store.replayed_at_open()
+    );
+    let full_store = Store::open(&copy).unwrap();
+    assert!(full_store.replayed_at_open() >= at);
+    assert_eq!(
+        store.state().sessions().len(),
+        full_store.state().sessions().len()
+    );
+}
+
+/// A snapshot that deleted nothing does not stop a retry from before it
+/// being answered: from its receipt, or, when the receipt cannot be read,
+/// from the events, which are all still there.
+#[test]
+fn a_retry_from_before_a_snapshot_that_deleted_nothing_is_answered_as_before() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    store.set_snapshot_every(4);
+    register(&mut store);
+    let command = |id: &str| Command::SessionRegister {
+        session_id: id.into(),
+        workspace_id: "workspace".into(),
+        parent: None,
+        headless: false,
+    };
+    let kept = execute(&mut store, "kept", command("kept"), 1);
+    let broken = execute(&mut store, "broken", command("broken"), 1);
+    register_others(&mut store, 12);
+    drop(store);
+    let (Some(before_seq), Some(1..)) = settlement_of(&database, "broken") else {
+        panic!("the receipt keeps its settlement");
+    };
+    let snapshot: i64 = database
+        .connection()
+        .query_row("SELECT max(seq) FROM snapshots", [], |row| row.get(0))
+        .unwrap();
+    assert!(snapshot > before_seq, "{snapshot} {before_seq}");
+    break_outcome(&database, "broken");
+    let mut store = Store::open(&database.path()).unwrap();
+    for (id, original) in [("kept", kept), ("broken", broken)] {
+        let retry = store.execute(id, &command(id), &command(id), 2).unwrap();
+        assert!(retry.replayed, "{id}: {retry:?}");
+        assert_eq!(retry.outcome, original, "{id}");
+    }
+}
+
 /// A receipt only answers a retry of its own request. One this build cannot
 /// read (written by another version, or damaged) leaves the store opening
 /// with its history, and only that request's retry is settled.

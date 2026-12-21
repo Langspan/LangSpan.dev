@@ -68,10 +68,7 @@ impl ReportReader {
     ) -> StoreResult<Outcome> {
         let read = self.connection.transaction()?;
         // A deferred transaction takes its snapshot at its first read.
-        let snapshot_seq: i64 =
-            read.query_row("SELECT coalesce(max(seq), 0) FROM snapshots", [], |row| {
-                row.get(0)
-            })?;
+        let snapshot_seq = super::retention::compacted_seq(&read)?;
         let wall_ms = asked_ms.max(anchored_now_ms(self.anchor));
         #[cfg(all(unix, debug_assertions))]
         if let Some(gate) = self.gate.take() {
@@ -79,7 +76,7 @@ impl ReportReader {
         }
         Store::read_report(
             &read,
-            u64::try_from(snapshot_seq)?,
+            snapshot_seq,
             (TODAY_EVENTS, REPORT_HISTORY_EVENTS),
             workspace_id,
             from_ms,
