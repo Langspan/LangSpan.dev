@@ -237,7 +237,7 @@ check.
 | To | Do |
 | --- | --- |
 | Upgrade | Use a new release archive, checked as in [Verify the binary](../install.md#verify-a-download), or rebuild from source. |
-| Upgrade with Homebrew | `brew upgrade langspan` ([Homebrew](../install.md#use-homebrew)). |
+| Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
 The earlier build reads the store only until the later one records an event
