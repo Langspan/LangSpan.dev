@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.68.0](https://github.com/Langspan/LangSpan.dev/compare/v0.67.5...v0.68.0) (2026-12-21)
+
+
+### Features
+
+* **daemon:** log how long each startup phase took ([#1912](https://github.com/Langspan/LangSpan.dev/issues/1912)) ([b4f6584](https://github.com/Langspan/LangSpan.dev/commit/b4f6584b3b5201dbe64b8b2feebd2a9ca16025b7))
+* **daemon:** start each daemon.log record with the time it was written ([#1906](https://github.com/Langspan/LangSpan.dev/issues/1906)) ([374fa16](https://github.com/Langspan/LangSpan.dev/commit/374fa165dcde8e0f295d32f2657ae1d88d3b74db))
+
+
+### Bug fixes
+
+* **liveness:** a refused process reading keeps its receipt ([#1917](https://github.com/Langspan/LangSpan.dev/issues/1917)) ([ab11097](https://github.com/Langspan/LangSpan.dev/commit/ab11097ea50d760daeb38301b57833710b986d06)), Fixes-main-red [#1611](https://github.com/Langspan/LangSpan.dev/issues/1611)
+* **liveness:** an unchanged process reading writes no event or receipt ([#1913](https://github.com/Langspan/LangSpan.dev/issues/1913)) ([113283a](https://github.com/Langspan/LangSpan.dev/commit/113283ad1b2243fe54931563f9938dd7cbceb4ae))
+* **shell:** a command that parses whole contests only the files it names ([#1910](https://github.com/Langspan/LangSpan.dev/issues/1910)) ([64bcad8](https://github.com/Langspan/LangSpan.dev/commit/64bcad8dc42f2cca5239d5359a087e77d68c4f1f))
+
 ## [0.67.5](https://github.com/Langspan/LangSpan.dev/compare/v0.67.4...v0.67.5) (2026-12-21)
 
 
