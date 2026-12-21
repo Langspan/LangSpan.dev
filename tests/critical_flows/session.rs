@@ -70,6 +70,7 @@ langspan land "$(git rev-parse HEAD)" --session "$1" --request-id first-land
     let sock = recorder.to_str().unwrap();
     let path = format!("PATH={}", f.path().to_str().unwrap());
     let home = format!("HOME={}", f.home().display());
+    let tmux_dir = format!("TMUX_TMPDIR={}", f.base.join("t").display());
     tui::client(
         &f,
         "open installed guide",
@@ -88,6 +89,7 @@ langspan land "$(git rev-parse HEAD)" --session "$1" --request-id first-land
             "-i",
             &home,
             &path,
+            &tmux_dir,
             "TERM=xterm-256color",
             "LANGSPAN_AUTOSTART=off",
             "langspan",
