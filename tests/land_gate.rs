@@ -240,7 +240,9 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
 /// nobody's uncommitted work changes. A tip with other content stays.
 /// A commit whose parent is the remote tip lands as it is (#1883), so the
 /// remote here already holds Bob's change under another ID, as an earlier
-/// landing that rebuilt it leaves it, and Alice's commit is replayed.
+/// landing that rebuilt it leaves it, and Alice's commit is replayed; for
+/// the second landing the remote has moved on, so `next` is replayed too
+/// and the local tip, which lacks the remote's commit, stays.
 #[test]
 fn land_moves_the_local_branch_to_the_landed_commit_only_when_the_trees_match() {
     let w = World::new();
@@ -269,6 +271,11 @@ fn land_moves_the_local_branch_to_the_landed_commit_only_when_the_trees_match() 
     assert_eq!(git(&work, &["status", "--porcelain"]), " M a.txt\n");
     let next = w.commit("Alice", "next.txt", "next\n");
     let theirs = w.commit("Bob", "theirs.txt", "theirs\n");
+    let tree = format!("{hub_tip}^{{tree}}");
+    let meanwhile = ["commit-tree", &tree, "-p", &hub_tip, "-m", "meanwhile"];
+    let meanwhile = git(&work, &meanwhile).trim().to_owned();
+    let to_trunk = format!("{meanwhile}:refs/heads/trunk");
+    git(&work, &["push", "-q", "origin", &to_trunk]);
     let landed = w.land_cli(&["land", &next], &[]);
     let said = text(&landed);
     assert_eq!(landed.status.code(), Some(0), "{said}");
@@ -277,6 +284,26 @@ fn land_moves_the_local_branch_to_the_landed_commit_only_when_the_trees_match() 
         "{said}"
     );
     assert_eq!(git(&work, &["rev-parse", "trunk"]).trim(), theirs);
+}
+
+/// A field landing of commits on the tip, kept as they are (#1883), with
+/// another local commit already on top: the local branch contains the
+/// landed commit, so `land` says so rather than reporting a tree mismatch.
+#[test]
+fn land_says_the_local_branch_already_contains_a_landed_commit_it_kept() {
+    let w = World::new();
+    let work = w.work();
+    let mine = w.commit("Alice", "mine.txt", "mine\n");
+    let later = w.commit("Alice", "later.txt", "later\n");
+    let landed = w.land_cli(&["land", &mine], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    assert_eq!(w.hub_trunk(), mine);
+    assert!(
+        said.contains("Your local trunk already contains the landed commit, so it was not moved."),
+        "{said}"
+    );
+    assert_eq!(git(&work, &["rev-parse", "trunk"]).trim(), later);
 }
 
 #[test]
