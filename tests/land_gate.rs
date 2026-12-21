@@ -191,9 +191,10 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     let said = text(&refused);
     assert_eq!(refused.status.code(), Some(1), "{said}");
     assert!(
-        said.contains(
-            "builds on 1 unlanded commit(s) of yours, or that no session made, not named here: "
-        ) && said.contains(" other.txt. Landing without them would leave their changes out")
+        said.contains("builds on 1 unlanded commit(s) not named here: ")
+            && said.contains(
+                " other.txt (no session recorded making it). Landing without them would leave their changes out"
+            )
             && said.contains("or pass --alone"),
         "{said}"
     );
@@ -306,8 +307,11 @@ fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commit
     assert_eq!(w.hub_file("theirs.txt").as_deref(), Some("theirs.txt\n"));
 }
 
+/// Issue #1884, owner decision of 20 December 2026: a named commit past
+/// an unlanded commit that isn't named is refused whoever made it. A lead
+/// landing its own commit over a worker's left the worker's changes out.
 #[test]
-fn a_named_commit_past_an_unlanded_commit_of_its_own_session_is_refused_and_past_anothers_lands() {
+fn a_named_commit_past_any_unlanded_commit_is_refused_until_named_or_alone() {
     let w = World::new();
     let commit_mine = |session: &str, file: &str| {
         fs::write(w.work().join(file), format!("{file}\n")).unwrap();
@@ -327,18 +331,24 @@ fn a_named_commit_past_an_unlanded_commit_of_its_own_session_is_refused_and_past
     );
     assert_eq!(w.hub_file("two.txt"), None, "{said}");
     let three = commit_mine("s2", "three.txt");
-    let theirs = w
+    let lead = w
         .command(&["land", &three, "--session", "s2"], &[])
         .output()
         .unwrap();
-    let said = text(&theirs);
-    assert_eq!(theirs.status.code(), Some(0), "{said}");
+    let said = text(&lead);
+    assert_eq!(lead.status.code(), Some(1), "{said}");
     assert!(
-        said.contains("not landing 2 unlanded commit(s) the named ones build on: ")
+        said.contains("builds on 2 unlanded commit(s) not named here: ")
             && said.contains(" one.txt (by s1); ")
-            && said.contains(" two.txt (by s1)"),
+            && said.contains(" two.txt (by s1). Landing without them"),
         "{said}"
     );
+    assert_eq!(w.hub_file("three.txt"), None, "{said}");
+    let alone = w
+        .command(&["land", &three, "--session", "s2", "--alone"], &[])
+        .output()
+        .unwrap();
+    assert_eq!(alone.status.code(), Some(0), "{}", text(&alone));
     assert_eq!(w.hub_file("three.txt").as_deref(), Some("three.txt\n"));
     assert_eq!(w.hub_file("one.txt"), None);
 }

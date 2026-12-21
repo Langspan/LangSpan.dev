@@ -488,14 +488,13 @@ fn print_landed(
     }
 }
 
-/// Refuse `commits` when they build on an unlanded commit that isn't named
-/// and is `session`'s own or no session's (issue #1884); warn about those
-/// another session made, and about every one under `submit`.
+/// Refuse `commits` when they build on an unlanded commit that isn't named,
+/// whoever made it (issue #1884, owner decision of 20 December 2026); under
+/// `submit`, warn instead.
 fn unnamed_parents(
     state_dir: &std::path::Path,
     root: &std::path::Path,
     commits: &[String],
-    session: Option<&str>,
     submit: bool,
 ) -> Result<(), langspan::Error> {
     if commits.is_empty() {
@@ -503,46 +502,36 @@ fn unnamed_parents(
     }
     let parents = langspan::checks::landing::gate::unnamed_parents(state_dir, root, commits)
         .unwrap_or_default();
-    let (others, own): (Vec<_>, Vec<_>) = parents
-        .iter()
-        .partition(|(_, maker)| maker.as_deref().is_some_and(|maker| Some(maker) != session));
-    let listed = |parents: &[&(String, Option<String>)]| {
-        let lines: Vec<String> = parents
-            .iter()
-            .map(|(line, maker)| match maker {
-                Some(maker) => format!("{line} (by {maker})"),
-                None => line.clone(),
-            })
-            .collect();
-        let shas: Vec<&str> = parents
-            .iter()
-            .filter_map(|(line, _)| line.split_whitespace().next())
-            .collect();
-        (lines.join("; "), shas.join(" "))
-    };
-    if !own.is_empty() && !submit {
-        let (lines, shas) = listed(&own);
-        return Err(format!(
-            "{} builds on {} unlanded commit(s) of yours, or that no session made, not named here: {lines}. Landing without them would leave their changes out, and the gate would test the result without them. Name them too, oldest first: `langspan land {shas} {}`; or pass --alone to land only the named commits.",
-            commits.join(" "),
-            own.len(),
-            commits.join(" ")
-        )
-        .into());
+    if parents.is_empty() {
+        return Ok(());
     }
-    let left: Vec<&(String, Option<String>)> = if submit {
-        parents.iter().collect()
-    } else {
-        others
-    };
-    if !left.is_empty() {
-        let (lines, _) = listed(&left);
+    let lines: Vec<String> = parents
+        .iter()
+        .map(|(line, maker)| match maker {
+            Some(maker) => format!("{line} (by {maker})"),
+            None => format!("{line} (no session recorded making it)"),
+        })
+        .collect();
+    let lines = lines.join("; ");
+    if submit {
         eprintln!(
             "langspan land: not landing {} unlanded commit(s) the named ones build on: {lines}. Their changes stay out until they land, and the gate tests the result without them.",
-            left.len()
+            parents.len()
         );
+        return Ok(());
     }
-    Ok(())
+    let shas: Vec<&str> = parents
+        .iter()
+        .filter_map(|(line, _)| line.split_whitespace().next())
+        .collect();
+    Err(format!(
+        "{} builds on {} unlanded commit(s) not named here: {lines}. Landing without them would leave their changes out, and the gate would test the result without them. Name them too, oldest first: `langspan land {} {}`; or pass --alone to land only the named commits.",
+        commits.join(" "),
+        parents.len(),
+        shas.join(" "),
+        commits.join(" ")
+    )
+    .into())
 }
 
 /// `land [COMMIT...]` without `--onto`: the operation in
@@ -576,7 +565,7 @@ pub(crate) fn land_commits(
         session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
     if !alone {
-        unnamed_parents(state_dir, &root, &commits, session.as_deref(), submit)?;
+        unnamed_parents(state_dir, &root, &commits, submit)?;
     }
     if submit {
         let session = session
