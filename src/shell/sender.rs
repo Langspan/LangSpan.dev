@@ -457,6 +457,7 @@ mod tests {
             contested: Vec::new(),
             pending: false,
             named: Vec::new(),
+            writes_only_named: false,
             background: false,
             commit_mine: false,
             names_sender: true,

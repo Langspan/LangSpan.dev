@@ -248,6 +248,7 @@ fn new_shell_record(
         contested: Vec::new(),
         pending: false,
         named,
+        writes_only_named: false,
         background,
         commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
@@ -352,6 +353,7 @@ impl Session<'_> {
             background,
             call,
         );
+        record.writes_only_named = unknown.is_none();
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
