@@ -258,6 +258,7 @@ pub fn status_mine(
         deadline,
         made: None,
         named: None,
+        versions: Some(state_dir),
     };
     let mut status = MineStatus {
         session_id: session_id.into(),

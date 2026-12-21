@@ -277,6 +277,7 @@ pub(crate) fn plan_strict(
             deadline,
             made: None,
             named: None,
+            versions: None,
         },
     )
 }
@@ -1226,6 +1227,7 @@ pub fn commit_mine(
             deadline,
             made: None,
             named: Some(&named),
+            versions: Some(state_dir),
         };
         let planned = plan(session_id, &root, files, &entries, reading);
         let mut report = MineReport {
@@ -1342,6 +1344,7 @@ fn finalize_committed(
         deadline,
         made: Some(commit),
         named: Some(named),
+        versions: Some(state_dir),
     };
     if let Err(error) = update_shared_index(root, git_dir, session_id, &committed, entries, reading)
     {
@@ -1454,6 +1457,7 @@ pub(crate) fn update_shared_index_strict(
         deadline,
         made: Some(made),
         named: None,
+        versions: None,
     };
     let mut planned = plan(me, root, files, &strict_entries, reading);
     planned

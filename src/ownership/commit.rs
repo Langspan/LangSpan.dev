@@ -335,6 +335,7 @@ pub(super) fn live_lines(
             deadline,
             made: None,
             named: None,
+            versions: None,
         };
         let state = &crate::fs::file_state::file_state;
         let owners = file_owners(me, root, file, &claims, entries, state, reading);

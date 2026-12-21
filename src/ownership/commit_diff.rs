@@ -349,10 +349,16 @@ pub(super) fn in_one_order(file: &FileDiff, chosen: &[usize]) -> Result<(), Stri
         };
         let removed = lines(|hunk| hunk.removed.len());
         let added = lines(|hunk| hunk.added.len());
-        let layout: Vec<(Side, usize, usize)> = members
-            .iter()
-            .map(|(_, hunk, side)| (*side, hunk.removed.len(), hunk.added.len()))
-            .collect();
+        let mut layout: Vec<(Side, usize, usize)> = Vec::with_capacity(members.len());
+        for (_, hunk, side) in &members {
+            match layout.last_mut() {
+                Some((last, removed, added)) if last == side => {
+                    *removed += hunk.removed.len();
+                    *added += hunk.added.len();
+                }
+                _ => layout.push((*side, hunk.removed.len(), hunk.added.len())),
+            }
+        }
         match pieces(&removed, &added) {
             Ok(order) if order == layout => {}
             Ok(_) => {

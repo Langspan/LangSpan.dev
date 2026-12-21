@@ -332,6 +332,7 @@ fn credit(
             deadline,
             made: None,
             named: None,
+            versions: None,
         };
         let attributed = file_owners(
             me,
