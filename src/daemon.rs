@@ -107,9 +107,10 @@ mod unix {
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
-        /// `langspan dispatch run` starts agents only while this is on
-        /// (issue #883, ADR 0059). The dispatcher reads it before each pass.
-        pub(super) dispatch: bool,
+        /// The switch of the removed `langspan dispatch` (ADR 0059): still
+        /// accepted, so a file written for it loads, and never read.
+        #[serde(rename = "dispatch")]
+        _dispatch: serde::de::IgnoredAny,
         /// The opt-in loopback WebSocket (issue #653): off unless set.
         websocket: Option<super::websocket::Settings>,
     }
@@ -133,7 +134,7 @@ mod unix {
                 outline_min_lines: OUTLINE_MIN_LINES,
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
-                dispatch: false,
+                _dispatch: serde::de::IgnoredAny,
                 websocket: None,
             }
         }
@@ -1440,14 +1441,20 @@ pub use connection::with_owner_confirmation;
 pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 pub use unix::run;
 
-/// Whether the owner's `config.json` in `state_dir` turns dispatch on
-/// (issue #883). A file that cannot be read or breaks a limit is an error.
-pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
-    unix::Config::read(state_dir).map(|config| config.dispatch)
-}
-
 #[cfg(all(test, unix))]
 mod config_tests {
+    #[test]
+    fn a_config_that_still_switches_dispatch_loads_with_its_other_keys() {
+        let state = std::env::temp_dir().join(format!("ls-config-dispatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        for on in [true, false] {
+            let text = format!(r#"{{"dispatch":{on},"owner_grants":true}}"#);
+            crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+            assert!(super::unix::Config::read(&state).unwrap().owner_grants);
+        }
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
     #[test]
     fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
         let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
@@ -1456,7 +1463,7 @@ mod config_tests {
             .unwrap();
         let shown = state.join("config.json").display().to_string();
         assert_eq!(
-            super::dispatch_granted(&state).unwrap_err().to_string(),
+            super::unix::Config::read(&state).unwrap_err().to_string(),
             format!(
                 "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
             )

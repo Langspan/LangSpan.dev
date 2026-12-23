@@ -99,6 +99,25 @@ fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
     langspan::cli::setup::open_workspace(home)
 }
 
+const DISPATCH_REMOVED: &str =
+    "`langspan dispatch` was removed; `langspan swarm start` runs several agents at once.";
+
+/// Whether the command is `dispatch`, read before the options: the ones an
+/// old script passes went with the command.
+fn names_dispatch(input: &[String]) -> bool {
+    let mut words = input.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--json" => {}
+            "--state-dir" => {
+                words.next();
+            }
+            word => return word == "dispatch",
+        }
+    }
+    false
+}
+
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::{ErrorKind, IsTerminal, Write};
     if let [flag, state, action, workspace, key] = input
@@ -135,6 +154,9 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             return Err(error.into());
         }
         return Ok(Some(0));
+    }
+    if names_dispatch(input) {
+        return Err(DISPATCH_REMOVED.into());
     }
     if input == ["setup", "repository"] {
         return langspan::cli::setup::setup_repository().map(Some);
@@ -288,9 +310,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
-        ["dispatch", rest @ ..] => {
-            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json).await;
-        }
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }
