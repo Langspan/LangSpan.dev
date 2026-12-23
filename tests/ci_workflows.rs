@@ -1,8 +1,6 @@
 #![cfg(unix)]
-//! The workflows that provide required checks also run on merge-queue
-//! commits, and scripts/ci-changes.sh, which each check.yml job runs to
-//! decide what the change touches, decides from the merge group's base
-//! there. It runs here with bash in temporary git repositories. The tests
+//! The workflows that provide required checks, and scripts/ci-changes.sh,
+//! which each check.yml job runs to decide what the change touches. It runs here with bash in temporary git repositories. The tests
 //! that run under nextest and the report of those that passed only on retry
 //! are checked here too.
 
@@ -420,10 +418,7 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const COMPILED: &str = "gh aw compile builds this workflow from the adjacent .md. The agent has read-only repository scopes and sends writes through gh-aw safe-output jobs.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 11] = [
-        ("bench.yml", &["issues"], REPORT),
-        ("coverage.yml", &["issues"], REPORT),
+    const EXCEPTIONS: [(&str, &[&str], &str); 7] = [
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
@@ -446,16 +441,6 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
             "cla.yml",
             &["contents", "statuses"],
             "Writes only the cla-signatures branch and the CLA status. It runs gate-checks cla built from hosted policy tools/gate-checks on the base branch and never runs pull request code.",
-        ),
-        (
-            "ci-doctor.lock.yml",
-            &["copilot-requests", "issues", "pull-requests"],
-            COMPILED,
-        ),
-        (
-            "agentic-wiki-writer.lock.yml",
-            &["contents", "copilot-requests", "issues", "pull-requests"],
-            COMPILED,
         ),
     ];
     let policy: serde_json::Value =
@@ -1657,17 +1642,17 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
             step.contains("- name: Check the pull request title is a Conventional Commit\n")
         })
         .expect("Content checks the pull request title");
+    // The step ends the file, so it has lost its last newline.
+    let step = format!("{step}\n");
     for line in [
-        "if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
+        "if: github.event_name == 'pull_request'\n",
         "PR_TITLE: ${{ github.event.pull_request.title }}\n",
-        "BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
-        "HEAD_SHA: ${{ github.event.merge_group.head_sha }}\n",
-        "bash scripts/gate-checks.sh pr-title --queue --base \"$BASE_SHA\" --head \"$HEAD_SHA\"\n",
+        "BASE_SHA: ${{ github.event.pull_request.base.sha }}\n",
         "bash scripts/gate-checks.sh pr-title --title-env PR_TITLE --base \"$BASE_SHA\"\n",
     ] {
         assert!(step.contains(line), "the title step lacks {line}:\n{step}");
     }
-    let run = step.split("run: |").nth(1).unwrap();
+    let run = step.split("run: ").nth(1).unwrap();
     assert!(
         !run.contains("${{"),
         "the title reaches the shell only through the environment: {run}"
@@ -1690,27 +1675,8 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
 }
 
 #[test]
-fn required_check_workflows_run_on_merge_queue_commits() {
-    for name in ["check.yml", "content.yml", "test-integrity.yml"] {
-        let text = workflow(name);
-        let on = text
-            .split("\non:\n")
-            .nth(1)
-            .and_then(|rest| rest.split("\npermissions:").next())
-            .unwrap_or_else(|| panic!("{name} has no top-level `on:` block"));
-        assert!(
-            on.lines().any(|line| line.trim_end() == "  merge_group:"),
-            "{name} does not run on merge_group, so a merge queue would wait for its checks"
-        );
-    }
-}
-
-#[test]
 fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
-    let mut files = vec![
-        root().join(".github/desired-settings.json"),
-        root().join(".github/main-merge-queue.proposed.json"),
-    ];
+    let mut files = vec![root().join(".github/desired-settings.json")];
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         files.push(entry.unwrap().path());
     }
@@ -1841,8 +1807,8 @@ impl Repo {
             .to_owned()
     }
 
-    /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).
-    fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
+    /// Runs scripts/ci-changes.sh for `event` and returns `code`.
+    fn decide(&self, event: &str, base: &str, head: &str) -> String {
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
         support::gate_checks();
@@ -1869,12 +1835,8 @@ impl Repo {
                 .unwrap_or_else(|| panic!("no {key} in {written:?}"))
                 .to_owned()
         };
-        (value("code"), value("dry_runs"))
+        value("code")
     }
-}
-
-fn decided(code: &str, dry_runs: &str) -> (String, String) {
-    (code.to_owned(), dry_runs.to_owned())
 }
 
 fn changes_value(written: &str, key: &str) -> String {
@@ -1992,7 +1954,7 @@ fn docs_only_pr_still_selects_the_critical_flows() {
     let repo = lane_repo(r#"{"hosted_policy":[]}"#);
     let base = repo.commit("README.md");
     let head = repo.commit("docs/change.md");
-    assert_eq!(repo.decide("pull_request", &base, &head).0, "false");
+    assert_eq!(repo.decide("pull_request", &base, &head), "false");
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
     assert_eq!(
         changes_value(&output, "critical_flows"),
@@ -2092,40 +2054,11 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let before = repo.commit("src/cli/task_skills.rs");
     let head = repo.commit("docs/notes.md");
     for previous in ["0000000000000000000000000000000000000000", &before] {
-        assert_eq!(repo.decide("land", previous, &head).0, "true");
+        assert_eq!(repo.decide("land", previous, &head), "true");
         let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
         assert_eq!(changes_value(&output, "select_mode"), "selected");
         assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
     }
-}
-
-#[test]
-fn a_merge_group_decides_from_its_base_not_only_head_parent() {
-    let repo = Repo::new();
-    let base = repo.commit("src/lib.rs");
-    repo.commit("benchmarks/coordination/driver.py");
-    let head = repo.commit("docs/notes.md");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "run")
-    );
-}
-
-#[test]
-fn even_a_markdown_only_merge_group_runs_the_full_suite() {
-    let repo = Repo::new();
-    let base = repo.commit("src/lib.rs");
-    repo.commit("docs/a.md");
-    let head = repo.commit("README.md");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "skip")
-    );
-    let head = repo.commit("src/cli.rs");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "skip")
-    );
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
@@ -2142,25 +2075,18 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
         ".agents/skills/test-integrity/SKILL.md",
     ] {
         let repo = Repo::new();
-        let base = repo.commit("src/lib.rs");
+        repo.commit("src/lib.rs");
         let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("merge_group", &base, &head),
-            decided("true", "skip"),
-            "{path}"
-        );
+        assert_eq!(repo.decide("pull_request", "", &head), "true", "{path}");
     }
 }
 
 #[test]
-fn a_merge_group_without_a_base_runs_everything() {
+fn an_event_without_a_known_change_runs_everything() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
-    assert_eq!(
-        repo.decide("merge_group", "", &head),
-        decided("true", "run")
-    );
+    assert_eq!(repo.decide("merge_group", "", &head), "true");
 }
 
 #[test]
@@ -2168,15 +2094,9 @@ fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
     repo.commit("benchmarks/coordination/driver.py");
     let head = repo.commit("src/cli.rs");
-    assert_eq!(
-        repo.decide("pull_request", "", &head),
-        decided("true", "skip")
-    );
+    assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
-    assert_eq!(
-        repo.decide("pull_request", "", &head),
-        decided("false", "skip")
-    );
+    assert_eq!(repo.decide("pull_request", "", &head), "false");
 }
 
 #[test]
@@ -2788,7 +2708,7 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
     for event in ["push", "promotion"] {
-        assert_eq!(repo.decide(event, &base, &head).0, "true");
+        assert_eq!(repo.decide(event, &base, &head), "true");
     }
     let ci = workflow("check.yml");
     for id in ["linux", "linux-lint", "macos"] {
@@ -2798,48 +2718,6 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
             "EVENT: *check-event"
         };
         assert!(job(&ci, id).contains(event));
-    }
-}
-
-#[test]
-fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
-    for path in [
-        "crates/langspan-core/src/new_module.rs",
-        "crates/langspan-core/src/briefing/mod.rs",
-        "src/daemon.rs",
-        "src/daemon/serve.rs",
-        "src/hook.rs",
-        "src/hook/redact.rs",
-        "src/text.rs",
-        "src/text/redact.rs",
-        "src/briefing.rs",
-        "src/briefing/render.rs",
-        ".github/workflows/bench.yml",
-    ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("pull_request", "", &head),
-            decided("true", "run"),
-            "{path}"
-        );
-    }
-    for path in [
-        "src/daemonize.rs",
-        "src/hooks.rs",
-        "src/texts.rs",
-        "src/briefings.rs",
-        "crates/langspan-graph/src/lib.rs",
-    ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("pull_request", "", &head),
-            decided("true", "skip"),
-            "{path}"
-        );
     }
 }
 
@@ -2926,8 +2804,7 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
 }
 
 /// The benchmark dry runs take 92 to 132 s each, so the required checks
-/// never run them: every job of check.yml skips them, and bench.yml runs
-/// them instead.
+/// never run them: every job of check.yml skips them.
 #[test]
 fn check_yml_never_runs_the_benchmark_dry_runs() {
     let text = workflow("check.yml");
@@ -2942,53 +2819,6 @@ fn check_yml_never_runs_the_benchmark_dry_runs() {
     assert!(
         !text.contains("outputs.dry_runs"),
         "check.yml reads dry_runs"
-    );
-}
-
-/// bench.yml runs the dry runs for a pull request or push to main that
-/// touches what they drive (scripts/ci-changes.sh decides), every night and
-/// on demand, on Linux and macOS, and never in the merge queue.
-#[test]
-fn bench_yml_runs_the_dry_runs_off_the_merge_queue() {
-    let text = workflow("bench.yml");
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("bench.yml has a top-level `on:` block");
-    for event in [
-        "  pull_request:",
-        "  push:",
-        "  schedule:",
-        "  workflow_dispatch:",
-    ] {
-        assert!(on.lines().any(|l| l == event), "bench.yml lacks {event}");
-    }
-    assert!(on.contains("    branches: [main]\n"), "{on}");
-    assert!(!on.contains("merge_group"), "the merge queue waits on it");
-    assert!(text.contains("\npermissions: {}\n"));
-    let runs = job(&text, "dry-runs");
-    for line in [
-        "        run: bash scripts/ci-changes.sh\n",
-        "      contents: read\n",
-        "        platform: [linux, macos]\n",
-        "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.changes.outputs.dry_runs == 'run'",
-        "cargo nextest run --locked --profile ci --test benchmark_harness -E 'test(/^dry_run_/)'",
-    ] {
-        assert!(runs.contains(line), "dry-runs lacks {line}");
-    }
-    assert!(!runs.contains("LANGSPAN_BENCH_DRY_RUNS"), "{runs}");
-    assert!(
-        !runs.contains("actions/cache/save"),
-        "only main's check.yml saves"
-    );
-    let report = job(&text, "nightly-report");
-    assert!(report.contains("\n    needs: [dry-runs]\n"), "{report}");
-    assert!(report.contains("github.event_name == 'schedule' && failure()"));
-    assert!(report.contains("      issues: write\n"));
-    assert!(
-        !report.contains("actions/checkout"),
-        "the issue writer runs repository code"
     );
 }
 
@@ -3022,7 +2852,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
-                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'\n".into(),
+                "macos-result" => "\n    if: always() && github.event_name != 'push'\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
@@ -3264,24 +3094,11 @@ fn the_required_checks_can_read_whether_a_newer_head_superseded_their_run() {
     }
 }
 
-/// The self-hosted runner for a trusted event, GitHub's standard runner
-/// for a pull request from a fork (docs/development-process.md#self-hosted-runner).
-const TRUSTED_RUNNER: &str = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\",\"langspan-trusted\"]') || 'ubuntu-24.04'";
-
+/// A self-hosted runner keeps its disk between jobs, so no workflow uses one.
 #[test]
-fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
+fn no_workflow_uses_a_self_hosted_runner() {
     let hosted = "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n";
-    // Coverage stays on GitHub's runners until a timing test in
-    // tests/report.rs passes on the self-hosted machine (issue #581).
-    assert!(job(&workflow("coverage.yml"), "coverage").contains(hosted));
     assert!(job(&workflow("check.yml"), "linux-tests").contains(hosted));
-    let bench = job(&workflow("bench.yml"), "dry-runs");
-    assert!(bench.contains(&format!(
-        "          - platform: linux\n            runner: ${{{{ {TRUSTED_RUNNER} }}}}\n"
-    )));
-    assert!(bench.contains(
-        "          - platform: macos\n            runner: ${{ vars.MACOS_RUNNER || 'macos-26' }}\n"
-    ));
     let dir = root().join(".github/workflows");
     let mut seen = Vec::new();
     for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
@@ -3295,13 +3112,8 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
             .filter(|line| !line.trim_start().starts_with('#'))
             .collect::<Vec<_>>()
             .join("\n");
-        let expected = match name.as_str() {
-            "bench.yml" => 1,
-            _ => 0,
-        };
-        assert_eq!(code.matches("self-hosted").count(), expected, "{name}");
-        assert_eq!(code.matches("langspan-trusted").count(), expected, "{name}");
-        assert_eq!(code.matches(TRUSTED_RUNNER).count(), expected, "{name}");
+        assert_eq!(code.matches("self-hosted").count(), 0, "{name}");
+        assert_eq!(code.matches("langspan-trusted").count(), 0, "{name}");
         seen.push(name);
     }
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
@@ -3331,7 +3143,7 @@ fn profile(config: &str, name: &str) -> String {
 }
 
 #[test]
-fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
+fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let text = workflow("check.yml");
     for line in [
         "LANGSPAN_CHECK_LANE: ${{ needs.lane.outputs.fast == 'true' && 'fast' || 'build' }}",
@@ -3341,7 +3153,7 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     }
     assert!(
         job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n"
         ),
         "the linux job has no time limit by lane"
     );
@@ -3350,14 +3162,9 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
         macos.contains(
             "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
         ),
-        "the macos job must not keep an unreachable merge_group timeout branch"
+        "the macos job has no time limit by lane"
     );
-    assert!(!text.contains("macOS is optional in the merge queue"));
-    assert!(
-        macos.contains(
-            "\n    if: github.event_name != 'merge_group' && github.event_name != 'push'\n"
-        )
-    );
+    assert!(macos.contains("\n    if: github.event_name != 'push'\n"));
     assert!(macos.contains("the full macOS run happens after merge on main"));
     for step in [
         "uses: actions/checkout@",
@@ -4198,7 +4005,6 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
     for path in [
         ".github/workflows/check.yml",
         ".github/workflows/macos-postmerge.yml",
-        ".github/workflows/bench.yml",
         "scripts/install-ci-tools.sh",
     ] {
         let text = read(path);
@@ -4511,7 +4317,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     for line in [
         "\n    name: Linux lint\n",
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
-        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
+        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
         "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
@@ -4930,7 +4736,6 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     for (name, keys) in [
         ("check.yml", 4),
         ("macos-postmerge.yml", 1),
-        ("bench.yml", 1),
         ("typescript-client.yml", 1),
         ("dst-nightly.yml", 2),
     ] {
@@ -6335,48 +6140,6 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
 }
 
 #[test]
-fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
-    let text = workflow("coverage.yml");
-    assert!(text.contains("\n  schedule:\n"), "{text}");
-    assert!(text.contains("\n  push:\n    branches: [main]\n"), "{text}");
-    assert!(
-        text.contains("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),
-        "a run on main is never cancelled"
-    );
-    assert!(
-        !text.contains("merge_group"),
-        "coverage is no merge-queue gate"
-    );
-    let coverage = job(&text, "coverage");
-    for line in [
-        "install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest cargo-llvm-cov",
-        "rustup component add llvm-tools",
-        "run: bash scripts/coverage.sh target/coverage",
-        "cat target/coverage/report.md >> \"$GITHUB_STEP_SUMMARY\"",
-    ] {
-        assert!(coverage.contains(line), "the coverage job lacks {line}");
-    }
-    let report = job(&text, "nightly-report");
-    assert!(report.contains("if: github.event_name == 'schedule' && failure()"));
-    assert!(report.contains("TITLE: Nightly Rust checks on main failed"));
-    assert!(
-        job(&workflow("check.yml"), "nightly-report")
-            .contains("TITLE: Nightly Rust checks on main failed")
-    );
-    let script = read("scripts/coverage.sh");
-    for line in [
-        "export LLVM_PROFILE_FILE_NAME='langspan-%c%16m.profraw'",
-        "eval \"$(cargo llvm-cov show-env --sh)\"",
-        "cargo nextest run --workspace --locked || status=$?",
-        "export_lcov production.lcov test\n",
-        "export_lcov all.lcov test lib bin proc-macro\n",
-        "bash scripts/gate-checks.sh coverage-report --prepare . \"$out\"\n",
-    ] {
-        assert!(script.contains(line), "coverage.sh lacks {line}");
-    }
-}
-
-#[test]
 fn the_nightly_ledger_reads_only_and_never_gates() {
     let text = workflow("ledger-nightly.yml");
     let on = text
@@ -6563,532 +6326,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
     ] {
         assert!(report.contains(line), "nightly-report lacks {line}");
     }
-}
-
-/// One measured file: its production lines, how many of them integration
-/// tests cover, and how many more only in-file unit tests cover.
-struct Measured(&'static str, usize, usize, usize);
-
-/// A checkout under `dir` with a coverage baseline of `baseline` rows, and
-/// the two exports scripts/coverage.sh writes, for `files`.
-fn coverage_fixture(dir: &Path, files: &[Measured], baseline: &str) -> PathBuf {
-    fs::create_dir_all(dir.join("scripts")).unwrap();
-    fs::write(
-        dir.join("scripts/coverage-baseline.tsv"),
-        format!("# A comment.\n{baseline}"),
-    )
-    .unwrap();
-    let out = dir.join("target/coverage");
-    fs::create_dir_all(&out).unwrap();
-    let (mut production, mut all) = (String::new(), String::new());
-    for Measured(path, lines, covered, unit_only) in files {
-        let source = dir.join(path);
-        production += &format!("SF:{}\n", source.display());
-        all += &format!("SF:{}\n", source.display());
-        for line in 1..=*lines {
-            let integration = usize::from(line <= *covered);
-            let unit = usize::from(line <= covered + unit_only);
-            production += &format!("DA:{line},{integration}\n");
-            all += &format!("DA:{line},{}\n", integration.max(unit));
-        }
-        all += &format!("DA:{},1\n", lines + 1);
-        production += &format!("LF:{lines}\nLH:{covered}\nend_of_record\n");
-        all += "end_of_record\n";
-    }
-    let extra = format!(
-        "SF:{}\nDA:1,0\nend_of_record\nSF:/rustc/abc/library/core/src/lib.rs\nDA:1,0\nend_of_record\n",
-        dir.join("tests/support/mod.rs").display()
-    );
-    fs::write(out.join("production.lcov"), format!("{production}{extra}")).unwrap();
-    fs::write(out.join("all.lcov"), format!("{all}{extra}")).unwrap();
-    let (ok, stdout, stderr) = coverage_report(dir, &out, &["--prepare"]);
-    assert!(ok, "{stdout}{stderr}");
-    out
-}
-
-/// Runs `gate-checks coverage-report`; returns (success, stdout, stderr).
-fn coverage_report(dir: &Path, out: &Path, args: &[&str]) -> (bool, String, String) {
-    let run = support::gate_checks_command("coverage-report")
-        .args(args)
-        .arg(dir)
-        .arg(out)
-        .output()
-        .expect("run gate-checks coverage-report");
-    (
-        run.status.success(),
-        String::from_utf8(run.stdout).unwrap(),
-        String::from_utf8(run.stderr).unwrap(),
-    )
-}
-
-/// The files `eleven` measures between the first and the eleventh.
-const MIDDLE: [&str; 9] = [
-    "src/f01.rs",
-    "src/f02.rs",
-    "src/f03.rs",
-    "src/f04.rs",
-    "crates/langspan-core/src/f05.rs",
-    "src/f06.rs",
-    "src/f07.rs",
-    "src/f08.rs",
-    "src/daemon/f09.rs",
-];
-
-/// Eleven files, src/f00.rs the largest; each 95% covered.
-fn eleven(first: Measured, eleventh: Measured) -> Vec<Measured> {
-    let mut files = vec![first];
-    files.extend(MIDDLE.iter().map(|name| Measured(name, 200, 190, 0)));
-    files.push(eleventh);
-    files
-}
-
-/// A 95.0 row for each of `eleven`'s files, src/f00.rs at `first`.
-fn rows(first: &str) -> String {
-    let mut rows = format!("src/f00.rs\t{first}\n");
-    for name in MIDDLE.iter().chain(&["src/f10.rs"]) {
-        rows += &format!("{name}\t95.0\n");
-    }
-    rows
-}
-
-#[test]
-fn coverage_holds_when_the_total_and_every_row_hold() {
-    let dir = temp_dir("coverage-holds");
-    let mut files = eleven(
-        Measured("src/f00.rs", 400, 372, 8),
-        Measured("src/f10.rs", 100, 93, 0),
-    );
-    files.push(Measured("src/small.rs", 99, 50, 0));
-    let out = coverage_fixture(&dir, &files, &rows("95.0"));
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    assert!(ok, "{stdout}{stderr}");
-    assert!(
-        stdout.contains("Production lines covered: 93.1% (2233 of 2399); the floor is 90%."),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("| File | Lines | Covered | % | Baseline |"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("| `src/f00.rs` | 400 | 380 | 95.0 | 95.0 |"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("| `src/f10.rs` | 100 | 93 | 93.0 | 95.0 |"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("| `src/small.rs` | 99 | 50 | 50.5 | none |"),
-        "{stdout}"
-    );
-    assert!(!stdout.contains("tests/support"), "{stdout}");
-    assert!(!stdout.contains("/rustc/"), "{stdout}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn coverage_fails_under_the_total_floor_or_two_points_under_any_row() {
-    let dir = temp_dir("coverage-drops");
-    let files = eleven(
-        Measured("src/f00.rs", 1000, 929, 0),
-        Measured("src/f10.rs", 100, 92, 0),
-    );
-    let out = coverage_fixture(&dir, &files, &rows("95.0"));
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    assert!(!ok, "{stdout}");
-    for (file, now) in [("src/f00.rs", "92.9"), ("src/f10.rs", "92.0")] {
-        let message = format!(
-            "`{file}` covers {now}% of its production lines, more than 2 points under its baseline of 95.0%"
-        );
-        assert!(stdout.contains(&message), "{stdout}");
-        assert!(stderr.contains(&message), "{stderr}");
-    }
-    let _ = fs::remove_dir_all(&dir);
-
-    let dir = temp_dir("coverage-two-points");
-    let files = eleven(
-        Measured("src/f00.rs", 1000, 930, 0),
-        Measured("src/f10.rs", 100, 93, 0),
-    );
-    let out = coverage_fixture(&dir, &files, &rows("95.0"));
-    let (ok, stdout, _) = coverage_report(&dir, &out, &[]);
-    assert!(ok, "{stdout}");
-    let _ = fs::remove_dir_all(&dir);
-
-    let dir = temp_dir("coverage-total");
-    let files = eleven(
-        Measured("src/f00.rs", 4000, 3200, 0),
-        Measured("src/f10.rs", 100, 95, 0),
-    );
-    let out = coverage_fixture(&dir, &files, &rows("80.0"));
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    assert!(!ok, "{stdout}");
-    let message = "the total, 84.8% of production lines, is under the 90% floor";
-    assert!(stderr.contains(message), "{stderr}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-/// Runs the `run:` block of coverage.yml's nightly-report step with bash, as
-/// GitHub runs it, against a stand-in gh first on PATH. `open` is what the
-/// step's `gh issue list --jq` prints: the open issue's number, or nothing.
-/// Returns each gh call, one argument per line inside brackets. A process
-/// test: what it verifies is the workflow's own shell driving gh, so the
-/// failure path is shown without a coverage drop on main or a GitHub call.
-fn nightly_coverage_report(open: &str) -> String {
-    let report = job(&workflow("coverage.yml"), "nightly-report");
-    let env: Vec<&str> = report
-        .lines()
-        .skip_while(|line| *line != "        env:")
-        .skip(1)
-        .take_while(|line| line.starts_with("          "))
-        .collect();
-    let keys: Vec<&str> = env
-        .iter()
-        .filter_map(|line| line.trim().split(':').next())
-        .collect();
-    assert_eq!(
-        keys,
-        ["GH_TOKEN", "GH_REPO", "TITLE", "RUN_URL", "SHA"],
-        "nightly-report's step env changed; set the new value in this test"
-    );
-    let title = env
-        .iter()
-        .find_map(|line| line.trim().strip_prefix("TITLE: "))
-        .unwrap();
-    let script: String = report
-        .lines()
-        .skip_while(|line| *line != "        run: |")
-        .skip(1)
-        .take_while(|line| line.is_empty() || line.starts_with("          "))
-        .map(|line| format!("{}\n", line.get(10..).unwrap_or("")))
-        .collect();
-    assert!(script.contains("gh issue"), "{script}");
-
-    let dir = temp_dir("coverage-nightly-report");
-    let bin = dir.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    support::write_executable(
-        bin.join("gh"),
-        "#!/usr/bin/env bash\nset -euo pipefail\n\
-         { echo call; for a in \"$@\"; do printf '[%s]\\n' \"$a\"; done; } >>\"$GH_STUB_LOG\"\n\
-         if [ \"$1 $2\" = \"issue list\" ]; then printf '%s' \"$GH_STUB_OPEN\"; fi\n",
-    );
-    fs::write(dir.join("step.sh"), script).unwrap();
-    let log = dir.join("calls");
-    let out = Command::new("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail"])
-        .arg(dir.join("step.sh"))
-        .env(
-            "PATH",
-            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
-        )
-        .env("GH_STUB_LOG", &log)
-        .env("GH_STUB_OPEN", open)
-        .env_remove("GH_TOKEN")
-        .env("GH_REPO", "o/r")
-        .env("TITLE", title)
-        .env("RUN_URL", "https://github.com/o/r/actions/runs/200")
-        .env("SHA", "abc123")
-        .output()
-        .expect("bash runs the nightly-report step");
-    let calls = fs::read_to_string(&log).unwrap_or_default();
-    let _ = fs::remove_dir_all(&dir);
-    assert!(
-        out.status.success(),
-        "{}{calls}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    calls
-}
-
-#[test]
-fn a_nightly_coverage_drop_opens_the_nightly_issue_or_comments_on_it() {
-    let dir = temp_dir("coverage-nightly-drop");
-    let files = eleven(
-        Measured("src/f00.rs", 4000, 3200, 0),
-        Measured("src/f10.rs", 100, 95, 0),
-    );
-    let out = coverage_fixture(&dir, &files, &rows("80.0"));
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    let _ = fs::remove_dir_all(&dir);
-    assert!(!ok, "{stdout}");
-    assert!(stderr.contains("is under the 90% floor"), "{stderr}");
-    assert!(read("scripts/coverage.sh").ends_with("exit \"$report\"\n"));
-    let report = job(&workflow("coverage.yml"), "nightly-report");
-    assert!(report.contains("    needs: [coverage]\n"));
-    assert!(report.contains("    if: github.event_name == 'schedule' && failure()\n"));
-
-    let title = "Nightly Rust checks on main failed";
-    let list = format!(
-        "call\n[issue]\n[list]\n[--state]\n[open]\n[--search]\n[\"{title}\" in:title]\n\
-         [--json]\n[number,title]\n[--jq]\n[map(select(.title == env.TITLE)) | .[0].number // empty]\n"
-    );
-    let body = "[The nightly coverage run failed on main at abc123: coverage fell under \
-                the floor, or a test failed.\n\nRun: https://github.com/o/r/actions/runs/200\n\n\
-                The run summary has the per-file table and names what fell. Fix it the same \
-                day; a deliberate drop lowers that file's baseline row in a pull request that \
-                says why (docs/development-process.md#coverage).]\n";
-
-    assert_eq!(
-        nightly_coverage_report(""),
-        format!("{list}call\n[issue]\n[create]\n[--title]\n[{title}]\n[--body]\n{body}")
-    );
-    assert_eq!(
-        nightly_coverage_report("17"),
-        format!("{list}call\n[issue]\n[comment]\n[17]\n[--body]\n{body}")
-    );
-}
-
-#[test]
-fn coverage_fails_for_a_row_without_its_file_or_a_large_file_without_a_row() {
-    let dir = temp_dir("coverage-moved");
-    let mut files = eleven(
-        Measured("src/f00.rs", 400, 380, 0),
-        Measured("src/f10.rs", 100, 95, 0),
-    );
-    files.push(Measured("src/f05/part.rs", 100, 95, 0));
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
-    let baseline = rows("95.0") + "src/f05.rs\t95.0\nsrc/tests_only.rs\t90.0\n";
-    let out = coverage_fixture(&dir, &files, &baseline);
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    assert!(!ok, "{stdout}");
-    for message in [
-        "`src/f05.rs` has a baseline row but no longer exists; move its row to the files its lines went to",
-        "`src/tests_only.rs` has a baseline row but no production lines measured; remove the row",
-        "`src/f05/part.rs` has 100 production lines and no baseline row; add one",
-    ] {
-        assert!(stdout.contains(message), "{stdout}");
-        assert!(stderr.contains(message), "{stderr}");
-    }
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn coverage_fails_for_a_row_whose_record_keeps_no_production_lines() {
-    let dir = temp_dir("coverage-emptied");
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
-    let mut files = eleven(
-        Measured("src/f00.rs", 400, 380, 0),
-        Measured("src/f10.rs", 100, 95, 0),
-    );
-    files.push(Measured("src/tests_only.rs", 2, 2, 0));
-    let baseline = rows("95.0") + "src/tests_only.rs\t90.0\n";
-    let out = coverage_fixture(&dir, &files, &baseline);
-    let prepared = fs::read_to_string(out.join("production.lcov")).unwrap();
-    assert!(
-        kept_lines(&prepared, "src/tests_only.rs").is_empty(),
-        "{prepared}"
-    );
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
-    assert!(!ok, "{stdout}");
-    let message =
-        "`src/tests_only.rs` has a baseline row but no production lines measured; remove the row";
-    assert!(stdout.contains(message), "{stdout}");
-    assert!(stderr.contains(message), "{stderr}");
-    assert!(!stdout.contains("| `src/tests_only.rs` |"), "{stdout}");
-    let _ = fs::remove_dir_all(&dir);
-
-    let dir = temp_dir("coverage-all-emptied");
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
-    let files = [Measured("src/tests_only.rs", 2, 2, 0)];
-    let out = coverage_fixture(&dir, &files, "");
-    for args in [&[][..], &["--write-baseline"]] {
-        let (ok, stdout, stderr) = coverage_report(&dir, &out, args);
-        assert!(!ok, "{args:?}: {stdout}");
-        assert!(stderr.contains("no production lines"), "{args:?}: {stderr}");
-    }
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn writing_the_coverage_baseline_records_one_row_per_file() {
-    let dir = temp_dir("coverage-write");
-    let mut files = eleven(
-        Measured("src/f00.rs", 400, 390, 0),
-        Measured("src/f10.rs", 100, 95, 0),
-    );
-    files.push(Measured("src/small.rs", 99, 50, 0));
-    let out = coverage_fixture(&dir, &files, "src/gone.rs\t99.0\n");
-    let (ok, stdout, stderr) = coverage_report(&dir, &out, &["--write-baseline"]);
-    assert!(ok, "{stdout}{stderr}");
-    let written = fs::read_to_string(dir.join("scripts/coverage-baseline.tsv")).unwrap();
-    let rows: Vec<&str> = written.lines().filter(|l| !l.starts_with('#')).collect();
-    assert_eq!(rows.len(), 11, "{written}");
-    assert_eq!(rows[0], "crates/langspan-core/src/f05.rs\t95.0");
-    assert!(rows.contains(&"src/f00.rs\t97.5"), "{written}");
-    assert!(!written.contains("gone.rs"), "{written}");
-    assert!(!written.contains("small.rs"), "{written}");
-    let (ok, stdout, _) = coverage_report(&dir, &out, &[]);
-    assert!(ok, "{stdout}");
-    assert!(!stdout.contains("no baseline row"), "{stdout}");
-
-    let elsewhere = temp_dir("coverage-elsewhere");
-    let artifact = elsewhere.join("target/coverage");
-    fs::create_dir_all(&artifact).unwrap();
-    fs::create_dir_all(elsewhere.join("scripts")).unwrap();
-    fs::write(
-        elsewhere.join("scripts/coverage-baseline.tsv"),
-        "# A comment.\n",
-    )
-    .unwrap();
-    for name in ["production.lcov", "all.lcov"] {
-        let text = fs::read_to_string(out.join(name)).unwrap();
-        assert!(!text.contains(&*dir.to_string_lossy()), "{text}");
-        fs::write(artifact.join(name), text).unwrap();
-    }
-    let (ok, stdout, stderr) = coverage_report(&elsewhere, &artifact, &["--write-baseline"]);
-    assert!(ok, "{stdout}{stderr}");
-    let moved = fs::read_to_string(elsewhere.join("scripts/coverage-baseline.tsv")).unwrap();
-    assert_eq!(moved, written, "the same rows in either checkout");
-    let _ = fs::remove_dir_all(&dir);
-
-    let dir = temp_dir("coverage-unprepared");
-    let raw = format!(
-        "SF:{}\nDA:1,1\nend_of_record\n",
-        dir.join("src/f00.rs").display()
-    );
-    fs::write(artifact.join("production.lcov"), &raw).unwrap();
-    fs::write(artifact.join("all.lcov"), &raw).unwrap();
-    let (ok, _, stderr) = coverage_report(&elsewhere, &artifact, &[]);
-    assert!(!ok);
-    assert!(
-        stderr.contains("no production lines")
-            && stderr.contains("1 source outside the checkout")
-            && stderr.contains("gate-checks coverage-report --prepare"),
-        "{stderr}"
-    );
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_dir_all(&elsewhere);
-
-    let baseline = read("scripts/coverage-baseline.tsv");
-    let rows: Vec<&str> = baseline.lines().filter(|l| !l.starts_with('#')).collect();
-    let mut sorted = rows.clone();
-    sorted.sort_unstable();
-    sorted.dedup_by(|a, b| a.split('\t').next() == b.split('\t').next());
-    assert_eq!(rows, sorted, "rows are sorted, one per file");
-}
-
-#[test]
-fn coverage_drops_test_only_items_that_integration_tests_compile() {
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum LineKind {
-        Production,
-        TestOnly,
-    }
-    use LineKind::{Production as P, TestOnly as T};
-    let annotated = [
-        (P, "pub fn a() {}"),
-        (T, "#[cfg(test)]"),
-        (T, "mod tests {"),
-        (T, "    fn t() { let _ = \"}\"; }"),
-        (T, "}"),
-        (T, "#[cfg(test)]"),
-        (T, "#[path = \"../tests/support/shape.rs\"]"),
-        (T, "mod shape;"),
-        (P, "pub fn b() {"),
-        (T, "    #[cfg(test)]"),
-        (T, "    COUNT.with(|c| c.set(1));"),
-        (P, "    let x = 1;"),
-        (T, "    #[cfg(all(test, unix))]"),
-        (T, "    mod inner {"),
-        (T, "        fn u() {}"),
-        (T, "    }"),
-        (T, "    #[cfg(test)]"),
-        (T, "    record("),
-        (T, "        x,"),
-        (T, "    );"),
-        (P, "}"),
-        (T, "#[cfg(test)]"),
-        (T, "pub(crate) fn helper("),
-        (T, "    a: u8,"),
-        (T, ") -> u8 {"),
-        (T, "    a"),
-        (T, "}"),
-        (P, "#[cfg(any(test, feature = \"x\"))]"),
-        (P, "pub fn c() {}"),
-        (P, "#[cfg(not(test))]"),
-        (P, "pub fn d() {}"),
-        (T, "#[cfg(test)]"),
-        (T, "mod literals {"),
-        (T, "    const RAW: &str = r#\""),
-        (T, "}"),
-        (T, "#[cfg(test)]"),
-        (T, "\"#;"),
-        (T, "    const TEXT: &str = \""),
-        (T, "} \\\" {"),
-        (T, "\";"),
-        (T, "    const OPEN: char = '{';"),
-        (T, "    fn f<'a>(x: &'a str) -> &'a str {"),
-        (T, "        x // }"),
-        (T, "    }"),
-        (T, "    /* } */"),
-        (T, "}"),
-        (P, "pub const S: &str = \"#[cfg(test)]\";"),
-        (P, "pub fn e() -> u8 {"),
-        (T, "    #[cfg(test)]"),
-        (T, "    { 1 }"),
-        (P, "}"),
-    ];
-    let source: Vec<&str> = annotated.iter().map(|(_, line)| *line).collect();
-    let production: Vec<usize> = annotated
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (kind, _))| (*kind == P).then_some(index + 1))
-        .collect();
-    let dir = temp_dir("coverage-test-only");
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src/m.rs"), source.join("\n") + "\n").unwrap();
-    let measured = [Measured("src/m.rs", source.len(), source.len(), 0)];
-    let out = coverage_fixture(&dir, &measured, "");
-    let prepared = fs::read_to_string(out.join("production.lcov")).unwrap();
-    assert_eq!(kept_lines(&prepared, "src/m.rs"), production, "{prepared}");
-    let totals = format!("LF:{0}\nLH:{0}\nend_of_record\n", production.len());
-    assert!(prepared.contains(&totals), "{prepared}");
-    let (_, stdout, _) = coverage_report(&dir, &out, &[]);
-    let row = format!(
-        "| `src/m.rs` | {0} | {0} | 100.0 | none |",
-        production.len()
-    );
-    assert!(stdout.contains(&row), "{stdout}");
-    let (ok, _, stderr) = coverage_report(&dir, &out, &["--prepare"]);
-    assert!(ok, "{stderr}");
-    let again = fs::read_to_string(out.join("production.lcov")).unwrap();
-    assert_eq!(again, prepared);
-    let _ = fs::remove_dir_all(&dir);
-
-    let dir = temp_dir("coverage-redact");
-    let text = read("src/text/redact.rs");
-    let source: Vec<&str> = text.lines().collect();
-    let first = 1 + source.iter().position(|l| *l == "#[cfg(test)]").unwrap();
-    fs::create_dir_all(dir.join("src/text")).unwrap();
-    fs::write(dir.join("src/text/redact.rs"), &text).unwrap();
-    let measured = [Measured("src/text/redact.rs", source.len(), 0, 0)];
-    let out = coverage_fixture(&dir, &measured, "");
-    let prepared = fs::read_to_string(out.join("production.lcov")).unwrap();
-    let kept = kept_lines(&prepared, "src/text/redact.rs");
-    let (before, after): (Vec<usize>, Vec<usize>) = kept.iter().partition(|&&n| n < first);
-    assert_eq!(before, (1..first).collect::<Vec<_>>());
-    assert!(
-        after.len() == 1 && source[after[0] - 1].is_empty(),
-        "{after:?}"
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-/// The line numbers the record of `file` in a prepared export keeps.
-fn kept_lines(export: &str, file: &str) -> Vec<usize> {
-    export
-        .split("end_of_record\n")
-        .find(|record| record.starts_with(&format!("SF:{file}\n")))
-        .unwrap_or_else(|| panic!("no record of {file} in {export}"))
-        .lines()
-        .filter_map(|line| line.strip_prefix("DA:"))
-        .map(|da| da.split(',').next().unwrap().parse().unwrap())
-        .collect()
 }
 
 /// Runs `gate-checks github-drift` against a saved observed state; returns
@@ -7323,36 +6560,18 @@ fn no_workflow_merges_pull_requests_and_the_train_dispatches_the_soaked_sha() {
 }
 
 #[test]
-fn main_squashes_each_pull_request_under_its_title_in_a_queue_of_up_to_three() {
+fn main_squashes_each_pull_request_under_its_title() {
     let desired: serde_json::Value =
         serde_json::from_str(&read(".github/desired-settings.json")).unwrap();
-    let proposed: serde_json::Value =
-        serde_json::from_str(&read(".github/main-merge-queue.proposed.json")).unwrap();
     assert_eq!(desired["repo"]["squash_merge_commit_title"], "PR_TITLE");
     assert_eq!(
         desired["repo"]["squash_merge_commit_message"],
         "COMMIT_MESSAGES"
     );
     let main = &desired["rulesets"]["main"]["rules"];
-    let queue = serde_json::json!({
-        "check_response_timeout_minutes": 60,
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 3,
-        "max_entries_to_merge": 3,
-        "merge_method": "SQUASH",
-        "min_entries_to_merge": 1,
-        "min_entries_to_merge_wait_minutes": 5
-    });
-    assert_eq!(main["merge_queue"], queue);
+    assert!(main["merge_queue"].is_null(), "main has no merge queue");
     assert_eq!(
         main["pull_request"]["allowed_merge_methods"],
-        serde_json::json!(["squash"])
-    );
-    let rules = proposed["rules"].as_array().unwrap();
-    let rule = |name: &str| &rules.iter().find(|r| r["type"] == name).unwrap()["parameters"];
-    assert_eq!(rule("merge_queue"), &queue);
-    assert_eq!(
-        rule("pull_request")["allowed_merge_methods"],
         serde_json::json!(["squash"])
     );
     let drift = read("tools/gate-checks/src/cmd/github_drift.rs");
@@ -7570,7 +6789,7 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
             group.contains("github.event_name")
                 && group.contains("github.sha")
                 && !group.contains("github.ref"),
-            "{file} group must separate push and merge_group runs: {group}"
+            "{file} group must separate runs by event: {group}"
         );
         let cancels_for = |event: &str| match cancel {
             "false" => false,
@@ -7584,7 +6803,6 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
         );
         for event in [
             "push",
-            "merge_group",
             "schedule",
             "workflow_call",
             "branch_protection_rule",
@@ -8342,13 +7560,7 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
             .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
     );
     let rust = read("tools/gate-checks/src/hosted/test_integrity.rs");
-    for marker in [
-        "--require-parse",
-        "--json",
-        "\"approval\"",
-        "\"merge-group-pr\"",
-        "\"fence\"",
-    ] {
+    for marker in ["--require-parse", "--json", "\"approval\"", "\"fence\""] {
         assert!(rust.contains(marker), "the Rust checker lost {marker:?}");
     }
     let tier1 = read("tools/gate-checks/src/cmd/tier1.rs");
@@ -8359,25 +7571,21 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
 }
 
 #[test]
-fn test_integrity_checks_out_the_pr_head_or_merge_group_head() {
+fn test_integrity_checks_out_the_pr_head() {
     let scan = job(&workflow("test-integrity.yml"), "test-integrity");
     let checkout = steps(&scan)
         .into_iter()
         .find(|step| step.contains("uses: actions/checkout@"))
         .unwrap();
     assert!(
-        checkout.lines().any(|line| line.trim()
-            == "ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"),
+        checkout
+            .lines()
+            .any(|line| line.trim() == "ref: ${{ github.event.pull_request.head.sha }}"),
         "{checkout}"
     );
 }
 
-fn run_test_integrity_diff_step(
-    repo: &Repo,
-    event: &str,
-    base: &str,
-    head: &str,
-) -> (bool, String) {
+fn run_test_integrity_diff_step(repo: &Repo, base: &str) -> (bool, String) {
     let text = workflow("test-integrity.yml");
     let step = steps(&job(&text, "test-integrity"))
         .into_iter()
@@ -8416,8 +7624,6 @@ echo '{"findings":[]}' > "$7"
         .arg(&script)
         .current_dir(&repo.0)
         .env("BASE_SHA", base)
-        .env("EVENT_NAME", event)
-        .env("MERGE_GROUP_HEAD_SHA", head)
         .env("ROOT", temp.join("checker"))
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_OUTPUT", temp.join("output"))
@@ -8436,66 +7642,20 @@ echo '{"findings":[]}' > "$7"
 }
 
 #[test]
-fn a_batched_merge_queue_commit_is_checked_as_the_whole_group() {
+fn test_integrity_judges_every_commit_of_a_pull_request_from_its_base() {
     let repo = Repo::new();
     fs::create_dir(repo.0.join("tests")).unwrap();
     let test = repo.0.join("tests/first.rs");
     fs::write(&test, "assert!(checked);\n").unwrap();
     let base = repo.commit("base.rs");
     fs::write(test, "").unwrap();
-    let first = repo.commit("first.rs");
-    let second = repo.commit("second.rs");
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &second);
+    repo.commit("first.rs");
+    repo.commit("second.rs");
+    let (ok, log) = run_test_integrity_diff_step(&repo, &base);
     assert!(ok, "{log}");
-    for head in [&first, &second] {
-        assert!(
-            log.contains(&format!(
-                "{head} test-integrity diff --base {base} --require-parse"
-            )),
-            "{log}"
-        );
-    }
-    for output in ["ahead=1", "count=2", "flagged=true"] {
+    for output in ["count=2", "flagged=true"] {
         assert!(log.lines().any(|line| line == output), "{log}");
     }
-    assert_eq!(
-        support::git(&repo.0, &["worktree", "list", "--porcelain"])
-            .matches("worktree ")
-            .count(),
-        1
-    );
-
-    support::git(&repo.0, &["checkout", "-q", &first]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &first);
-    assert!(ok, "{log}");
-    assert!(log.lines().any(|line| line == "ahead=0"), "{log}");
-    assert_eq!(log.matches("test-integrity diff").count(), 1, "{log}");
-    assert!(
-        log.contains(&format!(
-            "test-integrity diff --base {base} --require-parse"
-        )),
-        "{log}"
-    );
-
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &second);
-    assert!(
-        !ok,
-        "a checkout other than the merge_group head must fail: {log}"
-    );
-    assert!(!log.contains("test-integrity diff"), "{log}");
-
-    support::git(&repo.0, &["checkout", "-q", &first]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &second, &first);
-    assert!(
-        !ok,
-        "a head whose parent is not after the base must fail: {log}"
-    );
-    assert!(!log.contains("test-integrity diff"), "{log}");
-
-    support::git(&repo.0, &["checkout", "-q", &second]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "pull_request", &base, "");
-    assert!(ok, "{log}");
-    assert!(log.lines().any(|line| line == "ahead=0"), "{log}");
     assert_eq!(log.matches("test-integrity diff").count(), 1, "{log}");
     assert!(
         log.contains(&format!(
@@ -8663,11 +7823,7 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         "{on}"
     );
     assert!(
-        on.contains("  pull_request_review:\n    types: [submitted, dismissed]\n"),
-        "{on}"
-    );
-    assert!(
-        on.lines().any(|line| line.trim_end() == "  merge_group:"),
+        on.ends_with("  pull_request_review:\n    types: [submitted, dismissed]"),
         "{on}"
     );
     assert!(text.contains("\npermissions: {}\n"));
@@ -8682,10 +7838,6 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         "check job must stay read-only:\n{check}"
     );
     assert!(check.contains("approval"), "{check}");
-    assert!(
-        check.contains("merge-group-pr \"$MERGE_GROUP_HEAD_REF\" --base"),
-        "merge_group check must validate single-PR group:\n{check}"
-    );
     assert!(check.contains("fence"), "{check}");
 
     let label = job(&text, "label");
@@ -8750,7 +7902,6 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
 }
 
 struct Approval<'a> {
-    event: &'a str,
     head_ref: String,
     head_sha: String,
     head_repo: &'a str,
@@ -8762,16 +7913,14 @@ struct Approval<'a> {
 const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
 
-fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (bool, String, String) {
-    approval_step_with_reviews(repo, base, group, a, "0", serde_json::json!([]))
+fn run_approval_step(repo: &Repo, base: &str, a: &Approval) -> (bool, String, String) {
+    approval_step_with_reviews(repo, base, a, serde_json::json!([]))
 }
 
 fn approval_step_with_reviews(
     repo: &Repo,
     base: &str,
-    group: &str,
     a: &Approval,
-    ahead: &str,
     reviews: serde_json::Value,
 ) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
@@ -8797,7 +7946,7 @@ fn approval_step_with_reviews(
     fs::write(
         root.join("scripts/gate-checks.sh"),
         format!(
-            "[ \"$1\" = test-integrity ] || exit 9\nshift\necho \"gate-checks $1\" >> '{log}'\ncase \"$1\" in\n  fence) cat \"$2\" ;;\n  merge-group-pr) echo 7 ;;\n  approval) exec \"$CHECKER\" test-integrity \"$@\" ;;\n  *) exit 9 ;;\nesac\n",
+            "[ \"$1\" = test-integrity ] || exit 9\nshift\necho \"gate-checks $1\" >> '{log}'\ncase \"$1\" in\n  fence) cat \"$2\" ;;\n  approval) exec \"$CHECKER\" test-integrity \"$@\" ;;\n  *) exit 9 ;;\nesac\n",
             log = log.display()
         ),
     )
@@ -8822,14 +7971,6 @@ fn approval_step_with_reviews(
         ),
     );
     let summary = temp.join("summary");
-    let pull_request = a.event != "merge_group";
-    let pick = |value: &str| {
-        if pull_request {
-            value.to_owned()
-        } else {
-            String::new()
-        }
-    };
     let out = Command::new("bash")
         .arg("-c")
         .arg(&script)
@@ -8841,29 +7982,14 @@ fn approval_step_with_reviews(
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GH_REPO", "acme/shop")
-        .env("EVENT_NAME", a.event)
-        .env("PR", pick("7"))
-        .env("PR_HEAD_SHA", pick(&a.head_sha))
-        .env("PR_AUTHOR", pick("owner"))
-        .env("PR_HEAD_REF", pick(&a.head_ref))
-        .env("PR_HEAD_REPO", pick(a.head_repo))
-        .env("PR_BASE_REF", pick(a.base_ref))
+        .env("PR", "7")
+        .env("PR_HEAD_SHA", &a.head_sha)
+        .env("PR_AUTHOR", "owner")
+        .env("PR_HEAD_REF", &a.head_ref)
+        .env("PR_HEAD_REPO", a.head_repo)
+        .env("PR_BASE_REF", a.base_ref)
         .env("DEFAULT_BRANCH", "main")
         .env("BASE_SHA", base)
-        .env("MERGE_GROUP_BASE_SHA", if pull_request { "" } else { base })
-        .env(
-            "MERGE_GROUP_HEAD_SHA",
-            if pull_request { "" } else { group },
-        )
-        .env(
-            "MERGE_GROUP_HEAD_REF",
-            if pull_request {
-                String::new()
-            } else {
-                format!("refs/heads/gh-readonly-queue/main/pr-7-{base}")
-            },
-        )
-        .env("AHEAD", ahead)
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
@@ -8893,7 +8019,6 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     let base = repo.commit("README");
     let head = repo.commit("tests/changed.rs");
     let plain = Approval {
-        event: "pull_request",
         head_ref: "feature".into(),
         head_sha: head.clone(),
         head_repo: "acme/shop",
@@ -8901,7 +8026,7 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
         compare: "behind",
         trunk_ref: TRUNK_BRANCH_SHA,
     };
-    let (ok, summary, calls) = run_approval_step(&repo, &base, &head, &plain);
+    let (ok, summary, calls) = run_approval_step(&repo, &base, &plain);
     assert!(!ok, "{summary}");
     assert!(
         summary.contains("failing until a collaborator"),
@@ -8919,14 +8044,8 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
     let base = repo.commit("README");
     let promoted = repo.commit("tests/landed.rs");
-    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
-    support::git(&repo.0, &["merge", "-q", "--no-ff", "--no-edit", &promoted]);
-    let group = support::git(&repo.0, &["rev-parse", "HEAD"])
-        .trim()
-        .to_owned();
     let other = repo.commit("tests/other.rs");
-    let promotion = |event, compare| Approval {
-        event,
+    let promotion = |compare| Approval {
         head_ref: format!("promote/{promoted}"),
         head_sha: promoted.clone(),
         head_repo: "acme/shop",
@@ -8936,8 +8055,7 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     };
 
     for compare in ["behind", "identical"] {
-        let (ok, summary, calls) =
-            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
         assert!(ok, "{summary}");
         assert!(summary.contains("already on `trunk`"), "{summary}");
         assert!(
@@ -8954,27 +8072,22 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     }
     let short = Approval {
         head_ref: format!("promote/{}", &promoted[..12]),
-        ..promotion("pull_request_review", "behind")
+        ..promotion("behind")
     };
-    let (ok, summary, _) = run_approval_step(&repo, &base, &group, &short);
+    let (ok, summary, _) = run_approval_step(&repo, &base, &short);
     assert!(ok, "{summary}");
-    let (ok, summary, calls) =
-        run_approval_step(&repo, &base, &group, &promotion("merge_group", "behind"));
-    assert!(ok, "{summary}{calls}");
-    assert!(summary.contains("already on `trunk`"), "{summary}");
 
     for compare in ["ahead", "diverged", ""] {
-        let (ok, summary, calls) =
-            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
         assert!(!ok, "{compare}: {summary}");
         assert!(calls.contains("/reviews"), "{calls}");
     }
     for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
         let unresolved = Approval {
             trunk_ref,
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         };
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, &unresolved);
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &unresolved);
         assert!(!ok, "{trunk_ref:?}: {summary}");
         assert!(!calls.contains("/compare/"), "{calls}");
         assert!(calls.contains("/reviews"), "{calls}");
@@ -8982,140 +8095,51 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     let unrelated = [
         Approval {
             head_ref: format!("promote/{other}"),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_repo: "fork/shop",
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             base_ref: "trunk",
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_ref: "release-please--branches--main--components--langspan".into(),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_ref: format!("promote/{promoted}-x"),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
     ];
     for approval in &unrelated {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, approval);
+        let (ok, summary, calls) = run_approval_step(&repo, &base, approval);
         assert!(!ok, "{}: {summary}", approval.head_ref);
         assert!(!calls.contains("/compare/"), "{calls}");
     }
-    let merge_group_merging_another_head = Approval {
-        head_ref: format!("promote/{other}"),
-        head_sha: other.clone(),
-        ..promotion("merge_group", "behind")
-    };
-    let (ok, summary, calls) =
-        run_approval_step(&repo, &base, &group, &merge_group_merging_another_head);
-    assert!(!ok, "{summary}");
-    assert!(!calls.contains("/compare/"), "{calls}");
 }
 
 #[test]
-fn an_approval_on_the_last_pull_request_cannot_clear_findings_queued_ahead() {
+fn an_approval_on_the_head_clears_the_findings_and_one_on_another_commit_does_not() {
     let repo = Repo::new();
     let base = repo.commit("base");
-    let group = repo.commit("group");
+    let head = repo.commit("head");
     let pr = Approval {
-        event: "merge_group",
         head_ref: "feature".into(),
-        head_sha: group.clone(),
+        head_sha: head.clone(),
         head_repo: "acme/shop",
         base_ref: "main",
         compare: "behind",
         trunk_ref: TRUNK_BRANCH_SHA,
     };
-    let reviews = serde_json::json!([[{"commit_id": group, "state": "APPROVED",
-        "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
-    for ahead in ["0", "2", "invalid"] {
-        let (ok, summary, calls) =
-            approval_step_with_reviews(&repo, &base, &group, &pr, ahead, reviews.clone());
-        assert_eq!(ok, ahead == "0", "ahead={ahead}: {summary}{calls}");
-        assert_eq!(calls.contains("/reviews"), ahead == "0", "{calls}");
-        if ahead == "2" {
-            assert!(
-                summary.contains("2 finding(s) belong to pull requests queued ahead"),
-                "{summary}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_queued_squash_promotion_clears_only_its_own_findings() {
-    let script = step_script(
-        "test-integrity.yml",
-        "name: Require human approval for findings",
-    );
-    let (_, body) = script.split_once("promoted_from_trunk() {").unwrap();
-    let (body, _) = body.split_once("\n}").unwrap();
-    let script =
-        format!("set -euo pipefail\npromoted_from_trunk() {{{body}\n}}\npromoted_from_trunk");
-    let repo = Repo::new();
-    fs::create_dir(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto":"trunk"}"#).unwrap();
-    let base = repo.commit("base");
-    let promoted = repo.commit("promoted");
-    support::git(
-        &repo.0,
-        &["commit", "--amend", "-qm", "first-entry promotion"],
-    );
-    let single = support::git(&repo.0, &["rev-parse", "HEAD"]);
-    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
-    let first = repo.commit("first");
-    support::git(&repo.0, &["merge", "--squash", &promoted]);
-    support::git(&repo.0, &["commit", "-qm", "queued promotion"]);
-    let second = support::git(&repo.0, &["rev-parse", "HEAD"]);
-    support::git(&repo.0, &["reset", "--soft", &first]);
-    let widened = repo.commit("extra");
-    support::write_executable(
-        repo.0.join("gh"),
-        r#"#!/bin/sh
-case "$2" in
-  repos/acme/shop/git/ref/heads/trunk) echo "$PR_HEAD_SHA" ;;
-  repos/acme/shop/compare/"$PR_HEAD_SHA"..."$PR_HEAD_SHA") echo identical ;;
-  *) exit 2 ;;
-esac
-"#,
-    );
-    for (head, ahead, expected) in [
-        (second.trim(), "0", true),
-        (second.trim(), "1", false),
-        (&widened, "0", false),
-        (single.trim(), "0", true),
-    ] {
-        let out = Command::new("bash")
-            .args(["-c", &script])
-            .current_dir(&repo.0)
-            .env(
-                "PATH",
-                format!("{}:{}", repo.0.display(), std::env::var("PATH").unwrap()),
-            )
-            .env("EVENT_NAME", "merge_group")
-            .env("AHEAD", ahead)
-            .env("MERGE_GROUP_BASE_SHA", &base)
-            .env("MERGE_GROUP_HEAD_SHA", head)
-            .env("BASE_SHA", &base)
-            .env("PR_HEAD_SHA", &promoted)
-            .env("PR_HEAD_REF", format!("promote/{promoted}"))
-            .env("PR_HEAD_REPO", "acme/shop")
-            .env("GH_REPO", "acme/shop")
-            .env("DEFAULT_BRANCH", "main")
-            .env("PR_BASE_REF", "main")
-            .output()
-            .unwrap();
-        assert_eq!(
-            out.status.code(),
-            Some(if expected { 0 } else { 1 }),
-            "head={head} ahead={ahead}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+    for (reviewed, expected) in [(&head, true), (&base, false)] {
+        let reviews = serde_json::json!([[{"commit_id": reviewed, "state": "APPROVED",
+            "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
+        let (ok, summary, calls) = approval_step_with_reviews(&repo, &base, &pr, reviews);
+        assert_eq!(ok, expected, "{reviewed}: {summary}{calls}");
+        assert!(calls.contains("/reviews"), "{calls}");
     }
 }
 

@@ -104,7 +104,7 @@ night, or in the full lane only for a change that needs it:
   (`LANGSPAN_CHECK_RELEASE` is true only on the nightly schedule). The
   release workflow builds and checks its own.
 - **Coverage**, which isn't a test but runs only nightly
-  ([`scripts/coverage.sh`](../../../scripts/coverage.sh)).
+  (`scripts/coverage.sh`).
 
 No other test was moved out of the full lane.
 

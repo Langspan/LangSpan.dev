@@ -666,7 +666,7 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
             .unwrap();
         assert_eq!(
             job.trim(),
-            "if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+            "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
         );
     }
     let red = ci
@@ -690,20 +690,17 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
 }
 
 #[test]
-fn proposed_queue_requires_linux_workflows_and_content_without_the_trunk_hold() {
-    let ruleset: serde_json::Value =
-        serde_json::from_str(include_str!("../.github/main-merge-queue.proposed.json")).unwrap();
-    let rules = ruleset["rules"].as_array().unwrap();
-    let params = |name| &rules.iter().find(|rule| rule["type"] == name).unwrap()["parameters"];
-    let checks = params("required_status_checks")["required_status_checks"]
+fn main_requires_linux_critical_flows_workflows_and_content_without_the_trunk_hold() {
+    let desired: serde_json::Value =
+        serde_json::from_str(include_str!("../.github/desired-settings.json")).unwrap();
+    let ruleset = &desired["rulesets"]["main"];
+    let checks = ruleset["rules"]["required_status_checks"]["required_status_checks"]
         .as_array()
         .unwrap();
-    for required in ["Linux", "Workflows", "Content"] {
+    for required in ["Linux", "Critical flows", "Workflows", "Content"] {
         assert!(checks.iter().any(|check| check["context"] == required));
     }
-    assert_eq!(checks.len(), 3, "{checks:?}");
-    assert_eq!(params("merge_queue")["merge_method"], "SQUASH");
-    assert_eq!(params("merge_queue")["grouping_strategy"], "ALLGREEN");
+    assert_eq!(checks.len(), 4, "{checks:?}");
     assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
     let ci = include_str!("../.github/workflows/check.yml");
     assert!(!ci.contains("\n  trunk-hold:\n"));

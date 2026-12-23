@@ -121,7 +121,7 @@ pull-request check it already ran, and it never sets `LANGSPAN_CHECK_LANE=fast`.
 
 | Rule | Why |
 | --- | --- |
-| `LANGSPAN_BENCH_DRY_RUNS=skip` | Matches `check.yml` on the merge queue and on `main`. Dry runs stay in `bench.yml`. |
+| `LANGSPAN_BENCH_DRY_RUNS=skip` | Matches `check.yml` on `main`. No workflow runs the dry runs since `bench.yml` was removed on 23 December 2026; `cargo test --test benchmark_harness` does. |
 | `LANGSPAN_CHECK_LANE=build`, then `shard` with `time:K/6` | Same split CI uses: one archive, every test in exactly one shard (`scripts/ci-shards.py`). |
 | Parallel shards in one checkout | Cuts wall time; each shard extracts to its own directory so nextest metadata does not race. |
 | Cheap pull-request checks beside the build; TypeScript beside the shards | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. Content still runs first so it does not scan TypeScript's `node_modules`. The TypeScript client overlaps the shards and reuses the build-lane binary. |
@@ -165,8 +165,8 @@ cover the declared steps, their critical path and the hosted full lane.
 - A warm gate with a shared `LANGSPAN_GATE_TARGET_DIR` aims for wall time near
   CI's sharded full lane (target **1–2 minutes** on a warm dogfood machine),
   not an hour-long serial `full` run.
-- Skipping dry runs matches CI's required path. A dry-run regression still
-  shows in `bench.yml` and nightly, not in the land proof.
+- Skipping dry runs matches CI's required path. A dry-run regression shows
+  only in a local run, not in the land proof.
 - Local parallel shards can contend for CPU and ports more than CI's
   one-shard-per-runner layout. Shard logs under the gate target directory
   name which shard failed.
