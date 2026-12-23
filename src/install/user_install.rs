@@ -9,7 +9,6 @@
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
-pub(crate) mod retired;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -300,11 +299,6 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
         }
         (None, _) => Ok(Value::Object(config)),
     }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn legacy_codex_read_only_profile(state: &Path) -> Result<String, crate::Error> {
-    codex_read_only_profile(&super::resolved(state))
 }
 
 #[cfg(target_os = "macos")]

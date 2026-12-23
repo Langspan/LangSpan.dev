@@ -65,7 +65,4 @@ changed its approach requires observing what it did next.
 | Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](../usage/connect-a-native-agent.md#antigravity) |
 
 [Host evidence and versions](../reference-overview.md#current-availability) list
-what each run covered. LangSpan no longer supports Gemini CLI, Cursor or the
-Hermes agent. To remove an earlier install, see the connect guide for
-[Gemini CLI](../usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
-or [Cursor and Hermes](../usage/connect-a-native-agent.md#removing-an-earlier-cursor-or-hermes-install).
+what each run covered.

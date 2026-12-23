@@ -191,8 +191,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| {
             matches!(words, ["hooks", "install" | "remove", host]
-                if langspan::install::Vendor::from_name(host).is_some()
-                    || langspan::install::Vendor::named(host).is_err())
+                if langspan::install::Vendor::from_name(host).is_some())
         },
         switches: &["--skill"],
         values: &[
@@ -211,7 +210,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose", "--interactive"],
+        switches: &["--yes", "--skill", "--verbose"],
         values: &[
             "--home",
             "--hosts",
@@ -319,12 +318,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["promote"],
-        switches: &["--merge", "--dry-run", "--follow"],
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE
@@ -409,11 +402,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| before == ["status"],
         switches: &["--mine", "--all"],
         values: &["--root", "--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["dashboard"],
-        switches: &["--open"],
         ..Flags::NONE
     },
     Flags {

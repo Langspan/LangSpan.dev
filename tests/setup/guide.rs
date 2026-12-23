@@ -422,47 +422,6 @@ fn bare_langspan_leaves_a_coordinator_that_never_answers() {
 }
 
 #[test]
-fn interactive_alias_leaves_the_browser_closed() {
-    let home = support::scratch_dir("ls-menu");
-    fs::create_dir(home.join(".claude")).unwrap();
-    fs::write(
-        home.join(".claude/settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
-    )
-    .unwrap();
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let receipt = home.join("opened");
-    support::write_executable(home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
-    let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
-    command
-        .env("PATH", &home)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["setup", "--interactive", "--home"])
-        .arg(&home);
-    let shown = drive_inline(command, 32, &[]);
-    assert!(!receipt.exists());
-    fs::remove_dir_all(home).unwrap();
-    assert!(!shown.to_lowercase().contains("browser"), "{shown}");
-    assert!(!shown.contains("dashboard_ready"), "{shown}");
-}
-
-#[test]
-fn interactive_alias_exits_on_a_terminal_without_waiting_for_input() {
-    let base = Base::new();
-    let before = base.snapshot();
-    let shown = terminal_output(&base, &["setup", "--interactive"]);
-    assert_eq!(
-        shown.trim_end(),
-        "Run `langspan setup`: it shows its plan, then asks once."
-    );
-    assert_eq!(base.snapshot(), before);
-}
-
-#[test]
 fn an_adopted_policy_shows_its_quarantine_or_how_to_add_one() {
     let base = Base::new();
     let root = &base.0;

@@ -127,13 +127,10 @@ const DENY: &[&str] = &[
     "mcp",
     "hook",
     "hooks",
-    "live",
-    "dashboard",
     "demo",
     "swarm",
     "task",
     "review",
-    "promote",
     "ship",
     "wake",
     "notify",
@@ -1681,7 +1678,7 @@ fn docs_npm_readme_reports_refused_commands() {
 
 #[test]
 fn docs_setup_checks_options_statically() {
-    let valid = form(&["setup", "--interactive"]);
+    let valid = form(&["setup", "--verbose"]);
     assert_eq!(static_check(&valid), None);
     assert_eq!(
         static_check(&form(&["setup", "--frob"])).as_deref(),

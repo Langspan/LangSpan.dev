@@ -89,7 +89,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan setup --interactive` | Prints that `langspan setup` shows its plan and asks once. | [Run setup](../usage/set-up-in-one-command.md#run-setup) |
 | `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
@@ -215,7 +214,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan dashboard`, `langspan live` | Say that these views are retired and name `langspan` and `langspan watch`. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
 | `langspan report ledger --since TIME` | Over a window of the integration branch: landings, reverts and `Fixes-landed` fix-ups within 7 days, retried tests, CI reruns, and main-red and trunk-red issues, from files `gh` saved. The nightly ledger workflow runs it. | [Nightly ledger workflow](../../.github/workflows/ledger-nightly.yml) |

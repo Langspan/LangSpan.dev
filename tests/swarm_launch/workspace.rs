@@ -1,8 +1,5 @@
 use super::*;
 
-#[path = "workspace/ambiguous.rs"]
-mod ambiguous;
-
 fn cli(fixture: &Fixture) -> Process {
     let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
     cmd.env("LANGSPAN_TEST_TOOL_DIRS", "");
@@ -300,214 +297,51 @@ fn agy_member_uses_fixed_prompt() {
     agy_launch("claude-code", "1.5.25", &[super::lead::CLAUDE_LEAD]);
 }
 
-fn global_preflight(mode: &str) {
+#[test]
+fn only_a_user_group_with_the_projects_name_stops_a_launch() {
     if !require_tmux() {
         return;
     }
     let f = Fixture::new();
     fake_agy(&f, "1.5.25");
     install_agy(&f);
-    let other = f.base.join("other");
-    let state = if mode == "other" {
-        other.clone()
-    } else {
-        f.state()
-    };
-    let install_user = || {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["install", "--hosts", "antigravity", "--apply", "--home"])
-            .arg(f.home())
-            .arg("--state-dir")
-            .arg(&state)
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["install", "--hosts", "antigravity", "--apply", "--home"])
+        .arg(f.home())
+        .arg("--state-dir")
+        .arg(f.state())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let path = f.home().join(".gemini/config/hooks.json");
+    let installed = fs::read_to_string(&path).unwrap();
+    let start = || {
+        cli(&f)
+            .args(["swarm", "start", "--lead", "antigravity", "--json"])
             .output()
             .unwrap()
     };
-    let output = install_user();
-    assert!(output.status.success(), "{output:?}");
-    let path = f.home().join(".gemini/config/hooks.json");
-    let mut settings = fs::read_to_string(&path).unwrap();
-    match mode {
-        "current" => assert!(
-            settings.contains("antigravity:user:v2"),
-            "current install lacks the deferral marker"
-        ),
-        "shadow" => settings = settings.replace("\"langspan\":", "\"langspan-project\":"),
-        _ => settings = settings.replace("antigravity:user:v2", "antigravity:user:v1"),
-    }
-    if mode == "default" {
-        settings = settings.replace(&format!(" --state-dir '{}'", state.display()), "");
-    }
-    let _other = (mode == "other").then(|| support::coordinator(&other));
-    if mode == "other" {
-        let legacy = f.base.join("bin/old-langspan");
-        let exe = env!("CARGO_BIN_EXE_langspan");
-        support::write_executable(
-            &legacy,
-            format!(
-                "#!/bin/sh\nexec '{exe}' \"$@\" --workspace '{}' --root '{}'\n",
-                f.workspace(),
-                f.root().display()
-            ),
-        );
-        settings = settings.replace(exe, legacy.to_str().unwrap());
-    }
-    fs::write(&path, settings).unwrap();
-    let out = cli(&f)
-        .args(["swarm", "start", "--lead", "antigravity", "--json"])
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if matches!(mode, "current" | "other") {
-        assert!(out.status.success(), "{stderr}");
-        let result: Value = serde_json::from_slice(&out.stdout).unwrap();
-        if mode == "other" {
-            let notices = result["notices"].to_string();
-            assert!(
-                notices.contains(other.to_str().unwrap())
-                    && notices.contains("until a release")
-                    && notices.contains("--apply"),
-                "missing other-coordinator warning: {notices}"
-            );
-            replay_separate_coordinators(&f, &result, &path, &other);
-        } else {
-            assert_eq!(
-                result["notices"],
-                serde_json::json!([super::lead::AGY_LEAD])
-            );
-        }
-    } else {
-        assert!(
-            !out.status.success(),
-            "swarm started with {mode} user hooks"
-        );
-        if mode == "shadow" {
-            assert!(
-                stderr.contains("Rename the user-level `langspan-project` group")
-                    && stderr.contains("--workspace 'agy-team'"),
-                "{stderr}"
-            );
-        } else {
-            assert!(
-                stderr.contains("--state-dir")
-                    && stderr.contains("--workspace 'agy-team'")
-                    && stderr.contains("--apply"),
-                "{stderr}"
-            );
-        }
-        assert!(!f.tmux(&["list-sessions"]).status.success());
-        if mode != "shadow" {
-            let output = install_user();
-            assert!(output.status.success(), "{output:?}");
-            assert!(
-                !fs::read_to_string(path)
-                    .unwrap()
-                    .contains("antigravity:user:v1")
-            );
-        }
-    }
-}
-
-fn member_events(state: &Path) -> Vec<Value> {
-    let request = Request::new(
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 1000,
-        },
+    let shadow = installed.replace("\"langspan\":", "\"langspan-project\":");
+    fs::write(&path, shadow).unwrap();
+    let refused = start();
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success()
+            && stderr.contains("Rename the user-level `langspan-project` group")
+            && stderr.contains("--workspace 'agy-team'"),
+        "{stderr}"
     );
-    let Outcome::Events { events } = langspan::ipc::client::call(state, &request)
-        .unwrap()
-        .outcome
-    else {
-        panic!("expected events")
-    };
-    events
-        .into_iter()
-        .map(|record| serde_json::to_value(record.event).unwrap())
-        .filter(|e| {
-            matches!(
-                e["type"].as_str(),
-                Some(
-                    "session_registered"
-                        | "session_seen"
-                        | "context_added"
-                        | "swarm_join_observed"
-                        | "swarm_member_rebound"
-                )
-            )
-        })
-        .collect()
-}
+    assert!(!f.tmux(&["list-sessions"]).status.success());
 
-fn replay_separate_coordinators(f: &Fixture, launch: &Value, user: &Path, other: &Path) {
-    let body = fs::read_to_string("fixtures/antigravity-1.5.14/session-start.json")
-        .unwrap()
-        .replace("/work/repo", f.root().to_str().unwrap());
-    let event = serde_json::from_str(&body).unwrap();
-    let deliver = |file: &Path, group: &str| {
-        let settings: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
-        let command = settings[group]["SessionStart"][0]["command"]
-            .as_str()
-            .unwrap();
-        let mut shell = Process::new("/bin/sh");
-        support::in_home(&mut shell, &f.home())
-            .args(["-c", command])
-            .current_dir(f.root().join(".agents"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_STATE_DIR", f.state())
-            .env("LANGSPAN_SWARM", launch["swarm_id"].as_str().unwrap())
-            .env("LANGSPAN_SWARM_MEMBER", "agy-1")
-            .env(
-                "TMUX_PANE",
-                launch["members"][0]["pane_id"].as_str().unwrap(),
-            );
-        let out = support::hook_output(&mut shell, &event);
-        assert!(out.status.success(), "{out:?}");
-    };
-    let before = member_events(other);
-    deliver(&f.root().join(".agents/hooks.json"), "langspan-project");
-    assert_eq!(member_events(other), before);
-    let swarm = member_events(&f.state());
+    fs::write(&path, installed).unwrap();
+    let started = start();
+    assert!(started.status.success(), "{started:?}");
+    let result: Value = serde_json::from_slice(&started.stdout).unwrap();
     assert_eq!(
-        swarm
-            .iter()
-            .filter(|e| e["type"] == "swarm_join_observed")
-            .count(),
-        1
+        result["notices"],
+        serde_json::json!([super::lead::AGY_LEAD])
     );
-    deliver(user, "langspan");
-    assert_eq!(member_events(&f.state()), swarm);
-    let events = member_events(other);
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "session_registered")
-            .count(),
-        1
-    );
-    assert!(!events.iter().any(|e| e["type"] == "swarm_join_observed"));
-}
-
-#[test]
-fn older_explicit_swarm_coordinator_refuses() {
-    global_preflight("explicit");
-}
-#[test]
-fn older_default_swarm_coordinator_refuses() {
-    global_preflight("default");
-}
-#[test]
-fn older_other_coordinator_warns() {
-    global_preflight("other");
-}
-#[test]
-fn current_user_group_launches() {
-    global_preflight("current");
-}
-#[test]
-fn user_project_name_refuses() {
-    global_preflight("shadow");
 }
 
 #[test]

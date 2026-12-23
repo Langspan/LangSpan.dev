@@ -47,7 +47,7 @@
           "name": "Setup",
           "status": "released",
           "summary": "Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.",
-          "where": ["`langspan setup`", "`langspan setup --interactive` (names `langspan setup`)", "`langspan setup repository`", "bare `langspan` (shows the plan before setup)"],
+          "where": ["`langspan setup`", "`langspan setup repository`", "bare `langspan` (shows the plan before setup)"],
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],
@@ -63,7 +63,7 @@
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
-          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/removed_hosts.rs"],
+          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/cursor_events.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
@@ -419,23 +419,11 @@
           "status": "released",
           "summary": "A short plain-text status of this checkout: agents working, who waits for you, running swarms and the tools connected. Before setup it shows what setup would do and changes nothing.",
           "where": ["`langspan`", "Claude Code's and Grok Build's status bar"],
-          "commands": ["live"],
+          "commands": [],
           "modules": ["src/cli/setup/overview.rs", "src/person/status_line.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["tests/setup/guide.rs", "tests/redteam_cli.rs"],
           "verify": "cargo nextest run -p langspan --test setup -E 'test(bare_langspan)'"
-        },
-        {
-          "id": "web-dashboard",
-          "name": "Web dashboard",
-          "status": "released",
-          "summary": "The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.",
-          "where": ["`langspan dashboard`"],
-          "commands": ["dashboard"],
-          "modules": ["src/cli/run.rs"],
-          "docs": ["docs/usage/the-live-dashboard.md"],
-          "tests": ["tests/cli.rs", "tests/status_line.rs", "tests/mcp.rs"],
-          "verify": "langspan dashboard prints a pointer to langspan and rejects --listen"
         },
         {
           "id": "status",

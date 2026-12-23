@@ -6,8 +6,6 @@ mod overview;
 mod repository;
 pub use overview::overview;
 pub use repository::setup_repository;
-mod retired;
-pub use retired::remove_project;
 mod plan;
 
 use super::doctor::doctor;
@@ -424,20 +422,13 @@ fn codex_socket_profile(
     install: bool,
     notes: &mut Vec<String>,
 ) -> Result<Option<FilePlan<'static>>, crate::Error> {
-    use crate::install::user_install::{codex_read_only_profile, legacy_codex_read_only_profile};
+    use crate::install::user_install::codex_read_only_profile;
     let path = dir.join("langspan.config.toml");
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = crate::install::parse_text(&path, original.as_deref())?;
     let profile = codex_read_only_profile(state)?;
     let prior = previous.map(codex_read_only_profile).transpose()?;
-    let legacy = legacy_codex_read_only_profile(previous.unwrap_or(state)).ok();
-    let known = [Some(&profile), prior.as_ref(), legacy.as_ref()];
-    let ours = |s: &String| {
-        known
-            .into_iter()
-            .flatten()
-            .any(|p| p == s || p.replace("domains = {}\n", "") == *s)
-    };
+    let ours = |s: &String| *s == profile || prior.as_ref() == Some(s);
     if existing.as_ref().is_some_and(|s| !ours(s)) {
         notes.push(format!("Keeping custom Codex profile {}.", path.display()));
         return Ok(None);
@@ -526,7 +517,7 @@ pub fn user_install(
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
     let hook_options = user_hook_options(options, &state_dir)?;
-    let mut hosts = options.remove("--hosts");
+    let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
     let with_skill = options.remove("--skill").is_some();
@@ -558,18 +549,12 @@ pub fn user_install(
     no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
     let every_host = !install && hosts.is_none();
-    let retired = if install {
-        Vec::new()
-    } else {
-        retired::named(&mut hosts)
-    };
-    let only_retired = !retired.is_empty() && hosts.as_deref() == Some("");
     let vendors: Vec<Vendor> = match hosts {
-        Some(list) if list.trim().is_empty() && (grok_only || only_retired) => Vec::new(),
+        Some(list) if list.trim().is_empty() && grok_only => Vec::new(),
         Some(list) => list
             .split(',')
             .map(|name| {
-                Vendor::named(name.trim())?.ok_or_else(|| {
+                Vendor::from_name(name.trim()).ok_or_else(|| {
                     format!(
                         "unknown host {:?}; choose claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes",
                         name.trim()
@@ -609,8 +594,7 @@ pub fn user_install(
         }
     });
     let mut notes: Vec<String> = Vec::new();
-    let retired_files = retired::user_files(&home, &state_dir, &retired, every_host, &mut notes)?;
-    if vendors.is_empty() && grok_status.is_none() && retired_files.is_empty() && !only_retired {
+    if vendors.is_empty() && grok_status.is_none() {
         println!(
             "No supported coding agent found in {}. No agent files change.",
             home.home.display()
@@ -824,7 +808,6 @@ pub fn user_install(
         plans.push(file);
         notes.extend(note);
     }
-    plans.extend(retired_files);
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
@@ -842,7 +825,7 @@ pub fn user_install(
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
-    if !install && !only_retired {
+    if !install {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
     }
@@ -1062,7 +1045,6 @@ fn plan_and_apply(
     let digest = options.remove("--trust-codex-hooks");
     super::ready::needs_codex(digest.as_deref())?;
     options.insert("--skill".into(), String::new());
-    retired::refuse(options.get("--hosts"))?;
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     if !options.contains_key("--hosts") {

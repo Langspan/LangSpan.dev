@@ -1,0 +1,21 @@
+{
+  "numStartups": 4,
+  "mcpServers": {
+    "docs": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "docs"
+      ]
+    },
+    "langspan": {
+      "type": "stdio",
+      "command": "@EXE@",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "projects": {}
+}

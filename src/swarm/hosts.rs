@@ -149,10 +149,10 @@ const HOSTS: &[Host] = &[
         session_prefix: "antigravity.",
         verified_versions: &["1.5.25"],
         joins: Joins::AtFirstPrompt { flag: Some("-i") },
-        preflight: |binary, state, root, workspace, env, notices| {
+        preflight: |binary, state, root, workspace, env, _| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
             if program.is_some() {
-                agy_hooks(state, root, workspace, env.home.as_deref(), notices)?;
+                agy_hooks(state, root, workspace, env.home.as_deref())?;
             }
             Ok(program.map(Program::new))
         },
@@ -182,7 +182,6 @@ fn agy_hooks(
     root: &Path,
     workspace: &str,
     home: Option<&Path>,
-    notices: &mut Vec<String>,
 ) -> Result<(), crate::Error> {
     use crate::install::{self, Vendor};
 
@@ -208,51 +207,23 @@ fn agy_hooks(
     );
     let switched_off = install::switched_off(vendor, &settings);
     if !switched_off
+        && vendor.installed_table(&settings) == install::ANTIGRAVITY_PROJECT_GROUP
         && install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty()
     {
-        let table = vendor.installed_table(&settings);
+        let table = install::ANTIGRAVITY_PROJECT_GROUP;
         let home = crate::install::user_install::detect::UserHome::new(home.map(Path::to_owned))?;
         let global = home.files(vendor).hooks;
-        let Some(user) = install::read(&global)? else {
-            return Ok(());
-        };
-        if user.get(table).is_some() {
-            let rename = if table == install::ANTIGRAVITY_PROJECT_GROUP {
-                format!(
-                    "Rename the user-level `{table}` group in {}. ",
+        if install::read(&global)?.is_some_and(|user| user.get(table).is_some()) {
+            return Err(Requirement {
+                why: format!(
+                    "Antigravity's user-level `{table}` hook group shadows the project group in {}. Rename the user-level `{table}` group in {}. Run `{project}`.",
+                    file.display(),
                     global.display()
-                )
-            } else {
-                String::new()
-            };
-            let why = format!(
-                "Antigravity's user-level `{table}` hook group shadows the project group in {}.",
-                file.display()
-            );
-            return Err(match rename.is_empty() {
-                true => Requirement {
-                    why,
-                    fix: Fix::Run(project),
-                },
-                false => Requirement {
-                    why: format!("{why} {rename}Run `{project}`."),
-                    fix: Fix::Person,
-                },
+                ),
+                fix: Fix::Person,
             }
             .into());
-        }
-        let older = install::agy::older_destinations(&user, state, root, &settings)
-            .map_err(|(group, event)| format!("Cannot verify the user-level Antigravity hook in {}, group `{group}`, event `{event}`. Reinstall the user hooks with a build that supports `langspan-project`, or remove the entry.", global.display()))?;
-        for (group, dest) in older {
-            let remedy = format!(
-                "With a build that supports `langspan-project`, run `langspan install --hosts antigravity --state-dir {} --apply` and `{project}`.",
-                install::quote(&dest.to_string_lossy())
-            );
-            if install::same_directory(&dest, state) {
-                return Err(format!("Cannot start an Antigravity member. The older user-level `{group}` group sends duplicate events to this coordinator ({}). A single v0.53.0 install needs an upgrade. {remedy}", state.display()).into());
-            }
-            notices.push(format!("The older user-level `{group}` group also sends this member's events to the coordinator at {} until a release carries this fix. {remedy}", dest.display()));
         }
         return Ok(());
     }

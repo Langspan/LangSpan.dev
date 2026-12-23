@@ -39,10 +39,7 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive            Print that `langspan setup` shows its plan and asks once
   wcp                            Negotiate WCP over stdio with the running coordinator
-  live                           Prints the retirement notice for the full-screen view.
-                                 Use langspan with no command, or langspan watch.
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -94,8 +91,6 @@ Usage: langspan --help
                                  Return a task to open as the lead
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
-  dashboard                      Prints the retirement notice for the browser dashboard.
-                                 Run `langspan` for a short status.
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,

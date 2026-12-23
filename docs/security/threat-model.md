@@ -22,7 +22,7 @@ been written down since this index was added.
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
-| Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
+| Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
@@ -362,8 +362,7 @@ recorded events. It is off by default.
 `langspan install --skill` writes agent guidance where each host reads it on
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md` and
-Antigravity's rule file. A section an earlier Gemini CLI install
-wrote to `~/.gemini/GEMINI.md` is left for the owner to remove by hand. This text reaches the model directly, so it
+Antigravity's rule file. This text reaches the model directly, so it
 is an installed configuration that shapes what agents do.
 
 | Threat | Control | Residual risk |
@@ -583,40 +582,6 @@ since a second run is not held for the same files. A failure to decide (no
 coordinator, an incomplete snapshot) holds nothing: the hold protects
 attribution, not the default branch, so it is not a safety control that must
 fail closed.
-
-## Removing an earlier Gemini CLI install
-
-Gemini CLI support was removed (issue #246,
-[ADR 0033](../adr/0033-gemini-cli-adapter.md)). LangSpan no longer installs
-Gemini CLI hooks, coordinates Gemini CLI sessions, or reads or removes what an
-earlier install wrote. One boundary remains: `langspan hook gemini-cli`, which
-an earlier install's hooks still run, and `--hosts gemini-cli` are refused with
-one line on stderr that names `~/.gemini/settings.json`, each project's
-`.gemini/settings.json` and `~/.gemini/GEMINI.md` for the owner to clean by hand.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. |
-| Tampering | The hook does not read stdin, starts no coordinator, writes no file and sends nothing to the socket. No Gemini CLI file is read or written. |
-| Repudiation | The hook keeps no record. |
-| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block; LangSpan no longer reads it. |
-| Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook exits 1 with nothing on stdout: Gemini CLI reports a warning and its own approval decides. It never answers `allow` and never exits 2, which Gemini CLI reads as a block. |
-
-## Cursor and Hermes hooks left by an earlier version
-
-LangSpan removed both adapters ([ADR 0032](../adr/0032-cursor-adapter.md),
-[ADR 0053](../adr/0053-hermes-agent-adapter.md)). Entries an earlier version
-wrote still run `langspan hook cursor` or `langspan hook hermes`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. The Claude Code adapter refuses any payload carrying `cursor_version`, so Cursor running Claude Code's hooks never becomes a Claude Code session. |
-| Tampering | The hook discards stdin, starts no coordinator, writes no file and sends nothing to the socket. `uninstall` and `hooks remove` take out only entries in the exact shape LangSpan wrote, through the same guarded writer as the other hosts. |
-| Repudiation | The hook keeps no record. |
-| Information disclosure | The one line on stderr is fixed text. `uninstall` reads the old settings files to find LangSpan's entries; its dry run shows what each file would become, as for the other hosts. |
-| Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook exits 0 with nothing on stdout, which both tools read as no decision: their own approval decides. It never answers `allow` and never exits 2. |
 
 ## Antigravity
 
@@ -1329,7 +1294,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 ## Dashboard
 
-The HTTP listener has been retired. `langspan dashboard` prints a pointer to the terminal. The table records the threat model for the former browser transport. [ADR 0013](../adr/0013-dashboard.md)
+The HTTP listener has been retired. The table records the threat model for the former browser transport. [ADR 0013](../adr/0013-dashboard.md)
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |

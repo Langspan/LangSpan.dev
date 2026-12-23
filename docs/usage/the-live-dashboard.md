@@ -1,6 +1,6 @@
 # The live dashboard
 
-This page moved. LangSpan has no screen of its own: the browser dashboard and the full-screen terminal view are retired, and your agents' status bars show LangSpan. `langspan live` and `langspan dashboard` say so and exit 0. Scripts use `langspan status --json` or `langspan watch --ndjson`.
+LangSpan has no screen of its own: your agents' status bars show it, and `langspan` prints it. Scripts use `langspan status --json` or `langspan watch --ndjson`.
 
 ## Watch from a terminal
 
@@ -14,8 +14,8 @@ In a terminal, `langspan` prints a short status: how many agents are working, wh
 
 ## Replay
 
-The browser replay view is retired. `langspan replay --at` reconstructs coordinator state from the command line.
+`langspan replay --at` reconstructs coordinator state from the command line.
 
 ## Check that it worked
 
-`langspan dashboard` prints a pointer to `langspan` and exits 0.
+`langspan` prints one line for the agents working and exits 0.

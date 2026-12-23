@@ -33,7 +33,7 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
-| [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
+| [Live workspace](#live-workspace) | 3 | 3 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
@@ -80,7 +80,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (names `langspan setup`), `langspan setup repository`, bare `langspan` (shows the plan before setup)
+- **Where you meet it:** `langspan setup`, `langspan setup repository`, bare `langspan` (shows the plan before setup)
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
 - **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`, `tests/swarm_launch/steps.rs`
@@ -94,7 +94,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
 - **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
-- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/antigravity.rs`, `tests/removed_hosts.rs`
+- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/antigravity.rs`, `tests/cursor_events.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
 
 ### Guidance block for hosts without hooks
@@ -404,17 +404,6 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `tests/setup/guide.rs`, `tests/redteam_cli.rs`
 - **Verify:** cargo nextest run -p langspan --test setup -E 'test(bare_langspan)'
-
-### Web dashboard
-
-`web-dashboard`: The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.
-
-- **Status:** released
-- **Where you meet it:** `langspan dashboard`
-- **Code:** `src/cli/run.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
-- **Tests:** `tests/cli.rs`, `tests/status_line.rs`, `tests/mcp.rs`
-- **Verify:** langspan dashboard prints a pointer to langspan and rejects --listen
 
 ### Status and workspaces
 

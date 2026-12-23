@@ -20,24 +20,6 @@ use std::path::{Path, PathBuf};
 #[path = "wcp.rs"]
 mod wcp;
 
-const PROMOTE_REMOVED: &str = "promote was removed: LangSpan no longer promotes an integration branch. In .langspan/land.json set \"promote\" to false and \"onto\" to the branch to land on, then use `langspan land`; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`";
-
-fn retired_view(
-    word: &str,
-    mut options: std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    options.remove("--open");
-    no_unused_options(&options)?;
-    if json {
-        return Err(format!("--json is not valid for `{word}`; use `langspan status --json` or `langspan watch --ndjson`").into());
-    }
-    println!(
-        "`langspan {word}` was retired; run `langspan` for a short status, or `langspan watch` to follow along."
-    );
-    Ok(0)
-}
-
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
@@ -77,35 +59,7 @@ fn setup_command(
             "`setup` asks before it changes anything; use --yes to skip the question".into(),
         );
     }
-    if options.remove("--interactive").is_some() {
-        options.remove("--home");
-        no_unused_options(options)?;
-        if json {
-            return Err("--json is not valid for interactive setup".into());
-        }
-        println!("Run `langspan setup`: it shows its plan, then asks once.");
-        return Ok(0);
-    }
     setup(options, json)
-}
-
-const DISPATCH_REMOVED: &str =
-    "`langspan dispatch` was removed; `langspan swarm start` runs several agents at once.";
-
-/// Whether the command is `dispatch`, read before the options: the ones an
-/// old script passes went with the command.
-fn names_dispatch(input: &[String]) -> bool {
-    let mut words = input.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--json" => {}
-            "--state-dir" => {
-                words.next();
-            }
-            word => return word == "dispatch",
-        }
-    }
-    false
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
@@ -144,9 +98,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             return Err(error.into());
         }
         return Ok(Some(0));
-    }
-    if names_dispatch(input) {
-        return Err(DISPATCH_REMOVED.into());
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
@@ -221,13 +172,8 @@ fn project_hooks(
     options: &mut BTreeMap<String, String>,
     apply: bool,
 ) -> Result<Option<u8>, langspan::Error> {
-    if let ["hooks", "remove", host] = words
-        && let Some(host) = langspan::install::Retired::from_name(host)
-    {
-        return langspan::cli::setup::remove_project(host, options, apply).map(Some);
-    }
     if let ["hooks", action @ ("install" | "remove"), vendor] = words
-        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
+        && let Some(vendor) = langspan::install::Vendor::from_name(vendor)
     {
         let install = *action == "install";
         return hooks(vendor, install, state_dir.to_owned(), options, apply).map(Some);
@@ -325,7 +271,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
-        ["promote", ..] => return Err(PROMOTE_REMOVED.into()),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
@@ -368,7 +313,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         {
             Ok(code)
         }
-        ["live" | "dashboard"] => retired_view(words[0], options, json),
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
