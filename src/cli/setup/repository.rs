@@ -221,6 +221,7 @@ fn write_policy(root: &Path, bytes: &[u8], config: &gate::Config) -> Result<(), 
 fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) -> Result<(), Error> {
     let yes = answers.remove("--yes").is_some();
     let quarantine = answers.remove("--quarantine").is_some();
+    let release_branch = answers.remove("--release-branch").is_some();
     let named = ["--remote", "--onto", "--check"].map(|name| answers.remove(name));
     crate::cli::options::no_unused_options(answers)?;
     workspace(state, root, yes)?;
@@ -285,26 +286,39 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
         println!("Nothing was changed. To set up landing, add {missing}.");
         return Ok(());
     };
-    if inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str()) {
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let releases = inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str());
+    if releases {
         println!(
             "Landing on {} sends checked changes directly to the release branch.",
             literal(&onto)
         );
+        if yes && !release_branch {
+            return Err("No landing policy was written. To land on the release branch, add --release-branch; otherwise name another branch with --onto.".into());
+        }
+        if !yes
+            && terminal
+            && !release_branch
+            && !crate::cli::confirmed("Use the release branch for landings? [y/N] ", false)?
+        {
+            println!("Nothing was changed. Name another branch with --onto BRANCH.");
+            return Ok(());
+        }
     }
     let bytes = policy_bytes(&onto, &remote, &gate, quarantine)?;
     let config = gate::parse(&bytes)?;
     show_policy(&config)?;
-    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     if yes || (terminal && crate::cli::confirmed("Create this landing policy? [y/N] ", false)?) {
         return write_policy(root, &bytes, &config);
     }
     let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
     println!(
-        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {}{} --yes",
+        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {}{}{} --yes",
         quoted(&remote),
         quoted(&onto),
         quoted(&check_text(&gate)?),
-        if quarantine { " --quarantine" } else { "" }
+        if quarantine { " --quarantine" } else { "" },
+        if releases { " --release-branch" } else { "" }
     );
     Ok(())
 }

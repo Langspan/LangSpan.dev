@@ -15,9 +15,12 @@ Usage: langspan --help
                                  prints the plan. The plan lists each file; --verbose
                                  shows each file's full text. A second run changes nothing
   setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--quarantine] [--yes]   Show this checkout's landing policy, or the one it
+        [--quarantine] [--release-branch] [--yes]
+                                 Show this checkout's landing policy, or the one it
                                  would write. Asks once; without a terminal it needs
-                                 --yes, which also registers the workspace
+                                 --yes, which also registers the workspace. Landing on
+                                 the remote's default branch is asked about on its own;
+                                 with --yes it needs --release-branch
   demo                           Show a real refusal with no agent: two example
                                  sessions edit one file in a temporary workspace,
                                  with a coordinator of the demo's own. Removes
@@ -52,11 +55,18 @@ Usage: langspan --help
                                  Asks once; without a terminal it needs --yes
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
-  swarm attach [SWARM]           Return to the recorded swarm in this workspace, at the
-                                 agent waiting on you when there is one
-  swarm stop [SWARM]             Stop the current swarm or a named run and close its panes
-  swarm view [SWARM] [--follow]  Show who works, who waits on you, and task progress.
-                                 --follow keeps it current until you stop it
+  swarm attach [SWARM] [--member NAME]
+                                 Return to the recorded swarm in this workspace, at the
+                                 named member, else at the agent waiting on you
+  swarm message TEXT [SWARM] [--to NAME]
+                                 Tell every joined member, or the one named, by member
+                                 name or session ID. Each reads it at its next step
+  swarm stop [SWARM] [--yes]     Stop the current swarm or a named run and close its panes.
+                                 In a terminal it asks first; --yes skips the question
+  swarm view [SWARM] [--follow | --member NAME]
+                                 Show who works, who waits and on what, and task progress.
+                                 --follow keeps it current until you stop it; --member
+                                 shows one member, with its session and workspace IDs
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -788,7 +798,7 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every mutation requires --request-id ID, except swarm start, attach and stop, which
+Every mutation requires --request-id ID, except swarm start, attach, message and stop, which
 supply their own. Retry the identical ID and command after an unknown outcome;
 a new operation needs a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.

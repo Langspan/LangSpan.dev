@@ -60,7 +60,7 @@ pub(super) fn client(f: &Fixture, step: &str, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("{step}: {error}"))
 }
 
-fn langspan(f: &Fixture, args: &[&str]) -> std::process::Output {
+fn command(f: &Fixture, args: &[&str]) -> std::process::Command {
     let mut command = std::process::Command::new(BINARY);
     support::in_home(&mut command, &f.home())
         .current_dir(f.root())
@@ -72,7 +72,22 @@ fn langspan(f: &Fixture, args: &[&str]) -> std::process::Output {
         .env_remove("TMUX_PANE")
         .args(args)
         .stdin(std::process::Stdio::null());
-    support::run_step(&args.join(" "), LIMIT, command)
+    command
+}
+
+fn langspan(f: &Fixture, args: &[&str]) -> std::process::Output {
+    support::run_step(&args.join(" "), LIMIT, command(f, args))
+}
+
+/// What a command prints on a terminal where `keys` are typed.
+fn on_terminal(f: &Fixture, args: &[&str], keys: &str) -> String {
+    let mut session =
+        support::terminal::Session::lead_as("session", &command(f, args), true, 48, 160);
+    session.send(keys.as_bytes());
+    assert!(!session.pump(LIMIT), "{args:?}: {}", session.flat());
+    let status = session.child.child().wait().unwrap();
+    assert!(status.success(), "{args:?}: {}", session.flat());
+    session.flat()
 }
 
 /// The output of a command that must succeed.
@@ -181,9 +196,98 @@ fn a_swarm_prevents_a_conflict_and_the_commands_explain_it() {
         "{} refused README.md: {} was editing it",
         waiter.reservation.session_id, holder.reservation.session_id
     );
-    for view in [said(&f, &["swarm", "view"]), said(&f, &[])] {
+    for view in [said(&f, &["swarm", "view"]), on_terminal(&f, &[], "")] {
         assert!(view.contains(&why), "{why}\n{view}");
     }
+    the_owner_reaches_one_member_or_all_and_stops_after_a_yes(&f, &swarm, &why);
+}
+
+fn the_owner_reaches_one_member_or_all_and_stops_after_a_yes(
+    f: &Fixture,
+    swarm: &Swarm,
+    why: &str,
+) {
+    let [holder, waiter] = &swarm.members[..] else {
+        panic!("{swarm:?}")
+    };
+    let (holder, waiter) = if holder.reservation.lead {
+        (holder, waiter)
+    } else {
+        (waiter, holder)
+    };
+    let name = &waiter.reservation.name;
+    let member = said(f, &["swarm", "view", "--member", name]);
+    for fact in [
+        name.as_str(),
+        &waiter.reservation.session_id,
+        &swarm.workspace_id,
+        &swarm.swarm_id,
+        why,
+    ] {
+        assert!(member.contains(fact), "{fact}\n{member}");
+    }
+    assert!(!said(f, &["swarm", "view", "--member", &holder.reservation.name]).contains(why));
+
+    let active = || {
+        let window = &swarm.terminal.as_ref().unwrap().window_id;
+        let ask = ["display-message", "-p", "-t", window, "#{pane_id}"];
+        client(f, "active pane", &ask).trim().to_owned()
+    };
+    for member in [holder, waiter] {
+        let name = &member.reservation.name;
+        let mut attach = support::terminal::Session::lead_as(
+            "session",
+            &command(f, &["swarm", "attach", &swarm.swarm_id, "--member", name]),
+            true,
+            48,
+            160,
+        );
+        support::wait_until("attach to reach the named member", LIMIT, || {
+            attach.pump(Duration::from_millis(50));
+            active() == member.pane.as_ref().unwrap().pane_id
+        });
+    }
+
+    let outsider = "codex.outsider";
+    f.call(
+        "outsider",
+        Command::SessionRegister {
+            session_id: outsider.into(),
+            workspace_id: swarm.workspace_id.clone(),
+            parent: None,
+            headless: false,
+        },
+    );
+    let sent = said(f, &["swarm", "message", "only for one", "--to", name]);
+    assert!(sent.contains(name.as_str()), "{sent}");
+    said(f, &["swarm", "message", "for every member"]);
+    let unknown = langspan(f, &["swarm", "message", "lost", "--to", "nobody"]);
+    assert!(!unknown.status.success(), "{unknown:?}");
+    let read = |session: &str| {
+        let request = format!("read-{session}");
+        said(f, &["brief", session, "--request-id", &request])
+    };
+    let (one, lead) = (
+        read(&waiter.reservation.session_id),
+        read(&holder.reservation.session_id),
+    );
+    let outside = read(outsider);
+    assert!(
+        one.contains("only for one") && one.contains("for every member"),
+        "{one}"
+    );
+    assert!(
+        !lead.contains("only for one") && lead.contains("for every member"),
+        "{lead}"
+    );
+    assert!(!outside.contains("for every member"), "{outside}");
+    said(f, &["swarm", "message", "for the guest", "--to", outsider]);
+
+    let kept = on_terminal(f, &["swarm", "stop"], "n\n");
+    assert!(kept.contains("Nothing was stopped."), "{kept}");
+    assert!(f.live().is_some(), "{kept}");
+    on_terminal(f, &["swarm", "stop"], "y\n");
+    assert!(f.live().is_none());
 }
 
 #[test]

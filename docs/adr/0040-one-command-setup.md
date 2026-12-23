@@ -178,4 +178,4 @@ different screen or the supported alias changes.
 
 **Amended 14 December 2026.** Bare `langspan` opens the TUI with onboarding on first run. For at least one release train, `langspan setup --interactive` prints that entry point and exits successfully. Plain `langspan setup` continues to preview and apply its plan.
 
-**Amended 23 December 2026.** LangSpan has no screen of its own. Bare `langspan` prints a short status once a tool is connected, and before that the plan `langspan setup` would apply, with nothing changed. `langspan setup` still shows its plan and needs one explicit yes, or `--yes`. It adds the status line to tools that have none and keeps an existing one. `langspan live` prints a retirement notice.
+**Amended 23 December 2026.** LangSpan has no screen of its own. In a terminal, bare `langspan` prints a short status once a tool is connected, and before that the plan `langspan setup` would apply, with nothing changed. `langspan setup` still shows its plan and needs one explicit yes, or `--yes`. It adds the status line to tools that have none and keeps an existing one. `langspan live` prints a retirement notice.

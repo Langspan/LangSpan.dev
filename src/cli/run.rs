@@ -87,7 +87,7 @@ fn setup_command(
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
-    use std::io::{ErrorKind, Write};
+    use std::io::{ErrorKind, IsTerminal, Write};
     if let [flag, state, action, workspace, key] = input
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
@@ -100,13 +100,17 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         )?;
         return Ok(Some(0));
     }
-    if input.is_empty() || matches!(input, [flag, _] if flag == "--home") {
+    if std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
+    {
         return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
-    if input
-        .iter()
-        .take_while(|word| word.as_str() != "--")
-        .any(|word| word == "--help" || word == "-h")
+    if input.is_empty()
+        || input
+            .iter()
+            .take_while(|word| word.as_str() != "--")
+            .any(|word| word == "--help" || word == "-h")
     {
         if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe

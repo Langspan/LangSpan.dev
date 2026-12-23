@@ -30,32 +30,51 @@ pub fn overview(home_option: Option<&String>) -> Result<u8, crate::Error> {
         started,
         false,
     );
+    let mut lines = Vec::new();
     if matches!(status, crate::person::status_line::Answer::Unavailable) {
-        println!("LangSpan's coordinator did not answer. Run `langspan doctor` to see why.");
+        lines.push(
+            "LangSpan's coordinator did not answer. Run `langspan doctor` to see why.".to_owned(),
+        );
     } else {
-        println!("{}", status.text());
-        for line in activity {
-            println!("{line}");
-        }
+        lines.push(status.text().to_string());
+        lines.extend(activity);
     }
     if !connected.is_empty() {
-        println!("Connected: {}", connected.join(", "));
+        lines.push(format!("Connected: {}", connected.join(", ")));
     }
     if !missing.is_empty() {
-        println!(
+        lines.push(format!(
             "Not connected: {}. Run `langspan setup`.",
             missing.join(", ")
-        );
+        ));
     }
-    println!(
+    lines.push(
         "\nlangspan status      Sessions, tasks and open edits
 langspan watch       What happens, as it happens
 langspan today       What LangSpan did today
 langspan swarm start --lead claude-code --with codex --goal TEXT
-langspan --help      Every command"
+langspan --help      Every command\n"
+            .to_owned(),
     );
-    Ok(0)
+    print(&mut std::io::stdout(), &lines.join("\n")).map(|_| 0)
 }
+
+/// Whether `text` was read. A reader that has gone is not an error.
+fn print(out: &mut impl Write, text: &str) -> Result<bool, crate::Error> {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(true),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::BrokenPipe
+                || error.raw_os_error() == Some(HUNG_UP) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// EIO: what a write to a terminal that has closed returns.
+const HUNG_UP: i32 = 5;
 
 /// What `langspan setup` would do, or why it cannot. A reader that has gone
 /// ends it quietly.
@@ -65,12 +84,8 @@ fn plan(home: &UserHome, found: &[String]) -> Result<u8, crate::Error> {
     if !found.is_empty() {
         head.push_str(&format!("Found: {}\n", found.join(", ")));
     }
-    if let Err(error) = std::io::stdout().write_all(head.as_bytes()) {
-        return if error.kind() == std::io::ErrorKind::BrokenPipe {
-            Ok(0)
-        } else {
-            Err(error.into())
-        };
+    if !print(&mut std::io::stdout(), &head)? {
+        return Ok(0);
     }
     super::preview(home).or_else(|error| {
         println!("`langspan setup` would stop here: {error}");
@@ -151,7 +166,11 @@ fn activity(
             format!("Swarm {id}: {said} Go there: langspan swarm attach {id}")
         };
         let mut lines: Vec<String> = runs.into_iter().map(line).collect();
-        lines.extend(crate::cli::swarm_view::refusals(&dashboard));
+        lines.extend(crate::cli::swarm_view::held(
+            &dashboard,
+            Some(&workspace),
+            None,
+        ));
         Some(lines)
     })
 }
@@ -177,9 +196,33 @@ fn within<T: Send + 'static>(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
+
+    struct Gone(fn() -> Error);
+
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err((self.0)())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_reader_that_has_gone_ends_the_status_quietly() {
+        for gone in [(|| ErrorKind::BrokenPipe.into()) as fn() -> Error, || {
+            Error::from_raw_os_error(super::HUNG_UP)
+        }] {
+            assert!(!super::print(&mut Gone(gone), "status").unwrap());
+        }
+        let full = &mut Gone(|| ErrorKind::StorageFull.into());
+        assert!(super::print(full, "status").is_err());
+        assert!(super::print(&mut Vec::new(), "status").unwrap());
+    }
 
     #[test]
     fn a_coordinator_that_answers_version_then_stalls_on_the_dashboard_is_left_after_its_budget() {

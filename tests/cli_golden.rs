@@ -113,7 +113,7 @@ fn help_names_what_replaced_live_and_the_swarm_controls() {
     let summary = lines.next().unwrap();
     assert!(summary.contains("retirement notice"), "{summary}");
     assert!(lines.next().unwrap().contains("langspan watch"));
-    assert!(text.contains("swarm view [SWARM] [--follow]"));
+    assert!(text.contains("swarm view [SWARM] [--follow | --member NAME]"));
     assert!(text.contains("swarm end [SWARM] [--yes]"));
 }
 

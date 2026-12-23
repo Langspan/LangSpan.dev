@@ -83,8 +83,24 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words.starts_with(&["swarm", "stop"]),
+        switches: &["--yes"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "attach"]),
+        values: &["--member"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "message"]),
+        values: &["--to"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.starts_with(&["swarm", "view"]),
         switches: &["--follow"],
+        values: &["--member"],
         ..Flags::NONE
     },
     Flags {
@@ -195,7 +211,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup", "repository"],
-        switches: &["--yes", "--quarantine"],
+        switches: &["--yes", "--quarantine", "--release-branch"],
         values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },

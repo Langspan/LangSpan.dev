@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM], swarm stop [SWARM] or swarm view [SWARM] [--follow]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --member NAME]";
 
 pub fn run(
     state: &Path,
@@ -65,14 +65,35 @@ pub fn run(
             }
         }
         ["attach", id @ ..] if id.len() <= 1 => {
+            let member = options.remove("--member");
             no_unused_options(options)?;
             if json {
                 return Err("swarm attach uses your terminal; omit --json".into());
             }
-            attach(state, &workspace(state)?.workspace_id, id.first().copied())?;
+            attach(
+                state,
+                &workspace(state)?.workspace_id,
+                id.first().copied(),
+                member.as_deref(),
+            )?;
+        }
+        ["message", text, id @ ..] if id.len() <= 1 => {
+            return message(state, text, id.first().copied(), options, json);
         }
         ["stop", id @ ..] if id.len() <= 1 => {
+            let yes = options.remove("--yes").is_some();
             no_unused_options(options)?;
+            if !yes && !json && std::io::stdin().is_terminal() {
+                let which = match id.first() {
+                    Some(id) => format!("swarm {id}"),
+                    None => "the swarm in this workspace".to_owned(),
+                };
+                let question = format!("Stop {which} and close its agents' panes? [y/N] ");
+                if !super::confirmed(&question, false)? {
+                    println!("Nothing was stopped.");
+                    return Ok(0);
+                }
+            }
             if let Some(stopped) = try_stop_headless(state, id.first().copied())? {
                 if json {
                     println!("{}", serde_json::to_string(&stopped)?);
@@ -98,9 +119,16 @@ pub fn run(
         }
         ["view", id @ ..] if id.len() <= 1 => {
             let follow = options.remove("--follow").is_some();
+            let member = options.remove("--member");
             no_unused_options(options)?;
             if json {
                 return Err("swarm view prints text; omit --json".into());
+            }
+            if let Some(member) = member {
+                if follow {
+                    return Err("Use --follow or --member, not both".into());
+                }
+                return super::swarm_view::show_member(state, id.first().copied(), &member);
             }
             return super::swarm_view::run(state, id.first().copied(), follow);
         }
@@ -749,8 +777,96 @@ fn terminal_size() -> (u16, u16) {
     (80, 24)
 }
 
-/// Return to a swarm's window, at the agent waiting on the owner if one is.
-fn attach(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), crate::Error> {
+/// Sends the owner's words, or the calling agent's, to one session or to
+/// every member that has joined.
+fn message(
+    state: &Path,
+    text: &str,
+    id: Option<&str>,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, crate::Error> {
+    use super::swarm_view;
+    let to = options.remove("--to");
+    no_unused_options(options)?;
+    let workspace_id = workspace(state)?.workspace_id;
+    let dashboard = swarm_view::dashboard(state)?;
+    let view = swarm_view::swarm(&dashboard, &workspace_id, id)?;
+    let to: Vec<(String, String)> = match to {
+        Some(name) => {
+            let who = swarm_view::named(&dashboard, view, &name)?;
+            vec![(who.session_id, who.name)]
+        }
+        None => (view.swarm.members.iter())
+            .filter(|m| m.state == langspan_core::SwarmMemberState::Joined)
+            .map(|m| (m.reservation.session_id.clone(), m.reservation.name.clone()))
+            .collect(),
+    };
+    if to.is_empty() {
+        return Err("No member has joined yet to read it.".into());
+    }
+    let (from, source) = crate::shell::sender::resolve(state, &std::env::current_dir()?, None)?;
+    let mut sent = Vec::new();
+    for (session, name) in to
+        .iter()
+        .filter(|(session, _)| from.as_ref() != Some(session))
+    {
+        let request = crate::protocol::Request::new(
+            unique_id("swarm-message", &[&workspace_id, session, text]),
+            langspan_core::Command::SendMessage {
+                workspace_id: workspace_id.clone(),
+                from: from.clone(),
+                to: Some(session.clone()),
+                text: text.to_owned(),
+                paths: Vec::new(),
+                to_paths: Vec::new(),
+                to_symbol: None,
+                remote: false,
+                sender_source: source.map(str::to_owned),
+                now: false,
+            },
+        );
+        let outcome = crate::ipc::client::call(state, &request)?.outcome;
+        if let langspan_core::Outcome::Error { message, .. } = outcome {
+            let before = if sent.is_empty() {
+                String::new()
+            } else {
+                format!(" It did reach {}.", sent.join(", "))
+            };
+            return Err(format!("Not sent to {name}: {message}{before}").into());
+        }
+        sent.push(name.as_str());
+    }
+    if json {
+        println!("{}", serde_json::json!({"sent_to": sent}));
+    } else {
+        println!(
+            "Sent to {}. Each reads it at its next step.",
+            sent.join(", ")
+        );
+    }
+    Ok(0)
+}
+
+/// Return to a swarm's window: at `member`, else at the agent waiting on the
+/// owner if one is.
+fn attach(
+    state: &Path,
+    workspace: &str,
+    id: Option<&str>,
+    member: Option<&str>,
+) -> Result<(), crate::Error> {
+    if let Some(member) = member {
+        let dashboard = super::swarm_view::dashboard(state)?;
+        let view = super::swarm_view::swarm(&dashboard, workspace, id)?;
+        let who = super::swarm_view::named(&dashboard, view, member)?;
+        let pane = (who.pane_id).ok_or_else(|| format!("{} has no pane to go to.", who.name))?;
+        let id = view.swarm.swarm_id.as_str();
+        if !swarm::control(state, id)?.focus(&pane)? {
+            return Err(format!("{}'s pane no longer belongs to this swarm.", who.name).into());
+        }
+        return show_return(state, workspace, Some(id));
+    }
     let id = match id {
         Some(id) => Some(id.to_owned()),
         None => swarm::review_runs(state, workspace)?.into_iter().next(),

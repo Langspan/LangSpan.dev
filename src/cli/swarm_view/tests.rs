@@ -234,3 +234,97 @@ fn no_swarm_says_how_to_start_one() {
     assert!(text.contains("langspan swarm start"), "{text}");
     assert!(text.contains("3 more swarms are running"), "{text}");
 }
+
+#[test]
+fn every_kind_of_hold_is_named_for_this_workspace_only() {
+    let mut core = Core::swarm(2, 2);
+    core.send(
+        json!({"op":"workspace_register","workspace_id":"v","root":"/work/v"}),
+        5,
+    );
+    core.send(
+        json!({"op":"session_register","workspace_id":"v","session_id":"codex.far"}),
+        5,
+    );
+    let mut dashboard = core.dashboard(6);
+    let collision = |kind: &str, workspace: &str, session: &str| {
+        json!({"id":kind,"kind":kind,"workspace_id":workspace,"paths":["a.rs"],
+            "sessions":[session],"at_ms":1,"state":"open"})
+    };
+    let (one, two) = ("claude-code.agent1", "claude-code.agent2");
+    dashboard.collisions.items = serde_json::from_value(json!([
+        collision("stale", "w", one),
+        collision("unread_lines", "w", two),
+        collision("commit", "w", one),
+        collision("landing", "w", two),
+        collision("commit", "v", "codex.far"),
+    ]))
+    .unwrap();
+    let row = |session: &str, path: &str| json!({"session_id":session,"paths":[path],"more_paths":0,"holders":[two],"age_ms":null});
+    dashboard.denials = serde_json::from_value(json!({
+        "deferred_landings":[one, "codex.far"],
+        "conflicts":[row(one, "b.rs"), row("codex.far", "far.rs")],
+        "more_conflicts":false,
+        "stale_refusals":[row(one, "a.rs"), row(two, "c.rs")],
+        "more_stale_refusals":false,
+        "window":10
+    }))
+    .unwrap();
+    dashboard.push_turns = serde_json::from_value(json!([{
+        "workspace_id":"w","onto":"main","holder_session":one,"held_ms":1,
+        "waiting":[{"ticket":"t","session_id":two,"position":1,"waited_ms":1,"wait_left_ms":1}],"more_waiting":0
+    }]))
+    .unwrap();
+    let all = [
+        format!("{one} refused b.rs: {two} was editing it"),
+        format!("{one} must reread a.rs: it changed since its last read"),
+        format!("{two} must reread a.rs: it contains changed lines"),
+        format!("{two} had to reread c.rs: it had changed"),
+        format!("{one}'s commit is held: it would take another agent's changes to a.rs"),
+        format!("{two}'s landing is held: changes to a.rs could not be combined"),
+        format!("{one}'s landing is waiting for the integration checks to pass"),
+        format!(
+            "{two} is waiting for its turn to land on main: number 1 in line, {one} is landing now"
+        ),
+    ];
+    assert_eq!(held(&dashboard, Some("w"), None), all);
+    let own: Vec<_> = all
+        .iter()
+        .filter(|line| line.starts_with(two))
+        .cloned()
+        .collect();
+    assert_eq!(held(&dashboard, Some("w"), Some(two)), own);
+    let everywhere = held(&dashboard, None, None).join("\n");
+    assert!(
+        everywhere.contains("codex.far refused far.rs"),
+        "{everywhere}"
+    );
+    let text = render(&dashboard, Some("s1"), |_| None);
+    assert!(all.iter().all(|line| text.contains(line)), "{text}");
+    assert!(!text.contains("far"), "{text}");
+}
+
+#[test]
+fn a_name_reaches_a_member_or_a_session_of_the_same_workspace() {
+    let mut core = Core::swarm(2, 2);
+    for (workspace, session) in [("w", "codex.near"), ("v", "codex.far")] {
+        core.send(
+            json!({"op":"workspace_register","workspace_id":workspace,"root":format!("/work/{workspace}")}),
+            5,
+        );
+        core.send(
+            json!({"op":"session_register","workspace_id":workspace,"session_id":session}),
+            6,
+        );
+    }
+    let dashboard = core.dashboard(7);
+    let view = swarm(&dashboard, "w", None).unwrap();
+    let pane = |name| named(&dashboard, view, name).map(|who| (who.session_id, who.pane_id));
+    let second = ("claude-code.agent2".to_owned(), Some("%2".to_owned()));
+    assert_eq!(pane("claude-2").unwrap(), second);
+    assert_eq!(pane("claude-code.agent2").unwrap(), second);
+    assert_eq!(pane("codex.near").unwrap(), ("codex.near".to_owned(), None));
+    let lost = pane("codex.far").unwrap_err().to_string();
+    assert!(lost.contains("claude-1, claude-2"), "{lost}");
+    assert!(swarm(&dashboard, "v", None).is_err());
+}

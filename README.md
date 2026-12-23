@@ -63,7 +63,7 @@ No agents installed yet? Run `langspan demo` to watch a held edit play out.
 
 ## Pick how you work
 
-LangSpan has no screen of its own: your agents' status lines show it. `langspan` prints a short status, or before setup, what `langspan setup` would do.
+LangSpan has no screen of its own: your agents' status lines show it. In a terminal, `langspan` prints a short status, or before setup, what `langspan setup` would do.
 
 | You want | Use |
 | --- | --- |

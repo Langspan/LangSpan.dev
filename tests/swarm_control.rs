@@ -335,7 +335,7 @@ fn the_control_pane_names_who_waits_and_attach_moves_focus_to_its_pane() {
 }
 
 #[test]
-fn member_and_outside_session_cannot_stop_the_owners_panes() {
+fn member_and_outside_session_cannot_stop_or_end_the_owners_run() {
     if !require_tmux() {
         return;
     }
@@ -392,23 +392,26 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
                 status: langspan_core::LivenessStatus::Alive,
             },
         );
-        let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        let result = support::in_home(&mut cli, &f.home())
-            .env("PATH", f.path())
-            .env("LANGSPAN_AUTOSTART", "off")
-            .current_dir(f.root())
-            .env_remove("LANGSPAN_SWARM_MEMBER")
-            .arg("--state-dir")
-            .arg(f.state())
-            .args(["swarm", "stop", &run.swarm_id])
-            .output()
-            .unwrap();
-        assert!(!result.status.success());
-        assert!(
-            String::from_utf8_lossy(&result.stderr)
-                .contains(&format!("Session {session} cannot stop it")),
-            "{result:?}"
-        );
+        for verb in ["stop", "end"] {
+            let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+            let result = support::in_home(&mut cli, &f.home())
+                .env("PATH", f.path())
+                .env("LANGSPAN_AUTOSTART", "off")
+                .current_dir(f.root())
+                .env_remove("LANGSPAN_SWARM_MEMBER")
+                .arg("--state-dir")
+                .arg(f.state())
+                .args(["swarm", verb, &run.swarm_id, "--yes"])
+                .output()
+                .unwrap();
+            assert!(!result.status.success());
+            assert!(
+                String::from_utf8_lossy(&result.stderr)
+                    .contains(&format!("Session {session} cannot {verb} it")),
+                "{result:?}"
+            );
+            assert!(f.swarm().unwrap().ended.is_none(), "{verb}");
+        }
         assert_eq!(f.swarm().unwrap().swarm_id, run.swarm_id);
         for member in &run.members {
             assert_eq!(

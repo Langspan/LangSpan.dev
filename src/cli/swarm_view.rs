@@ -4,8 +4,8 @@
 //! closed panes and names the waiting agent in the window's title.
 
 use langspan_core::{
-    AgentRow, AgentState, Command, Dashboard, Outcome, Swarm, SwarmExitReason, SwarmMember,
-    SwarmMemberState, SwarmView, TaskState, WaitKind,
+    AgentRow, AgentState, CollisionKind, CollisionState, Command, Dashboard, DenialRow, Outcome,
+    Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, SwarmView, TaskState, WaitKind,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -195,35 +195,256 @@ fn render(
             dashboard.more_swarms
         ));
     }
-    lines.extend(refusals(dashboard));
+    let workspace = id.and_then(|id| {
+        let view = dashboard.swarms.iter().find(|v| v.swarm.swarm_id == id)?;
+        Some(view.swarm.workspace_id.as_str())
+    });
+    lines.extend(held(dashboard, workspace, None));
     lines.push(String::new());
     lines.join("\n")
 }
 
-/// The newest refusals: who was refused which file, and because of whom.
-pub(super) fn refusals(dashboard: &Dashboard) -> Vec<String> {
-    let Some(denials) = &dashboard.denials else {
-        return Vec::new();
+const KEPT: usize = 3;
+
+/// Who is held up, on what and because of whom: refused edits, files to read
+/// again, held commits and landings that wait. The newest of each kind, in
+/// `workspace` when one is named, and of `only` when one session is asked for.
+pub(super) fn held(
+    dashboard: &Dashboard,
+    workspace: Option<&str>,
+    only: Option<&str>,
+) -> Vec<String> {
+    let asked = |session: &str| only.is_none_or(|only| only == session);
+    let here = |session: &str| {
+        asked(session)
+            && workspace.is_none_or(|workspace| {
+                (dashboard.agents.iter()).any(|agent| {
+                    agent.workspace_id == workspace && agent.session_id.as_deref() == Some(session)
+                })
+            })
     };
-    let plain = denials.conflicts.iter().filter(|c| c.semantic.is_none());
-    (denials.semantic_conflicts.iter())
-        .chain(plain)
-        .take(3)
-        .map(|row| {
-            let holders = row.holders.join(", ");
-            let held = match &row.semantic {
-                Some(s) => format!(
-                    "refused {}: {holders} was changing {} in {}",
-                    s.requested_scope, s.symbol, s.holder_scope
-                ),
-                None => format!("refused {}: {holders} was editing it", row.paths.join(", ")),
-            };
-            let age = row.age_ms.map_or_else(String::new, |age| {
-                format!(" ({} ago)", crate::text::age(age))
-            });
-            crate::text::clean(&format!("{} {held}{age}", row.session_id), 400)
+    let (mut refused, mut reread, mut landings) = (Vec::new(), Vec::new(), Vec::new());
+    let mut commits = Vec::new();
+    let mut read_again = std::collections::BTreeSet::new();
+    for item in &dashboard.collisions.items {
+        let Some(session) = item.sessions.first() else {
+            continue;
+        };
+        if item.state != CollisionState::Open
+            || !asked(session)
+            || workspace.is_some_and(|workspace| workspace != item.workspace_id)
+        {
+            continue;
+        }
+        let paths = item.paths.join(", ");
+        match item.kind {
+            CollisionKind::Conflict => {}
+            CollisionKind::Stale => {
+                read_again.insert((session.as_str(), item.paths.clone()));
+                reread.push(format!(
+                    "{session} must reread {paths}: it changed since its last read"
+                ));
+            }
+            CollisionKind::UnreadLines => reread.push(format!(
+                "{session} must reread {paths}: it contains changed lines"
+            )),
+            CollisionKind::Landing => landings.push(format!(
+                "{session}'s landing is held: changes to {paths} could not be combined"
+            )),
+            CollisionKind::Commit => commits.push(format!(
+                "{session}'s commit is held: it would take another agent's changes to {paths}"
+            )),
+        }
+    }
+    if let Some(denials) = &dashboard.denials {
+        let plain = denials.conflicts.iter().filter(|c| c.semantic.is_none());
+        refused.extend(
+            (denials.semantic_conflicts.iter().chain(plain))
+                .filter(|row| here(&row.session_id))
+                .map(refusal),
+        );
+        reread.extend(
+            (denials.stale_refusals.iter())
+                .filter(|row| {
+                    here(&row.session_id)
+                        && !read_again.contains(&(row.session_id.as_str(), row.paths.clone()))
+                })
+                .map(|row| {
+                    let paths = row.paths.join(", ");
+                    format!(
+                        "{} had to reread {paths}: it had changed{}",
+                        row.session_id,
+                        ago(row.age_ms)
+                    )
+                }),
+        );
+        landings.extend(
+            (denials.deferred_landings.iter())
+                .filter(|s| here(s))
+                .map(|session| {
+                    format!("{session}'s landing is waiting for the integration checks to pass")
+                }),
+        );
+    }
+    for turn in &dashboard.push_turns {
+        if workspace.is_some_and(|workspace| workspace != turn.workspace_id) {
+            continue;
+        }
+        let ahead = turn.holder_session.as_deref().unwrap_or("your terminal");
+        landings.extend((turn.waiting.iter()).filter(|q| {
+            only.is_none() || q.session_id.as_deref() == only
+        }).map(|queued| {
+            format!(
+                "{} is waiting for its turn to land on {}: number {} in line, {ahead} is landing now",
+                queued.session_id.as_deref().unwrap_or("Your terminal"),
+                turn.onto,
+                queued.position
+            )
+        }));
+    }
+    [refused, reread, commits, landings]
+        .into_iter()
+        .flat_map(|lines| {
+            let more = lines.len().saturating_sub(KEPT);
+            let rest = (more > 0).then(|| format!("  and {more} more like it"));
+            (lines.into_iter().take(KEPT))
+                .map(|line| crate::text::clean(&line, 400))
+                .chain(rest)
         })
         .collect()
+}
+
+fn ago(age_ms: Option<u64>) -> String {
+    age_ms.map_or_else(String::new, |age| {
+        format!(" ({} ago)", crate::text::age(age))
+    })
+}
+
+fn refusal(row: &DenialRow) -> String {
+    let holders = row.holders.join(", ");
+    let held = match &row.semantic {
+        Some(s) => format!(
+            "refused {}: {holders} was changing {} in {}",
+            s.requested_scope, s.symbol, s.holder_scope
+        ),
+        None => format!("refused {}: {holders} was editing it", row.paths.join(", ")),
+    };
+    format!("{} {held}{}", row.session_id, ago(row.age_ms))
+}
+
+/// A session a person can name: a member by name or session ID, or another
+/// session in the workspace by session ID.
+pub(super) struct Named {
+    pub(super) name: String,
+    pub(super) session_id: String,
+    pub(super) pane_id: Option<String>,
+}
+
+/// The running swarm `id` names, else the newest one in `workspace`.
+pub(super) fn swarm<'a>(
+    dashboard: &'a Dashboard,
+    workspace: &str,
+    id: Option<&str>,
+) -> Result<&'a SwarmView, crate::Error> {
+    let mut ours = (dashboard.swarms.iter()).filter(|v| v.swarm.workspace_id == workspace);
+    match id {
+        Some(id) => ours.find(|v| v.swarm.swarm_id == id),
+        None => ours.find(|v| v.swarm.ended.is_none()),
+    }
+    .ok_or_else(|| "No such swarm is running in this workspace.".into())
+}
+
+pub(super) fn named(
+    dashboard: &Dashboard,
+    view: &SwarmView,
+    name: &str,
+) -> Result<Named, crate::Error> {
+    let members = &view.swarm.members;
+    if let Some(member) =
+        (members.iter()).find(|m| m.reservation.name == name || m.reservation.session_id == name)
+    {
+        return Ok(Named {
+            name: member.reservation.name.clone(),
+            session_id: member.reservation.session_id.clone(),
+            pane_id: member.pane.as_ref().map(|pane| pane.pane_id.clone()),
+        });
+    }
+    if dashboard.agents.iter().any(|agent| {
+        agent.workspace_id == view.swarm.workspace_id && agent.session_id.as_deref() == Some(name)
+    }) {
+        return Ok(Named {
+            name: name.to_owned(),
+            session_id: name.to_owned(),
+            pane_id: None,
+        });
+    }
+    let names: Vec<_> = members
+        .iter()
+        .map(|m| m.reservation.name.as_str())
+        .collect();
+    Err(format!(
+        "No member is named {}. This swarm has {}.",
+        crate::text::clean(name, 120),
+        names.join(", ")
+    )
+    .into())
+}
+
+/// Everything known about one session, and how to reach it.
+fn details(dashboard: &Dashboard, view: &SwarmView, who: &Named) -> String {
+    let member = (view.swarm.members.iter()).find(|m| m.reservation.session_id == who.session_id);
+    let row = (dashboard.agents.iter()).find(|a| a.session_id.as_ref() == Some(&who.session_id));
+    let mut lines = vec![who.name.clone()];
+    match member {
+        Some(member) => {
+            let role = if member.reservation.lead {
+                "lead"
+            } else {
+                "agent"
+            };
+            lines.push(format!("{role} · {}", status(&view.swarm, member, row)));
+        }
+        None => lines.push("Outside the swarm: coordinated, with no pane here.".into()),
+    }
+    lines.push(format!("Session    {}", who.session_id));
+    lines.push(format!("Workspace  {}", view.swarm.workspace_id));
+    lines.push(format!("Swarm      {}", view.swarm.swarm_id));
+    if let Some(row) = row {
+        for (label, said) in [("Task      ", &row.task), ("Intent    ", &row.intent)] {
+            lines.extend(said.as_ref().map(|said| format!("{label} {said}")));
+        }
+        if !row.editing.is_empty() {
+            lines.push(format!("Editing    {}", row.editing.join(", ")));
+        }
+    }
+    lines.extend(held(
+        dashboard,
+        Some(&view.swarm.workspace_id),
+        Some(&who.session_id),
+    ));
+    lines.push(format!(
+        "Message it: langspan swarm message TEXT --to {}",
+        who.name
+    ));
+    if who.pane_id.is_some() {
+        lines.push(format!(
+            "Go there: langspan swarm attach {} --member {}",
+            view.swarm.swarm_id, who.name
+        ));
+    }
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|line| crate::text::clean(line, 400))
+        .collect();
+    lines.join("\n") + "\n"
+}
+
+pub(super) fn show_member(state: &Path, id: Option<&str>, name: &str) -> Result<u8, crate::Error> {
+    let dashboard = dashboard(state)?;
+    let view = swarm(&dashboard, &super::swarm_workspace(state)?.workspace_id, id)?;
+    let text = details(&dashboard, view, &named(&dashboard, view, name)?);
+    std::io::stdout().write_all(text.as_bytes())?;
+    Ok(0)
 }
 
 fn swarm_lines(dashboard: &Dashboard, view: &SwarmView) -> Vec<String> {
@@ -304,7 +525,10 @@ fn outside(dashboard: &Dashboard, swarm: &Swarm) -> Vec<String> {
         .map(|a| {
             let task = a.task.as_ref().or(a.intent.as_ref());
             let task = task.map_or_else(String::new, |task| format!(" · {task}"));
-            let label = format!("{} {}{task}", a.host, a.session);
+            let label = match &a.session_id {
+                Some(id) => format!("{id}{task}"),
+                None => format!("{} {}{task}", a.host, a.session),
+            };
             format!("  {}", crate::text::clean(&label, 240))
         })
         .collect()

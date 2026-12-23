@@ -247,26 +247,14 @@ fn inline_terminal(
     command
 }
 
-const INTERFACE: &str = "? for shortcuts";
-const QUIT: &str = "\x03\x03";
-
 include!("../critical_flows/guide.rs");
 
-/// Bare `langspan` without a terminal, with no coordinator to answer.
+/// Bare `langspan` on a terminal, with no coordinator to answer.
 fn bare(base: &Base) -> String {
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     let started = Instant::now();
-    let output = support::in_home(&mut command, &base.home())
-        .current_dir(&base.0)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--home")
-        .arg(base.home())
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", text(&output));
+    let shown = inline_run(&base.home(), &base.0, &[], &[]);
     assert!(started.elapsed() < Duration::from_secs(5));
-    text(&output)
+    shown
 }
 
 const PREVIEW: &str = "LangSpan is not set up yet.";
@@ -283,18 +271,15 @@ fn set_up(base: &Base) {
 fn bare_langspan_shows_the_plan_and_changes_nothing_before_setup() {
     let base = Base::new();
     let before = base.snapshot();
-    let piped = bare(&base);
-    let on_terminal = inline_run(&base.home(), &base.0, &[], &[]);
-    for shown in [piped, on_terminal] {
-        for fact in [
-            PREVIEW,
-            "Claude Code",
-            ".claude/settings.json",
-            "statusline",
-            APPLY,
-        ] {
-            assert!(shown.contains(fact), "{fact}\n{shown}");
-        }
+    let shown = bare(&base);
+    for fact in [
+        PREVIEW,
+        "Claude Code",
+        ".claude/settings.json",
+        "statusline",
+        APPLY,
+    ] {
+        assert!(shown.contains(fact), "{fact}\n{shown}");
     }
     assert_eq!(base.snapshot(), before);
 }
@@ -619,5 +604,45 @@ fn setup_repository_asks_once_on_a_terminal() {
         command.args(["setup", "repository", "--onto", "trunk", "--check", "make"]);
         drive_inline(command, 32, &[("Create this landing policy?", answer)]);
         assert_eq!(policy.exists(), written, "{answer}");
+    }
+}
+
+/// Landing on the branch releases come from is asked about on its own.
+#[test]
+fn setup_repository_needs_a_separate_yes_for_the_release_branch() {
+    let base = Base(support::socket_fits(support::scratch_dir("ls-setup-rel")));
+    fs::create_dir_all(base.home().join(".claude")).unwrap();
+    let root = base.0.join("repo");
+    fs::create_dir(&root).unwrap();
+    support::git(&root, &["init", "-q", "-b", "main"]);
+    support::git(&root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
+    support::git(&root, &["remote", "add", "origin", "."]);
+    support::git(&root, &["fetch", "-q", "origin"]);
+    let head = ["symbolic-ref", "refs/remotes/origin/HEAD"];
+    support::git(&root, &[&head[..], &["refs/remotes/origin/main"]].concat());
+    let policy = root.join(".langspan/land.json");
+    let chosen = ["--onto", "main", "--check", "make"];
+
+    let refused = repository(&base, &[&chosen[..], &["--yes"]].concat());
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(said.contains("add --release-branch"), "{said}");
+    let plan = text(&repository(&base, &chosen));
+    assert!(
+        plan.contains("--check 'make' --release-branch --yes"),
+        "{plan}"
+    );
+    assert!(!policy.exists());
+
+    const RELEASE: &str = "Use the release branch for landings?";
+    const CREATE: &str = "Create this landing policy?";
+    let refuse: &[_] = &[(RELEASE, "n\n")];
+    let accept: &[_] = &[(RELEASE, "y\n"), (CREATE, "y\n")];
+    for (steps, written) in [(refuse, false), (accept, true)] {
+        let binary = env!("CARGO_BIN_EXE_langspan");
+        let mut command = inline_terminal(&base.home(), &root, binary, "xterm");
+        command.args(["setup", "repository"]).args(chosen);
+        drive_inline(command, 32, steps);
+        assert_eq!(policy.exists(), written, "{steps:?}");
     }
 }

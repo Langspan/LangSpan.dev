@@ -148,10 +148,13 @@ Each agent runs under its host's permission settings. Joining a swarm grants
 no permission to commit. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
 or an idle prompt), the control pane and the window's title name it.
-`langspan swarm attach` focuses that agent's pane; answer it there. In the
-private server, Ctrl-b and an arrow key move between panes. To write to a
-member from any terminal, run `langspan message WORKSPACE TEXT --to SESSION`;
-without `--to`, every session in the workspace gets it.
+`langspan swarm attach` focuses that agent's pane; answer it there. To go to
+another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
+key move between panes. To write to a member, run
+`langspan swarm message TEXT --to NAME`; without `--to`, every member that has
+joined gets it, and no session outside the swarm does.
+`langspan swarm view --member NAME` shows one member's state, session ID and
+workspace ID, and what holds it up.
 
 ## Task ledger
 
@@ -241,6 +244,8 @@ terminal in the same checkout:
 ```sh
 langspan swarm stop
 ```
+
+It asks first; `--yes` skips the question. Without a terminal it stops at once.
 
 To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
 LangSpan refuses a member pane or a caller identified as an agent session.

@@ -61,9 +61,10 @@ fn rt_grok_path() {
             .env("LANGSPAN_AUTOSTART", "off")
             .env("TERM", "xterm-256color")
             .env("PATH", support::launch_path(&bin));
-        let bare = command.stdin(Stdio::null()).output().unwrap();
-        let found = String::from_utf8(bare.stdout).unwrap();
-        assert!(bare.status.success(), "{found}");
+        let mut bare = support::terminal::Session::lead_as("session", &command, true, rows, cols);
+        assert!(!bare.pump(Duration::from_secs(15)), "it waited for input");
+        let found = bare.flat();
+        assert!(bare.child.child().wait().unwrap().success(), "{found}");
 
         command.arg("setup");
         let mut cli = support::terminal::Session::lead_as("session", &command, true, rows, cols);
@@ -347,21 +348,53 @@ impl Drop for TmuxServer {
 }
 
 #[test]
-fn bare_langspan_is_plain_text_in_a_pipe_and_on_a_dumb_terminal() {
+fn bare_langspan_is_help_in_a_pipe_and_plain_text_on_a_dumb_terminal() {
     let scene = Scene::new(&HOSTS, Repo::Commit);
-    let piped = cli(&scene, &[]);
+    let (piped, help) = (cli(&scene, &[]), cli(&scene, &["--help"]));
     assert!(piped.status.success(), "{piped:?}");
-    let piped = String::from_utf8(piped.stdout).unwrap();
+    assert!(
+        !help.stdout.is_empty() && piped.stdout == help.stdout,
+        "{piped:?}"
+    );
     let scene = scene.with("TERM", "dumb");
     let mut tty = terminal::Session::lead_as("session", &scene.command(&[]), true, 24, 80);
     assert!(!tty.pump(Duration::from_secs(15)), "it waited for input");
     assert!(tty.child.child().wait().unwrap().success());
-    for shown in [&piped, &String::from_utf8_lossy(&tty.out).into_owned()] {
-        assert!(shown.contains("LangSpan is not set up yet."), "{shown}");
-        assert!(shown.contains("run: langspan setup"), "{shown}");
-        assert!(!shown.contains('\x1b'), "{shown}");
-    }
+    let shown = String::from_utf8_lossy(&tty.out).into_owned();
+    assert!(shown.contains("LangSpan is not set up yet."), "{shown}");
+    assert!(shown.contains("run: langspan setup"), "{shown}");
+    assert!(!shown.contains('\x1b'), "{shown}");
     assert!(!scene.connected());
+}
+
+#[test]
+fn setup_with_a_read_only_home_fails_and_names_the_directory() {
+    let scene = Scene::new(&["claude"], Repo::Commit);
+    fs::set_permissions(&scene.home, fs::Permissions::from_mode(0o500)).unwrap();
+    let output = cli(&scene, &["setup", "--hosts", "claude-code", "--yes"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(said.contains(scene.home.to_str().unwrap()), "{output:?}");
+    assert!(!scene.connected());
+}
+
+#[test]
+fn a_followed_swarm_view_says_when_the_coordinator_goes_away() {
+    let scene = Scene::new(&[], Repo::Commit);
+    let daemon = support::coordinator(&scene.state);
+    let command = scene.command(&["swarm", "view", "--follow"]);
+    let mut view = terminal::Session::lead_as("session", &command, true, 24, 80);
+    support::wait_until("the followed view", Duration::from_secs(10), || {
+        view.pump(Duration::from_millis(50));
+        view.flat().contains("No swarm is running here.")
+    });
+    assert!(!view.flat().contains("Not up to date"), "{}", view.flat());
+    drop(daemon);
+    support::wait_until("the lost coordinator", Duration::from_secs(20), || {
+        view.pump(Duration::from_millis(50));
+        view.flat().contains("Not up to date")
+    });
+    assert!(!view.exited());
 }
 
 #[test]
