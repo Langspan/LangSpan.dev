@@ -1142,6 +1142,35 @@ mod tests {
     use super::*;
     use langspan_core::HISTORY_EVENTS;
 
+    /// The line journal is synced as this store is (ADR 0026): a stronger
+    /// setting here asks for one there.
+    #[test]
+    fn a_commit_is_synced_by_fsync_alone() {
+        let path = std::env::temp_dir().join(format!(
+            "langspan-store-sync-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let store = Store::open(&path.join("state.sqlite")).unwrap();
+        let set = |name: &str| -> i64 {
+            store
+                .connection
+                .pragma_query_value(None, name, |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(
+            [
+                set("synchronous"),
+                set("fullfsync"),
+                set("checkpoint_fullfsync")
+            ],
+            [2, 0, 0]
+        );
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
     /// Issue #700: while rows wait to be chained, the coordinator maintains
     /// the store again without waiting for a request, and holds the daily
     /// compaction back; once they are chained, both return to normal. A
