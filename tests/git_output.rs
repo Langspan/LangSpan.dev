@@ -96,7 +96,7 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
     let helper = bin.join("git-remote-langspanfixture");
     support::write_executable(
         &helper,
-        b"#!/bin/sh\nprintf invoked > \"$LANGSPAN_REMOTE_HELPER_MARKER\"\nexit 1\n",
+        "#!/bin/sh\nprintf invoked > \"$LANGSPAN_REMOTE_HELPER_MARKER\"\nexit 1\n",
     );
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(

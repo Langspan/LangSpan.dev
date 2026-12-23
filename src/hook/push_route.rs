@@ -887,16 +887,10 @@ mod tests {
         let repo = repo("routed");
         let marker = repo.base.join("pre-push-ran");
         let pre_push = repo.work.join(".git/hooks/pre-push");
-        std::fs::write(
+        crate::fs::linked_exec::write_script(
             &pre_push,
-            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(
-            &pre_push,
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
+            &format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        );
         for command in [
             "git push origin feat:main",
             "git push origin HEAD:refs/heads/main",
@@ -1236,16 +1230,13 @@ mod tests {
         git_ok(&bob, &["branch", "trunk", "main"]);
         git_ok(&bob, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
         let ssh = repo.base.join("ssh");
-        std::fs::write(
+        crate::fs::linked_exec::write_script(
             &ssh,
-            format!(
+            &format!(
                 "#!/bin/sh\ncd '{}'/\"${{1%%@*}}\" && exec sh -c \"$2\"\n",
                 repo.base.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        );
         let ssh = format!("'{}'", ssh.display());
         git_ok(&repo.work, &["config", "core.sshCommand", &ssh]);
         git_ok(&repo.work, &["config", "ssh.variant", "simple"]);

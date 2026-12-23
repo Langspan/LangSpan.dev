@@ -15,7 +15,7 @@ use std::{
     process::{Command as Process, Output},
 };
 
-const CURSOR: &str = "Cursor support was removed; `langspan uninstall --hosts cursor --apply` takes LangSpan's old entries out of its settings.";
+const CURSOR: &str = "Cursor support was removed; `langspan uninstall --hosts cursor --apply` takes LangSpan's old hooks and MCP server entry out of its settings.";
 const HERMES: &str = "Hermes support was removed; `langspan uninstall --hosts hermes --apply` takes LangSpan's old entries out of its settings.";
 const EXE: &str = env!("CARGO_BIN_EXE_langspan");
 
@@ -197,7 +197,7 @@ fn an_old_hook_decides_nothing_says_one_line_and_starts_no_coordinator() {
     let work = f.work();
     let project = format!(" --workspace 'work' --root '{}'", work.display());
     let project_line = format!(
-        "Cursor support was removed, so this project hook did nothing; `langspan hooks remove cursor --root '{}' --apply` takes it out.",
+        "Cursor support was removed, so this project hook did nothing; `langspan hooks remove cursor --root '{}' --apply` takes it and LangSpan's MCP server entry out.",
         work.display()
     );
     let event = json!({
@@ -356,6 +356,61 @@ fn a_plain_uninstall_leaves_another_coordinators_entries_and_notes_a_file_it_can
     assert_eq!(f.read("home/.hermes/config.yaml"), broken);
 }
 
+/// A damaged or linked file is noted, and the tool's other files are still
+/// cleaned.
+#[test]
+fn a_plain_uninstall_cleans_the_healthy_files_beside_a_damaged_or_linked_one() {
+    let f = Fixture::new();
+    f.old_install(&f.state());
+    f.write("home/.cursor/hooks.json", "{ not json");
+    let mcp = f.read("home/.cursor/mcp.json");
+    f.write("mcp-target.json", &mcp);
+    let link = f.base.join("home/.cursor/mcp.json");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(f.base.join("mcp-target.json"), &link).unwrap();
+    let shown = f.ok(&["uninstall", "--apply"]);
+    let notes: Vec<_> = shown
+        .lines()
+        .filter(|l| l.contains("Not checked"))
+        .collect();
+    assert_eq!(notes.len(), 2, "{shown}");
+    assert!(notes[0].contains("hooks.json is not valid JSON"), "{shown}");
+    assert!(notes[1].contains("refusing settings symlink"), "{shown}");
+    assert!(!shown.contains("--settings"), "uninstall has none: {shown}");
+    assert_eq!(f.json("home/.cursor/cli-config.json"), own_config());
+    assert_eq!(f.read("mcp-target.json"), mcp);
+    assert!(link.is_symlink());
+}
+
+/// Each file is judged by the coordinator its own entries name.
+#[test]
+fn a_plain_uninstall_leaves_a_file_that_names_another_coordinator() {
+    let f = Fixture::new();
+    f.old_install(&f.base.join("other-state"));
+    let config = f.read("home/.cursor/cli-config.json");
+    let mut mcp = own_mcp();
+    mcp["mcpServers"]["langspan"] = server(&f.state());
+    f.write("home/.cursor/mcp.json", &mcp.to_string());
+    f.ok(&["uninstall", "--apply"]);
+    assert_eq!(f.json("home/.cursor/mcp.json"), own_mcp());
+    assert_eq!(f.read("home/.cursor/cli-config.json"), config);
+    assert!(
+        f.read("home/.cursor/hooks.json")
+            .contains("LANGSPAN_MANAGED")
+    );
+}
+
+#[test]
+fn a_plain_uninstall_knows_its_state_directory_through_a_link() {
+    let f = Fixture::new();
+    fs::create_dir(f.state()).unwrap();
+    let link = f.base.join("state-link");
+    std::os::unix::fs::symlink(f.state(), &link).unwrap();
+    f.old_install(&link);
+    f.ok(&["uninstall", "--apply"]);
+    f.assert_only_the_owners();
+}
+
 /// An entry the person changed is theirs, as for every other host.
 #[test]
 fn an_edited_entry_is_kept() {
@@ -397,6 +452,38 @@ fn a_projects_old_cursor_entries_are_removed_by_the_command_its_hook_names() {
     let again = f.ok(&apply);
     assert!(again.contains("nothing to remove"), "{again}");
     assert_eq!(f.read(rule), "# My own rule\n");
+}
+
+#[test]
+fn a_projects_removal_takes_a_settings_file_and_refuses_a_root_that_is_not_there() {
+    let f = Fixture::new();
+    let root = f.work().display().to_string();
+    let project = format!(" --workspace 'work' --root '{root}'");
+    let mut hooks = own_hooks();
+    add_cursor_hooks(&mut hooks, "cursor:v1", &f.state(), &project);
+    f.write("elsewhere.json", &hooks.to_string());
+    let settings = f.base.join("elsewhere.json");
+    let link = f.work().join(".cursor/hooks.json");
+    std::os::unix::fs::symlink(&settings, &link).unwrap();
+
+    let remove = ["hooks", "remove", "cursor", "--apply", "--root"];
+    let linked = f.langspan(&[&remove[..], &[&root]].concat());
+    assert_eq!(linked.status.code(), Some(1), "{linked:?}");
+    assert!(said(&linked).contains("with --settings"), "{linked:?}");
+    let named = [
+        &remove[..],
+        &[&root, "--settings", settings.to_str().unwrap()],
+    ]
+    .concat();
+    f.ok(&named);
+    assert_eq!(f.json("elsewhere.json"), own_hooks());
+
+    let missing = f.langspan(&[&remove[..], &["no-such-directory"]].concat());
+    assert_eq!(missing.status.code(), Some(1), "{missing:?}");
+    assert!(
+        said(&missing).contains("cannot resolve --root"),
+        "{missing:?}"
+    );
 }
 
 /// Cursor also runs the hooks in Claude Code's settings, with its own

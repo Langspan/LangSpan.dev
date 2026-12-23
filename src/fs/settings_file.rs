@@ -9,7 +9,7 @@ pub(crate) const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_symlink() => Err(format!(
-            "refusing settings symlink {}; choose its intended target explicitly with --settings; nothing was changed",
+            "refusing settings symlink {}; put a regular file there or edit its target by hand; nothing was changed",
             path.display()
         )
         .into()),
@@ -22,6 +22,19 @@ fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("inspect {}: {error}", path.display()).into()),
     }
+}
+
+/// Refuses a link where a command takes `--settings`, which can name the
+/// file it leads to.
+pub(crate) fn refuse_link(settings: &Path) -> Result<(), crate::Error> {
+    if settings.is_symlink() {
+        return Err(format!(
+            "refusing settings symlink {}; choose its intended target explicitly with --settings; nothing was changed",
+            settings.display()
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// The file's exact bytes, with the symlink, type and size refusals.
