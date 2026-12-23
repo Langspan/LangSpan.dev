@@ -47,7 +47,6 @@ pub mod briefing;
 pub mod dashboard;
 pub mod person;
 pub mod usage;
-mod work_mix;
 
 pub mod hook;
 mod hook_workspace;

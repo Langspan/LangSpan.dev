@@ -44,7 +44,7 @@ On 7 December 2026 the layout ratchet began failing a top-level module that the 
 
 The dependency checker's role parser accepts two or three components (`MAX_DEPTH = 3`). It distinguishes `hook::between_steps::watch_turn` from `hook::between_steps`. The trusted size check reads `src/cli/task_skills.rs` and resolves its embeds from that directory. The watcher move and the installed-registry move are complete. [Dependency checker](../../tools/gate-checks/src/rules/common.rs) · [Installed skill size check](../../tools/gate-checks/src/cmd/skill_size.rs)
 
-Dispatch and `work_mix::policy` were removed on 23 December 2026; their rows here are history.
+Dispatch, `work_mix` and `hook::wip_limit` were removed on 23 December 2026; their rows here are history.
 
 ### What moved in this branch
 

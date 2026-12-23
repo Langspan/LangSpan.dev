@@ -55,7 +55,6 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
 | | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
-| | `work_mix` | issue-area cache |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `usage` | transcript reading and per-turn offsets |
 | | `dashboard` | the HTTP server and embedded browser assets |
