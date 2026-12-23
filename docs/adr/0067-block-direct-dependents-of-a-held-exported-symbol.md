@@ -62,12 +62,14 @@ blocked.
   blocks, even when a name matches.
 - B's own claims and writes never block B.
 
-**A cold graph.** When the workspace's graph hasn't been built, no import
+**A cold graph.** Until the first indexing pass of the workspace's current
+registration has committed, no import
 can be resolved, so nothing is blocked semantically. Literal scope locks
 (file, directory, glob) still apply as before. Status and the refusal
 report `semantic_status: "cold"` so that agents and the terminal view can
 say that semantic blocking is off for now, not that it found nothing. Once
-the graph is built, the status is `"warm"`.
+that pass has committed, the status is `"warm"`. A refusal also reports
+`"cold"` when one of its questions to the graph failed or ran out of time.
 
 **No human approval path.** A blocked agent backs off, works on something
 else, or waits. It resumes on its own when the holder releases or hands
@@ -131,7 +133,13 @@ question is one short transaction over the rows of the files it names, checked
 against the workspace's current registration, so its cost does not grow with
 the repository or the number of worktrees. While a pass is still to parse a
 file, the version before it stays the evidence, so a held file's edit does not
-lift its block in between. A version the pass could not read is none. Status reports the temperature for each workspace. A conflict
+lift its block in between. A version the pass could not read is none.
+
+A question that fails is asked once more on a new connection, then logged
+(`semantic_question_failed`) and left unanswered, which blocks nothing. All
+questions of one admission share 50 ms; those left over are unanswered too. A
+symbol whose question fails when its claim is granted counts as exported, and
+the block asks again before it refuses anyone. Status reports the temperature for each workspace. A conflict
 receipt carries the temperature at the original decision. The dashboard
 lists recent semantic refusals in `semantic_conflicts`, apart from literal
 conflicts, each with its symbol, edge, holder scope, requested scope and
@@ -148,7 +156,7 @@ matches the file's base digest to the locally parsed symbol row. A named
 symbol replacement claims the symbol. Signature changes, renames and
 removals qualify, and body edits do not. Imported and older symbol rows
 have unknown narrow visibility until a local parse. A daemon restart
-invalidates leases and reads the graph for the recovered registrations.
+invalidates leases; the graph is read only when an admission asks.
 The production daemon enforces this rule by default and advertises
 `conflicts.semantic` at initialization. The `Holders` poll uses the same facts as
 the refusal, so the hook's wait sees the semantic holder and resumes on
@@ -158,8 +166,10 @@ The in-memory index this replaced read every file of every registered
 worktree after a start, in one transaction per worktree. With 12 worktrees
 those transactions were open for 10 to 18 s in all, and the indexer's log
 checkpoint found the log busy meanwhile. It also left out files over 16 MiB
-of names per root, which are now evidence like any other. A warm status means
-the registered graph has been built.
+of names per root, which are now evidence like any other, and it was cold
+after every start until it had loaded. Now an index left behind by changes made
+while the daemon was stopped is evidence from the start: until the first pass
+has parsed a changed file, the version before it counts and can hold a write.
 
 ## Consequences
 
