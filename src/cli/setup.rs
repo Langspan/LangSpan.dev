@@ -850,6 +850,15 @@ pub fn user_install(
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
+    let still_used = || {
+        Vendor::ALL.into_iter().any(|vendor| {
+            let left = user_install::detect::inspect(vendor, &home, &state_dir).user_install;
+            !vendors.contains(&vendor) && left != user_install::detect::UserInstall::None
+        })
+    };
+    if install || every_host || (!only_retired && !still_used()) {
+        changed += push_hook(&home, &executable, install, &state_dir, apply)?;
+    }
     if !install && !only_retired {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
@@ -1301,6 +1310,47 @@ fn install_service(
         ));
     }
     Ok(())
+}
+
+/// The entry in the person's Git settings that judges an agent's push, set or
+/// removed with every hook file written for an older Git. Returns how many
+/// have to change.
+fn push_hook(
+    home: &UserHome,
+    executable: &std::path::Path,
+    install: bool,
+    state_dir: &std::path::Path,
+    apply: bool,
+) -> Result<usize, crate::Error> {
+    use crate::ownership::commit::git_hook as hook;
+    if !hook::git_is_installed() {
+        say::say("Git was not found, so its settings are unchanged.");
+        return Ok(0);
+    }
+    if install && !hook::runs_configured_hooks() {
+        say::say(
+            "Git 2.54 or later is needed to check agents' pushes in every repository. With this Git, run `langspan git-hook install pre-push --apply` in each repository too.",
+        );
+    }
+    let settings = home.explicit().then(|| home.home.join(".gitconfig"));
+    let program = install.then_some((executable, state_dir));
+    let mut changes: Vec<_> = hook::configure_push_hook(settings.as_deref(), program, apply)?
+        .into_iter()
+        .collect();
+    if !install {
+        changes.extend(hook::remove_push_files(state_dir, apply)?);
+    }
+    for change in &changes {
+        let path = brand::literal(change.path.display());
+        let command = brand::literal(change.content.as_deref().unwrap_or_default());
+        say::say(match (install, apply) {
+            (true, true) => format!("Added {path}."),
+            (true, false) => format!("{path} would be added. It runs: {command}"),
+            (false, true) => format!("Removed {path}."),
+            (false, false) => format!("{path} would be removed."),
+        });
+    }
+    Ok(changes.len())
 }
 
 /// On uninstall, stops and removes the login service LangSpan wrote, if

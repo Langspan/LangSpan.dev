@@ -279,6 +279,10 @@ pub(crate) fn run_hook(
     )
 }
 
+/// The setting a landing pushes with: its commits passed their check, so
+/// LangSpan's own `pre-push` hook lets them through. The owner's still run.
+pub(crate) const PUSH_CHECKED: &str = "hook.langspan.enabled=false";
+
 /// The SSH command used for network Git when the owner has not chosen one:
 /// fail instead of asking for a passphrase or a host-key confirmation.
 /// Keys from an agent still work.
@@ -327,17 +331,6 @@ pub fn run_network_output(
     limit: usize,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
     network_run(cwd, args, deadline, limit).map(|(status, output, _)| (status, output))
-}
-
-/// As `run_network_output`, also with the end of Git's standard error, as `said` gives it.
-pub(crate) fn network_output(
-    cwd: &Path,
-    args: &[&str],
-    deadline: Instant,
-    limit: usize,
-) -> Result<(std::process::ExitStatus, Vec<u8>, String), GitError> {
-    network_run(cwd, args, deadline, limit)
-        .map(|(status, output, errors)| (status, output, said(&errors)))
 }
 
 /// As `network_output` in the C locale, which also reaches the hooks, credential helpers and ssh it runs.

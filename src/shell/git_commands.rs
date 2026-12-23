@@ -62,10 +62,6 @@ pub fn git_steps(command: &str) -> Result<Vec<GitStep>, &'static str> {
     Ok(steps)
 }
 
-/// Why a line Bash and zsh end differently is not read.
-pub(super) const SHELLS_DIFFER: &str =
-    "a single-quoted `}` or `\"` in a double-quoted `${…}`, which Bash and zsh read differently";
-
 /// How deep in substitutions within substitutions LangSpan reads.
 pub(super) const MAX_NESTING: usize = 8;
 
@@ -499,42 +495,8 @@ impl Part {
 pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
-    /// The subshells that end, then begin, before it.
-    pub(super) closed: usize,
-    pub(super) opened: usize,
+    /// The text its standard input is given: a heredoc or a here-string.
     pub(super) input: Option<String>,
-    pub(super) input_expands: bool,
-    pub(super) loose: bool,
-    pub(super) skipped: bool,
-    /// Nothing but line ends since `&&`, `||` or `|`, which they continue.
-    joined: bool,
-}
-
-fn separate(commands: &mut Vec<Command>, c: char, doubled: bool) {
-    let ended = commands.last().is_some_and(|last| !last.words.is_empty());
-    if ended {
-        commands.push(Command::default());
-    }
-    let Some(next) = commands.last_mut() else {
-        return;
-    };
-    match c {
-        '(' => next.opened += 1,
-        ')' => {
-            if next.opened > 0 {
-                next.opened -= 1;
-            } else {
-                next.closed += 1;
-            }
-            (next.loose, next.skipped, next.joined) = (false, false, false);
-        }
-        '\n' if next.joined => {}
-        _ => {
-            next.loose |= !(c == '&' && doubled);
-            next.skipped |= c == '|';
-            next.joined = doubled || c == '|';
-        }
-    }
 }
 
 pub(super) struct Lexer {
@@ -641,21 +603,19 @@ impl Lexer {
                 }
                 '\n' | ';' | '&' | '|' | '(' | ')' => {
                     self.at += 1;
-                    let doubled = matches!(c, '&' | '|') && self.peek(0) == Some(c);
-                    self.at += usize::from(doubled);
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
-                        for (reader, (body, quoted)) in readers.drain(..).zip(bodies) {
+                        for (reader, body) in readers.drain(..).zip(bodies) {
                             if let Some(command) = segments.get_mut(reader) {
-                                command.input_expands = !quoted && body.contains(['$', '`']);
                                 command.input = Some(body);
                             }
                         }
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
-                    let redirects = c == '&' && self.peek(0) == Some('>');
-                    separate(&mut segments, c, doubled || redirects);
+                    if segments.last().is_some_and(|last| !last.words.is_empty()) {
+                        segments.push(Command::default());
+                    }
                 }
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
                 '#' if word.is_none() => {
@@ -886,7 +846,9 @@ impl Lexer {
                 '\'' => {
                     let span = self.single_quoted_span()?;
                     if span.contains(['}', '"']) {
-                        return Err(SHELLS_DIFFER);
+                        return Err(
+                            "a single-quoted `}` or `\"` in a double-quoted `${…}`, which Bash and zsh read differently",
+                        );
                     }
                     // Bash expands a word's single-quoted text as if
                     // double-quoted: its substitutions run.
@@ -1072,7 +1034,7 @@ impl Lexer {
 
     /// At the start of a line: skip the bodies of the heredocs begun on the
     /// line before, keeping the substitutions of an unquoted one.
-    fn skip_heredoc_bodies(&mut self) -> Result<Vec<(String, bool)>, &'static str> {
+    fn skip_heredoc_bodies(&mut self) -> Result<Vec<String>, &'static str> {
         let mut bodies = Vec::new();
         for (delimiter, strip_tabs, quoted) in std::mem::take(&mut self.pending) {
             let mut body = String::new();
@@ -1101,7 +1063,7 @@ impl Lexer {
             if !quoted && self.depth == 0 {
                 self.substituted.extend(Self::heredoc_substitutions(&body)?);
             }
-            bodies.push((body, quoted));
+            bodies.push(body);
         }
         Ok(bodies)
     }

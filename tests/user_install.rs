@@ -1632,13 +1632,14 @@ fn uninstall_keeps_files_that_held_the_owners_entries_byte_for_byte_for_every_ho
                 home.write(".gemini/config/mcp_config.json", OWN_MCP);
             }
         }
+        home.write(".gitconfig", "[user]\n\tname = Me\n[alias]\n\tp = push\n");
         let before = contents(&home.home());
         home.ok(&["install", "--hosts", host, "--apply"]);
         let installed = contents(&home.home());
         assert_eq!(installed.len(), before.len(), "{host}: no file added");
         assert_ne!(installed, before, "{host}: install changed nothing");
         let removed = home.ok(&["uninstall", "--hosts", host, "--apply"]);
-        assert!(!removed.contains("Removed"), "{host}: {removed}");
+        assert!(!removed.contains("Removed /"), "{host}: {removed}");
         assert_eq!(
             contents(&home.home()),
             before,

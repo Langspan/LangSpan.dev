@@ -170,20 +170,6 @@ impl Fixture {
         assert_eq!(observed.coverage, "observed", "{observed:?}");
     }
 
-    fn worktree_one_commit_ahead_of_origin_main(&self) {
-        let origin = self.base.join("origin.git");
-        let origin = origin.to_str().unwrap();
-        git(
-            &self.main(),
-            &["init", "-q", "--bare", "-b", "main", origin],
-        );
-        git(&self.main(), &["remote", "add", "origin", origin]);
-        git(&self.main(), &["push", "-q", "origin", "HEAD:main"]);
-        git(&self.main(), &["remote", "set-head", "origin", "main"]);
-        fs::write(self.file(), FORMATTED).unwrap();
-        git(&self.worktree(), &["commit", "-qam", "format"]);
-    }
-
     fn start_in_main_checkout(&self, session: &str) {
         let call = format!("{}-start", &session[session.len() - 1..]);
         for phase in ["PreToolUse", "PostToolUse"] {
@@ -299,25 +285,4 @@ fn a_commit_all_after_cd_is_checked_against_the_worktrees_journal() {
     let reason = held.reason.unwrap();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("a.rs"), "{reason}");
-}
-
-#[test]
-fn a_push_after_cd_is_routed_as_the_same_push_from_the_worktree_is() {
-    let f = Fixture::new();
-    f.worktree_one_commit_ahead_of_origin_main();
-    f.start_in_main_checkout(ALICE);
-    let push = "git push origin HEAD:main";
-    let after_cd = format!("cd {} && {push}", f.worktree().display());
-    for (call, cwd, command) in [
-        ("alice-push-1", f.main(), after_cd.as_str()),
-        ("alice-push-2", f.worktree(), push),
-    ] {
-        let run = f.bash(ALICE, "PreToolUse", call, &cwd, command);
-        assert_eq!(run.coverage, "denied_push", "{run:?}");
-        let reason = run.reason.unwrap();
-        assert!(
-            reason.starts_with("LangSpan: push routed to landing."),
-            "{reason}"
-        );
-    }
 }

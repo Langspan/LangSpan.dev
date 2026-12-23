@@ -27,6 +27,7 @@ pub fn in_home<'a>(
         .env("CODEX_HOME", home.join(".codex"))
         .env("GEMINI_CLI_HOME", home)
         .env_remove("HERMES_HOME")
+        .env_remove("GIT_CONFIG_GLOBAL")
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")

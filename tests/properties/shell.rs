@@ -1,6 +1,6 @@
 //! Properties of the shell-line readers in `src/shell/` (issues #126, #139,
 //! #610, #625 and #689). Compiled into the library's tests from
-//! `src/shell/git_push.rs`, as `git_pushes` is private to the crate.
+//! `src/shell/push_text.rs`, as `push_text` is private to the crate.
 //!
 //! - No well-formed quoted word hides the command after it, and a reader
 //!   that pairs quotes as Bash does reads the commit that follows (#625).
@@ -12,7 +12,7 @@
 //! - A Git command that moves the checkout is seen whatever surrounds it,
 //!   including inside a substitution (#139, #625).
 
-use crate::shell::{GitStep, Reach, formatters, git_pushes, git_steps, moves_checkout};
+use crate::shell::{GitStep, Reach, formatters, git_steps, moves_checkout, push_text};
 use proptest::prelude::*;
 
 // Each property module of the library loads its own copy.
@@ -126,7 +126,7 @@ proptest! {
             "{commit}: {steps:?}"
         );
         let push = format!("echo {word}; {PUSH}");
-        prop_assert!(!git_pushes(&push).is_empty(), "{push} was not seen");
+        prop_assert!(push_text(&push).pushes, "{push} was not seen");
     }
 
     #[test]
@@ -140,7 +140,7 @@ proptest! {
         contexts in prop::collection::vec(0_usize..8, 1..4),
     ) {
         let command = contexts.iter().fold(PUSH.to_owned(), |inner, context| wrapped(&inner, *context));
-        prop_assert!(!git_pushes(&command).is_empty(), "{command} was not seen");
+        prop_assert!(push_text(&command).pushes, "{command} was not seen");
     }
 
     #[test]
@@ -152,14 +152,6 @@ proptest! {
             .fold("git commit -m m".to_owned(), |inner, context| wrapped(&inner, *context));
         prop_assert_eq!(git_steps(&command), Ok(vec![commit_step()]), "{}", command);
         prop_assert!(moves_checkout(&command), "{command}");
-    }
-
-    #[test]
-    fn a_plain_push_is_read_as_itself(remote in "[a-z]{1,8}", branch in "[a-z][a-z/]{0,8}") {
-        let command = format!("git push {remote} {branch}");
-        let found = git_pushes(&command);
-        let args = found.first().and_then(|found| found.push.as_ref().ok()).map(|push| push.dry_run_args());
-        prop_assert_eq!(args, Some(vec![remote.as_str(), branch.as_str()]));
     }
 
     #[test]

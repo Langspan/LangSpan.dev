@@ -3,7 +3,7 @@
 //! reader is private to the crate.
 
 use crate::hook::hosts_support;
-use crate::shell::{git_pushes, may_hide_a_push};
+use crate::shell::push_text;
 use proptest::prelude::*;
 
 fn config() -> ProptestConfig {
@@ -34,7 +34,7 @@ fn prose(named: &'static [&'static str]) -> impl Strategy<Value = String> {
 }
 
 /// A push among other text, as a shell would run it.
-fn push_text() -> impl Strategy<Value = String> {
+fn pushing() -> impl Strategy<Value = String> {
     (
         prop::sample::select(&["", "true; ", "cd x && "][..]),
         "[a-z]{1,6}",
@@ -85,37 +85,20 @@ proptest! {
             6 => format!("git commit -F - <<'END'\n{text}\nEND"),
             _ => format!("notify --to lead '{text}'; echo done"),
         };
-        prop_assert!(git_pushes(&command).is_empty() && !may_hide_a_push(&command), "{}", command);
+        prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
     /// The other half of #1316: the same words are a push where a shell runs
     /// them, as its argument or its heredoc.
     #[test]
-    fn literal_text_a_shell_runs_is_seen(text in push_text(), runner in 0_usize..4) {
+    fn literal_text_a_shell_runs_is_seen(text in pushing(), runner in 0_usize..4) {
         let command = match runner {
             0 => format!("builtin eval '{text}'"),
             1 => format!("sh -c '{text}'"),
             2 => format!("eval '{text}'"),
             _ => format!("bash <<'END'\n{text}\nEND"),
         };
-        prop_assert!(!git_pushes(&command).is_empty(), "{command} was not seen");
-    }
-
-    /// The other half of #1316: a woken session is refused the same words
-    /// where a shell runs them, through its input or one of its builtins.
-    #[test]
-    fn text_a_shell_runs_is_refused_when_woken(text in push_text(), runner in 0_usize..8) {
-        let command = match runner {
-            0 => format!("(echo '{text}') | sh"),
-            1 => format!("source <(echo '{text}')"),
-            2 => format!(". <(echo '{text}')"),
-            3 => format!("builtin eval '{text}'"),
-            4 => format!("echo '{text}' | bash"),
-            5 => format!("sh -c '{text}'"),
-            6 => format!("eval '{text}'"),
-            _ => format!("bash <<'END'\n{text}\nEND"),
-        };
-        prop_assert!(!git_pushes(&command).is_empty() || may_hide_a_push(&command), "{command} was not refused");
+        prop_assert!(push_text(&command).pushes, "{command} was not seen");
     }
 
     /// Issue #1336: reading files runs no push, whatever they are called.
@@ -134,28 +117,7 @@ proptest! {
             4 => format!("cat {files}"),
             _ => format!("sed -n '{range}' {files} | head -5"),
         };
-        prop_assert!(git_pushes(&command).is_empty() && !may_hide_a_push(&command), "{}", command);
-    }
-
-    /// The other half of #1336: a woken session is refused a program that may
-    /// run what it is given when that is named for a push, however the words
-    /// are joined.
-    #[test]
-    fn a_program_named_for_a_push_is_refused_when_woken(
-        file in named_file(),
-        range in line_range(),
-        runner in 0_usize..7,
-    ) {
-        let command = match runner {
-            0 => format!("sh -c {file}"),
-            1 => format!("xargs {file}"),
-            2 => format!("find . -exec {file} {{}} ;"),
-            3 => format!("sed -n '{range}' {file} | sh"),
-            4 => format!("sed -n -f {file} notes"),
-            5 => format!("sed -n \"$S\" {file}"),
-            _ => format!("sed '1e {file}' notes"),
-        };
-        prop_assert!(!git_pushes(&command).is_empty() || may_hide_a_push(&command), "{command} was not refused");
+        prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
     /// Issue #1472: a Python or awk command that can only print runs no
@@ -175,9 +137,7 @@ proptest! {
             let field = field.map(|n| format!(" ${n}")).unwrap_or_default();
             format!("{awk} '{{print{field}}}' {}", files.join(" "))
         };
-        prop_assert!(git_pushes(&command).is_empty() && !may_hide_a_push(&command), "{}", command);
-        let piped = format!("{command} | sh");
-        prop_assert!(may_hide_a_push(&piped), "{piped} was not refused");
+        prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
     /// Issue #1472: a Python script on standard input is judged by its own
@@ -189,8 +149,8 @@ proptest! {
     ) {
         let script = format!("python3 - <<'PY'\nprint('''{}''')\nPY\n", text.replace('$', ""));
         let command = format!("{script}git {after}");
-        prop_assert!(git_pushes(&command).is_empty() && !may_hide_a_push(&command), "{}", command);
+        prop_assert!(!push_text(&command).pushes, "{}", command);
         let pushes = format!("{script}git push");
-        prop_assert!(!git_pushes(&pushes).is_empty(), "{pushes} was not seen");
+        prop_assert!(push_text(&pushes).pushes, "{pushes} was not seen");
     }
 }
