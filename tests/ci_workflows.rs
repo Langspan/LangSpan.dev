@@ -1807,8 +1807,8 @@ impl Repo {
             .to_owned()
     }
 
-    /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).
-    fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
+    /// Runs scripts/ci-changes.sh for `event` and returns `code`.
+    fn decide(&self, event: &str, base: &str, head: &str) -> String {
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
         support::gate_checks();
@@ -1835,12 +1835,8 @@ impl Repo {
                 .unwrap_or_else(|| panic!("no {key} in {written:?}"))
                 .to_owned()
         };
-        (value("code"), value("dry_runs"))
+        value("code")
     }
-}
-
-fn decided(code: &str, dry_runs: &str) -> (String, String) {
-    (code.to_owned(), dry_runs.to_owned())
 }
 
 fn changes_value(written: &str, key: &str) -> String {
@@ -1958,7 +1954,7 @@ fn docs_only_pr_still_selects_the_critical_flows() {
     let repo = lane_repo(r#"{"hosted_policy":[]}"#);
     let base = repo.commit("README.md");
     let head = repo.commit("docs/change.md");
-    assert_eq!(repo.decide("pull_request", &base, &head).0, "false");
+    assert_eq!(repo.decide("pull_request", &base, &head), "false");
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
     assert_eq!(
         changes_value(&output, "critical_flows"),
@@ -2058,7 +2054,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     let before = repo.commit("src/cli/task_skills.rs");
     let head = repo.commit("docs/notes.md");
     for previous in ["0000000000000000000000000000000000000000", &before] {
-        assert_eq!(repo.decide("land", previous, &head).0, "true");
+        assert_eq!(repo.decide("land", previous, &head), "true");
         let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
         assert_eq!(changes_value(&output, "select_mode"), "selected");
         assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
@@ -2081,11 +2077,7 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
         let repo = Repo::new();
         repo.commit("src/lib.rs");
         let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("pull_request", "", &head),
-            decided("true", "skip"),
-            "{path}"
-        );
+        assert_eq!(repo.decide("pull_request", "", &head), "true", "{path}");
     }
 }
 
@@ -2094,10 +2086,7 @@ fn an_event_without_a_known_change_runs_everything() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
-    assert_eq!(
-        repo.decide("merge_group", "", &head),
-        decided("true", "run")
-    );
+    assert_eq!(repo.decide("merge_group", "", &head), "true");
 }
 
 #[test]
@@ -2105,15 +2094,9 @@ fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
     repo.commit("benchmarks/coordination/driver.py");
     let head = repo.commit("src/cli.rs");
-    assert_eq!(
-        repo.decide("pull_request", "", &head),
-        decided("true", "skip")
-    );
+    assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
-    assert_eq!(
-        repo.decide("pull_request", "", &head),
-        decided("false", "skip")
-    );
+    assert_eq!(repo.decide("pull_request", "", &head), "false");
 }
 
 #[test]
@@ -2725,7 +2708,7 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
     for event in ["push", "promotion"] {
-        assert_eq!(repo.decide(event, &base, &head).0, "true");
+        assert_eq!(repo.decide(event, &base, &head), "true");
     }
     let ci = workflow("check.yml");
     for id in ["linux", "linux-lint", "macos"] {
@@ -2735,48 +2718,6 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
             "EVENT: *check-event"
         };
         assert!(job(&ci, id).contains(event));
-    }
-}
-
-#[test]
-fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
-    for path in [
-        "crates/langspan-core/src/new_module.rs",
-        "crates/langspan-core/src/briefing/mod.rs",
-        "src/daemon.rs",
-        "src/daemon/serve.rs",
-        "src/hook.rs",
-        "src/hook/redact.rs",
-        "src/text.rs",
-        "src/text/redact.rs",
-        "src/briefing.rs",
-        "src/briefing/render.rs",
-        ".github/workflows/bench.yml",
-    ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("pull_request", "", &head),
-            decided("true", "run"),
-            "{path}"
-        );
-    }
-    for path in [
-        "src/daemonize.rs",
-        "src/hooks.rs",
-        "src/texts.rs",
-        "src/briefings.rs",
-        "crates/langspan-graph/src/lib.rs",
-    ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        let head = repo.commit(path);
-        assert_eq!(
-            repo.decide("pull_request", "", &head),
-            decided("true", "skip"),
-            "{path}"
-        );
     }
 }
 

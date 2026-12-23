@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Decides what a CI run's change touches, and writes `code`, `one_way` and `dry_runs`
-# to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
-# jobs start together. check.yml reads `code`; no workflow reads `dry_runs`.
+# Decides what a CI run's change touches, and writes `code` and the
+# test selection to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
+# jobs start together. check.yml reads `code`.
 #
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
@@ -12,17 +12,8 @@
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
 # main, manual runs and the nightly run always check.
 #
-# The benchmark harness's dry runs (tests/benchmark_harness.rs) took about
-# 11 minutes of macOS's 18 (issue #286), so check.yml always skips them.
-# `dry_runs` says `run` when the change
-# touches a path in BENCH_PATHS: the harness, the briefing, hook and daemon
-# code it drives, and what builds or runs the suite. The core, daemon,
-# hook, briefing and text entries name directories, so code moved into a
-# new module there still runs them (issue #341); briefing and text receive
-# the briefing render and redaction code that leave hook. A pull request is
-# HEAD^1..HEAD. A push to main is HEAD^1..HEAD when it
-# adds one commit (a squash merge), and otherwise runs them. Manual and
-# nightly runs always run them.
+# A pull request is HEAD^1..HEAD. A push to main is HEAD^1..HEAD when it adds
+# one commit (a squash merge).
 #
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
 # GITHUB_OUTPUT.
@@ -90,22 +81,11 @@ if [ "${1:-}" = --lane-only ]; then
   exit 0
 fi
 
-BENCH_PATHS='^benchmarks/
-|^tests/benchmark_harness\.rs$
-|^src/(daemon|hook|briefing|text)(/|\.rs$)
-|^src/claude_code\.rs$
-|^crates/langspan-core/src/
-|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$
-|^\.config/nextest\.toml$
-|^\.github/workflows/(check|bench)\.yml$
-|^scripts/(check|test-foreign-home|ci-changes)\.sh$'
-
 KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
 
 SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^src/cli/skill\.rs$|^src/cli/setup/plan\.rs$'
 
 code=true
-dry_runs=run
 from=
 selection_event=$EVENT
 if [ "$EVENT" = land ]; then
@@ -123,13 +103,6 @@ if [ -n "$from" ]; then
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS" \
       && ! printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
     code=false
-  fi
-  pattern=$(printf '%s' "$BENCH_PATHS" | tr -d '\n ')
-  # grep exits 1 for no match; anything else (a bad pattern) stops the
-  # script rather than skip the dry runs.
-  matches=$(grep -Ec -- "$pattern" <<< "$changed") || [ $? -eq 1 ]
-  if [ -n "$changed" ] && [ "$matches" -eq 0 ]; then
-    dry_runs=skip
   fi
 fi
 
@@ -225,13 +198,11 @@ fi
 
 echo "changed_binaries=$changed_binaries" >> "$GITHUB_OUTPUT"
 echo "code=$code" >> "$GITHUB_OUTPUT"
-echo "dry_runs=$dry_runs" >> "$GITHUB_OUTPUT"
 echo "select_mode=$select_mode" >> "$GITHUB_OUTPUT"
 echo "select_targets=$select_targets" >> "$GITHUB_OUTPUT"
 echo "select_filter=$select_filter" >> "$GITHUB_OUTPUT"
 echo "select_reason=$select_reason" >> "$GITHUB_OUTPUT"
 echo "touches code: $code"
-echo "benchmark dry runs: $dry_runs"
 echo "test selection: $select_mode ($select_reason)"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
