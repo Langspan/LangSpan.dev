@@ -1,18 +1,19 @@
 //! Persisting a complete Git scan and the facts derived from it.
 
-use super::{EventTooLargeError, IDENTITY_CHANGED, Store, StoreResult, paging};
-use crate::git::observer::{
-    FileKind, FileVersion, Limits, Snapshot, diff, holds_commit, repository_id, same_root,
+use super::{
+    EventTooLargeError, Store, StoreResult,
+    baseline::{Previous, VerifiedBaseline},
+    paging,
 };
+use crate::git::observer::{FileKind, FileVersion, Limits, Snapshot, repository_id};
 use langspan_core::{
     Command, Event, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
-    ScanSummary, UncoordinatedChange, decide, validate_observed_file,
+    ScanSummary, UncoordinatedChange, decide,
 };
-use rusqlite::OptionalExtension;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{Duration, Instant},
+    sync::Arc,
 };
 
 type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -20,49 +21,6 @@ type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
 /// Changed files restored to their committed version with HEAD unmoved before
 /// counting as a checkout change (one file is often an edit undone by hand).
 const CHECKOUT_RESTORED_FILES: usize = 2;
-
-pub(crate) struct VerifiedBaseline {
-    previous: Option<Snapshot>,
-    /// Whether the checkout is now reached by another path than the one stored.
-    respelled: bool,
-}
-
-impl VerifiedBaseline {
-    pub(crate) fn check(
-        registered: &Path,
-        previous: Option<Snapshot>,
-        snapshot: &Snapshot,
-    ) -> StoreResult<Self> {
-        let root = Path::new(&snapshot.root);
-        if registered.as_os_str() != root.as_os_str() && !same_root(registered, root) {
-            return Err("scan root differs from the registered physical workspace".into());
-        }
-        let Some(mut old) = previous else {
-            return Ok(Self {
-                previous: None,
-                respelled: false,
-            });
-        };
-        let respelled = old.root != snapshot.root || old.common_dir != snapshot.common_dir;
-        if respelled {
-            if !same_root(Path::new(&old.root), root)
-                || !same_root(Path::new(&old.common_dir), Path::new(&snapshot.common_dir))
-                || !old.head.as_deref().is_some_and(|head| {
-                    holds_commit(root, head, Instant::now() + Duration::from_millis(500))
-                        .unwrap_or(false)
-                })
-            {
-                return Err(IDENTITY_CHANGED.into());
-            }
-            old.root.clone_from(&snapshot.root);
-            old.common_dir.clone_from(&snapshot.common_dir);
-        }
-        Ok(Self {
-            previous: Some(old),
-            respelled,
-        })
-    }
-}
 
 impl Store {
     /// Persist a complete read-only Git scan and its derived facts atomically.
@@ -77,26 +35,25 @@ impl Store {
             .workspaces()
             .get(workspace_id)
             .ok_or("cannot store a scan for an unregistered workspace")?;
-        let previous = VerifiedBaseline::check(
+        let snapshot = Arc::new(snapshot.clone());
+        let checked = VerifiedBaseline::check(
             Path::new(&workspace.root),
             self.previous_scan(workspace_id)?,
-            snapshot,
+            &snapshot,
         )?;
-        self.record_verified_scan(workspace_id, snapshot, previous, now_ms)
+        self.record_verified_scan(workspace_id, &snapshot, checked, now_ms)
     }
 
     pub(crate) fn record_verified_scan(
         &mut self,
         workspace_id: &str,
         snapshot: &Snapshot,
-        VerifiedBaseline {
-            previous,
-            respelled,
-        }: VerifiedBaseline,
+        mut checked: VerifiedBaseline,
         now_ms: u64,
     ) -> StoreResult<usize> {
-        let (branches, snapshot_json) = self.validate_scan(workspace_id, snapshot, now_ms)?;
-        let changes = diff(&previous, snapshot);
+        let branches = self.validate_branches(workspace_id, snapshot, now_ms)?;
+        let changes = std::mem::take(&mut checked.changes);
+        let previous = checked.previous.clone();
         // Use the sequence counter (not newest row) so retention never reuses a scan ID.
         let sequence: i64 = self.connection.query_row(
             "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
@@ -137,7 +94,10 @@ impl Store {
                 related_operation_ids: Vec::new(),
             });
         }
-        let previous_branches = previous.as_ref().map(observed_branches).unwrap_or_default();
+        let previous_branches = previous
+            .as_deref()
+            .map(observed_branches)
+            .unwrap_or_default();
         let names: BTreeSet<_> = branches.keys().chain(previous_branches.keys()).collect();
         for name in names {
             let current = branches.get(name);
@@ -180,7 +140,7 @@ impl Store {
             commands.push(Command::ObserveUncoordinated {
                 workspace_id: workspace_id.into(),
                 files: content_changes,
-                scanned_from_ms: snapshot.scanned_from_ms,
+                scanned_from_ms: checked.scanned_from_ms,
             });
         }
         commands.push(Command::ObserveWorkspaceGit {
@@ -212,32 +172,30 @@ impl Store {
                 .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
         let summary = serde_json::to_string(&summary)?;
-        if events.is_empty()
-            && !respelled
-            && previous.is_some_and(|previous| same_scan(&previous, snapshot))
-        {
+        let going_on = checked.same || snapshot.coverage.omitted > 0;
+        if events.is_empty() && !checked.respelled && previous.is_some() && going_on {
             self.rescans.insert(workspace_id.into(), summary);
+            self.scans.insert(workspace_id.into(), checked.unstored());
             return Ok(observed);
         }
-        self.commit_with_snapshot(
-            &events,
-            None,
-            Some((workspace_id, &snapshot_json, &summary)),
-        )?;
+        let rows = checked.rows()?;
+        self.commit_with_snapshot(&events, None, Some((workspace_id, &rows, &summary)))?;
+        let recorded = Previous::Known {
+            scan: checked.scan,
+            written: true,
+        };
+        self.scans.insert(workspace_id.into(), recorded);
         Ok(observed)
     }
 
-    fn validate_scan(
+    fn validate_branches(
         &self,
         workspace_id: &str,
         snapshot: &Snapshot,
         now_ms: u64,
-    ) -> StoreResult<(Branches, String)> {
+    ) -> StoreResult<Branches> {
         if snapshot.branches.len() > Limits::default().max_branches {
             return Err("complete scan exceeds the persistence bounds".into());
-        }
-        for (path, version) in &snapshot.files {
-            validate_observed_file(path, &observed_file_state(Some(version))?)?;
         }
         let branches = observed_branches(snapshot);
         if branches.len() != snapshot.branches.len() + 1 {
@@ -256,23 +214,33 @@ impl Store {
                 return Err(format!("invalid complete Git snapshot: {code}: {message}").into());
             }
         }
-        let snapshot_json = serde_json::to_string(snapshot)?;
-        Ok((branches, snapshot_json))
+        Ok(branches)
     }
 
-    pub(crate) fn previous_scan(&self, workspace_id: &str) -> StoreResult<Option<Snapshot>> {
-        let Some(json): Option<String> = self
-            .connection
-            .query_row(
-                "SELECT snapshot_json FROM git_snapshots WHERE workspace_id=?1",
-                [workspace_id],
-                |row| row.get(0),
-            )
-            .optional()?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(serde_json::from_str(&json)?))
+    /// The last recorded scan. What was stored before this coordinator started
+    /// is handed over as it is stored: the scanner reads it.
+    pub(crate) fn previous_scan(&self, workspace_id: &str) -> StoreResult<Previous> {
+        if let Some(Previous::Known { scan, written }) = self.scans.get(workspace_id) {
+            return Ok(Previous::Known {
+                scan: scan.clone(),
+                written: *written,
+            });
+        }
+        let mut statement = self.connection.prepare_cached(
+            "SELECT workspace_id, snapshot_json FROM git_snapshots
+             WHERE workspace_id = ?1 OR workspace_id > ?1 || '/' AND workspace_id < ?1 || '0'",
+        )?;
+        let mut rows = statement.query([workspace_id])?;
+        let (mut row, mut parts) = (None, Vec::new());
+        while let Some(stored) = rows.next()? {
+            let name: String = stored.get(0)?;
+            if name == workspace_id {
+                row = Some(stored.get(1)?);
+            } else {
+                parts.push(stored.get(1)?);
+            }
+        }
+        Ok(row.map_or(Previous::None, |row| Previous::Stored { row, parts }))
     }
 
     fn version_known_by_session(&self, workspace_id: &str, path: &str, after: &FileState) -> bool {
@@ -289,38 +257,11 @@ impl Store {
     }
 }
 
-/// Whether a scan found all that `stored` holds. What a snapshot does not
-/// persist is absent from a stored one, so it is not compared.
-fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
-    let Snapshot {
-        root,
-        common_dir,
-        head,
-        head_tree,
-        branch,
-        files,
-        branches,
-        coverage,
-        unobserved: _,
-        unread: _,
-        head_objects: _,
-        scanned_from_ms: _,
-    } = found;
-    stored.root == *root
-        && stored.common_dir == *common_dir
-        && stored.head == *head
-        && stored.head_tree == *head_tree
-        && stored.branch == *branch
-        && stored.files == *files
-        && stored.branches == *branches
-        && stored.coverage == *coverage
-}
-
 fn branch_ref(name: &Option<String>) -> Option<String> {
     name.as_ref().map(|n| format!("refs/heads/{n}"))
 }
 
-fn observed_file_state(version: Option<&FileVersion>) -> StoreResult<FileState> {
+pub(super) fn observed_file_state(version: Option<&FileVersion>) -> StoreResult<FileState> {
     match version {
         None
         | Some(FileVersion {
@@ -546,13 +487,76 @@ mod tests {
         assert_eq!(scanned_at(&store), 8);
 
         let moved = written(&store);
-        let respelled = VerifiedBaseline {
-            previous: Some(scan.clone()),
-            respelled: true,
-        };
+        let previous = store.previous_scan("w1").expect("previous scan");
+        let found = Arc::new(scan.clone());
+        let root = Path::new("/scan-test-ws");
+        let mut respelled = VerifiedBaseline::check(root, previous, &found).expect("check");
+        respelled.respelled = true;
         let stored = store.record_verified_scan("w1", &scan, respelled, 9);
         stored.expect("scan by a new path");
         assert!(written(&store) > moved, "the new path is stored");
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Of a large scan a change rewrites its own part, a restart finds all of
+    /// it again, and nothing of it stays when the workspace goes.
+    #[test]
+    fn a_large_scan_outlives_a_restart_and_goes_with_its_workspace() {
+        let (dir, mut store) = test_store("large");
+        let version = |digest: usize| FileVersion {
+            digest: Some(format!("{digest:064x}")),
+            kind: ObsFileKind::Regular,
+            dirty: false,
+            conflicted: false,
+        };
+        let mut scan = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            files: (0..5000)
+                .map(|index| (format!("f{index}"), version(index)))
+                .collect(),
+            ..Snapshot::default()
+        };
+        store.record_scan("w1", &scan, 1).expect("first scan");
+        let rows = |store: &Store| -> i64 {
+            let count = "SELECT count(*) FROM git_snapshots";
+            let rows = store.connection.query_row(count, [], |row| row.get(0));
+            rows.expect("count rows")
+        };
+        assert_eq!(rows(&store), 257);
+        for (digest, reopen) in [(9001, false), (9002, true), (9003, false)] {
+            if reopen {
+                drop(store);
+                store = Store::open(&dir.join("state.sqlite")).expect("reopen");
+            }
+            let before = scan.files.insert("f7".into(), version(digest)).unwrap();
+            let seen = store.record_scan("w1", &scan, 2).expect("edited");
+            assert_eq!(seen, 1, "{digest}");
+            let last = "SELECT event_json FROM events
+                 WHERE json_extract(event_json, '$.type') = 'disk_observed'
+                 ORDER BY seq DESC LIMIT 1";
+            let event: String = store
+                .connection
+                .query_row(last, [], |row| row.get(0))
+                .expect("the edit is recorded");
+            let Event::DiskObserved { observation } = serde_json::from_str(&event).unwrap() else {
+                panic!("{event}");
+            };
+            assert_eq!(
+                (observation.before, observation.after),
+                (
+                    Some(observed_file_state(Some(&before)).unwrap()),
+                    observed_file_state(Some(&version(digest))).unwrap()
+                )
+            );
+        }
+        let remove = Command::WorkspaceRemove {
+            workspace_id: "w1".into(),
+            apply: true,
+        };
+        store.execute("rm", &remove, &remove, 3).expect("remove");
+        assert_eq!(rows(&store), 0);
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -613,11 +617,16 @@ mod tests {
             .len();
         assert!(!paging::event_fits_page(raw_len));
 
+        let replaced = crate::store::baseline::Rows {
+            row: r#"{"replaced":true}"#.into(),
+            parts: vec![(0, "{}".into())],
+            afresh: true,
+        };
         let err = store
             .commit_with_snapshot(
                 &[oversized_event],
                 None,
-                Some(("w1", r#"{"replaced":true}"#, r#"{"replaced":true}"#)),
+                Some(("w1", &replaced, r#"{"replaced":true}"#)),
             )
             .expect_err("commit_with_snapshot must refuse oversized events");
         assert!(err.to_string().contains(ErrorCode::EventTooLarge.as_str()));

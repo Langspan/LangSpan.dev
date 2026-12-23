@@ -1,18 +1,40 @@
 use super::{Registration, unix::now_ms};
 use crate::{
     git::observer::{self, Snapshot},
-    store::{StoreResult, VerifiedBaseline},
+    graph::ScanView,
+    store::{Previous, StoreResult, VerifiedBaseline},
 };
 use std::{
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
-pub(super) type ScanJob = (Registration, StoreResult<Option<Snapshot>>);
+pub(super) type ScanJob = (Registration, StoreResult<Previous>);
+
+/// A scan, what it changes in the last one, and what the index needs of it.
+pub(super) struct Scanned {
+    pub(super) snapshot: Arc<Snapshot>,
+    pub(super) checked: VerifiedBaseline,
+    pub(super) view: ScanView,
+}
+
+impl Scanned {
+    pub(super) fn of(
+        root: &std::path::Path,
+        previous: Previous,
+        snapshot: Arc<Snapshot>,
+    ) -> StoreResult<Self> {
+        Ok(Self {
+            checked: VerifiedBaseline::check(root, previous, &snapshot)?,
+            view: ScanView::of(&snapshot),
+            snapshot,
+        })
+    }
+}
 
 pub(super) struct ScanResult {
     pub(super) of: Registration,
-    pub(super) snapshot: StoreResult<(Snapshot, VerifiedBaseline)>,
+    pub(super) snapshot: StoreResult<Scanned>,
     /// How long the scan itself took, without its wait for the state owner.
     pub(super) took: Duration,
 }
@@ -44,7 +66,7 @@ const SLICE: Duration = Duration::from_millis(500);
 
 #[cfg(unix)]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Snapshot> {
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
         self.0.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
         let kept = self.0.entry(root.to_path_buf()).or_insert_with(|| Kept {
             used: Instant::now(),
@@ -60,7 +82,7 @@ impl Memos {
             Err(_) if Instant::now() >= deadline => (kept.patience * 2).min(MOST_PATIENCE),
             _ => PATIENCE,
         };
-        Ok(std::sync::Arc::unwrap_or_clone(scanned?))
+        Ok(scanned?)
     }
 }
 
@@ -70,8 +92,8 @@ struct Memos;
 
 #[cfg(not(unix))]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Snapshot> {
-        Ok(observer::scan(root, Instant::now() + PATIENCE)?)
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+        Ok(Arc::new(observer::scan(root, Instant::now() + PATIENCE)?))
     }
 }
 
@@ -81,10 +103,10 @@ pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanR
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let mut snapshot = memos.scan(&of.root)?;
-            snapshot.scanned_from_ms = Some(from);
-            let baseline = VerifiedBaseline::check(&of.root, previous, &snapshot)?;
-            Ok((snapshot, baseline))
+            let snapshot = memos.scan(&of.root)?;
+            let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
+            scanned.checked.scanned_from_ms = Some(from);
+            Ok(scanned)
         });
         let took = began.elapsed();
         if results.send(ScanResult { of, snapshot, took }).is_err() {

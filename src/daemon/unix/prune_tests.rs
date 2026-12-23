@@ -2,7 +2,6 @@ use super::owner::{Flow, Owner, Parts};
 use super::*;
 use crate::git::observer::{FileKind, FileVersion, Snapshot};
 use crate::process::ProcessTable;
-use crate::store::VerifiedBaseline;
 use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::{
@@ -194,11 +193,12 @@ impl Harness {
     }
 
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
-        let baseline = VerifiedBaseline::check(&of.root, None, &snapshot).unwrap();
+        let scanned =
+            scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot));
         self.scan_results
             .send(ScanResult {
                 of,
-                snapshot: Ok((snapshot, baseline)),
+                snapshot: scanned,
                 took: Duration::from_millis(5),
             })
             .unwrap();

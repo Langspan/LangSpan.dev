@@ -66,6 +66,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
+mod baseline;
 pub mod chain;
 mod collisions;
 mod conflict_receipts;
@@ -91,11 +92,12 @@ pub(crate) use semantic::{SemanticFacts, SemanticSource};
 mod sim_tests;
 mod usage;
 
+pub(crate) use baseline::{Previous, VerifiedBaseline};
 pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub use report_reader::ReportReader;
-pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};
+pub(crate) use scan::bound_scan_coverage;
 use sql::{
     COUNT_INDEXES, FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, INTENT_EVENT_INDEX,
     MOVES_INDEX, RETRACTED_INDEX,
@@ -425,6 +427,8 @@ pub struct Store {
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
+    /// The last recorded scan of each workspace scanned since the start.
+    scans: std::collections::HashMap<String, baseline::Previous>,
     /// The daily compaction, while it is applied.
     deleting: Option<retention::Deleting>,
     /// The digest the next event chains from, or the rows still to chain
@@ -471,6 +475,11 @@ fn shown_event(mut event: Event, stored: String) -> StoreResult<(Event, String)>
 /// Error text when an event's shown JSON exceeds the event-page budget (S11).
 const EVENT_TOO_LARGE_MESSAGE: &str =
     "the resulting event exceeds the event-page transport budget; send a smaller request";
+
+/// The files of a large scan are in rows named after the workspace, a slash
+/// and a number: no workspace has a slash in its name.
+const FORGET_PARTS: &str = "DELETE FROM git_snapshots
+     WHERE workspace_id > ?1 || '/' AND workspace_id < ?1 || '0'";
 
 /// Returned by `Store::commit_with_snapshot` when any event's shown JSON
 /// exceeds `paging::event_fits_page` (S11).
@@ -577,6 +586,7 @@ impl Store {
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             tap: None,
             rescans: Default::default(),
+            scans: Default::default(),
             deleting: None,
             head,
             today_events: TODAY_EVENTS,
@@ -962,7 +972,7 @@ impl Store {
         &mut self,
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &str, &str)>,
+        snapshot: Option<(&str, &baseline::Rows, &str)>,
     ) -> StoreResult<()> {
         self.commit_receipted(events, receipt, None, snapshot)
     }
@@ -972,7 +982,7 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
         settlement: Option<replay::Settlement<'_>>,
-        snapshot: Option<(&str, &str, &str)>,
+        snapshot: Option<(&str, &baseline::Rows, &str)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = (*self.state).clone();
@@ -1001,10 +1011,12 @@ impl Store {
             | Event::WorkspaceRemoved { workspace_id } = event
             {
                 self.rescans.remove(workspace_id.as_str());
+                self.scans.remove(workspace_id.as_str());
                 transaction.execute(
                     "DELETE FROM git_snapshots WHERE workspace_id = ?1",
                     [workspace_id],
                 )?;
+                transaction.execute(FORGET_PARTS, [workspace_id])?;
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
@@ -1030,13 +1042,19 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+        if let Some((workspace_id, rows, summary_json)) = snapshot {
             self.rescans.remove(workspace_id);
-            transaction.execute(
+            if rows.afresh {
+                transaction.execute(FORGET_PARTS, [workspace_id])?;
+            }
+            let mut write = transaction.prepare_cached(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
-                params![workspace_id, snapshot_json, summary_json],
             )?;
+            write.execute(params![workspace_id, rows.row, summary_json])?;
+            for (part, files) in &rows.parts {
+                write.execute(params![format!("{workspace_id}/{part}"), files, ""])?;
+            }
         }
         transaction.commit()?;
         self.state = Arc::new(next_state);

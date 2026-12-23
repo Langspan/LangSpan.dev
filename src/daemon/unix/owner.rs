@@ -381,16 +381,17 @@ impl Owner {
         let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
         let recorded = if of.is_current(store.state()) && !retired_scan {
             snapshot
-                .and_then(|(snapshot, baseline)| {
-                    store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
+                .and_then(|scanned| {
+                    let snapshot = &scanned.snapshot;
+                    store.record_verified_scan(&workspace_id, snapshot, scanned.checked, now)?;
                     let _ = parts.index_sender.try_send(IndexWork::Update(IndexJob {
                         of,
-                        scan: crate::graph::ScanView::of(&snapshot),
+                        scan: scanned.view,
                         live: indexed_workspaces(store.state()),
                     }));
                     Ok(crate::store::bound_scan_coverage(
                         &workspace_id,
-                        snapshot.coverage,
+                        snapshot.coverage.clone(),
                     ))
                 })
                 .map_err(|e| e.to_string())

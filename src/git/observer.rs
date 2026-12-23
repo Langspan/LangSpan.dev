@@ -431,7 +431,11 @@ fn status(
 /// Content observations carry no author. A hook can be related evidence only;
 /// its presence must not change this diff into an authorship assertion.
 pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
-    let Some(previous) = previous.as_ref().filter(|previous| {
+    diff_from(previous.as_ref(), current)
+}
+
+pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<Change> {
+    let Some(previous) = previous.filter(|previous| {
         previous.root == current.root && previous.common_dir == current.common_dir
     }) else {
         return current
