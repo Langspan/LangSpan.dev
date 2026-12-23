@@ -382,8 +382,8 @@ fn retain_if_due(
         };
 }
 
-/// The next job sent, or, when none waits, one a pass left unfinished: it goes
-/// on with the scan in hand rather than wait for the next.
+/// The next job sent, or, when none waits, one a pass left unfinished or
+/// deferred: it goes on with the scan in hand rather than wait for the next.
 fn next_work(
     jobs: &mpsc::Receiver<IndexWork>,
     unfinished: &mut std::collections::VecDeque<IndexJob>,
@@ -492,7 +492,7 @@ pub(super) fn index_worker(
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
         let changed = !index.is_settled(&of.workspace_id, &of.root, of.revision, &job.scan);
-        let mut updated = false;
+        let again;
         match index.update(
             &of.workspace_id,
             &of.root,
@@ -502,7 +502,7 @@ pub(super) fn index_worker(
             deadline,
         ) {
             Ok(notices) => {
-                updated = true;
+                again = index.unfinished();
                 if let Some(worker) = &semantic
                     && !index.unfinished()
                 {
@@ -540,6 +540,7 @@ pub(super) fn index_worker(
                 observe_anchors(&sender, of, generation);
             }
             Err(error) => {
+                again = index.deferred();
                 let detail = error.to_string();
                 if last_failure.as_ref() != Some(&detail) {
                     crate::text::log_line::log_json(
@@ -549,7 +550,7 @@ pub(super) fn index_worker(
                 }
             }
         }
-        if updated && index.unfinished() {
+        if again {
             unfinished.push_back(IndexJob {
                 of: job.of.clone(),
                 scan: job.scan.clone(),
@@ -698,6 +699,68 @@ mod tests {
             let (code, message) = refusal(answer(&transfers, command, version));
             assert_eq!(code, expected, "{message}");
         }
+    }
+
+    /// A reader that holds the log when a job comes defers it. The job is done
+    /// once the reader is, without another scan of the workspace.
+    #[test]
+    fn a_job_deferred_by_a_reader_is_done_without_another_scan() {
+        let dir = std::env::temp_dir().join(format!("ls-index-deferred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let body = "pub fn live_fn() -> u32 { 1 }\n";
+        fs::write(dir.join("lib.rs"), body).unwrap();
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let scan = crate::graph::ScanView {
+            files: std::collections::BTreeMap::from([("lib.rs".to_owned(), digest)]),
+            ..crate::graph::ScanView::default()
+        };
+        let path = dir.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&path).unwrap();
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM files;")
+            .unwrap();
+        let far = Instant::now() + Duration::from_secs(30);
+        index.update("first", &dir, 0, &scan, 1, far).unwrap();
+        assert!(index.deferred(), "the reader holds the log");
+
+        let (jobs, received) = mpsc::sync_channel(0);
+        let (_transfers, transfers) = mpsc::sync_channel(1);
+        let (sender, asked) = mpsc::sync_channel(64);
+        let worker = std::thread::spawn(move || {
+            index_worker(received, transfers, sender, Ok(index), 1, None)
+        });
+        for id in ["second", "third"] {
+            let of = Registration {
+                workspace_id: id.into(),
+                root: dir.clone(),
+                revision: 0,
+            };
+            let scan = scan.clone();
+            jobs.send(IndexWork::Update(IndexJob {
+                of,
+                scan,
+                live: Vec::new(),
+            }))
+            .unwrap();
+        }
+        reader.execute_batch("COMMIT").unwrap();
+        loop {
+            let done = asked
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the deferred job was dropped");
+            if matches!(&done.request.command,
+                Command::ObserveNoteAnchors { workspace_id } if workspace_id == "second")
+            {
+                break;
+            }
+        }
+        drop((jobs, asked));
+        worker.join().unwrap();
+        let index = crate::graph::Index::open_reader(&path).unwrap();
+        assert_eq!(index.symbol("second", "live_fn", 10).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

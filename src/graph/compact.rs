@@ -97,6 +97,12 @@ impl Index {
         }
     }
 
+    /// Whether an `update` failed only because a reader still held the log, so
+    /// that the same one is worth another try at once: each try waits for it.
+    pub(crate) fn deferred(&self) -> bool {
+        self.checkpoint_pending
+    }
+
     pub(super) fn retry_checkpoint(&mut self) -> Result<(), Failure> {
         if self.checkpoint_pending {
             self.checkpoint()?;
