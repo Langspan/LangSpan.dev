@@ -1,7 +1,6 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
-mod codex_trust;
 mod grok_flag;
 mod overview;
 mod repository;
@@ -622,12 +621,13 @@ fn cursor_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed, and whether Codex's hooks file does.
+/// written. Returns how many files would change or changed, and Codex's hooks
+/// file as it would be or is, when it is one of them.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<(usize, bool), crate::Error> {
+) -> Result<(usize, Option<serde_json::Value>), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -998,7 +998,21 @@ pub fn user_install(
         show_grok_import(&home);
     }
     let codex_hooks = home.files(Vendor::Codex).hooks;
-    Ok((changed, host_files.contains(&codex_hooks)))
+    Ok((changed, changed_json(plans, &host_files, &codex_hooks)))
+}
+
+/// What `path` will hold, when it is one of the `changed` files.
+fn changed_json(
+    plans: Vec<FilePlan>,
+    changed: &[PathBuf],
+    path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    plans.into_iter().find_map(|plan| match plan.planned {
+        Planned::Json(_, planned, _) if plan.path == path => {
+            changed.contains(&plan.path).then_some(planned)
+        }
+        _ => None,
+    })
 }
 
 fn show_grok_import(home: &UserHome) {
@@ -1158,6 +1172,7 @@ fn plan_and_apply(
     preview: bool,
 ) -> Result<u8, crate::Error> {
     use std::io::IsTerminal;
+    let digest = options.remove("--trust-codex-hooks");
     options.insert("--skill".into(), String::new());
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
@@ -1212,38 +1227,16 @@ fn plan_and_apply(
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
-    let mut codex_trust_named = false;
-    if files == 0 && !service_changes && running {
-        if yes {
-            match codex_trust::apply_if_pending(&home, &state_dir) {
-                codex_trust::AlreadySetUpApply::NothingToChange(note) => {
-                    if let Some(note) = note {
-                        codex_trust::show(&codex_trust::Plan::Note(note));
-                    }
-                    show_grok_import(&home);
-                    println!("Already set up; nothing to change.");
-                    next_steps(&tools);
-                    return Ok(0);
-                }
-                codex_trust::AlreadySetUpApply::Attempted => {
-                    println!("langspan doctor:");
-                    doctor(&state_dir, None, &home, false)?;
-                    next_steps(&tools);
-                    return Ok(0);
-                }
-            }
-        }
-        let codex_plan = codex_trust::plan(&home, &state_dir);
-        codex_trust::show(&codex_plan);
-        if !matches!(codex_plan, codex_trust::Plan::Apply(_)) {
-            show_grok_import(&home);
-            println!("Already set up; nothing to change.");
-            next_steps(&tools);
-            return Ok(0);
-        }
-        codex_trust_named = true;
+    let set_up = files == 0 && !service_changes && running;
+    let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
+    codex.show();
+    let waiting = codex.waiting();
+    if set_up && waiting.is_none() {
+        show_grok_import(&home);
+        println!("Already set up; nothing to change.");
+        next_steps(&tools);
+        return Ok(0);
     }
-    let codex_trust_named = codex_trust_named || codex_trust::show_planned(&home, codex_hooks);
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
@@ -1251,11 +1244,17 @@ fn plan_and_apply(
         println!("Nothing was changed. To set this up, run: langspan setup");
         return Ok(0);
     }
-    if !yes {
-        if !std::io::stdin().is_terminal() {
+    let terminal = std::io::stdin().is_terminal();
+    if !yes && !(set_up && terminal) {
+        if !terminal {
             println!(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
+            if let Some(digest) = waiting {
+                println!(
+                    "To also approve exactly the Codex hooks shown above, add `--trust-codex-hooks {digest}`."
+                );
+            }
             show_grok_import(&home);
             return Ok(0);
         }
@@ -1269,11 +1268,7 @@ fn plan_and_apply(
         user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
-    if codex_trust_named {
-        codex_trust::apply(&home, &state_dir);
-    } else {
-        codex_trust::clear_if_resolved(&home, &state_dir);
-    }
+    let approved = codex.settle(digest.as_deref())?;
     match service {
         ServicePlan::Install {
             manager,
@@ -1298,7 +1293,7 @@ fn plan_and_apply(
     println!("langspan doctor:");
     doctor(&state_dir, None, &home, false)?;
     next_steps(&tools);
-    Ok(0)
+    Ok(u8::from(!approved))
 }
 
 fn chosen_tools(options: &BTreeMap<String, String>) -> String {

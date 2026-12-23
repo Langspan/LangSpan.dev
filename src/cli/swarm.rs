@@ -37,7 +37,8 @@ pub fn run(
             let exe = std::env::current_exe()?;
             let mut hosts = vec![(lead, 1)];
             hosts.extend(with.into_iter().map(|host| (host, 1)));
-            let launched = crate::swarm::launch::start(&Launch {
+            let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+            let launch = Launch {
                 state_dir: state,
                 workspace_id: &workspace.workspace_id,
                 root: &workspace.root,
@@ -45,7 +46,8 @@ pub fn run(
                 size: terminal_size(),
                 goal: &goal,
                 hosts: &hosts,
-            })?;
+            };
+            let launched = super::ready::start(&launch, terminal && !json, json)?;
             if json {
                 println!("{}", serde_json::to_string(&launched)?);
             } else {
@@ -57,8 +59,9 @@ pub fn run(
                     launched.swarm_id,
                     launched.members.len()
                 );
-                if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-                    show_return(state, &workspace.workspace_id, Some(&launched.swarm_id))?;
+                if terminal {
+                    let id = Some(launched.swarm_id.as_str());
+                    show_return(state, &workspace.workspace_id, id, Ok(()))?;
                 } else {
                     println!("Go there: langspan swarm attach {}", launched.swarm_id);
                 }
@@ -70,7 +73,6 @@ pub fn run(
             if json {
                 return Err("swarm attach uses your terminal; omit --json".into());
             }
-            check_owner(state, "attach to")?;
             attach(
                 state,
                 &workspace(state)?.workspace_id,
@@ -855,14 +857,16 @@ fn message(
 }
 
 /// Return to a swarm's window: at `member`, else at the agent waiting on the
-/// owner if one is.
+/// owner if one is. An agent may ask only where an enclosing tmux swarm is.
 fn attach(
     state: &Path,
     workspace: &str,
     id: Option<&str>,
     member: Option<&str>,
 ) -> Result<(), crate::Error> {
+    let owner = check_owner(state, "attach to");
     if let Some(member) = member {
+        owner?;
         let dashboard = super::swarm_view::dashboard(state)?;
         let view = super::swarm_view::swarm(&dashboard, workspace, id)?;
         let who = super::swarm_view::named(&dashboard, view, member)?;
@@ -871,13 +875,14 @@ fn attach(
         if !swarm::control(state, id)?.focus(&pane)? {
             return Err(format!("{}'s pane no longer belongs to this swarm.", who.name).into());
         }
-        return show_return(state, workspace, Some(id));
+        return show_return(state, workspace, Some(id), Ok(()));
     }
     let id = match id {
         Some(id) => Some(id.to_owned()),
         None => swarm::review_runs(state, workspace)?.into_iter().next(),
     };
-    if let Some(id) = &id
+    if owner.is_ok()
+        && let Some(id) = &id
         && let Ok(dashboard) = super::swarm_view::dashboard(state)
         && let Some(view) = dashboard.swarms.iter().find(|v| &v.swarm.swarm_id == id)
         && let Some(pane) = super::swarm_view::waiting(view).and_then(|m| m.pane.as_ref())
@@ -885,11 +890,16 @@ fn attach(
     {
         eprintln!("Could not go to the waiting agent: {error}");
     }
-    show_return(state, workspace, id.as_deref())
+    show_return(state, workspace, id.as_deref(), owner)
 }
 
-fn show_return(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), crate::Error> {
-    if let Some(destination) = swarm::return_to_swarm(state, workspace, id)? {
+fn show_return(
+    state: &Path,
+    workspace: &str,
+    id: Option<&str>,
+    owner: Result<(), crate::Error>,
+) -> Result<(), crate::Error> {
+    if let Some(destination) = swarm::return_to_swarm(state, workspace, id, owner)? {
         println!("{destination}");
     }
     Ok(())

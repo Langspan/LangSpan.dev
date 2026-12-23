@@ -256,6 +256,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--handoff", Some("s2")),
     ("--report", Some("notes.md")),
     ("--home", Some("HOME2")),
+    ("--trust-codex-hooks", Some("0123456789abcdef")),
     ("--hosts", Some("claude-code")),
     ("--grok", Some("yes")),
     ("--listen", Some("127.0.0.1:0")),

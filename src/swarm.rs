@@ -153,6 +153,7 @@ pub(crate) fn return_to_swarm(
     _state: &Path,
     _workspace: &str,
     _id: Option<&str>,
+    _owner: Result<(), crate::Error>,
 ) -> Result<Option<String>, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
@@ -178,15 +179,10 @@ impl Control {
 }
 
 #[cfg(unix)]
-mod codex_hooks;
-#[cfg(unix)]
-pub(crate) use codex_hooks::{
-    CodexTrustInspection, TrustOutcome, inspect_langspan_hooks, trust_langspan_hooks,
-};
-#[cfg(unix)]
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
+pub(crate) mod requirements;
 #[cfg(unix)]
 pub(crate) fn supports_host(id: &str) -> bool {
     hosts::get(id).is_ok()
@@ -202,7 +198,10 @@ pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
-    use super::*;
+    use super::{
+        requirements::{Fix, Requirement, Unmet},
+        *,
+    };
     use crate::{
         install::user_install::detect::{self, UserHome},
         install::{self, Vendor},
@@ -318,30 +317,44 @@ mod unix {
             .into_iter()
             .map(hosts::get)
             .collect::<Result<Vec<_>, _>>()?;
-        let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
         let mut notices = Vec::new();
         let mut programs = std::collections::BTreeMap::new();
+        let mut unmet = Vec::new();
+        let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)
+            .map_err(|error| unmet.push((None, Requirement::of(error.into()))));
         for &host in &hosts {
-            if programs.contains_key(host.id) {
+            if programs.contains_key(host.id) || unmet.iter().any(|(id, _)| *id == Some(host.id)) {
                 continue;
             }
-            let program = host
-                .program(
-                    request.state_dir,
-                    request.root,
-                    request.workspace_id,
-                    env,
-                    &mut notices,
-                )?
-                .ok_or_else(|| {
+            let found = host.program(
+                request.state_dir,
+                request.root,
+                request.workspace_id,
+                env,
+                &mut notices,
+            );
+            let program = match found.and_then(|program| {
+                program.ok_or_else(|| {
                     format!(
                         "{} is not on PATH: install {} to start a swarm.",
                         host.binary, host.id
                     )
-                })?;
+                    .into()
+                })
+            }) {
+                Ok(program) => program,
+                Err(error) => {
+                    unmet.push((Some(host.id), Requirement::of(error)));
+                    continue;
+                }
+            };
             notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
             programs.insert(host.id, program);
         }
+        let tmux = match tmux {
+            Ok(tmux) if unmet.is_empty() => tmux,
+            _ => return Err(Unmet(unmet).into()),
+        };
         if goal.trim().is_empty() {
             notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
         }
@@ -817,10 +830,13 @@ mod unix {
         Err(format!("Swarm {swarm_id} ended (server_gone).").into())
     }
 
+    /// Goes to the swarm's window, or says where it is. An agent, whom `owner`
+    /// refuses, is only told: it never moves what the owner looks at.
     pub(crate) fn return_to_swarm(
         state: &Path,
         workspace: &str,
         id: Option<&str>,
+        owner: Result<(), crate::Error>,
     ) -> Result<Option<String>, crate::Error> {
         let swarm = match id {
             Some(id) => get_swarm(state, workspace, Some(id))?,
@@ -834,7 +850,18 @@ mod unix {
         };
         let terminal = swarm.terminal.as_ref().ok_or("No terminal location was recorded for this swarm. Return through the original tmux session.")?;
         let env = TmuxEnv::current();
-        match Tmux::recorded(terminal, &env).visit(terminal, &swarm.swarm_id, &env)? {
+        let tmux = Tmux::recorded(terminal, &env);
+        let mut caller = env.clone();
+        if let Err(refused) = owner {
+            if !matches!(
+                terminal.target,
+                langspan_core::SwarmTarget::Enclosing { .. }
+            ) {
+                return Err(refused);
+            }
+            caller.tmux = None;
+        }
+        match tmux.visit(terminal, &swarm.swarm_id, &caller)? {
             tmux::Visit::Here => Ok(None),
             tmux::Visit::Destination(command) => Ok(Some(command)),
             tmux::Visit::Gone => server_gone(state, &swarm.swarm_id),
@@ -1141,10 +1168,13 @@ mod unix {
             return Ok(());
         }
         let report = detect::inspect(vendor, &home, state_dir);
-        Err(format!(
-            "Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm. Run `{}` first.",
-            report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, state_dir))
-        )
+        let command = report
+            .next_step
+            .unwrap_or_else(|| detect::install_command(vendor, &home, state_dir));
+        Err(Requirement {
+            why: format!("Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm. Run `{command}` first."),
+            fix: Fix::Run(command),
+        }
         .into())
     }
 

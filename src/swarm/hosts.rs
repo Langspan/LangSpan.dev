@@ -1,6 +1,10 @@
 mod grok;
 
-use super::{Env, codex_hooks, unix::hooked};
+use super::{
+    Env,
+    requirements::{Fix, Requirement, codex_app},
+    unix::hooked,
+};
 use crate::tmux::{self, PaneSpec};
 use grok::GROK;
 use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, SwarmReservation};
@@ -118,7 +122,7 @@ const HOSTS: &[Host] = &[
             let Some(path) = tmux::resolve_program(binary, env.tmux.path.as_deref()) else {
                 return Ok(None);
             };
-            let codex_home = codex_hooks::preflight(
+            let codex_home = codex_app::preflight(
                 &path,
                 env.home.as_deref(),
                 root,
@@ -193,7 +197,14 @@ fn agy_hooks(
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
         })
     };
-    if !install::switched_off(vendor, &settings)
+    let project = format!(
+        "langspan hooks install antigravity --workspace {} --root {} --state-dir {} --apply",
+        install::quote(workspace),
+        install::quote(&root.to_string_lossy()),
+        install::quote(&state.to_string_lossy())
+    );
+    let switched_off = install::switched_off(vendor, &settings);
+    if !switched_off
         && install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty()
     {
@@ -203,12 +214,6 @@ fn agy_hooks(
         let Some(user) = install::read(&global)? else {
             return Ok(());
         };
-        let project = format!(
-            "langspan hooks install antigravity --workspace {} --root {} --state-dir {} --apply",
-            install::quote(workspace),
-            install::quote(&root.to_string_lossy()),
-            install::quote(&state.to_string_lossy())
-        );
         if user.get(table).is_some() {
             let rename = if table == install::ANTIGRAVITY_PROJECT_GROUP {
                 format!(
@@ -218,7 +223,11 @@ fn agy_hooks(
             } else {
                 String::new()
             };
-            return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()).into());
+            let fix = match rename.is_empty() {
+                true => Fix::Run(project.clone()),
+                false => Fix::Person,
+            };
+            return Err(Requirement { why: format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()), fix }.into());
         }
         let older = install::agy::older_destinations(&user, state, root, &settings)
             .map_err(|(group, event)| format!("Cannot verify the user-level Antigravity hook in {}, group `{group}`, event `{event}`. Reinstall the user hooks with a build that supports `langspan-project`, or remove the entry.", global.display()))?;
@@ -234,11 +243,21 @@ fn agy_hooks(
         }
         return Ok(());
     }
-    Err(format!(
+    let why = format!(
         "Install and enable LangSpan's Antigravity hooks for this workspace and coordinator in {}.",
         file.display()
-    )
-    .into())
+    );
+    let requirement = match switched_off {
+        true => Requirement {
+            why,
+            fix: Fix::Person,
+        },
+        false => Requirement {
+            why: format!("{why} Run `{project}`."),
+            fix: Fix::Run(project),
+        },
+    };
+    Err(requirement.into())
 }
 
 fn probe_version(program: &Path) -> Option<String> {

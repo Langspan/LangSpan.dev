@@ -6,6 +6,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
 Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
+        [--trust-codex-hooks SET]
                                  From nothing to coordinated sessions: shows one plan
                                  (the hosts found, the files `install --skill` changes,
                                  the coordinator's login service and the state
@@ -13,7 +14,11 @@ Usage: langspan --help
                                  coordinator and runs `doctor`. --yes applies without
                                  asking; without a terminal and without --yes it only
                                  prints the plan. The plan lists each file; --verbose
-                                 shows each file's full text. A second run changes nothing
+                                 shows each file's full text. A second run changes nothing.
+                                 It shows the hooks Codex has not approved and asks
+                                 about them on their own: --yes does not cover them.
+                                 --trust-codex-hooks approves exactly the set shown
+                                 under that name; if the hooks differ, none
   setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
         [--quarantine] [--release-branch] [--yes]
                                  Show this checkout's landing policy, or the one it

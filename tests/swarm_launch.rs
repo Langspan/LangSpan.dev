@@ -1309,10 +1309,17 @@ fn return_to_owner_selects_only_the_recorded_window_or_prints_its_destination() 
         "#{socket_path},#{pid},0",
         "sleep 90",
     ]);
-    for context in [None, Some(other.trim())] {
+    for (context, agent) in [
+        (None, false),
+        (Some(other.trim()), false),
+        (Some(value), true),
+    ] {
         let mut cmd = f.attach_cli();
-        if let Some(other) = context {
-            cmd.env("TMUX", other).env("TMUX_PANE", pane);
+        if let Some(server) = context {
+            cmd.env("TMUX", server).env("TMUX_PANE", pane);
+        }
+        if agent {
+            cmd.env("LANGSPAN_SWARM_MEMBER", "claude-1");
         }
         let out = cmd.output().unwrap();
         let message = String::from_utf8(out.stdout).unwrap();

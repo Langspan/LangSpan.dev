@@ -20,10 +20,16 @@ Status: verified on a real host, codex-cli 0.171.0
    ```
 
 2. Read the plan it prints and confirm it.
-3. Codex runs a new or changed hook only after you trust it. When `codex` is
-   on your `PATH`, setup asks it to trust LangSpan's own hooks, as `/hooks`
-   does, and leaves your other hooks alone. Otherwise, in Codex, run `/hooks`,
-   then review and trust LangSpan's hooks.
+3. Codex runs a new or changed hook only after you approve it. When `codex` is
+   on your `PATH`, setup shows LangSpan's hooks and asks about them on their
+   own. Answer 1 to approve exactly those, or 2 to review them in Codex. Your
+   other hooks stay as they are. Without `codex` on your `PATH`, run `/hooks`
+   in Codex and review them there.
+
+Without a terminal, `langspan setup --yes` leaves the hooks unapproved and
+prints the command that approves the set it showed, such as
+`langspan setup --yes --trust-codex-hooks 0123456789abcdef`. If the hooks differ by then, setup
+approves none and shows the new set.
 
 Setup writes these files:
 
@@ -76,8 +82,9 @@ ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state direct
 
 Doctor compares each LangSpan hook in the project and user hook files with
 its recorded trust hash in the user's Codex config. If a hash is stale or
-missing, follow the `FIX codex: hook trust` line. Open Codex at the indicated
-checkout and review the affected hooks with `/hooks`.
+missing, follow the `FIX codex: hook trust` line: run `langspan setup`, or
+open Codex at the indicated checkout and review the affected hooks with
+`/hooks`.
 
 Then start Codex in a Git repository, send a prompt, and run
 `langspan status`: it lists the workspace and the session.

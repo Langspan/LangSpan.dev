@@ -91,7 +91,8 @@ everything else.
 | Option | Effect |
 | --- | --- |
 | `--verbose` | Also shows each file's full text; the skill's text is shown once, however many hosts get a copy. |
-| `--yes` | Applies the plan without asking, for scripts. |
+| `--yes` | Applies the plan without asking, for scripts. It does not approve Codex's hooks. |
+| `--trust-codex-hooks SET` | Approves exactly the Codex hooks setup showed under that name. If they differ by then, it approves none and shows the new set. |
 | `--hosts` | As for `install`: names the hosts to set up. |
 | `--statusline off` | Leaves out the status line. Setup never replaces one you already have. |
 | `--home` | As for `install`; with `--home`, setup installs no login service. |

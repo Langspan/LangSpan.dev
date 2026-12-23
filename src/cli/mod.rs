@@ -8,6 +8,7 @@ pub(crate) mod demo;
 pub mod doctor;
 mod ledger;
 pub mod options;
+mod ready;
 pub mod render;
 pub mod replay;
 mod review;

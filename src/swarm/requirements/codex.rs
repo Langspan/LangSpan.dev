@@ -1,8 +1,10 @@
+//! LangSpan's hooks in a Codex hooks file, and whether Codex has a review of
+//! them on record.
 use crate::ids::sha256;
 use crate::install;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 #[derive(Default, Deserialize)]
@@ -14,12 +16,58 @@ struct Config {
 #[derive(Default, Deserialize)]
 struct Hooks {
     #[serde(default)]
-    state: HashMap<String, HookState>,
+    state: BTreeMap<String, HookState>,
 }
 
 #[derive(Deserialize)]
 struct HookState {
     trusted_hash: Option<String>,
+}
+
+/// The reviews Codex has on record: each hook's key and the hash reviewed.
+pub(super) fn recorded(config: &Path) -> Result<BTreeMap<String, String>, &'static str> {
+    let text = install::read_text(config).map_err(|_| "cannot read")?;
+    let saved: Config =
+        toml::from_str(text.as_deref().unwrap_or_default()).map_err(|_| "cannot parse")?;
+    let states = saved.hooks.state.into_iter();
+    Ok(states
+        .filter_map(|(key, state)| Some((key, state.trusted_hash?)))
+        .collect())
+}
+
+/// One hook as it stands in a hooks file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Hook {
+    pub(super) event: String,
+    pub(super) matcher: Option<String>,
+    pub(super) command: String,
+    /// `EVENT:GROUP:INDEX`, the end of the key Codex records a review under.
+    pub(super) suffix: String,
+    pub(super) hash: String,
+}
+
+pub(super) fn hooks_in(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Hook> {
+    let mut found = Vec::new();
+    let events = settings.get("hooks").and_then(Value::as_object);
+    for (event, groups) in events.into_iter().flatten() {
+        let event_key = event_key(event);
+        for (g, group) in groups.as_array().into_iter().flatten().enumerate() {
+            let hooks = group.get("hooks").and_then(Value::as_array);
+            for (h, hook) in hooks.into_iter().flatten().enumerate() {
+                if ours(hook) {
+                    let text = |value: Option<&Value>| Some(value?.as_str()?.to_owned());
+                    found.push(Hook {
+                        event: event.clone(),
+                        matcher: text(group.get("matcher")),
+                        command: text(hook.get("command")).unwrap_or_default(),
+                        suffix: format!("{event_key}:{g}:{h}"),
+                        hash: hook_hash(&event_key, group, hook),
+                    });
+                }
+            }
+        }
+    }
+    found
 }
 
 fn event_key(event: &str) -> String {
@@ -87,64 +135,43 @@ fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
     )
 }
 
-pub(super) fn problem(
+/// What doctor says about the hooks `ours` picks in `path`: which have no
+/// review on record, or an older one.
+pub(crate) fn problem(
     path: &Path,
     config: &Path,
     root: Option<&Path>,
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Option<String> {
-    let mut entries = Vec::new();
-    for (event, groups) in settings.get("hooks")?.as_object()? {
-        let event_key = event_key(event);
-        for (g, group) in groups.as_array().into_iter().flatten().enumerate() {
-            let Some(hooks) = group.get("hooks").and_then(Value::as_array) else {
-                continue;
-            };
-            for (h, hook) in hooks.iter().enumerate() {
-                if ours(hook) {
-                    entries.push((
-                        event,
-                        format!("{event_key}:{g}:{h}"),
-                        hook_hash(&event_key, group, hook),
-                    ));
-                }
-            }
-        }
-    }
-    if entries.is_empty() {
+    let hooks = hooks_in(settings, ours);
+    if hooks.is_empty() {
         return None;
     }
     let Ok(path) = path.canonicalize() else {
         return Some("codex: cannot resolve hooks.json to check hook trust.".into());
     };
-    let Ok(text) = install::read_text(config) else {
-        return Some("codex: cannot read config.toml to check hook trust.".into());
-    };
-    let Ok(saved) = toml::from_str::<Config>(text.as_deref().unwrap_or_default()) else {
-        return Some("codex: cannot parse config.toml to check hook trust.".into());
+    let recorded = match recorded(config) {
+        Ok(recorded) => recorded,
+        Err(what) => return Some(format!("codex: {what} config.toml to check hook trust.")),
     };
     let mut problems = Vec::new();
-    for (event, suffix, hash) in entries {
-        let key = format!("{}:{suffix}", path.display());
-        let recorded = saved
-            .hooks
-            .state
-            .get(&key)
-            .and_then(|s| s.trusted_hash.as_deref());
-        let reason = match recorded {
-            Some(saved) if saved == hash => continue,
+    for hook in hooks {
+        let reason = match recorded.get(&format!("{}:{}", path.display(), hook.suffix)) {
+            Some(saved) if *saved == hook.hash => continue,
             Some(_) => "stale",
             None => "not recorded",
         };
-        problems.push(format!("{event} ({suffix}) {reason}"));
+        problems.push(format!("{} ({}) {reason}", hook.event, hook.suffix));
     }
     (!problems.is_empty()).then(|| {
         let checkout = root
             .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_owned()).display().to_string())
             .unwrap_or_else(|| "the checkout where you use LangSpan".into());
+        let project = root.is_some_and(|root| path.starts_with(install::resolved(root)));
+        let setup = if project { "" } else { "run `langspan setup`, which shows them and asks, or " };
         format!(
-            "codex: hook trust in {}: {}. To trust the current LangSpan hooks, open Codex at {checkout} and review them with /hooks.",
+            "codex: hook trust in {}: {}. To trust the current LangSpan hooks, {setup}open Codex at {checkout} and review them with /hooks.",
             config.display(), problems.join(", ")
         )
     })

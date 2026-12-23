@@ -40,8 +40,9 @@ langspan setup
 It shows one plan, with the tools it found and each file it would change,
 and asks once. Nothing changes until you answer yes. It adds LangSpan's
 status line to Claude Code and Grok Build, and keeps one you already have.
-In Codex, enable
-`features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
+For
+Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
+asks about them on their own.
 
 To land work later, the repository needs a landing policy: the branch agents
 land on and the command that must pass before a push. Run

@@ -20,15 +20,20 @@ hand stay coordinated as before.
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
 - **Agents:** Install each host you choose and its LangSpan hooks for the
-  workspace. For Codex, enable `features.hooks`, open Codex at the resolved
-  checkout path and review the LangSpan hooks in `/hooks`. The launcher
-  asks Codex which hooks are active and trusted before opening panes.
+  workspace. For Codex, enable `features.hooks`. The launcher asks Codex
+  which hooks are active and trusted before opening panes.
   For Antigravity, install `agy` and enable the workspace hooks in
   `.agents/hooks.json`. For Grok Build, install `grok`, start it once, then
   run `langspan install --hosts claude-code --apply`. That writes the native
   Grok hooks to `~/.grok/hooks/langspan.json` (or under `GROK_HOME`). The
   launcher checks that file for this coordinator's session-start hook before
   opening panes and names the install command when it is missing.
+
+`langspan swarm start` checks all of this before it opens anything. On a
+terminal it offers to put right what is missing, one question for each tool,
+or to start without that tool. For Codex hooks that wait for your approval it
+shows each hook first. Without a terminal it lists what is missing with the
+command for each, and starts nothing.
 
 ## Start from your checkout
 

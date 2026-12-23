@@ -454,7 +454,7 @@ pub(crate) fn unnamed_state_dir() -> Option<PathBuf> {
         .or_else(|| default_state_dir_from(|name| std::env::var_os(name), cfg!(windows)))
 }
 
-fn resolved(path: &Path) -> PathBuf {
+pub(crate) fn resolved(path: &Path) -> PathBuf {
     let Ok(absolute) = std::path::absolute(path) else {
         return path.to_path_buf();
     };

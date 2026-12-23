@@ -141,7 +141,7 @@ fn terminal_settings(slave: &OwnedFd) -> String {
     format!("{:?}", termios::tcgetattr(slave).unwrap())
 }
 
-fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
+pub(super) fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
     let (mut master, slave) = pty_pair();
     termios::tcsetwinsize(
         &slave,
@@ -232,7 +232,7 @@ fn run_at_size(
     drive_inline(command, rows, steps)
 }
 
-fn inline_terminal(
+pub(super) fn inline_terminal(
     home: &std::path::Path,
     cwd: &std::path::Path,
     program: &str,

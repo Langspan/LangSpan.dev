@@ -145,7 +145,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `checks` | `definitions.rs`, `mod.rs` | Check findings | Settled |
 | `cli` | `check.rs`, `conformance.rs`, `demo.rs`, `dispatch.rs`, `dispatch_attempts.rs`, `doctor.rs`, `ember.rs`, `exit_signals.rs`, `flags.rs`, `help.rs` | CLI | Settled |
 | `cli` | `hook.rs`, `land.rs`, `live.rs`, `local.rs`, `mod.rs`, `options.rs`, `refactor.rs`, `render.rs`, `replay.rs`, `request.rs` | CLI | Settled |
-| `cli` | `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs`, `wake.rs` | CLI | Settled |
+| `cli` | `ready.rs`, `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs`, `wake.rs` | CLI | Settled |
 | `cli/conformance` | `reference.rs`, `tests.rs` | CLI | Settled |
 | `cli/doctor` | `in_use.rs`, `stale_copy.rs` | CLI | Settled |
 | `cli/live` | `chart.rs`, `draw.rs`, `lanes.rs`, `logo.rs`, `palette.rs`, `start.rs`, `swarm.rs`, `term.rs`, `tests.rs`, `theme.rs` | CLI | Settled |
@@ -202,7 +202,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `shell` | `formatters.rs`, `git_commands.rs`, `git_push.rs`, `git_trouble.rs`, `parse.rs`, `sender.rs`, `snapshot.rs` | Shell commands | Settled |
 | `store` | `chain.rs`, `collisions.rs`, `event_reader.rs`, `fixture_gate.rs`, `git_trouble.rs`, `messages.rs`, `paging.rs`, `reads.rs`, `rebuild.rs`, `replay.rs` | SQLite event store | Settled |
 | `store` | `report_reader.rs`, `retention.rs`, `scan.rs`, `sql.rs`, `usage.rs` | SQLite event store | Settled |
-| `swarm` | `codex_hooks.rs`, `hosts.rs`, `stop.rs` | Swarm launcher | Settled |
+| `swarm` | `hosts.rs`, `requirements.rs`, `stop.rs` | Swarm launcher | Settled |
 | `task_skills/tests` | `size.rs` | CLI skill installation | Decision · Installed task skills |
 | `text` | `bounded_line.rs`, `limited.rs`, `redact.rs`, `signature.rs`, `source_tokens.rs` | Text | Settled |
 | `time` | `local_day.rs`, `zone.rs` | Time | Settled |

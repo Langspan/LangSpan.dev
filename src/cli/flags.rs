@@ -72,6 +72,17 @@ const INSTALL_VALUES: &[&str] = &[
     "--accept-push",
 ];
 
+/// Those, and the Codex hooks a yes covers.
+const SETUP_VALUES: &[&str] = &{
+    let mut all = ["--trust-codex-hooks"; INSTALL_VALUES.len() + 1];
+    let mut n = 0;
+    while n < INSTALL_VALUES.len() {
+        all[n] = INSTALL_VALUES[n];
+        n += 1;
+    }
+    all
+};
+
 /// What each command takes. A form that decides `--apply`, `--symbol` or
 /// `--tag` matches the words exactly as the command's dispatch in `run`
 /// does; the first match wins.
@@ -206,7 +217,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["setup"],
         switches: &["--yes", "--skill", "--verbose", "--interactive"],
-        values: INSTALL_VALUES,
+        values: SETUP_VALUES,
         ..Flags::NONE
     },
     Flags {

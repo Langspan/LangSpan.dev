@@ -21,6 +21,9 @@ control pane are gone. `langspan swarm start --goal` starts a run, the top
 pane runs `langspan swarm view --follow`, `langspan swarm attach` goes to the
 waiting agent, and `langspan swarm end` and `langspan swarm stop` end it. The
 items below that describe keys, the start screen or motion are history.
+Setup, `swarm start` and doctor share one list of what each tool needs.
+`swarm start` offers to put right what is missing. LangSpan passes a yes to
+Codex's hooks on to Codex only for the exact set it showed.
 
 **Amended 4 December 2026.** The launcher and task ledger are on `trunk`. Use
 *terminal interface* for the screen and keep `langspan live` as its alias.

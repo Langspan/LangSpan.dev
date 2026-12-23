@@ -92,7 +92,7 @@ A swarm is a lead agent plus up to three others on one task. The lead plans and 
 | Agent | Setup | Swarm role |
 | --- | --- | --- |
 | [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Lead or member |
-| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`, then trust LangSpan's hooks in `/hooks` | Lead or member |
+| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Lead or member |
 | [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | Lead or member, when `grok` is on `PATH` |
 | [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Lead or member |
 

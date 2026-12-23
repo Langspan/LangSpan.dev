@@ -68,7 +68,7 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
 | Other settings | Other settings and hooks are preserved. |
 | Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
-| Codex trust | Codex runs new or changed hooks only after you review and trust them with `/hooks`. |
+| Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
 | Missing `~/.claude.json` | LangSpan does not create it. Installation writes the Claude hooks but skips MCP registration; start Claude Code once, close it, then preview and apply the install again. |
 
 User-level hooks find the Git repository from the agent's working directory and
