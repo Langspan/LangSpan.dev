@@ -2,7 +2,6 @@ name: Frozen core decisions
 on:
   workflow_call:
   pull_request:
-  merge_group:
 concurrency:
   group: decision-oracle-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -14,11 +13,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.merge_group.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Prepare the frozen decision oracle
         env:
@@ -36,5 +35,5 @@ jobs:
           git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$RUNNER_TEMP/frozen-decision-oracle.sh"
       - name: Compare the candidate core with the base revision's decisions
         env:
-          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: bash "$RUNNER_TEMP/frozen-decision-oracle.sh" "$BASE_SHA" "$HEAD_SHA"

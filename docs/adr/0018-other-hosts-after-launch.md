@@ -2,6 +2,10 @@
 
 **Status:** Not now. Decided 25 November 2026.
 
+**Amended 23 December 2026.** Cursor and Hermes support was removed
+([ADR 0032](0032-cursor-adapter.md), [ADR 0053](0053-hermes-agent-adapter.md)),
+and with it `langspan guidance --format cursor-rules`.
+
 ## Context
 
 The launch hosts were Claude Code, Codex, Gemini CLI and Cursor. Claude Code

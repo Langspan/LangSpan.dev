@@ -189,3 +189,7 @@ mod tests {
         assert!(waited < Duration::from_secs(9), "waited {waited:?}");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/properties/landing_steps.rs"]
+mod landing_properties;

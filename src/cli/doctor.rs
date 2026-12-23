@@ -223,7 +223,7 @@ pub fn findings(
                         )
                     }
                 };
-            if managed.is_empty() && matches!(vendor, Vendor::Cursor | Vendor::Antigravity) {
+            if managed.is_empty() && vendor == Vendor::Antigravity {
                 continue;
             }
             if managed.is_empty() {
@@ -295,11 +295,9 @@ pub fn findings(
                     match vendor {
                         Vendor::Codex =>
                             ". Codex runs project hooks only after you approve them in its own review.",
-                        Vendor::Cursor =>
-                            ". CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; project hooks run only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
-                        Vendor::ClaudeCode | Vendor::Hermes => ".",
+                        Vendor::ClaudeCode => ".",
                     }
                 ),
             );
@@ -388,7 +386,6 @@ pub fn findings(
     let user_level = user_level_findings(state_dir, root, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
-        .chain(hermes_finding(state_dir, home))
         .chain(grok_findings(home))
         .chain(state_split::finding(home))
     {
@@ -1050,32 +1047,6 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
         .collect()
 }
 
-/// The Hermes agent's install, when its profile holds LangSpan's block
-/// (ADR 0053). It is not in `Vendor::ALL`, so only this reports it.
-fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool, String)> {
-    use crate::install::{self, Vendor, hermes_profile};
-    let path = home.files(Vendor::Hermes).hooks;
-    let block = install::read_text(&path)
-        .and_then(|text| hermes_profile::installed(&text.unwrap_or_default()));
-    let block = match block {
-        Ok(block) => block?,
-        Err(error) => return Some((false, format!("hermes: {}: {error}", path.display()))),
-    };
-    let current = hermes_profile::names_state_dir(&block, state_dir);
-    let text = if current {
-        "LangSpan's hooks are in {}. Each session is placed in the directory its profile's state.db records for it, since the hooks report the gateway's directory, not the session's; a session with no row there gets no decision (ADR 0053, issue #719). The agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
-    } else {
-        "LangSpan's hooks in {} use a different state directory than this command, so they talk to a different coordinator; run `langspan install --hosts hermes --apply` with this command's state directory."
-    };
-    Some((
-        current,
-        format!(
-            "hermes: {}",
-            text.replacen("{}", &path.display().to_string(), 1)
-        ),
-    ))
-}
-
 fn user_skill_findings(
     vendor: crate::install::Vendor,
     files: &crate::install::user_install::HostFiles,
@@ -1177,7 +1148,7 @@ fn user_level_findings(
                 }
             };
         let server: Result<Option<user_install::McpServer>, String> = match vendor {
-            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
+            Vendor::ClaudeCode | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
                 Err(error) => Err(error.to_string()),
                 Ok(config) => match config
                     .as_ref()
@@ -1193,7 +1164,6 @@ fn user_level_findings(
             Vendor::Codex => install::read_text(&files.mcp)
                 .map_err(|e| e.to_string())
                 .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or(""))),
-            Vendor::Hermes => Ok(None),
         };
         let server = match server {
             Ok(server) => server,

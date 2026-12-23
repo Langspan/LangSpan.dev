@@ -426,7 +426,6 @@ fn harness_of(host: &str) -> usize {
         "codex" => 1,
         "grok" | "grok-build" => 2,
         "antigravity" | "agy" => 3,
-        "cursor" => 4,
         _ => usize::MAX,
     }
 }

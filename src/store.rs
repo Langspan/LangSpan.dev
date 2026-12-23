@@ -88,7 +88,7 @@ mod report_reader;
 pub(crate) mod retention;
 mod scan;
 mod semantic;
-pub(crate) use semantic::{SemanticFacts, SemanticSource};
+pub(crate) use semantic::SemanticFacts;
 #[cfg(test)]
 mod sim_tests;
 mod usage;
@@ -402,7 +402,7 @@ pub struct Execution {
 }
 
 pub struct Store {
-    pub(crate) semantic_cache: Option<Box<dyn SemanticSource>>,
+    pub(crate) semantic_facts: Option<Box<dyn SemanticFacts>>,
     pub(crate) semantic_blocking: bool,
     semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
@@ -565,7 +565,7 @@ impl Store {
             .checked_add(1)
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
-            semantic_cache: Default::default(),
+            semantic_facts: Default::default(),
             semantic_blocking: false,
             semantic_claims: Default::default(),
             connection,
@@ -721,7 +721,7 @@ impl Store {
                         for id in state.workspaces().keys() {
                             summary.semantic_status.insert(
                                 id.as_str().to_owned(),
-                                if self.semantic_snapshot(id.as_str()).is_some() {
+                                if self.built_index(id.as_str()).is_some() {
                                     langspan_core::SemanticStatus::Warm
                                 } else {
                                     langspan_core::SemanticStatus::Cold
@@ -787,7 +787,7 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let (decision, snapshot) = self.decide_admission(prepared, request_id, now_ms);
+                let (decision, built) = self.decide_admission(prepared, request_id, now_ms);
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -812,13 +812,14 @@ impl Store {
                     return Err(error);
                 }
                 if self.semantic_blocking {
+                    let facts = self.semantic_facts.as_deref();
                     self.semantic_claims.record_grant(
                         prepared,
                         &decision.outcome,
                         |path, name, digest| {
-                            snapshot
-                                .as_ref()
-                                .is_some_and(|index| index.public_symbol(path, name, Some(digest)))
+                            facts.zip(built.as_ref()).is_some_and(|(facts, of)| {
+                                facts.public_symbol(of, path, name, Some(digest))
+                            })
                         },
                     );
                 }

@@ -3,9 +3,6 @@ on:
   pull_request:
     # `edited` re-runs the check when the title or body changes.
     types: [opened, edited, reopened, synchronize]
-  # The merge queue's commits. The pull request's title and body passed
-  # this check before it was queued, so here only the tree is checked.
-  merge_group:
   push:
     branches: [main, "land/**"]
   # release.yml starts it on the release branch: the release bot's pull
@@ -112,33 +109,25 @@ jobs:
           rustc --version
       # The title and body reach the check only through the environment,
       # never through the command line or the script's text. On a push to
-      # main or a merge-queue commit the event has no pull request, so both
+      # main the event has no pull request, so both
       # are empty and only the tree is checked. scripts/gate-checks.sh builds
       # the binary and runs it, as the landing gate's Tier 1 does.
       - name: Check the tree and the pull request's title and body
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          LANGSPAN_GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          LANGSPAN_GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           bash scripts/gate-checks.sh content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .
       # main squash-merges every pull request, so its title becomes its one
       # commit on main, the commit release-please reads for the version and
       # the release notes (`gate-checks pr-title`). On a pull request: the
       # title, and its `!` when a commit in it marks a breaking change, which
-      # squashing would otherwise drop. On a merge-queue commit: each queued
-      # pull request is one squash commit whose subject passes. The title
+      # squashing would otherwise drop. The title
       # reaches the check only through the environment.
       - name: Check the pull request title is a Conventional Commit
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: |
-          if [ "$EVENT" = merge_group ]; then
-            bash scripts/gate-checks.sh pr-title --queue --base "$BASE_SHA" --head "$HEAD_SHA"
-          else
-            bash scripts/gate-checks.sh pr-title --title-env PR_TITLE --base "$BASE_SHA"
-          fi
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/gate-checks.sh pr-title --title-env PR_TITLE --base "$BASE_SHA"

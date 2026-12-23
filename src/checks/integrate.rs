@@ -8,7 +8,7 @@
 //! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
-pub(crate) use transport::{FetchError, push, push_candidate, remote_tip};
+pub(crate) use transport::{FetchError, push_candidate, remote_tip};
 pub(crate) mod pick;
 pub mod ship;
 
@@ -619,47 +619,34 @@ fn raw_merge_tree(
     }
 }
 
-/// The largest listing [`side_wins`] reads from Git.
+/// The largest listing [`upstream_wins`] reads from Git.
 const SIDE_WINS_LISTING: usize = 4 * 1024 * 1024;
 
-/// Which side wins each conflict in [`side_wins`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wins {
-    /// `head`: the integration branch, when the default branch is merged
-    /// back into it (`promote`).
-    Ours,
-    /// `theirs`: the incoming upstream (`catch-up --upstream-wins`).
-    Theirs,
-}
-
-/// The merge of `theirs` into `head` where one side wins each conflict
-/// between their commits: Git's `-X ours` or `-X theirs` for content, and
-/// the winner's version (or its deletion) for a change against a deletion.
+/// The merge of `theirs`, the incoming upstream, into `head` where it wins
+/// each conflict between their commits (`catch-up --upstream-wins`): Git's
+/// `-X theirs` for content, and its version (or its deletion) for a change
+/// against a deletion.
 /// Any other kind of conflict, such as a rename against a rename, stays a
 /// conflict.
-pub(crate) fn side_wins(
+pub(crate) fn upstream_wins(
     root: &Path,
     head: &str,
     theirs: &str,
-    base: Option<&str>,
-    wins: Wins,
     deadline: Instant,
 ) -> Result<Merge, crate::Error> {
-    let (opt, winner) = match wins {
-        Wins::Ours => ("ours", head),
-        Wins::Theirs => ("theirs", theirs),
+    let (tree, paths, kinds) = match raw_merge_tree(
+        root,
+        &["-X", "theirs"],
+        [head, theirs],
+        SIDE_WINS_LISTING,
+        deadline,
+    )? {
+        Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
+        Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
+        None => {
+            return Err(format!("Git could not combine {theirs}; nothing was changed").into());
+        }
     };
-    let base = base.map(|base| format!("--merge-base={base}"));
-    let mut extra = vec!["-X", opt];
-    extra.extend(base.as_deref());
-    let (tree, paths, kinds) =
-        match raw_merge_tree(root, &extra, [head, theirs], SIDE_WINS_LISTING, deadline)? {
-            Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
-            Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
-            None => {
-                return Err(format!("Git could not combine {theirs}; nothing was changed").into());
-            }
-        };
     let settled = |path: &String| {
         kinds
             .get(path)
@@ -690,7 +677,7 @@ pub(crate) fn side_wins(
         };
         run(&["read-tree", &tree])?;
         for path in &paths {
-            let listed = run(&["ls-tree", "-z", winner, "--", path])?;
+            let listed = run(&["ls-tree", "-z", theirs, "--", path])?;
             let listed = String::from_utf8_lossy(&listed);
             let mut words = listed.split(['\t', ' ']);
             match (words.next(), words.next(), words.next()) {

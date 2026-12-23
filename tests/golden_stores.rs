@@ -82,6 +82,23 @@ fn released() -> Vec<String> {
         .collect()
 }
 
+/// The oldest release whose stores this build opens
+/// (`MIN_COMPATIBLE_STORE_TEXT`, `src/store.rs`).
+const FLOOR: &str = "0.53.0";
+
+/// The releases before [`FLOOR`] whose stores are kept. Upgraded stores still
+/// hold events those releases wrote, so each kept one has an event shape, a
+/// status word or a table layout that no other store has, or a test names it.
+const KEPT_BEFORE_FLOOR: [&str; 8] = [
+    "0.1.0", "0.2.0", "0.9.1", "0.10.0", "0.13.0", "0.16.2", "0.30.0", "0.52.0",
+];
+
+/// Whether `release` must have a store directory: every one from [`FLOOR`]
+/// on, and those of [`KEPT_BEFORE_FLOOR`].
+fn keeps_stores(release: &str) -> bool {
+    releases::required(FLOOR, release) || KEPT_BEFORE_FLOOR.contains(&release)
+}
+
 /// The releases that need a store directory and have none: `current`, the
 /// version the manifest names, and every older one. The release pull request
 /// carries its own stores (issue #566, ADR 0058, `support/releases.rs`).
@@ -119,6 +136,20 @@ fn the_next_release_pr_needs_the_previous_release_stores() {
     assert_eq!(missing, ["0.9.0"]);
 }
 
+/// Only a release before the floor can go without stores, and not a kept one.
+#[test]
+fn every_release_from_the_floor_on_and_each_kept_one_needs_its_stores() {
+    for release in ["0.53.0", "0.53.1", "0.70.0", "0.100.0", "1.0.0"] {
+        assert!(keeps_stores(release), "{release}");
+    }
+    for release in KEPT_BEFORE_FLOOR {
+        assert!(keeps_stores(release), "{release}");
+    }
+    for release in ["0.3.0", "0.9.0", "0.52.1"] {
+        assert!(!keeps_stores(release), "{release}");
+    }
+}
+
 /// A release that changed nothing the store holds still gets its own
 /// directory: the check is then mechanical, and a release cannot be missed.
 /// The version the manifest names is asked for one too: the release
@@ -136,6 +167,16 @@ fn every_release_has_a_golden_store_directory() {
         releases.iter().any(|release| release == current),
         "CHANGELOG.md has no heading for {current}, the version .release-please-manifest.json names"
     );
+    for kept in KEPT_BEFORE_FLOOR {
+        assert!(
+            releases.iter().any(|release| release == kept),
+            "CHANGELOG.md has no heading for {kept}, whose stores are kept"
+        );
+    }
+    let releases: Vec<String> = releases
+        .into_iter()
+        .filter(|release| keeps_stores(release))
+        .collect();
     let missing = missing_stores(&releases, current, |release| {
         fixtures().join(format!("store-{release}")).is_dir()
     });

@@ -1,6 +1,13 @@
 # ADR 0053: The Hermes agent as a hooked host
 
-**Status:** Implementation decision, 28 November 2026 (roadmap A5,
+**Status:** Removed, 23 December 2026. LangSpan supports Claude Code, Codex,
+Grok Build and Antigravity. The adapter, its fixtures and its tests are gone;
+the text below is the record of what was built. A hook an earlier version
+installed exits 0 with one line on stderr, `langspan uninstall --hosts hermes
+--apply` takes LangSpan's block out of the profile, and stored events and
+sessions of Hermes still load.
+
+**Status before removal:** Implementation decision, 28 November 2026 (roadmap A5,
 [issue #13](https://github.com/Langspan/LangSpan.dev/issues/13)). It changes
 row A5 of [ADR 0018](0018-other-hosts-after-launch.md) from "not now" to
 planned. The adapter is built from the host's documentation and source, and

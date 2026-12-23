@@ -1,8 +1,7 @@
 # Quickstart
 
-**For:** a developer who has Claude Code, Codex, Cursor or the Antigravity
-CLI and wants to see LangSpan coordinate several agents on one task. A swarm
-starts Claude Code, Codex or Antigravity; Cursor works with
+**For:** a developer who has Claude Code, Codex or the Antigravity CLI and
+wants to see LangSpan coordinate several agents on one task, in a swarm or in
 [two sessions you open yourself](#two-sessions-you-open-yourself).
 **Covers:** installing LangSpan, connecting your agent, starting a swarm,
 seeing a refused edit and landing the result. It is the long version of the
@@ -157,8 +156,8 @@ draws the exchange.
 ## Next steps
 
 - Connect your host in detail: [Claude Code](hosts/claude-code.md),
-  [Codex](hosts/codex.md), [Cursor](hosts/cursor.md),
-  [Antigravity](hosts/antigravity.md) or [Hermes](hosts/hermes.md).
+  [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md) or
+  [Antigravity](hosts/antigravity.md).
 - [Common tasks](common-tasks.md): swarms, commit, land, message and look up
   names.
 - [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook

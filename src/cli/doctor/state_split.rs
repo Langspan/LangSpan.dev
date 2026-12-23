@@ -55,20 +55,18 @@ fn leaves_state_dir_out(vendor: Vendor, home: &UserHome) -> bool {
                 .filter_map(|hook| install::parse_user_hook_naming(vendor, hook))
                 .any(|(_, named)| !named)
         });
-    let mcp = matches!(
-        vendor,
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity
-    ) && install::read_mcp(vendor, &files.mcp)
-        .ok()
-        .flatten()
-        .and_then(|config| {
-            config
-                .get("mcpServers")?
-                .get(user_install::SERVER_NAME)
-                .cloned()
-        })
-        .and_then(|entry| user_install::claude_entry_naming(&entry))
-        .is_some_and(|(_, named)| !named);
+    let mcp = vendor != Vendor::Codex
+        && install::read_mcp(vendor, &files.mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| {
+                config
+                    .get("mcpServers")?
+                    .get(user_install::SERVER_NAME)
+                    .cloned()
+            })
+            .and_then(|entry| user_install::claude_entry_naming(&entry))
+            .is_some_and(|(_, named)| !named);
     hooks || mcp
 }
 

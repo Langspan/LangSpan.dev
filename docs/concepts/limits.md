@@ -63,9 +63,9 @@ changed its approach requires observing what it did next.
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
 | Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](../usage/connect-a-native-agent.md#antigravity) |
-| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified |
 
 [Host evidence and versions](../reference-overview.md#current-availability) list
-what each run covered. LangSpan no longer supports Gemini CLI. To remove an
-earlier install, see
-[the connect guide](../usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install).
+what each run covered. LangSpan no longer supports Gemini CLI, Cursor or the
+Hermes agent. To remove an earlier install, see the connect guide for
+[Gemini CLI](../usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
+or [Cursor and Hermes](../usage/connect-a-native-agent.md#removing-an-earlier-cursor-or-hermes-install).

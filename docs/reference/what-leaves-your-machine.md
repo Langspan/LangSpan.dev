@@ -14,7 +14,7 @@ answers only your user, on an owner-only Unix socket.
 flowchart LR
     Local["Coordinator and state"] -->|"default: nothing"| None["No network"]
     Local -.->|"remote enable"| Remote["Your Git remote"]
-    Cmd["land, ship, promote"] -->|"commands you run"| Remote
+    Cmd["land, ship"] -->|"commands you run"| Remote
 ```
 
 *Figure 1. Data leaves only through your own Git remote or your own `gh`, and
@@ -29,7 +29,6 @@ paths are off by default.*
 | Task lines | `--share-task on` with `remote enable` | Each publication | The first line of each session's prompt | The same ref | Enable again without `--share-task on` |
 | Messages to other machines | `--share-messages on` with `remote enable` | A message sent with `--remote on` | The message text, its sender and its paths | The same ref | Send without `--remote on`; enable again without `--share-messages on` |
 | Landing and shipping | Never automatic | `langspan land`, `ship`, `catch-up`, `integrate check` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command; `land` is a dry run without `--apply` in its `--onto` form |
-| Promotion | Never automatic | `langspan promote` | Opens or updates one pull request: title, and a body listing the landed commits' IDs and subjects; `--merge` asks GitHub to merge | GitHub, through your signed-in `gh` | `promote --dry-run` prints the title and body and sends nothing |
 | Issue closing | A `close_issue` command in `.langspan/land.json` | After a landing pushes | Whatever that command sends, such as `gh issue close` | Wherever the command goes | Remove `close_issue` |
 | Automatic checks | `langspan check auto WORKSPACE --name NAME -- COMMAND` | After a session's batch of writes | Whatever your command sends | Wherever your command goes | `check auto WORKSPACE --off` |
 

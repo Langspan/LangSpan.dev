@@ -758,31 +758,6 @@ fn an_outside_change_since_the_session_started_is_told_apart_from_a_missing_star
 }
 
 #[test]
-fn a_cursor_session_writes_a_file_it_never_read_and_nobody_changed() {
-    const CONVERSATION: &str = "00000000-0000-4000-8000-0000000000c1";
-    let f = Fixture::new();
-    committed_and_started(&f, &[]);
-    let work = f.base.join("work");
-    let event = |name: &str| {
-        json!({
-            "conversation_id": CONVERSATION, "session_id": CONVERSATION,
-            "generation_id": "00000000-0000-4000-8000-0000000000e1",
-            "hook_event_name": name, "model": "default", "workspace_roots": [work],
-            "tool_name": "Write", "tool_use_id": "tool_0001",
-            "tool_input": {"file_path": f.file(), "content": "replacement\n"},
-        })
-    };
-    let start = f.run("cursor", event("sessionStart"));
-    assert!(
-        !matches!(start.coverage.as_str(), "failed" | "unavailable"),
-        "{}",
-        start.detail
-    );
-    let write = f.run("cursor", event("preToolUse"));
-    assert_eq!(write.coverage, "admitted", "{}", write.detail);
-}
-
-#[test]
 fn a_peers_line_ending_change_to_a_byte_preserving_file_is_refused_naming_the_peer() {
     let f = Fixture::new();
     fs::write(f.base.join("work/.gitattributes"), "a.txt -text\n").unwrap();

@@ -3,10 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{
-    CURSOR_CONFIG_VERSION, Registration, UserRegistration, Vendor, is_managed_for,
-    is_user_managed_for,
-};
+use super::{Registration, UserRegistration, Vendor, is_managed_for, is_user_managed_for};
 
 fn remove_managed(
     vendor: Vendor,
@@ -188,9 +185,6 @@ pub(super) fn plan_hooks(
         ours,
     );
     if let Some(command) = command {
-        if vendor == Vendor::Cursor && !settings.contains_key("version") {
-            settings.insert("version".into(), json!(CURSOR_CONFIG_VERSION));
-        }
         let hooks = settings
             .entry(table)
             .or_insert_with(|| Value::Object(Map::new()))

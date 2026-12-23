@@ -72,36 +72,6 @@ pub(crate) fn remote_tip(
     )?)?)
 }
 
-/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
-/// moved since `remote_tip`, the remote refuses and `Ok(false)` is returned.
-/// The owner's pre-push hooks run, as for any push of their code.
-pub(crate) fn push(
-    root: &Path,
-    remote: &str,
-    onto: &str,
-    commit: &str,
-    deadline: Instant,
-) -> Result<bool, crate::Error> {
-    Ok(push_status(root, remote, onto, commit, deadline)?
-        .0
-        .success())
-}
-
-fn push_status(
-    root: &Path,
-    remote: &str,
-    onto: &str,
-    commit: &str,
-    deadline: Instant,
-) -> Result<(std::process::ExitStatus, String), crate::Error> {
-    let target = format!("{commit}:refs/heads/{}", revision(onto)?);
-    Ok(git::network(
-        root,
-        &["push", "--quiet", revision(remote)?, &target],
-        deadline,
-    )?)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WriteStatus {
     Stale,
@@ -121,6 +91,9 @@ impl Refusal {
     }
 }
 
+/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
+/// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
+/// run, as for any push of their code.
 pub(crate) fn push_candidate(
     root: &Path,
     remote: &str,

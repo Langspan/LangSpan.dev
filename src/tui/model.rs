@@ -167,7 +167,7 @@ impl Worker {
 pub struct Fixture {
     pub past_collisions: usize,
     pub history: [u64; 24],
-    pub detected: [bool; 5],
+    pub detected: [bool; 4],
     pub landed_earlier: usize,
     pub broken_builds: usize,
     pub name: &'static str,
@@ -192,12 +192,11 @@ impl Fixture {
     }
 }
 
-const SWARM_HOST_IDS: [&str; 5] = [
+const SWARM_HOST_IDS: [&str; 4] = [
     langspan_core::CLAUDE_CODE_HOST,
     langspan_core::CODEX_HOST,
     "grok",
     langspan_core::ANTIGRAVITY_HOST,
-    langspan_core::CURSOR_HOST,
 ];
 
 fn tool_vendor(tool: usize) -> Option<crate::install::Vendor> {
@@ -205,7 +204,6 @@ fn tool_vendor(tool: usize) -> Option<crate::install::Vendor> {
         0 => Some(crate::install::Vendor::ClaudeCode),
         1 => Some(crate::install::Vendor::Codex),
         3 => Some(crate::install::Vendor::Antigravity),
-        4 => Some(crate::install::Vendor::Cursor),
         _ => None,
     }
 }
@@ -227,8 +225,8 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct HostStatus {
-    pub(crate) detected: [bool; 5],
-    pub(crate) connected: [bool; 5],
+    pub(crate) detected: [bool; 4],
+    pub(crate) connected: [bool; 4],
 }
 
 pub(crate) type SwarmLaunchFn = Arc<dyn Fn(&SwarmLaunch) -> Result<(), crate::Error> + Send + Sync>;
@@ -296,7 +294,7 @@ pub(crate) fn tool_can_launch(tool: usize) -> bool {
         .is_some_and(|id| crate::swarm::supports_host(id))
 }
 
-fn launchable_connected(connected: [bool; 5]) -> [bool; 5] {
+fn launchable_connected(connected: [bool; 4]) -> [bool; 4] {
     std::array::from_fn(|tool| {
         connected.get(tool).copied().unwrap_or(false) && tool_can_launch(tool)
     })
@@ -350,7 +348,7 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
 fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) -> HostStatus {
     use crate::install::user_install::detect;
     let mut status = HostStatus::default();
-    for tool in 0..5 {
+    for tool in 0..SWARM_HOST_IDS.len() {
         if let Some(vendor) = tool_vendor(tool) {
             let report = detect::inspect(vendor, home, state_dir);
             if let Some(slot) = status.detected.get_mut(tool) {
@@ -554,7 +552,7 @@ pub struct App {
     pub checks_passed: u32,
     pub unavailable: bool,
     pub location: String,
-    pub connected: [bool; 5],
+    pub connected: [bool; 4],
     pub wiring: Wiring,
     pub(crate) said: Vec<Item>,
     pub(crate) swarm_started: bool,
@@ -570,7 +568,7 @@ impl Default for App {
             checks_passed: 0,
             unavailable: false,
             location: String::new(),
-            connected: [true; 5],
+            connected: [true; 4],
             wiring: Wiring::default(),
             said: Vec::new(),
             swarm_started: false,
@@ -602,7 +600,7 @@ impl App {
         let mut app = Self::with_env(no_color.as_deref());
         app.fixtures = vec![fixtures::fixture("workspace", 0, 0, 0, Vec::new())];
         app.fixture = 0;
-        app.connected = [false; 5];
+        app.connected = [false; 4];
         app.set_live(live);
         app
     }
@@ -785,9 +783,7 @@ impl App {
             .filter(|tool| launchable.get(*tool).copied().unwrap_or(false))
             .map(|tool| (tool, 1))
             .collect();
-        let refused = if agents.is_empty() && self.connected.get(4).copied().unwrap_or(false) {
-            Some("This tool cannot launch in a swarm. Connect Claude Code, Codex, Grok Build, or Antigravity.".to_owned())
-        } else if agents.is_empty() {
+        let refused = if agents.is_empty() {
             Some(
                 "Connect Claude Code, Codex, Grok Build, or Antigravity first: /connect".to_owned(),
             )

@@ -54,7 +54,7 @@ pub(super) fn standalone<'a>(
         if install {
             RemovePolicy::Never
         } else {
-            RemovePolicy::VendorHooks(Vendor::ClaudeCode)
+            RemovePolicy::EmptyJsonObject
         },
         move |existing| Ok((crate::install::grok::plan(existing, registration)?, None)),
     )?))

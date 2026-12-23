@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{CURSOR_CONFIG_VERSION, Vendor};
+use super::Vendor;
 use crate::fs::settings_file::read_bytes;
 use crate::fs::settings_file::{Written, write_bytes};
 
@@ -121,17 +121,10 @@ pub(super) fn write_planned_with(
 }
 
 /// Whether a JSON file LangSpan may create holds nothing once LangSpan's
-/// entries are removed: an empty object, or for Cursor's `hooks.json` only
-/// the `version` install puts in a new one. Such a file changes nothing for
+/// entries are removed: an empty object. Such a file changes nothing for
 /// its host, so `uninstall` removes it rather than leave `{}` behind.
-pub fn json_left_empty(vendor: Vendor, bytes: &[u8]) -> bool {
-    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(bytes) else {
-        return false;
-    };
-    map.is_empty()
-        || vendor == Vendor::Cursor
-            && map.len() == 1
-            && map.get("version") == Some(&json!(CURSOR_CONFIG_VERSION))
+pub fn json_left_empty(bytes: &[u8]) -> bool {
+    matches!(serde_json::from_slice::<Value>(bytes), Ok(Value::Object(map)) if map.is_empty())
 }
 
 /// Which planned bytes leave a file holding nothing, so it is removed.

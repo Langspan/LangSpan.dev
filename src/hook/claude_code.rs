@@ -195,7 +195,7 @@ fn dispatch(
     }
     if serde_json::from_slice::<CursorProbe>(&bytes).is_ok_and(|p| p.cursor_version.is_some()) {
         return Err(unsupported(
-            "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done. For Cursor, run `langspan hooks install cursor`",
+            "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done",
         ));
     }
     if let Some(reply) =
@@ -429,8 +429,10 @@ fn shell(
         matches!(phase, Phase::Pre),
         background,
         &config.root,
-        true,
-        true,
+        crate::hook::ShellContext {
+            mid_turn_context: true,
+            pre_tool_context: true,
+        },
     );
     let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
     Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))

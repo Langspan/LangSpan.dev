@@ -14,7 +14,8 @@ use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
 use langspan::install::user_install::detect::UserHome;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 #[path = "wcp.rs"]
 mod wcp;
@@ -30,6 +31,8 @@ fn run_live(
     }
     langspan::cli::live::run(state_dir)
 }
+
+const PROMOTE_REMOVED: &str = "promote was removed: LangSpan no longer promotes an integration branch. In .langspan/land.json set \"promote\" to false and \"onto\" to the branch to land on, then use `langspan land`; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`";
 
 fn retired_dashboard(
     mut options: std::collections::BTreeMap<String, String>,
@@ -218,6 +221,27 @@ fn before_state_dir(
     Ok(Some(code))
 }
 
+/// `hooks install|remove HOST`, if that is the command.
+fn project_hooks(
+    words: &[&str],
+    state_dir: &Path,
+    options: &mut BTreeMap<String, String>,
+    apply: bool,
+) -> Result<Option<u8>, langspan::Error> {
+    if let ["hooks", "remove", host] = words
+        && let Some(host) = langspan::install::Retired::from_name(host)
+    {
+        return langspan::cli::setup::remove_project(host, options, apply).map(Some);
+    }
+    if let ["hooks", action @ ("install" | "remove"), vendor] = words
+        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
+    {
+        let install = *action == "install";
+        return hooks(vendor, install, state_dir.to_owned(), options, apply).map(Some);
+    }
+    Ok(None)
+}
+
 async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let ParsedOptions {
         args,
@@ -308,7 +332,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
-        ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
+        ["promote", ..] => return Err(PROMOTE_REMOVED.into()),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
@@ -335,10 +359,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     if home_option.is_some() {
         return Err("--home is valid only for `install`, `uninstall`, `doctor` and `hosts`".into());
     }
-    if let ["hooks", action @ ("install" | "remove"), vendor] = words.as_slice()
-        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
-    {
-        return hooks(vendor, *action == "install", state_dir, &mut options, apply);
+    if let Some(code) = project_hooks(&words, &state_dir, &mut options, apply)? {
+        return Ok(code);
     }
     if apply && !flags.apply {
         return Err(
