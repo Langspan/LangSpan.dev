@@ -357,7 +357,19 @@ rounds of review on PR #576), and Git already has the answer:
   command does. After any command but `cd`, a default branch it calls up to
   date counts as pushed (`git commit && git push`), and where it fails, the
   refspecs say where the push goes (`git switch -c feat && git push origin
-  feat`). `HEAD` after `git switch -c feat` is `feat`.
+  feat`). A refspec without `:` is refused there when `push.default` or
+  `remote.NAME.push` may send a new branch to one of another name.
+- Only `&&` says that the command before it worked. After `;`, a line end,
+  `|`, `||` or `&`, a `cd` may have failed, so the push is checked in each
+  directory it may then run in and the stricter answer holds.
+- `HEAD` is the branch a `git switch` names only when that is certain: a plain
+  name, options that leave it alone, `&&` all the way to the push, the same
+  directory and the same shell. After any other command that may change the
+  branch (`git switch -`, `@{-1}`, `git checkout NAME`, one in a subshell or
+  another directory, one before `;`), a push of `HEAD`, or of no branch, is
+  refused and asks for `BRANCH:BRANCH`. That is stricter than judging both
+  branches, and simpler (security review, 23 December 2026: `git switch - &&
+  git push origin HEAD` was read as a branch named `-` and pushed `main`).
 - A push that certainly runs is refused when the text does not say where it
   goes: an expansion in its words or its directory, words that `xargs` adds,
   or no branch named after a command that changes the current branch or the
@@ -438,8 +450,9 @@ the default branch, and the safety rules are the landing's own:
 
 Pushes to other branches and tags, and the owner's terminal, pass untouched.
 Three cases pass with a detail in the hook's log: a push run in a
-checkout other than the workspace's (the landing command lands from the
-workspace's root), a push to a URL no configured remote has, and no
+repository other than the workspace's (the landing command lands from the
+workspace's root; a second worktree has the same branches, so it is the same
+repository, told by `git rev-parse --git-common-dir`, and a clone is another), a push to a URL no configured remote has, and no
 `REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it).
 
 *For the owner: an inconsistency kept from before.* The refspec forms do what
@@ -470,12 +483,15 @@ settle one; only a check inside Git can. The last column says whether a
 | An unknown command that Git runs for each step | `git rebase -x "$CMD"` | yes |
 | An alias being defined, not used | `git config --global alias.p '!git push'` | yes, when used |
 | A line over 64 KiB, or one the lexer cannot read | an unterminated quote, which Bash refuses too | yes |
+| A script, `make` or a task runner that pushes | `sh release.sh`, `make release` | yes |
+| An alias from the user's own Git or shell settings | `git p`, `gp` | yes |
+| A script, function or alias that changes the branch or directory first | `./start.sh && git push origin HEAD` | yes |
+| A merge made on the server | `gh pr merge` | no: nothing is pushed from here; only the server's branch rules can hold it |
 | A push on another machine | `ssh host git push` | no: it is that machine's |
 
 "Yes" holds only where the hook is installed and is not itself turned off by
-that text (`--no-verify`, `-c core.hooksPath`, `send-pack`). As before, a
-script file that pushes, and an alias already in the user's Git config, are
-not seen by the shell hook; Git's hook would see both.
+that text (`--no-verify`, `-c core.hooksPath`, `send-pack`). Scripts, `make`,
+aliases and `gh pr merge` passed before too.
 
 The shell runs a substitution (`$(…)`, a backquote, `<(…)` or `>(…)`, in a
 `${…}` default too) before the command it is in, so the reader reads each
@@ -519,8 +535,10 @@ of 15) on this Mac. A push detached from its host would read as a person's.
 agent, so the new check must let LangSpan's own pushes through.
 
 *What the hook is not told.* It does not run for `--no-verify`, `-c
-core.hooksPath=…` or `send-pack`, nor in a repository without it. An alias,
-`bash -c` and `-n` do run it. Git leaves out of its input every ref that is
+core.hooksPath=…` or `send-pack`, nor in a repository without it. An alias
+and `bash -c` do run it, and so does `push -n`, which pushes nothing: the hook
+is not told that it is a dry run. The next step must keep `-n` passing, and
+LangSpan's own dry run, which already turns hooks off, must keep doing so. Git leaves out of its input every ref that is
 up to date, and every ref it will itself reject as not a fast-forward or as a
 stale lease.
 
@@ -537,7 +555,8 @@ stale lease.
 | URL of one remote, of none, of several | routed, pass, refused | same |
 | no remote named, URL shared by two remotes | refused as unknown | Git names the remote, so by destination |
 | no `REMOTE/HEAD`, or `defaultBranchPush direct` | pass | same |
-| a checkout other than the session's workspace | pass | same |
+| a repository other than the session's workspace | pass | same |
+| a second worktree of the workspace's repository | routed | same, once the hook compares repositories and not roots |
 | everything up to date | pass | same |
 | no landing configured | routed with a placeholder check | same |
 | `cd x &&`, `bash -c`, a prefix | by destination | same |

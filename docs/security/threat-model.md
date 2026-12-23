@@ -748,7 +748,8 @@ program) runs for the dry run too, under the network rules above: no prompt,
 SSH in batch mode. Denial of service: the dry run has two thirds of the hook's
 remaining time (1.5 s by default). A slow or unreachable remote refuses the
 push rather than letting it run, and the agent is told why. Bypass: routing is
-cooperative. A push that the command's text does not show (a script file, a
+cooperative. A push from any worktree of the workspace's repository is routed.
+A push that the command's text does not show (a script file, `make`, an alias, a
 variable, another language's code, text piped into a shell) runs unchecked;
 ADR 0007 lists these. A woken session, which nobody watches, is refused such
 text when it may push, script files aside. Information

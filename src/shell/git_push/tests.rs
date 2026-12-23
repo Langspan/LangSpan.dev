@@ -301,9 +301,29 @@ fn a_push_is_read_whatever_runs_beside_it() {
         ("git push origin feat && echo done", "origin feat"),
         ("git add -A && git push origin main", "after origin main"),
         ("cd a && git push origin trunk", "a> origin trunk"),
-        ("cd a; cd b && git -C c push o", "a/b/c> o"),
+        ("cd a && cd b && git -C c push o", "a/b/c> o"),
+        ("cd a; git push o", "a> o, o"),
+        ("cd a\ngit push o", "a> o, o"),
+        ("cd a || cd b; git push o", "a/b> o, b> o, a> o, o"),
+        ("cd a; cd b && git push o", "a/b> o, b> o"),
+        ("cd a; cd /b && git push o", "/b> o"),
+        ("cd a | cat && git push o", "after a> o, after o"),
+        ("! cd a && git push o", "a> o, o"),
+        ("cd a &&\n\n git push o", "a> o"),
+        ("cd a &> log && git push o", "a> o"),
+        ("cd a && (x; git push o)", "after a> o"),
+        ("cd a && echo $(x; git push o)", "after a> o"),
+        ("(cd a) && git push o", "o"),
+        (
+            "(f() { x; }; cd a && git push o); git push p",
+            "after a> o, after p",
+        ),
+        ("function f { git push o; }; f", "o"),
+        ("function f() { git push o; }; f", "after o"),
+        ("gtimeout 5 git push o", "o"),
+        ("gnice -n 5 git push o", "o"),
         ("cd a && cd /b && git push o", "/b> o"),
-        ("(cd a; git push o); git push p", "a> o, after p"),
+        ("(cd a; git push o); git push p", "a> o, o, after p"),
         ("cd \"$D\" && cd /b && git push o", "/b> o"),
         ("{ git push o; }", "o"),
         ("if true; then git push o; fi", "after o"),
@@ -326,6 +346,13 @@ fn a_push_is_read_whatever_runs_beside_it() {
         ("python3 - <<'PY'\nprint('push')\nPY\ngit push o", "after o"),
     ]);
     assert_eq!(git_pushes("git push").len(), 1);
+    for joined in ["&&", ";"] {
+        let many = format!("cd a {joined} ").repeat(3000);
+        let sure = joined == "&&";
+        let found = git_pushes(&format!("{many}git push o"));
+        assert_eq!((found.len(), found[0].push.is_ok()), (1, sure), "{joined}");
+        assert!(git_pushes(&format!("{many}x; git push o"))[0].push.is_err());
+    }
 }
 
 #[test]
@@ -368,7 +395,7 @@ fn literal_text_a_shell_runs_is_read() {
     each(&[
         (
             "cd a && bash -c 'cd b && git push o'; git push p",
-            "a/b> o, after a> p",
+            "a/b> o, after a> p, after p",
         ),
         ("sh -c 'git_push.sh; git push o'", "after o"),
     ]);
@@ -557,15 +584,18 @@ fn a_certain_push_to_an_unknown_place_is_refused_and_says_why() {
         ("echo x | xargs -- /usr/bin/git push", "`xargs`"),
         ("xargs -I{} sh -c 'git push o {}'", "`xargs`"),
         ("parallel git push ::: a", "`parallel`"),
-        ("git switch feat && git push", "names no branch"),
+        ("git switch feat && git push", "which branch it updates"),
         (
             "git checkout \"$B\" && git push origin HEAD",
-            "names no branch",
+            "which branch it updates",
         ),
-        ("git branch -u origin/main && git push", "names no branch"),
+        (
+            "git branch -u origin/main && git push",
+            "which branch it updates",
+        ),
         (
             "git config push.default matching; git push",
-            "names no branch",
+            "which branch it updates",
         ),
     ] {
         let why = why(command);
@@ -578,17 +608,29 @@ fn a_push_after_a_branch_change_is_read_by_the_branch_it_names() {
     each(&[
         (
             "git switch -c feat && git push -u o HEAD",
-            "after -u o feat",
+            "after -u o refs/heads/feat",
         ),
-        ("git checkout -b feat && git push o +HEAD", "after o +feat"),
+        (
+            "git checkout -b feat && git push o +HEAD",
+            "after o +refs/heads/feat",
+        ),
         (
             "git switch feat && git push o HEAD:main",
-            "after o HEAD:main",
+            "after o refs/heads/feat:main",
         ),
         ("git switch feat && git push o main", "after o main"),
         ("git switch main && git push --tags", "after --tags"),
         ("git checkout -- f && git push", "after "),
         ("git branch --show-current && git push", "after "),
+        (
+            "git switch -c feat -q origin/main && git push o @",
+            "after o refs/heads/feat",
+        ),
+        (
+            "git -C a switch b && git -C a push o HEAD",
+            "after a> o refs/heads/b",
+        ),
+        ("git switch b; git push o HEAD:c", "after o HEAD:c"),
     ]);
 }
 
@@ -664,4 +706,47 @@ fn only_options_the_dry_run_can_repeat_are_read() {
     }
     let named = why("git -c push.default=matching push");
     assert!(named.contains("has `-c` before `push`"), "{named}");
+}
+
+/// Security review of 23 December 2026: a branch LangSpan is not sure of.
+#[test]
+fn head_after_a_switch_that_is_not_certain_is_refused() {
+    for switch in [
+        "git switch - &&",
+        "git switch @{-1} &&",
+        "git switch -q - &&",
+        "git switch -t origin/feat &&",
+        "git switch --detach feat &&",
+        "git switch -c - &&",
+        "git switch -c a -c b &&",
+        "git switch --create feat &&",
+        "git switch \"$B\" &&",
+        "git switch 'a b' &&",
+        "git checkout feat &&",
+        "git checkout - &&",
+        "git checkout feat -- &&",
+        "git switch feat;",
+        "git switch feat\n",
+        "git switch feat &",
+        "git switch feat || true &&",
+        "true || git switch feat &&",
+        "! git switch feat &&",
+        "(git switch feat) &&",
+        "echo $(git switch feat) &&",
+        "git switch feat && echo $(git switch main) &&",
+        "echo feat | xargs git switch &&",
+        "sh -c 'git switch feat' &&",
+        "git -C ../b switch feat &&",
+        "(cd ../b && git switch feat) &&",
+        "git switch feat && cd ../b &&",
+        "git switch feat && git stash branch x &&",
+        "git switch feat && git rebase main other &&",
+        "git switch feat && git symbolic-ref HEAD refs/heads/main &&",
+        "gh pr checkout 1 &&",
+    ] {
+        for spec in ["HEAD", "@", "+HEAD", "@{-1}"] {
+            let command = format!("{switch} git push o {spec}");
+            assert_eq!(read(&command), "refused", "{command}");
+        }
+    }
 }

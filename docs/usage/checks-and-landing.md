@@ -966,6 +966,8 @@ remote, `push.default`, `remote.pushDefault` or a configured
 The hook checks every push a command runs by where it goes: on its own, after
 `cd DIR &&`, beside other commands, in a substitution, or as the text of
 `sh -c` or `bash -c`. One push to the default branch holds the whole command.
+A `cd` joined with `;` or a new line may fail, so the push is checked in both
+directories; join it with `&&` to have it checked in one.
 Words are never a push: mention `git push` in a commit message, a note, a
 heredoc, a search or a file name.
 
@@ -976,7 +978,7 @@ A push may use `-u`, `-q`, `-v`, `-n`, `--tags`, `--[no-]follow-tags`,
 | Refused | Example |
 | --- | --- |
 | Its destination is not in the text | `git push origin $BRANCH`, `cd "$DIR" && git push`, `xargs git push` |
-| It names no branch after a command that changes the branch | `git switch feat && git push`; write `git push origin feat` |
+| It does not say which branch it updates, after a command that may change the branch | `git switch feat && git push`, `git switch - && git push origin HEAD`, `git switch feat; git push origin HEAD`; write `git push origin feat:feat` |
 | It overwrites, deletes or publishes more than it names, to any branch | `-f`, `--force-with-lease`, `--delete`, `--all`, `--mirror`, `--prune` |
 | It skips the check | `--no-verify`, `git -c …`, `--git-dir`, `GIT_DIR=…`, `git send-pack` |
 | The same command defines the alias it pushes with | `git -c alias.x=push x`, `alias g=git; g push` |
@@ -986,7 +988,7 @@ A push may use `-u`, `-q`, `-v`, `-n`, `--tags`, `--[no-]follow-tags`,
 | It names no remote and goes to a URL that two remotes share once their logins are left out | `alice@host:repo.git`, `bob@host:repo.git`; name the remote. |
 
 The hook does not see a push that the command's text does not show: one in a
-script file, in a variable (`$g push`), in another language's code, or in text
+script file, `make` or an alias of yours, in a variable (`$g push`), in another language's code, or in text
 piped into a shell. In a session LangSpan woke it refuses such text when it
 may push, script files aside.
 
@@ -994,7 +996,7 @@ may push, script files aside.
 
 | Push | Result |
 | --- | --- |
-| From another checkout, to a URL no remote has, or with no `REMOTE/HEAD` | Runs. Set the remote's HEAD with `git remote set-head origin --auto`. |
+| From another repository (a second worktree of this one is not another), to a URL no remote has, or with no `REMOTE/HEAD` | Runs. Set the remote's HEAD with `git remote set-head origin --auto`. |
 | From your own terminal | Never touched. |
 | With `git config langspan.defaultBranchPush direct` set in the repository | The hook refuses none of these; agents push the default branch directly. |
 

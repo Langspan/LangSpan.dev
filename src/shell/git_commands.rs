@@ -506,6 +506,41 @@ pub(super) struct Command {
     pub(super) input: Option<String>,
     /// The shell puts values of its own into that text.
     pub(super) input_expands: bool,
+    /// It runs whatever became of the command before it: only `&&` says
+    /// that one worked.
+    pub(super) loose: bool,
+    /// The line may go on without it: it comes after `||` or `|`.
+    pub(super) skipped: bool,
+    /// Nothing but line ends since `&&`, `||` or `|`, which they continue.
+    joined: bool,
+}
+
+/// End the last command at the separator `c`, `doubled` for `&&` and `||`.
+fn separate(commands: &mut Vec<Command>, c: char, doubled: bool) {
+    let ended = commands.last().is_some_and(|last| !last.words.is_empty());
+    if ended {
+        commands.push(Command::default());
+    }
+    let Some(next) = commands.last_mut() else {
+        return;
+    };
+    match c {
+        '(' => next.opened += 1,
+        ')' => {
+            if next.opened > 0 {
+                next.opened -= 1;
+            } else {
+                next.closed += 1;
+            }
+            (next.loose, next.skipped, next.joined) = (false, false, false);
+        }
+        '\n' if next.joined => {}
+        _ => {
+            next.loose |= !(c == '&' && doubled);
+            next.skipped |= c == '|';
+            next.joined = doubled || c == '|';
+        }
+    }
 }
 
 pub(super) struct Lexer {
@@ -612,6 +647,8 @@ impl Lexer {
                 }
                 '\n' | ';' | '&' | '|' | '(' | ')' => {
                     self.at += 1;
+                    let doubled = matches!(c, '&' | '|') && self.peek(0) == Some(c);
+                    self.at += usize::from(doubled);
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
@@ -623,13 +660,8 @@ impl Lexer {
                         }
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
-                    if segments.last().is_some_and(|last| !last.words.is_empty()) {
-                        segments.push(Command::default());
-                    }
-                    if let Some(next) = segments.last_mut() {
-                        next.closed += usize::from(c == ')');
-                        next.opened += usize::from(c == '(');
-                    }
+                    let redirects = c == '&' && self.peek(0) == Some('>');
+                    separate(&mut segments, c, doubled || redirects);
                 }
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
                 '#' if word.is_none() => {

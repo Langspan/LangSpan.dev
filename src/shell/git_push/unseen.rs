@@ -2,6 +2,9 @@
 //! woken session asks, since nobody watches it: for the rest such a line runs
 //! (ADR 0007). Words in data are still no push: a note, a heredoc written to
 //! a file, a message, a pattern, a file name.
+//!
+//! Nothing else uses this file. If wake goes, it goes with
+//! `push_route::woken` and `Command::input_expands`.
 
 use super::*;
 
@@ -71,7 +74,7 @@ fn run_word_hides(word: &Word, named: bool, nesting: usize) -> bool {
 }
 
 fn command_hides(command: &Command, named: bool, nesting: usize) -> bool {
-    let words = command_words(&command.words);
+    let words = own_words(&command.words);
     let before = command.words.len() - words.len();
     let settings = command.words.get(..before).unwrap_or_default();
     if settings

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 /// One `git push`, as the dry run repeats it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct GitPush {
-    /// Only words from `FLAGS` or a `--force-with-lease=…`.
+    /// Only words from `FLAGS`.
     pub(crate) flags: Vec<String>,
     /// Remote name or URL, when the push names one.
     pub(crate) repository: Option<String>,
@@ -24,6 +24,8 @@ pub(crate) struct GitPush {
     /// Another command of the line runs first, and what it does to the
     /// branches the dry run, made before the line, does not see.
     pub(crate) follows: bool,
+    /// One of them may change the current branch or its upstream.
+    pub(crate) switched: bool,
 }
 
 impl GitPush {
@@ -39,6 +41,9 @@ pub(crate) struct Found {
     /// Its directory, relative to the call's; as far as it is known when the
     /// push is refused.
     pub(crate) cwd: Option<PathBuf>,
+    /// A `cd` before it may fail, so it is listed once for each directory it
+    /// may run in.
+    pub(crate) unsure: bool,
     /// The push, or why it is refused.
     pub(crate) push: Result<GitPush, String>,
 }
@@ -52,7 +57,7 @@ const ALLOWED: &str = "-u, -q, -v, -n, --tags, --[no-]follow-tags, --atomic, --[
 const SHELLS: &str = "sh ash bash dash zsh ksh mksh fish";
 /// Programs that run the command in their arguments. Its first word is
 /// looked for, since their own options come before it.
-const WRAPPERS: &str = "env sudo doas timeout nice ionice stdbuf setsid caffeinate chronic unbuffer flock strace watch builtin command exec";
+const WRAPPERS: &str = "env genv sudo doas timeout gtimeout nice gnice gnohup ionice stdbuf gstdbuf setsid caffeinate chronic unbuffer flock strace watch builtin command exec";
 /// Git subcommands that run a command they are given.
 const RUNNERS: &str = "submodule rebase bisect difftool filter-branch";
 
@@ -61,7 +66,7 @@ const DIRECTORY: &str = "it runs in a directory the command does not spell out; 
 const EXPANSION: &str = "a word of this `git push` holds an expansion (`$`, a backquote or an unquoted glob) whose value LangSpan does not know; write it out";
 const SHELL_TEXT: &str = "the text a shell runs it from holds an expansion whose value LangSpan does not know; run `git push` as a command of its own";
 const INPUT: &str = "`xargs` or `parallel` adds words to it that LangSpan cannot see; run `git push` as a command of its own";
-const BRANCH: &str = "it names no branch and runs after a command that changes the branch or the settings it depends on; name the branch, as in `git push origin BRANCH`";
+const BRANCH: &str = "it does not say which branch it updates, and a command before it may change the branch or the settings that decide; write both sides out, as in `git push origin BRANCH:BRANCH`";
 const ENVIRONMENT: &str = "a `GIT_…` variable set for it changes the repository or the settings, which the dry run would not repeat; leave it out, or use `git -C DIR`";
 /// The options refused wherever the push goes, and why.
 const REFUSED: [(&str, &str); 7] = [
@@ -103,7 +108,9 @@ const PLUMBING_PUSH: &str = "this command pushes with `git send-pack` or `git ht
 /// The pushes `command` runs, in order.
 pub(crate) fn git_pushes(command: &str) -> Vec<Found> {
     let mut reader = Reader::default();
-    reader.line(command, &mut Place::default(), 0);
+    if may_push(command) {
+        reader.line(command, &mut Place::default(), 0);
+    }
     reader.found
 }
 
@@ -131,6 +138,17 @@ fn unquoted(text: &str) -> String {
     plain
 }
 
+/// The words of a command, after those that only lead to it, `function f {`
+/// among them.
+fn own_words(all: &[Word]) -> &[Word] {
+    match command_words(all) {
+        [function, _, brace, rest @ ..] if function.text == "function" && brace.text == "{" => {
+            own_words(rest)
+        }
+        words => words,
+    }
+}
+
 fn listed(list: &str, word: &str) -> bool {
     list.split(' ').any(|listed| listed == word)
 }
@@ -148,15 +166,67 @@ fn is_git(word: &Word) -> bool {
     matches!(name(word), "git" | "git.exe" | "git-push")
 }
 
+/// Directories a command may run in before LangSpan gives up on them.
+const MAX_DIRS: usize = 8;
+
 /// Where a command runs.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Place {
-    dir: Option<PathBuf>,
-    /// `dir` is not the whole answer: a `cd` went somewhere not spelled out.
+    /// Each directory it may run in; empty for the call's own.
+    dirs: Vec<PathBuf>,
+    /// `dirs` is not the whole answer: a `cd` went somewhere not spelled out.
     lost: bool,
+    /// The same two, for a command that runs even when a `cd` before failed.
+    failed: (Vec<PathBuf>, bool),
+    /// The branch `git switch` made current, while that is certain.
+    branch: Option<Switched>,
+}
+
+#[derive(Debug, Clone)]
+struct Switched {
+    to: String,
+    /// The directories it ran in.
+    dirs: Vec<PathBuf>,
+    /// `Reader::switches` just after it.
+    count: usize,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            dirs: vec![PathBuf::new()],
+            lost: false,
+            failed: Default::default(),
+            branch: None,
+        }
+    }
 }
 
 impl Place {
+    /// For a subshell: it only starts when what is before it worked.
+    fn inside(&self) -> Self {
+        Self {
+            failed: Default::default(),
+            ..self.clone()
+        }
+    }
+
+    /// The commands so far may have failed, or not have run.
+    fn settle(&mut self) {
+        let (dirs, lost) = std::mem::take(&mut self.failed);
+        self.lost |= lost;
+        self.branch = None;
+        for dir in dirs {
+            if !self.dirs.contains(&dir) {
+                self.dirs.push(dir);
+            }
+        }
+        if self.dirs.len() > MAX_DIRS {
+            self.dirs.truncate(1);
+            self.lost = true;
+        }
+    }
+
     fn enter(&mut self, dir: Option<&str>) {
         let dir = dir.filter(|dir| !dir.is_empty() && *dir != "-");
         let dir = dir.and_then(|dir| match dir.strip_prefix('~') {
@@ -167,10 +237,14 @@ impl Place {
             }
             Some(_) => None,
         });
+        self.failed.0.extend(self.dirs.iter().cloned());
+        self.failed.1 |= self.lost || self.failed.0.len() > MAX_DIRS;
+        self.failed.0.truncate(MAX_DIRS);
         match dir {
             Some(dir) => {
                 self.lost &= !dir.is_absolute();
-                self.dir = Some(self.dir.take().unwrap_or_default().join(dir));
+                self.dirs = self.dirs.iter().map(|from| from.join(&dir)).collect();
+                self.dirs.dedup();
             }
             None => self.lost = true,
         }
@@ -225,9 +299,11 @@ struct Reader {
     found: Vec<Found>,
     /// A command other than `cd` runs before this one.
     follows: bool,
-    /// One before this one changed the current branch or what a push that
-    /// names none depends on: to this branch, or empty when not known.
-    switched: Option<String>,
+    /// How many before this one may have changed the current branch or what
+    /// a push that names none depends on.
+    switches: usize,
+    /// One set a `git config` key that decides where a push goes.
+    configures: bool,
     /// A variable that takes Git elsewhere is set for this command.
     elsewhere: bool,
     /// `GIT_CONFIG_*` sets an alias or a push for this command.
@@ -246,18 +322,27 @@ impl Reader {
     }
 
     fn refuse(&mut self, place: &Place, why: &str) {
-        self.found.push(Found {
-            cwd: place.dir.clone(),
-            push: Err(why.to_owned()),
-        });
+        self.find(place, &Err(why.to_owned()));
+    }
+
+    fn find(&mut self, place: &Place, push: &Result<GitPush, String>) {
+        self.found.extend(place.dirs.iter().map(|dir| Found {
+            cwd: (!dir.as_os_str().is_empty()).then(|| dir.clone()),
+            unsure: place.dirs.len() > 1,
+            push: push.clone(),
+        }));
     }
 
     fn line(&mut self, text: &str, place: &mut Place, nesting: usize) {
-        if text.len() > MAX_GIT_COMMAND_BYTES || !may_push(text) {
+        if text.len() > MAX_GIT_COMMAND_BYTES || !text.contains("git") && !may_push(text) {
             return;
         }
         if nesting > MAX_NESTING {
-            return self.refuse(place, TOO_DEEP);
+            self.switches += 1;
+            if may_push(text) {
+                self.refuse(place, TOO_DEEP);
+            }
+            return;
         }
         let commands = match Lexer::new(text).commands() {
             Ok(commands) => commands,
@@ -270,7 +355,10 @@ impl Reader {
                 let why = format!("LangSpan could not read the command it is in ({why})");
                 return self.refuse(place, &why);
             }
-            Err(_) => return,
+            Err(_) => {
+                self.switches += 1;
+                return;
+            }
         };
         let mut outside = Vec::new();
         for command in commands {
@@ -279,18 +367,28 @@ impl Reader {
                     *place = left;
                 }
             }
-            outside.extend(std::iter::repeat_n(place.clone(), command.opened));
+            if command.loose {
+                place.settle();
+            }
+            for _ in 0..command.opened {
+                let inside = place.inside();
+                outside.push(std::mem::replace(place, inside));
+            }
             for text in &command.substituted {
-                self.line(text, &mut place.clone(), nesting + 1);
+                self.line(text, &mut place.inside(), nesting + 1);
             }
             let Command { words, input, .. } = &command;
             self.command(words, input.as_deref(), place, nesting);
+            let before = words.len() - own_words(words).len();
+            if command.skipped || words.iter().take(before).any(|word| word.text == "!") {
+                place.settle();
+            }
         }
     }
 
     /// One simple command, given `input`.
     fn command(&mut self, all: &[Word], input: Option<&str>, place: &mut Place, nesting: usize) {
-        let words = command_words(all);
+        let words = own_words(all);
         let before = all.get(..all.len() - words.len()).unwrap_or_default();
         let outer = (self.elsewhere, self.configured);
         self.elsewhere |= before.iter().any(moves_git);
@@ -323,9 +421,13 @@ impl Reader {
             "cd" | "pushd" => match args {
                 [] => place.enter(Some("~")),
                 [dir] => place.enter(dir.literal()),
-                _ => place.lost = true,
+                _ => place.enter(None),
             },
-            "popd" => place.lost = true,
+            "popd" => place.enter(None),
+            "gh" | "hub" | "glab" => {
+                let checks_out = |word: &Word| matches!(word.text.as_str(), "checkout" | "co");
+                self.switches += usize::from(args.iter().any(checks_out));
+            }
             "alias" => self.aliases.extend(args.iter().filter_map(shell_alias)),
             called if self.is_a_push(called, args) => {
                 self.refuse(place, ALIAS_PUSH);
@@ -349,15 +451,16 @@ impl Reader {
             "xargs" | "parallel" => {
                 let mut inner = Self::default();
                 inner.wrapped(args, None, place, nesting);
+                self.switches += inner.switches;
                 if !inner.found.is_empty() {
                     self.refuse(place, INPUT);
                 }
             }
             shell if listed(SHELLS, shell) => match shell_runs(args) {
-                Runs::Text(text) => self.text(&text, &mut place.clone(), nesting),
+                Runs::Text(text) => self.text(&text, &mut place.inside(), nesting),
                 Runs::Input => {
                     if let Some(input) = input {
-                        self.line(input, &mut place.clone(), nesting + 1);
+                        self.line(input, &mut place.inside(), nesting + 1);
                     }
                 }
                 Runs::File(_) => {}
@@ -403,8 +506,8 @@ impl Reader {
     }
 
     /// One `git …` command, after the word `git`.
-    fn git(&mut self, args: &[Word], place: &Place, nesting: usize) {
-        let mut place = place.clone();
+    fn git(&mut self, args: &[Word], from: &mut Place, nesting: usize) {
+        let mut place = from.clone();
         let mut settings = Vec::new();
         let mut unrepeated = None;
         let mut words = args.iter();
@@ -462,7 +565,16 @@ impl Reader {
             self.aliases.extend(git_alias(args));
         }
         if let Some(branch) = switched_to(called, args) {
-            self.switched = Some(branch);
+            self.switches += 1;
+            self.configures |= called == "config";
+            let certain = unrepeated.is_none() && !self.elsewhere && place.dirs.len() == 1;
+            from.branch = branch
+                .filter(|_| certain && !place.lost)
+                .map(|to| Switched {
+                    to,
+                    dirs: place.dirs,
+                    count: self.switches,
+                });
         }
     }
 
@@ -478,20 +590,18 @@ impl Reader {
         } else if place.lost {
             Err(DIRECTORY.into())
         } else {
-            self.arguments(args)
+            self.arguments(args, place)
         };
         if let Some(push) = push.transpose() {
-            self.found.push(Found {
-                cwd: place.dir.clone(),
-                push,
-            });
+            self.find(place, &push);
         }
     }
 
     /// The push of `args`; `None` when it is a dry run itself.
-    fn arguments(&self, args: &[Word]) -> Result<Option<GitPush>, String> {
+    fn arguments(&self, args: &[Word], place: &Place) -> Result<Option<GitPush>, String> {
         let mut push = GitPush {
             follows: self.follows,
+            switched: self.switches > 0,
             ..GitPush::default()
         };
         let mut pushes = true;
@@ -535,23 +645,42 @@ impl Reader {
         if let Some(why) = refused.filter(|_| pushes) {
             return Err(why);
         }
-        if let Some(branch) = self.switched.as_deref().filter(|_| pushes) {
-            let current = |spec: &&mut String| matches!(spec.trim_start_matches('+'), "HEAD" | "@");
-            let unnamed =
-                push.refspecs.is_empty() && !push.flags.iter().any(|flag| flag == "--tags");
-            for spec in push.refspecs.iter_mut().filter(current) {
-                *spec = spec.replace("HEAD", branch).replace('@', branch);
+        if push.switched && pushes {
+            self.name_the_branch(&mut push, place)?;
+        }
+        Ok(pushes.then_some(push))
+    }
+
+    /// Put the branch a `git switch` made current in place of `HEAD`, which
+    /// the dry run would read as the one before; an error when a refspec, or
+    /// the lack of one, leaves the branch to a command LangSpan is not sure of.
+    fn name_the_branch(&self, push: &mut GitPush, place: &Place) -> Result<(), String> {
+        let current = place.branch.as_ref();
+        let current = current.filter(|at| at.count == self.switches && at.dirs == place.dirs);
+        for spec in &mut push.refspecs {
+            let plain = spec.trim_start_matches('+');
+            let force = if plain == spec { "" } else { "+" };
+            let named = plain.contains(':');
+            let at = plain.find(':').unwrap_or(plain.len());
+            let (source, target) = plain.split_at(at);
+            if !matches!(source, "HEAD" | "@") {
+                if !named && source.contains("@{") {
+                    return Err(BRANCH.into());
+                }
+            } else if let Some(Switched { to, .. }) = current {
+                *spec = format!("{force}refs/heads/{to}{target}");
+            } else if !named {
+                return Err(BRANCH.into());
             }
-            if unnamed
-                || push
-                    .refspecs
-                    .iter()
-                    .any(|spec| matches!(spec.as_str(), "" | "+"))
-            {
+            if self.configures && !named {
                 return Err(BRANCH.into());
             }
         }
-        Ok(pushes.then_some(push))
+        let tags = push.flags.iter().any(|flag| flag == "--tags");
+        if push.refspecs.is_empty() && !tags {
+            return Err(BRANCH.into());
+        }
+        Ok(())
     }
 }
 
@@ -563,7 +692,9 @@ fn changes_directory(option: &Word) -> bool {
 /// Whether `text`, run by a shell, certainly pushes.
 fn runs_a_push(text: &str, nesting: usize) -> bool {
     let mut reader = Reader::default();
-    reader.line(text, &mut Place::default(), nesting + 1);
+    if may_push(text) {
+        reader.line(text, &mut Place::default(), nesting + 1);
+    }
     !reader.found.is_empty()
 }
 
@@ -611,38 +742,70 @@ fn git_alias(args: &[Word]) -> Option<(String, bool)> {
         .then(|| Some((key.text.get("alias.".len()..)?.to_owned(), true)))?
 }
 
-/// The branch `git SUBCOMMAND ARGS` makes current, empty when it is not
-/// spelled out or when the command changes what a push that names no branch
-/// depends on; `None` when it does neither.
-fn switched_to(subcommand: &str, args: &[Word]) -> Option<String> {
+/// Whether `git SUBCOMMAND ARGS` may change the current branch or what a push
+/// that names none depends on, and the branch it makes current when the text
+/// certainly names it.
+fn switched_to(subcommand: &str, args: &[Word]) -> Option<Option<String>> {
     let has = |words: &[&str]| args.iter().any(|word| words.contains(&word.text.as_str()));
-    match (subcommand, args) {
-        ("switch", [branch]) => Some(branch.literal().unwrap_or_default().to_owned()),
-        ("checkout" | "switch", _) if !has(&["--"]) => {
-            let new = args
-                .windows(2)
-                .find(|pair| matches!(pair, [option, _] if matches!(option.text.as_str(), "-b" | "-B" | "-c" | "-C")));
-            let branch = new.and_then(|pair| pair.last()).and_then(Word::literal);
-            Some(branch.unwrap_or_default().to_owned())
+    let operands = || args.iter().filter(|word| !word.text.starts_with('-'));
+    let changes = match subcommand {
+        "switch" => return Some(named_branch(args, true)),
+        "checkout" => {
+            let paths = args.iter().position(|word| word.text == "--");
+            if paths.is_some_and(|at| at + 1 < args.len()) {
+                return None;
+            }
+            return Some(named_branch(args, false));
         }
-        ("config", _) => args
-            .iter()
-            .any(|word| {
-                ["push", "remote", "branch"]
-                    .iter()
-                    .any(|name| has_word(&word.text, name))
-            })
-            .then(String::new),
-        ("branch", _) => {
-            let changes = ["-m", "-M", "--move", "-u", "--unset-upstream"];
-            (has(&changes)
+        "config" => args.iter().any(|word| {
+            ["push", "remote", "branch"]
+                .iter()
+                .any(|name| has_word(&word.text, name))
+        }),
+        "branch" => {
+            has(&["-m", "-M", "--move", "-u", "--unset-upstream"])
                 || args
                     .iter()
-                    .any(|word| word.text.starts_with("--set-upstream")))
-            .then(String::new)
+                    .any(|word| word.text.starts_with("--set-upstream"))
         }
-        _ => None,
+        "stash" => has(&["branch"]),
+        "bisect" => true,
+        "symbolic-ref" | "rebase" => operands().count() > 1,
+        _ => false,
+    };
+    changes.then_some(None)
+}
+
+/// The branch `git switch ARGS` or `git checkout ARGS` makes current, when it
+/// is a plain name and every option is known to leave it alone. `-`, `@{-1}`
+/// and an expansion are none; nor is `git checkout NAME`, which may be a file
+/// or a commit.
+fn named_branch(args: &[Word], switch: bool) -> Option<String> {
+    let (mut new, mut tracks, mut operands) = (None, false, Vec::new());
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match (word.literal()?, switch) {
+            ("-c" | "-C", true) | ("-b" | "-B", false) if new.is_none() => {
+                new = Some(words.next()?.literal()?);
+            }
+            ("-q" | "--quiet", _) => {}
+            ("-t" | "--track" | "--no-track", _) => tracks = true,
+            (option, _) if option.starts_with('-') => return None,
+            (operand, _) => operands.push(operand),
+        }
     }
+    let name = match (new, operands.as_slice()) {
+        (Some(new), _) => new,
+        (None, [name]) if switch && !tracks => name,
+        _ => return None,
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+    let known = name.chars().all(plain)
+        && !name.is_empty()
+        && !name.starts_with(['-', '.', '/'])
+        && !name.contains("..")
+        && name != "HEAD";
+    known.then(|| name.to_owned())
 }
 
 /// Whether a command given to one of `RUNNERS` pushes: as words of its own,
