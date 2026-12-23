@@ -1009,7 +1009,10 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
 fn brew_keg(base: &Path, version: &str) -> PathBuf {
     let keg = base.join("brew/Cellar/langspan").join(version);
     fs::create_dir_all(keg.join("bin")).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_langspan"), keg.join("bin/langspan")).unwrap();
+    support::link_program(
+        Path::new(env!("CARGO_BIN_EXE_langspan")),
+        &keg.join("bin/langspan"),
+    );
     for (link, target) in [
         ("brew/opt/langspan", format!("../Cellar/langspan/{version}")),
         (
@@ -1854,8 +1857,8 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     let home = Home::new();
     let bin = home.base.join("test-bin");
     fs::create_dir_all(&bin).unwrap();
-    let target = bin.join("agy");
-    support::write_executable(&target, "#!/bin/sh\n: > RAN\n");
+    let marks = format!("#!/bin/sh\n: > '{}'\n", home.base.join("RAN").display());
+    support::write_executable(bin.join("agy"), &marks);
     let inventory = |explicit: bool, path: &Path| {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &home.home());
@@ -1871,7 +1874,7 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
     // Codex has no global macOS application bundle, so only PATH is checked.
-    fs::copy(&target, bin.join("codex")).unwrap();
+    support::write_executable(bin.join("codex"), &marks);
     assert_eq!(host(&inventory(false, &bin), "codex")["present"], true);
     assert_eq!(
         host(&inventory(false, Path::new("test-bin")), "codex")["present"],
@@ -1881,7 +1884,7 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
         host(&inventory(true, &bin), "antigravity")["present"],
         false
     );
-    let local = home.write(".local/bin/agy", "#!/bin/sh\n: > RAN\n");
+    let local = home.write(".local/bin/agy", &marks);
     assert_eq!(
         host(&inventory(true, &bin), "antigravity")["present"],
         false

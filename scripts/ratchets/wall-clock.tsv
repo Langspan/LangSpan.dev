@@ -1,6 +1,5 @@
 src/checks/landing.rs	1
 src/checks/landing/batch.rs	1
-src/checks/landing/deferred.rs	1
 src/checks/landing/gate_log.rs	1
 src/checks/landing/quarantine.rs	1
 src/checks/rewrite.rs	1
@@ -15,8 +14,7 @@ src/hook/lifecycle.rs	2
 src/hook/spool.rs	1
 src/hook/swarm.rs	1
 src/hook/workspace.rs	1
-src/install/setup_connection.rs	1
-src/mcp.rs	2
+src/mcp.rs	1
 src/ownership/journal.rs	1
 src/refactor.rs	1
 src/shell.rs	1

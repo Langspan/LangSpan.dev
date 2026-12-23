@@ -36,7 +36,7 @@ impl Retired {
     pub const fn removed(self) -> &'static str {
         match self {
             Self::Cursor => {
-                "Cursor support was removed; `langspan uninstall --hosts cursor --apply` takes LangSpan's old entries out of its settings."
+                "Cursor support was removed; `langspan uninstall --hosts cursor --apply` takes LangSpan's old hooks and MCP server entry out of its settings."
             }
             Self::Hermes => {
                 "Hermes support was removed; `langspan uninstall --hosts hermes --apply` takes LangSpan's old entries out of its settings."
@@ -49,7 +49,7 @@ impl Retired {
     pub fn old_hook(self, root: Option<&str>) -> String {
         match root {
             Some(root) if self == Self::Cursor => format!(
-                "Cursor support was removed, so this project hook did nothing; `langspan hooks remove cursor --root {} --apply` takes it out.",
+                "Cursor support was removed, so this project hook did nothing; `langspan hooks remove cursor --root {} --apply` takes it and LangSpan's MCP server entry out.",
                 quote(root)
             ),
             _ => self.removed().to_owned(),

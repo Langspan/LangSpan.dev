@@ -1574,7 +1574,7 @@ fn commit_shared_keeps_a_named_files_mode_change() {
     git(&f.work(), &["commit", "-q", "-m", "a script"]);
     f.edit(BOB, "bob-1", "tool.sh", "echo one\n", "echo two\n");
     let path = f.work().join("tool.sh");
-    support::write_prewarmed_executable(&path, fs::read_to_string(&path).unwrap());
+    support::write_new_executable(&path, fs::read_to_string(&path).unwrap());
     let shared = f.langspan(
         BOB,
         "bob-2",

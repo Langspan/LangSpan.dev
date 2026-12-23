@@ -87,8 +87,9 @@ pub use prompt::{
 };
 pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
+pub use shell_hooks::SHELL_TOOL;
 use shell_hooks::shell_looked_at;
-pub use shell_hooks::{SHELL_TOOL, ShellContext, shell_operation};
+pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
 

@@ -639,7 +639,7 @@ done
     );
     assert!(!bin.join("requests").exists(), "{later_yes_shown}");
 
-    support::write_executable(
+    support::write_new_executable(
         bin.join("codex"),
         r#"#!/bin/sh
 dir=$(dirname "$0")
@@ -653,6 +653,11 @@ while IFS= read -r line; do
 done
 "#,
     );
+    let checked = Process::new(bin.join("codex"))
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(checked.success(), "{checked}");
     let preview = base.run(&["setup", "--home", &home], Some(&bin));
     let preview_shown = text(&preview);
     assert!(preview.status.success(), "{preview_shown}");

@@ -58,63 +58,82 @@ pub(super) fn user_files(
 ) -> Result<Vec<FilePlan<'static>>, crate::Error> {
     let mut plans = Vec::new();
     for &host in named {
-        let found = files(host, &dir(host, home))?;
-        if found.is_empty() {
+        let dir = dir(host, home);
+        let found = files(host, &dir, None)
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        let before = plans.len();
+        plans.extend(found.into_iter().flatten());
+        if plans.len() == before {
             notes.push(format!(
                 "{} has no entries of LangSpan's; nothing to remove.",
-                dir(host, home).display()
+                dir.display()
             ));
         }
-        plans.extend(found);
     }
     if every_host {
         for host in Retired::ALL {
-            let dir = dir(host, home);
-            let found = retired::elsewhere(host, &dir, state_dir).and_then(|other| match other {
-                true => Ok(Vec::new()),
-                false => files(host, &dir),
-            });
-            match found {
-                Ok(found) => plans.extend(found),
-                Err(error) => notes.push(format!(
-                    "Not checked for LangSpan's old {} entries: {error}",
-                    host.name()
-                )),
+            for found in files(host, &dir(host, home), Some(state_dir)) {
+                match found {
+                    Ok(found) => plans.extend(found),
+                    Err(error) => notes.push(format!(
+                        "Not checked for LangSpan's old {} entries: {}",
+                        host.name(),
+                        error.to_string().trim_end_matches("; nothing was changed")
+                    )),
+                }
             }
         }
     }
     Ok(plans)
 }
 
-fn files(host: Retired, dir: &Path) -> Result<Vec<FilePlan<'static>>, crate::Error> {
-    let found = match host {
-        Retired::Hermes => vec![text(dir.join("config.yaml"), |text| {
-            retired::without_hermes_block(text)
-        })?],
-        Retired::Cursor => {
-            let mut found = cursor_files(dir)?;
-            found.push(json(
-                dir.join("cli-config.json"),
-                RemovePolicy::Never,
-                Some("  without \"statusLine\"\n(only this entry changes; the rest of the file is kept as it is and not shown)"),
-                |value| Ok(plan_status_line(value, &StatusLineChoice::Off, "")?.0),
-            )?);
-            found
+type Found = Result<Option<FilePlan<'static>>, crate::Error>;
+type File = (&'static str, fn(PathBuf) -> Found);
+
+/// The removal for each of the host's user-level files on its own, so that
+/// one that cannot be read does not hide another. With `ours`, a file whose
+/// entries name another coordinator's state directory has none to remove.
+fn files(host: Retired, dir: &Path, ours: Option<&Path>) -> Vec<Found> {
+    let files: &[File] = match host {
+        Retired::Hermes => &[(retired::HERMES_CONFIG, hermes_config)],
+        Retired::Cursor => &[
+            (retired::CURSOR_HOOKS, cursor_hooks),
+            (retired::CURSOR_MCP, cursor_mcp),
+            (retired::CURSOR_STATUS_LINE, cursor_status_line),
+        ],
+    };
+    let found = |&(name, plan): &File| {
+        let path = dir.join(name);
+        match ours {
+            Some(state_dir) if retired::elsewhere(&path, state_dir)? => Ok(None),
+            _ => plan(path),
         }
     };
-    Ok(found.into_iter().flatten().collect())
+    files.iter().map(found).collect()
 }
 
-fn cursor_files(dir: &Path) -> Result<Vec<Option<FilePlan<'static>>>, crate::Error> {
-    let empty = RemovePolicy::EmptyJsonObject;
-    Ok(vec![
-        json(dir.join("hooks.json"), empty, None, |value| {
-            Ok(retired::without_cursor_hooks(value))
-        })?,
-        json(dir.join("mcp.json"), empty, None, |value| {
-            plan_claude(value, None)
-        })?,
-    ])
+fn hermes_config(path: PathBuf) -> Found {
+    text(path, retired::without_hermes_block)
+}
+
+fn cursor_hooks(path: PathBuf) -> Found {
+    json(path, RemovePolicy::EmptyJsonObject, None, |value| {
+        Ok(retired::without_cursor_hooks(value))
+    })
+}
+
+fn cursor_mcp(path: PathBuf) -> Found {
+    json(path, RemovePolicy::EmptyJsonObject, None, |value| {
+        plan_claude(value, None)
+    })
+}
+
+fn cursor_status_line(path: PathBuf) -> Found {
+    let shown = "  without \"statusLine\"\n(only this entry changes; the rest of the file is kept as it is and not shown)";
+    json(path, RemovePolicy::Never, Some(shown), |value| {
+        Ok(plan_status_line(value, &StatusLineChoice::Off, "")?.0)
+    })
 }
 
 /// The removal of LangSpan's part of a JSON file, if it has one. A dry run
@@ -124,7 +143,7 @@ fn json(
     remove: RemovePolicy,
     shown: Option<&str>,
     without: fn(serde_json::Value) -> Result<serde_json::Value, String>,
-) -> Result<Option<FilePlan<'static>>, crate::Error> {
+) -> Found {
     let (mut file, _) = plan::hook_file(path, remove, move |existing| {
         let existing = existing.unwrap_or_else(|| serde_json::json!({}));
         Ok((without(existing)?, None))
@@ -137,10 +156,7 @@ fn json(
 }
 
 /// The same for a text file.
-fn text(
-    path: PathBuf,
-    without: fn(&str) -> Result<String, crate::Error>,
-) -> Result<Option<FilePlan<'static>>, crate::Error> {
+fn text(path: PathBuf, without: fn(&str) -> Result<String, crate::Error>) -> Found {
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let target = path.clone();
     let plan = move |now: Option<&[u8]>| -> Result<(Option<String>, String), crate::Error> {
@@ -162,8 +178,8 @@ fn text(
     }))
 }
 
-/// `hooks remove cursor --root DIR`: the hooks, the MCP server and the
-/// skill's rule an earlier version wrote in a project.
+/// `hooks remove cursor --root DIR [--settings FILE]`: the hooks, the MCP
+/// server and the skill's rule an earlier version wrote in a project.
 pub fn remove_project(
     host: Retired,
     options: &mut BTreeMap<String, String>,
@@ -173,17 +189,27 @@ pub fn remove_project(
         return Err(host.removed().into());
     }
     let root = options.remove("--root").ok_or("--root DIR is required")?;
+    let root = std::fs::canonicalize(root).map_err(|e| format!("cannot resolve --root: {e}"))?;
+    let dir = root.join(".cursor");
+    let settings = options
+        .remove("--settings")
+        .map_or_else(|| dir.join(retired::CURSOR_HOOKS), PathBuf::from);
     super::no_unused_options(options)?;
-    let dir = Path::new(&root).join(".cursor");
-    let mut plans = cursor_files(&dir)?;
-    plans.push(text(dir.join("rules/langspan.mdc"), |rule| {
+    crate::fs::settings_file::refuse_link(&settings)?;
+    let rule = |rule: &str| {
         let ours = crate::cli::skill::is_ours(rule);
         Ok(if ours { String::new() } else { rule.into() })
-    })?);
+    };
+    let shown = settings.display().to_string();
+    let plans = [
+        cursor_hooks(settings)?,
+        cursor_mcp(dir.join(retired::CURSOR_MCP))?,
+        text(dir.join("rules/langspan.mdc"), rule)?,
+    ];
     let plans: Vec<FilePlan> = plans.into_iter().flatten().collect();
     if plans.is_empty() {
         say(format!(
-            "{} has no entries of LangSpan's; nothing to remove.",
+            "{shown} and {} have no entries of LangSpan's; nothing to remove.",
             dir.display()
         ));
         return Ok(0);
