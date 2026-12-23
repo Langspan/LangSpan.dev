@@ -319,12 +319,9 @@ fn is_torn(path: &Path, modified: u64, run: &Record) -> bool {
         && fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether a file last written at `modified` is from before this boot, so
-/// that any command it told of has ended. The boot's wall time is the wall
-/// clock less the time since boot, now and when `run` started, whichever is
-/// earlier: a clock set back since a file was written, or forward while the
-/// run was going, never makes a file of this boot look older than the boot.
-/// Not known, it is not.
+/// Whether a file was last written before this boot, taken as the earlier of
+/// what the clocks say now and said when `run` started: setting the wall clock
+/// must not make a file of this boot look older. Not known, it was not.
 fn ended_by_a_reboot(modified: u64, run: &Record) -> bool {
     let booted = |wall: u64, since_boot: u64| {
         (since_boot > 0)
@@ -435,9 +432,7 @@ pub fn computed(state_dir: &Path, operation_id: &str, record: &Record) -> Result
     write_record(&record_path(state_dir, operation_id, false), &pending)
 }
 
-/// Sync a run's kept outcome, for a retry entry that is about to be written
-/// and synced and is worth nothing without it. The record is written again
-/// whole, which syncs it and its directory.
+/// Sync a run's kept outcome, for a synced retry entry that needs it.
 pub(crate) fn sync_computed(state_dir: &Path, operation_id: &str) -> Result<(), crate::Error> {
     let path = record_path(state_dir, operation_id, false);
     match crate::fs::local::read_private(&path, RECORD_LIMIT_BYTES)? {
@@ -1731,9 +1726,6 @@ mod diff {
         assert!(!overlapping_edits(state, run).incomplete);
     }
 
-    /// ADR 0011: a torn file of a run that a reboot ended contests nothing, in
-    /// its own workspace or, as nothing can tell which it was, any other. One
-    /// written since the boot still does, however the clock was set.
     #[test]
     fn a_torn_file_from_before_the_boot_leaves_a_later_change_credited() {
         let state =

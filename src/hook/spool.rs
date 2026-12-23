@@ -222,7 +222,11 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
 /// ID stays as it is, tries and all: a report is owed once however often it
 /// failed. Older reports it supersedes and expired ones are dropped, then the
 /// oldest until the bounds hold.
-pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> {
+pub(crate) fn keep(
+    state_dir: &Path,
+    entry: &Entry,
+    before_writing: impl FnOnce(),
+) -> Result<(), crate::Error> {
     if !valid_name(&entry.request_id) {
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
@@ -262,14 +266,7 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         count -= 1;
         total -= kept.bytes;
     }
-    if matches!(entry.report, Report::Shell) {
-        let ids = super::identities_for(&entry.source, &entry.host_session, &entry.tool_use_id);
-        if let Err(error) = crate::shell::sync_computed(state_dir, &ids.operation_id) {
-            crate::text::log_line::log_json(
-                &serde_json::json!({"event":"kept_run_not_synced","detail":error.to_string()}),
-            );
-        }
-    }
+    before_writing();
     crate::fs::local::replace_file(&path, &bytes, true)
         .map_err(|e| format!("spool entry: {e}").into())
 }
@@ -435,7 +432,7 @@ mod tests {
     #[test]
     fn an_entry_kept_before_presence_was_recorded_is_removed_unsent() {
         let state = scratch("presence");
-        keep(&state, &entry("old", "s", "a.txt")).unwrap();
+        keep(&state, &entry("old", "s", "a.txt"), || ()).unwrap();
         let path = entries(&state).remove(0).path;
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -445,8 +442,6 @@ mod tests {
         assert!(!path.exists());
     }
 
-    /// The run record is written again, and so synced, as the retry entry that
-    /// needs it is first written, and by nothing else.
     #[cfg(unix)]
     #[test]
     fn a_kept_shell_report_syncs_its_run_record_once() {
@@ -467,18 +462,19 @@ mod tests {
         crate::fs::local::private_directory(&state.join("shell")).unwrap();
         crate::shell::computed(&state, &ids.operation_id, &run).unwrap();
         let (kept, written) = (fs::read(&path).unwrap(), fs::metadata(&path).unwrap().ino());
-        keep(&state, &entry("edit", "s", "b.txt")).unwrap();
+        let sync = || crate::shell::sync_computed(&state, &ids.operation_id).unwrap();
+        keep(&state, &entry("edit", "s", "b.txt"), || ()).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().ino(), written);
-        keep(&state, &shell).unwrap();
+        keep(&state, &shell, sync).unwrap();
         let synced = fs::metadata(&path).unwrap().ino();
         assert_ne!(synced, written);
-        keep(&state, &shell).unwrap();
+        keep(&state, &shell, sync).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().ino(), synced);
         assert_eq!(fs::read(&path).unwrap(), kept);
 
         fs::remove_file(&path).unwrap();
         shell.request_id = "no-record".into();
-        keep(&state, &shell).unwrap();
+        keep(&state, &shell, sync).unwrap();
         assert_eq!(entries(&state).len(), 3);
     }
 
@@ -488,7 +484,7 @@ mod tests {
         for n in 0..(MAX_ENTRIES + 10) {
             let mut e = entry(&format!("e{n:04}"), "s", &format!("f{n}.txt"));
             e.created_wall_ms += n as u64;
-            keep(&state, &e).unwrap();
+            keep(&state, &e, || ()).unwrap();
         }
         let kept = entries(&state);
         assert_eq!(kept.len(), MAX_ENTRIES);
@@ -505,7 +501,7 @@ mod tests {
                 paths: (0..64).map(|p| format!("{p:0>200}")).collect(),
                 files: Vec::new(),
             };
-            keep(&state, &e).unwrap();
+            keep(&state, &e, || ()).unwrap();
         }
         let kept = entries(&state);
         let total: u64 = kept.iter().map(|k| k.bytes).sum();
@@ -529,19 +525,19 @@ mod tests {
     #[test]
     fn a_report_is_kept_once_and_a_newer_one_of_the_same_files_replaces_it() {
         let state = scratch("once");
-        keep(&state, &entry("a1", "alice", "b.txt")).unwrap();
+        keep(&state, &entry("a1", "alice", "b.txt"), || ()).unwrap();
         let mut tried = entry("a1", "alice", "b.txt");
         tried.tries = 2;
         write_entry(&directory(&state).join("a1.json"), &tried).unwrap();
-        keep(&state, &entry("a1", "alice", "b.txt")).unwrap();
+        keep(&state, &entry("a1", "alice", "b.txt"), || ()).unwrap();
         assert_eq!(
             entries(&state)[0].entry.tries,
             2,
             "kept once, tries and all"
         );
-        keep(&state, &entry("b1", "bob", "b.txt")).unwrap();
+        keep(&state, &entry("b1", "bob", "b.txt"), || ()).unwrap();
         assert_eq!(entries(&state).len(), 2);
-        keep(&state, &entry("a2", "alice", "b.txt")).unwrap();
+        keep(&state, &entry("a2", "alice", "b.txt"), || ()).unwrap();
         let ids: Vec<_> = entries(&state)
             .into_iter()
             .map(|k| k.entry.request_id)
