@@ -44,8 +44,8 @@ fn finish(app: &mut App) {
 fn slash_swarm_hands_the_goal_and_one_agent_per_connected_tool_to_the_launcher() {
     let mut app = App::default()
         .with_hosts(HostStatus {
-            detected: [true, true, false, false, false],
-            connected: [true, true, false, false, false],
+            detected: [true, true, false, false],
+            connected: [true, true, false, false],
         })
         .with_launcher(std::sync::Arc::new(|_| Ok(())));
     app.start_swarm("Fix flaky tests");
@@ -127,7 +127,7 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
             ));
             Ok(())
         }));
-    assert_eq!(app.connected, [false, true, false, false, false]);
+    assert_eq!(app.connected, [false, true, false, false]);
 
     app.start_swarm("Launch with project hook");
     finish(&mut app);

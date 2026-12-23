@@ -195,7 +195,7 @@ fn dispatch(
     }
     if serde_json::from_slice::<CursorProbe>(&bytes).is_ok_and(|p| p.cursor_version.is_some()) {
         return Err(unsupported(
-            "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done. For Cursor, run `langspan hooks install cursor`",
+            "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done",
         ));
     }
     if let Some(reply) =

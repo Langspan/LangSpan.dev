@@ -1,22 +1,11 @@
-use langspan::install::{HOST_TABLE, Hooks, Vendor, display_name};
-
-#[test]
-fn every_vendor_includes_hermes() {
-    assert!(Vendor::EVERY.contains(&Vendor::Hermes));
-    assert_eq!(Vendor::from_name("hermes"), Some(Vendor::Hermes));
-    assert_eq!(Vendor::Hermes.display_name(), "Hermes");
-    assert_eq!(Vendor::Hermes.hooks(), Hooks::PerProfile);
-    assert!(!Vendor::ALL.contains(&Vendor::Hermes));
-}
+use langspan::install::{HOST_TABLE, Vendor, display_name};
 
 #[test]
 fn each_id_names_its_own_vendor() {
     let pairs = [
         ("claude-code", Vendor::ClaudeCode),
         ("codex", Vendor::Codex),
-        ("cursor", Vendor::Cursor),
         ("antigravity", Vendor::Antigravity),
-        ("hermes", Vendor::Hermes),
     ];
     for (id, vendor) in pairs {
         assert_eq!(Vendor::from_name(id), Some(vendor), "{id}");
@@ -32,6 +21,21 @@ fn gemini_cli_no_longer_resolves() {
     assert_eq!(display_name("gemini-cli"), None);
     assert_eq!(display_name("gemini"), None);
     assert!(HOST_TABLE.iter().all(|row| !row.id.contains("gemini")));
+}
+
+#[test]
+fn a_host_whose_support_was_removed_is_refused_by_name_in_one_sentence() {
+    for name in ["cursor", "hermes"] {
+        assert_eq!(Vendor::from_name(name), None);
+        assert_eq!(display_name(name), None);
+        let said = Vendor::named(name).unwrap_err();
+        assert_eq!(said.lines().count(), 1, "{said}");
+        assert!(
+            said.contains(" support was removed; ")
+                && said.contains(&format!("`langspan uninstall --hosts {name} --apply`")),
+            "{said}"
+        );
+    }
 }
 
 #[test]
@@ -54,10 +58,6 @@ fn each_id_appears_once_across_the_derived_tables() {
     for (i, vendor) in every.iter().enumerate() {
         assert!(!every[..i].contains(vendor), "{vendor}");
     }
-    let all: Vec<_> = Vendor::EVERY
-        .into_iter()
-        .filter(|vendor| vendor.hooks() != Hooks::PerProfile)
-        .collect();
-    assert_eq!(Vendor::ALL.to_vec(), all);
+    assert_eq!(Vendor::ALL, Vendor::EVERY);
     assert_eq!(display_name("grok"), Some("Grok Build"));
 }

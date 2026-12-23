@@ -173,9 +173,9 @@ At admission the hook works out which lines the edit changes:
 | Tool | Changed lines |
 | --- | --- |
 | `Edit` or `MultiEdit` | Applied in memory. |
-| Claude Code `Write` or Cursor `Write` | The new content compared with the file. |
+| Claude Code `Write` | The new content compared with the file. |
 | `apply_patch` | Each hunk where it matches. |
-| A shell write the parser names (`> path`, `tee path`, `sed -i`, `cat > path <<'EOF'`) on the Claude Code, Codex or Cursor shell tool | May change any line of its target. |
+| A shell write the parser names (`> path`, `tee path`, `sed -i`, `cat > path <<'EOF'`) on the Claude Code or Codex shell tool | May change any line of its target. |
 
 It then looks those lines up in the line journal of the commit guard
 ([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)), which records the
@@ -255,7 +255,7 @@ Turn it on with either install:
 
 ```sh
 langspan hooks install claude-code --workspace app --root . --outline-reads on --apply
-langspan install --hosts claude-code,cursor --outline-reads on --apply
+langspan install --hosts claude-code --outline-reads on --apply
 ```
 
 The option adds the read tool to the host's pre-tool matcher.
@@ -263,7 +263,6 @@ The option adds the read tool to the host's pre-tool matcher.
 | Host | Covered |
 | --- | --- |
 | Claude Code | Yes, `PreToolUse` on `Read`. Claude Code 2.1.332 was observed, in one session, asking for a line range after an outline ([evidence](../evidence/a11-outline/README.md)). |
-| Cursor | Built for `preToolUse` on `Read`; not run. |
 | Codex | No: it reads through shell commands, so the option changes nothing. |
 | Antigravity | No. |
 

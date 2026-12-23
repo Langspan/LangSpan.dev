@@ -494,7 +494,7 @@ fn a_hook_without_its_event_fails_with_the_empty_answer() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.contains("--event"), "{stderr}");
     }
-    let output = f.hook("cursor", Some("PreToolUse"), &body);
+    let output = f.hook("codex", Some("PreToolUse"), &body);
     assert_eq!(output.status.code(), Some(1));
 }
 

@@ -13,7 +13,7 @@ coordinator ([start the coordinator](start-the-coordinator.md)).
 
 When several sessions work in one checkout they share one Git index, and a
 commit takes whole files. The shell pre-tool hook (Claude Code and Codex
-`Bash`, Cursor `Shell`) holds a command that would stage or commit another
+`Bash`) holds a command that would stage or commit another
 live session's uncommitted changes.
 
 ```mermaid
@@ -124,7 +124,7 @@ writes since `HEAD`, or a removed line is both sessions'.
 
 | Run from | Session |
 | --- | --- |
-| An agent's shell (Claude Code `Bash`, Codex `Bash`, Cursor `Shell`) | The one running the command. |
+| An agent's shell (Claude Code `Bash`, Codex `Bash`) | The one running the command. |
 | A terminal | Pass `--session`. A session's first briefing says "Your LangSpan session ID is …", and so does `status --mine`. |
 
 It looks for the running command in its own state directory, so with hooks

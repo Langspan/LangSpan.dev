@@ -31,7 +31,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | `LANGSPAN_STATE_DIR` | The state directory when `--state-dir` isn't given. |
 | `XDG_STATE_HOME` | The state directory is `$XDG_STATE_HOME/langspan` when neither of the above is set; otherwise `~/.local/state/langspan`. |
 | `LANGSPAN_AUTOSTART` | `off` stops a hook or `langspan mcp` from starting a coordinator when it finds none. |
-| `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME` | Where `install` and `doctor` find Claude Code's, Codex's and the Hermes agent's configuration. `--home DIR` ignores them. |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Where `install` and `doctor` find Claude Code's and Codex's configuration. `--home DIR` ignores them. |
 
 The state directory can hold an owner-only `config.json`; see
 [configuration and limits](../usage/configuration-and-limits.md).
@@ -95,7 +95,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
-| `langspan guidance` | Prints LangSpan's block for `AGENTS.md` or a Cursor rule. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
+| `langspan guidance` | Prints LangSpan's block for `AGENTS.md`. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook run` is what the hook calls. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
 | `langspan statusline` | Working sessions, requests for input, prevented conflicts and failed checks in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
 | `langspan notify on` | Turns desktop notices on or off, or shows their state. | [Desktop notices](../usage/desktop-notices.md) |

@@ -88,18 +88,18 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Connect an agent harness
 
-`connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Cursor or Antigravity, per user or per project, and remove only what LangSpan wrote.
+`connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.
 
 - **Status:** released
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
-- **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs`, `src/hook/hermes.rs`
+- **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
-- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/cursor.rs`, `tests/antigravity.rs`, `tests/hermes.rs`
+- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/antigravity.rs`, `tests/removed_hosts.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
 
 ### Guidance block for hosts without hooks
 
-`agent-guidance`: Write LangSpan's block into `AGENTS.md` or a Cursor rule so an agent without hooks knows which tools to call.
+`agent-guidance`: Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.
 
 - **Status:** released
 - **Where you meet it:** `langspan guidance`, `langspan guidance install --root DIR --file FILE`
@@ -376,9 +376,9 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Status:** proposed ([#1151](https://github.com/Langspan/LangSpan.dev/issues/1151))
 - **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 
-### Codex, Cursor and Antigravity as swarm agents
+### Codex and Antigravity as swarm agents
 
-`swarm-harnesses`: Offer Codex, cursor-agent and agy as swarm agents beside Claude Code.
+`swarm-harnesses`: Offer Codex and agy as swarm agents beside Claude Code.
 
 - **Status:** proposed ([#1152](https://github.com/Langspan/LangSpan.dev/issues/1152))
 - **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)

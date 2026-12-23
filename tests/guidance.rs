@@ -101,7 +101,7 @@ fn printed_block() -> String {
 }
 
 #[test]
-fn guidance_prints_the_block_for_each_format() {
+fn guidance_prints_the_block_and_refuses_any_other_format() {
     let agents = printed_block();
     assert!(agents.starts_with(&format!("{BEGIN}\n")), "{agents}");
     assert!(agents.ends_with(&format!("{END}\n")), "{agents}");
@@ -117,20 +117,16 @@ fn guidance_prints_the_block_for_each_format() {
             .unwrap())
     };
     assert_eq!(run("agents"), agents);
-    let rules = run("cursor-rules");
-    assert!(rules.starts_with("---\n"), "{rules}");
-    assert!(rules.contains("alwaysApply: true"), "{rules}");
-    assert!(rules.ends_with(&agents), "{rules}");
     let wrong = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["guidance", "--format", "windsurf"])
         .output()
         .unwrap();
-    assert!(failed(&wrong).contains("agents|cursor-rules"));
+    assert!(failed(&wrong).contains("expected agents"));
     let gemini = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["guidance", "--format", "gemini"])
         .output()
         .unwrap();
-    assert!(failed(&gemini).contains("agents|cursor-rules"));
+    assert!(failed(&gemini).contains("expected agents"));
 }
 
 #[test]
@@ -290,8 +286,8 @@ fn a_file_in_a_subdirectory_of_the_repository_is_supported() {
 #[test]
 fn a_rule_files_front_matter_stays_first_when_the_block_is_installed() {
     let repo = Repo::new("front-matter");
-    std::fs::create_dir_all(repo.path(".cursor/rules")).unwrap();
-    let file = ".cursor/rules/style.mdc";
+    std::fs::create_dir_all(repo.path(".agents/rules")).unwrap();
+    let file = ".agents/rules/style.md";
     let front = "---\ndescription: \"House style\"\nglobs: src/**/*.rs\nalwaysApply: false\n---\n";
     let body = "Use tabs.\r\n\nRun make test.";
     let owner = format!("{front}{body}");

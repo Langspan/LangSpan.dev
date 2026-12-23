@@ -46,7 +46,7 @@ R1 must verify the flags below on the builds it captures. The planned capture ve
 
 Cursor and `agy` qualify for option 2 separately. For each, retain a launch that accepts the supplied ID and the first hook payload in which LangSpan sees that same ID. While the evidence is inconclusive, the host's join contract stays open and its join is not implemented.
 
-- **Cursor: open.** The [2026.12.01-2cce722 CLI fixture](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md) shows `sessionStart` with a `conversation_id` from a print-mode run. R1 must check whether `--new-session-id` accepts a supplied UUID and whether the first hook reports that UUID.
+- **Cursor: open.** The 2026.12.01-2cce722 CLI fixture (removed with [Cursor support](../adr/0032-cursor-adapter.md)) shows `sessionStart` with a `conversation_id` from a print-mode run. R1 must check whether `--new-session-id` accepts a supplied UUID and whether the first hook reports that UUID.
 - **agy: open pending capture.** The [1.5.14 fixture](../../fixtures/antigravity-1.5.14/README.md) records a new conversation's `SessionStart` and a resumed conversation's first `PreInvocation`. R1 must check whether `--conversation` reserves an unknown ID and which `conversationId` the first hook reports in a fresh pane. The [adapter](../../src/hook/antigravity.rs) scopes the observed conversation to its workspace.
 
 **Exception for agy only.** Land [ADR 0063’s first-hook binding rule for agy](../adr/0063-start-a-crew-from-langspan.md#first-hook-binding-for-agy) before implementing the agy join.

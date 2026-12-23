@@ -9,7 +9,6 @@ pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub(crate) mod grok;
 pub mod guidance;
-pub(crate) mod hermes_profile;
 mod plan;
 pub(crate) mod service;
 mod settings;
@@ -26,7 +25,7 @@ use std::{
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 pub use crate::hosts::vendor::{
-    GEMINI_REMOVED, HOST_TABLE, Hooks, HostRow, Vendor, display_name, is_gemini, quote,
+    GEMINI_REMOVED, HOST_TABLE, Hooks, HostRow, Retired, Vendor, display_name, is_gemini, quote,
 };
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{
@@ -47,18 +46,11 @@ pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep
 /// `PreToolUse` with `--outline-reads on`: a `Read` too, so a whole read of a
 /// large file can be outlined first (roadmap A11).
 pub const OUTLINE_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
-/// The same for Cursor's `preToolUse`.
-pub const CURSOR_OUTLINE_MATCHER: &str = "^(Write|Delete|Shell|Read)$";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
 /// by regular expression on the tool name ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
 pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
-/// The Hermes agent's tool hooks and its other events
-/// ([ADR 0053](../docs/adr/0053-hermes-agent-adapter.md)). Not
-/// `on_session_end`: the host fires it after every turn.
-const HERMES_EVENTS: [&str; 2] = ["pre_tool_call", "post_tool_call"];
-const HERMES_LIFECYCLE_EVENTS: [&str; 2] = ["pre_llm_call", "on_session_finalize"];
 /// Antigravity 1.5.14 edits with `edit_file` and reads with `read_file`; the
 /// documented names stay in case another version uses them. These name the
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
@@ -67,37 +59,18 @@ pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file
 /// Antigravity's user-level group and the project group used by earlier installs.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
 pub(crate) const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
-/// Cursor's tool hooks, matched by tool type
-/// (<https://cursor.com/docs/agent/hooks>, "Matcher"). `afterFileEdit`,
-/// `beforeShellExecution` and `afterShellExecution` are not used: per the
-/// documentation they carry no tool-call ID to join a call's two halves.
-pub const CURSOR_EVENTS: [&str; 3] = ["preToolUse", "postToolUse", "postToolUseFailure"];
-pub const CURSOR_MATCHER: &str = "^(Write|Delete|Shell)$";
-pub const CURSOR_POST_MATCHER: &str = "^(Write|Delete|Shell|Read|Grep)$";
-const CURSOR_PROJECT_MARK: &str = "LANGSPAN_MANAGED=cursor:v1 ";
-const CURSOR_USER_MARK: &str = "LANGSPAN_MANAGED=cursor:user:v1 ";
-/// The `hooks.json` schema version Cursor documents ("use `1`").
-pub const CURSOR_CONFIG_VERSION: u64 = 1;
 /// Host hook timeout in seconds; the adapter's own budget is shorter.
 pub const HOST_TIMEOUT_SECONDS: u64 = 5;
 /// Codex allows a SessionEnd hook at most 3 seconds (its hooks
 /// documentation, "Config shape"). The adapter's budget is 1.5 seconds.
 pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 
-/// What `hooks install|remove hermes` says (ADR 0053).
-pub const HERMES_PROFILE_ONLY: &str = "this agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
-
 impl Vendor {
-    /// Cursor lists hook entries directly under each event. Claude Code and
-    /// Codex nest them in groups that carry the matcher.
-    /// Antigravity nests them for its tool events and lists them directly
-    /// under its other events.
+    /// Claude Code and Codex nest hook entries in groups that carry the
+    /// matcher. Antigravity nests them for its tool events and lists them
+    /// directly under its other events.
     fn flat(self, event: &str) -> bool {
-        match self {
-            Self::Cursor => true,
-            Self::Antigravity => !ANTIGRAVITY_EVENTS.contains(&event),
-            _ => false,
-        }
+        self == Self::Antigravity && !ANTIGRAVITY_EVENTS.contains(&event)
     }
 
     /// The key of the object that maps each event to its hooks: `hooks`, or
@@ -137,9 +110,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => &EVENTS,
             Self::Codex => &CODEX_EVENTS,
-            Self::Cursor => &CURSOR_EVENTS,
             Self::Antigravity => &ANTIGRAVITY_EVENTS,
-            Self::Hermes => &HERMES_EVENTS,
         }
     }
 
@@ -147,10 +118,8 @@ impl Vendor {
     /// the end of a reply and of a tool batch ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)).
     /// Codex has no StopFailure or PostToolBatch, and its SubagentStop names
     /// a subagent whose tool events carry the parent's session ID, which this
-    /// adapter does not cover. Cursor's end-of-reply events are not
-    /// registered until they are checked on a real host. Antigravity
-    /// has no session-end event, and its `Stop` requires a decision, so it
-    /// is not registered either (ADR 0035).
+    /// adapter does not cover. Antigravity has no session-end event, and its
+    /// `Stop` requires a decision, so it is not registered (ADR 0035).
     fn lifecycle_events(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[
@@ -169,9 +138,7 @@ impl Vendor {
                 "SessionEnd",
                 "PermissionRequest",
             ],
-            Self::Cursor => &["sessionStart", "beforeSubmitPrompt", "sessionEnd"],
             Self::Antigravity => &["SessionStart", "PreInvocation"],
-            Self::Hermes => &HERMES_LIFECYCLE_EVENTS,
         }
     }
 
@@ -193,12 +160,10 @@ impl Vendor {
     }
 
     /// The matcher of one event's group. With `--outline-reads on`
-    /// (roadmap A11), the pre-tool matcher of Claude Code and Cursor names
-    /// their read tool too.
+    /// (roadmap A11), Claude Code's pre-tool matcher names its read tool too.
     fn matcher_for(self, event: &str, outline_reads: bool) -> Option<&'static str> {
         match (self, event, outline_reads) {
             (Self::ClaudeCode, "PreToolUse", true) => Some(OUTLINE_MATCHER),
-            (Self::Cursor, "preToolUse", true) => Some(CURSOR_OUTLINE_MATCHER),
             _ => self.matcher(event),
         }
     }
@@ -208,24 +173,18 @@ impl Vendor {
             Self::ClaudeCode if event == "PostToolUse" => Some(POST_MATCHER),
             Self::ClaudeCode => Some(MATCHER),
             Self::Codex => Some(CODEX_MATCHER),
-            Self::Cursor if event == "postToolUse" => Some(CURSOR_POST_MATCHER),
-            Self::Cursor => Some(CURSOR_MATCHER),
             Self::Antigravity if event == "PostToolUse" => Some(ANTIGRAVITY_POST_MATCHER),
             Self::Antigravity => Some(ANTIGRAVITY_MATCHER),
-            Self::Hermes => None,
         }
     }
 
     // A shell comment stays inside the host's supported command string schema
     // and does not become an argument. It survives executable relocations.
-    // Not for Cursor: see `mark`.
     fn marker(self) -> &'static str {
         match self {
             Self::ClaudeCode => " # langspan-managed:claude-code:v1",
             Self::Codex => " # langspan-managed:codex:v1",
-            Self::Cursor => " # langspan-managed:cursor:v1",
             Self::Antigravity => " # langspan-managed:antigravity:v1",
-            Self::Hermes => " # langspan-managed:hermes:v1",
         }
     }
 
@@ -235,31 +194,23 @@ impl Vendor {
         match self {
             Self::ClaudeCode => " # langspan-managed:claude-code:user:v1",
             Self::Codex => " # langspan-managed:codex:user:v1",
-            Self::Cursor => " # langspan-managed:cursor:user:v1",
             Self::Antigravity => " # langspan-managed:antigravity:user:v2",
-            Self::Hermes => " # langspan-managed:hermes:user:v1",
         }
     }
 
-    /// The generated command with its ownership marker. Cursor's CLI appends
-    /// the event to the command as a heredoc (`COMMAND <<'CURSOR_HOOK_EOF'`),
-    /// so a trailing comment would swallow the redirection and leave the
-    /// event to run as shell code. Its marker is a leading variable
-    /// assignment instead, which the shell sets and nothing reads.
+    /// The generated command with its ownership marker.
     fn mark(self, body: &str, user: bool) -> String {
-        match (self, user) {
-            (Self::Cursor, false) => format!("{CURSOR_PROJECT_MARK}{body}"),
-            (Self::Cursor, true) => format!("{CURSOR_USER_MARK}{body}"),
-            (_, false) => format!("{body}{}", self.marker()),
-            (_, true) => format!("{body}{}", self.user_marker()),
-        }
+        let marker = if user {
+            self.user_marker()
+        } else {
+            self.marker()
+        };
+        format!("{body}{marker}")
     }
 
     /// The generated body of a marked command, if it carries this marker.
     fn unmark(self, command: &str, user: bool) -> Option<&str> {
         match (self, user) {
-            (Self::Cursor, false) => command.strip_prefix(CURSOR_PROJECT_MARK),
-            (Self::Cursor, true) => command.strip_prefix(CURSOR_USER_MARK),
             (_, false) => command.strip_suffix(self.marker()),
             (Self::Antigravity, true) => command
                 .strip_suffix(self.user_marker())
@@ -273,9 +224,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => &[".claude/settings.local.json", ".claude/settings.json"],
             Self::Codex => &[".codex/hooks.json"],
-            Self::Cursor => &[".cursor/hooks.json"],
             Self::Antigravity => &[".agents/hooks.json"],
-            Self::Hermes => &[],
         }
     }
 
@@ -284,7 +233,6 @@ impl Vendor {
     /// the hooks. The other hosts' MCP servers are registered at user level.
     pub fn project_mcp_file(self) -> Option<&'static str> {
         match self {
-            Self::Cursor => Some(".cursor/mcp.json"),
             Self::Antigravity => Some(".agents/mcp_config.json"),
             _ => None,
         }
@@ -302,7 +250,7 @@ impl Vendor {
             // Codex 0.171.0 on macOS (issue #2): only the main checkout's
             // project hooks run; the worktree's own never do.
             Self::Codex => WorktreeHooks::MainOnly,
-            Self::Cursor | Self::Antigravity | Self::Hermes => WorktreeHooks::Unconfirmed,
+            Self::Antigravity => WorktreeHooks::Unconfirmed,
         }
     }
 
@@ -311,7 +259,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => Some("Claude Code 2.1.330"),
             Self::Codex => Some("Codex 0.171.0"),
-            Self::Cursor | Self::Antigravity | Self::Hermes => None,
+            Self::Antigravity => None,
         }
     }
 
@@ -599,9 +547,7 @@ impl UserRegistration {
         vendor.mark(&self.command_body(vendor, event), true)
     }
 
-    /// The command without its marker, which the Hermes agent would split
-    /// into arguments: its block's markers say what is LangSpan's instead.
-    pub(crate) fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
+    fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
         let named = !follows_state_dir_variable(vendor) || names_state_dir(&self.state_dir);
         self.body(vendor, event, named)
     }
@@ -641,7 +587,7 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
 }
 
 fn follows_state_dir_variable(vendor: Vendor) -> bool {
-    matches!(vendor, Vendor::ClaudeCode | Vendor::Codex | Vendor::Cursor)
+    matches!(vendor, Vendor::ClaudeCode | Vendor::Codex)
 }
 
 pub(crate) fn user_hook_names_default(vendor: Vendor, hook: &Value) -> bool {
@@ -702,7 +648,7 @@ pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
 }
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a
-/// group's `hooks` (Claude Code, Codex) or listed directly (Cursor), in the
+/// group's `hooks` or listed directly under its event, in the
 /// `hooks` table or in one of Antigravity's LangSpan hook definitions.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {
     ["hooks", ANTIGRAVITY_HOOK_NAME, ANTIGRAVITY_PROJECT_GROUP]
@@ -717,7 +663,7 @@ pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Val
 }
 
 /// The hook entries a group holds, or the entry itself when it is listed
-/// directly under its event (Cursor).
+/// directly under its event.
 fn entries_of(group: &Value) -> Vec<&Value> {
     match group.get("hooks").and_then(Value::as_array) {
         Some(entries) => entries.iter().collect(),
@@ -995,7 +941,7 @@ mod tests {
             outline_reads: false,
             usage: false,
         };
-        for vendor in [Vendor::ClaudeCode, Vendor::Codex, Vendor::Cursor] {
+        for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
             let named = names_state_dir_in(home, &default);
             let command = vendor.mark(&hook(&default).body(vendor, event, named), true);
@@ -1014,8 +960,8 @@ mod tests {
             let other = hook(Path::new("/elsewhere")).command_for_event(vendor, event);
             assert!(other.contains("--state-dir '/elsewhere'"), "{other}");
         }
-        let hermes = hook(&default).command_body(Vendor::Hermes, None);
-        assert!(hermes.contains("--state-dir"), "{hermes}");
+        let always = hook(&default).command_body(Vendor::Antigravity, Some("PreToolUse"));
+        assert!(always.contains("--state-dir"), "{always}");
     }
 
     #[cfg(unix)]
@@ -1125,7 +1071,7 @@ mod tests {
     }
 
     fn left_empty(bytes: &[u8]) -> bool {
-        json_left_empty(Vendor::Codex, bytes)
+        json_left_empty(bytes)
     }
 
     #[test]
@@ -1195,17 +1141,12 @@ mod tests {
     }
 
     #[test]
-    fn only_an_empty_object_or_cursors_bare_version_counts_as_left_empty() {
-        assert!(json_left_empty(Vendor::Codex, b"{}\n"));
-        assert!(json_left_empty(Vendor::Cursor, b"{\n  \"version\": 1\n}\n"));
-        assert!(!json_left_empty(Vendor::ClaudeCode, b"{\"version\":1}"));
-        assert!(!json_left_empty(Vendor::Cursor, b"{\"version\":2}"));
-        assert!(!json_left_empty(
-            Vendor::Cursor,
-            b"{\"version\":1,\"hooks\":{}}"
-        ));
-        assert!(!json_left_empty(Vendor::Codex, b"[]"));
-        assert!(!json_left_empty(Vendor::Codex, b""));
+    fn only_an_empty_object_counts_as_left_empty() {
+        assert!(json_left_empty(b"{}\n"));
+        assert!(!json_left_empty(b"{\"version\":1}"));
+        assert!(!json_left_empty(b"{\"hooks\":{}}"));
+        assert!(!json_left_empty(b"[]"));
+        assert!(!json_left_empty(b""));
     }
 
     #[test]
@@ -1538,25 +1479,6 @@ mod tests {
     }
 
     #[test]
-    fn cursor_keeps_its_lifecycle_events_and_gains_no_end_of_reply_event() {
-        let vendor = Vendor::Cursor;
-        let cursor = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
-        let registered: Vec<_> = cursor["hooks"].as_object().unwrap().keys().collect();
-        assert_eq!(registered, vendor.hook_events());
-        assert!(missing_events(vendor, &cursor, |hook| is_managed_for(vendor, hook)).is_empty());
-        for event in [
-            "stop",
-            "subagentStop",
-            "Stop",
-            "StopFailure",
-            "SubagentStop",
-        ] {
-            assert!(cursor["hooks"].get(event).is_none(), "cursor {event}");
-        }
-        assert_eq!(cursor["hooks"]["sessionEnd"][0]["timeout"], 5);
-    }
-
-    #[test]
     fn gemini_cli_is_not_a_host() {
         for name in ["gemini-cli", "gemini"] {
             assert_eq!(Vendor::from_name(name), None);
@@ -1567,76 +1489,6 @@ mod tests {
         assert_eq!(Vendor::named("antigravity"), Ok(Some(Vendor::Antigravity)));
         assert_eq!(GEMINI_REMOVED.lines().count(), 1);
         assert!(GEMINI_REMOVED.contains("~/.gemini/settings.json"));
-    }
-
-    #[test]
-    fn cursor_entries_are_flat_marked_at_the_front_and_round_trip_at_both_levels() {
-        let original = json!({"version": 1, "hooks": {"stop": [{"command": "./say.sh"}]}});
-        let project = plan_for(
-            Vendor::Cursor,
-            Some(original.clone()),
-            Some(&registration("/r")),
-        )
-        .unwrap();
-        let both = plan_user_for(
-            Vendor::Cursor,
-            Some(project.clone()),
-            Some(&user("/opt/bin/langspan")),
-        )
-        .unwrap();
-        let entry = &both["hooks"]["preToolUse"][0];
-        assert_eq!(entry["matcher"], CURSOR_MATCHER);
-        assert!(entry.get("hooks").is_none(), "entries are not grouped");
-        let command = entry["command"].as_str().unwrap();
-        assert!(command.starts_with("LANGSPAN_MANAGED=cursor:v1 '/opt/bin/langspan' hook cursor "));
-        assert!(!command.contains('#'));
-        assert!(is_managed_for(Vendor::Cursor, entry));
-        assert!(!is_managed_for(Vendor::ClaudeCode, entry));
-        assert!(!is_user_managed_for(Vendor::Cursor, entry));
-        let users = managed_hooks(&both, |hook| is_user_managed_for(Vendor::Cursor, hook));
-        assert_eq!(users.len(), 6);
-        assert_eq!(
-            parse_user_hook(Vendor::Cursor, &users[0])
-                .unwrap()
-                .executable,
-            PathBuf::from("/opt/bin/langspan")
-        );
-        assert_eq!(
-            executable_of(Vendor::Cursor, command),
-            Some(PathBuf::from("/opt/bin/langspan"))
-        );
-        assert_eq!(
-            plan_user_for(Vendor::Cursor, Some(both.clone()), None).unwrap(),
-            project
-        );
-        let user_only = plan_for(Vendor::Cursor, Some(both), None).unwrap();
-        assert!(managed_hooks(&user_only, |hook| is_managed_for(Vendor::Cursor, hook)).is_empty());
-        assert_eq!(
-            plan_for(Vendor::Cursor, Some(project), None).unwrap(),
-            original
-        );
-        let bare = json!({"version": 1});
-        let installed = plan_for(
-            Vendor::Cursor,
-            Some(bare.clone()),
-            Some(&registration("/r")),
-        )
-        .unwrap();
-        assert_eq!(
-            plan_for(Vendor::Cursor, Some(installed), None).unwrap(),
-            bare
-        );
-        let fresh = plan_for(Vendor::Cursor, None, Some(&registration("/r"))).unwrap();
-        assert_eq!(plan_for(Vendor::Cursor, Some(fresh), None).unwrap(), bare);
-        for other in [
-            "'/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r'",
-            "LANGSPAN_MANAGED=cursor:v1 '/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r' ; rm -rf /",
-        ] {
-            assert!(!is_managed_for(
-                Vendor::Cursor,
-                &json!({"type": "command", "command": other})
-            ));
-        }
     }
 
     #[test]
@@ -1656,7 +1508,7 @@ mod tests {
                 parse_mcp_json(Vendor::Antigravity, path, Some(bytes)).unwrap(),
                 Some(json!({}))
             );
-            let error = parse_mcp_json(Vendor::Cursor, path, Some(bytes)).unwrap_err();
+            let error = parse_mcp_json(Vendor::ClaudeCode, path, Some(bytes)).unwrap_err();
             assert!(error.to_string().contains("not valid JSON"), "{error}");
         }
         assert_eq!(
@@ -1711,10 +1563,6 @@ mod tests {
             outline_reads: true,
             ..registration("/work/repo")
         };
-        let expected = [
-            (Vendor::ClaudeCode, "PreToolUse", OUTLINE_MATCHER),
-            (Vendor::Cursor, "preToolUse", CURSOR_OUTLINE_MATCHER),
-        ];
         for vendor in Vendor::ALL {
             let ours = |hook: &Value| is_managed_for(vendor, hook);
             let settings = plan_for(vendor, None, Some(&registration)).unwrap();
@@ -1726,11 +1574,9 @@ mod tests {
                 assert!(outline_reads_on(&hook), "{hook}");
                 assert!(parse_project_hook(vendor, &hook).unwrap().outline_reads);
             }
-            for (host, event, matcher) in expected {
-                if host == vendor {
-                    let group = &settings[vendor.table()][event][0];
-                    assert_eq!(group["matcher"], matcher, "{vendor:?}");
-                }
+            if vendor == Vendor::ClaudeCode {
+                let group = &settings["hooks"]["PreToolUse"][0];
+                assert_eq!(group["matcher"], OUTLINE_MATCHER);
             }
             let off = plan_for(vendor, Some(settings), Some(&registration_off())).unwrap();
             assert!(stale_matchers(vendor, &off, ours).is_empty(), "{vendor:?}");
@@ -1877,8 +1723,8 @@ mod tests {
             Some(PathBuf::from("/opt/bin/langspan"))
         );
         assert_eq!(
-            registration("/r").command_for_event(Vendor::Cursor, Some("preToolUse")),
-            registration("/r").command_for(Vendor::Cursor)
+            registration("/r").command_for_event(Vendor::Codex, Some("PreToolUse")),
+            registration("/r").command_for(Vendor::Codex)
         );
         for command in [
             registration("/r").command_for(vendor),
@@ -2002,7 +1848,7 @@ mod tests {
         assert!(watchers(&plan(Some(project), None).unwrap()).is_empty());
         let removed = plan_user_for(Vendor::ClaudeCode, Some(user), None).unwrap();
         assert!(watchers(&removed).is_empty(), "{removed:#}");
-        for vendor in [Vendor::Codex, Vendor::Cursor, Vendor::Antigravity] {
+        for vendor in [Vendor::Codex, Vendor::Antigravity] {
             let settings = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
             assert!(watchers(&settings).is_empty(), "{}", vendor.name());
         }
@@ -2026,9 +1872,7 @@ mod tests {
     }
 
     #[test]
-    fn yaml_vendors_have_no_json_table_matcher() {
-        assert_eq!(Vendor::Hermes.matcher("PreToolUse"), None);
-        assert_eq!(Vendor::Hermes.matcher_for("PreToolUse", true), None);
+    fn only_outline_reads_adds_the_read_tool_to_claude_codes_matcher() {
         assert_eq!(Vendor::ClaudeCode.matcher("PreToolUse"), Some(MATCHER));
         assert_eq!(
             Vendor::ClaudeCode.matcher_for("PreToolUse", true),

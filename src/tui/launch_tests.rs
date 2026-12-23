@@ -109,9 +109,9 @@ fn confirming_the_first_goal_launches_exactly_the_chosen_hosts() {
         ("3\r", vec![(0, 1)]),
         ("2\r12\r", vec![(2, 1), (3, 1)]),
     ] {
-        let mut session = Session::open(None, [true; 5]);
+        let mut session = Session::open(None, [true; 4]);
         let (mut app, launches) = recorded(session.app.clone());
-        app.connected = [true; 5];
+        app.connected = [true; 4];
         session.app = app;
         session.input = "Ship it".into();
         press(&mut session, KeyCode::Enter);
@@ -138,9 +138,9 @@ fn confirming_the_first_goal_launches_exactly_the_chosen_hosts() {
 
 #[test]
 fn confirming_a_goal_for_tools_marked_connected_still_rewrites_their_hooks() {
-    let mut session = Session::open(None, [false, false, true, false, false]);
+    let mut session = Session::open(None, [false, false, true, false]);
     let (mut app, launches) = recorded(session.app.clone());
-    app.connected = [false, false, true, false, false];
+    app.connected = [false, false, true, false];
     session.app = app;
     session.input = "Ship it".into();
     press(&mut session, KeyCode::Enter);
@@ -159,9 +159,8 @@ fn confirming_a_goal_for_tools_marked_connected_still_rewrites_their_hooks() {
 fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
     let dir = TempDir::new("connected");
     let (home, state_dir) = codex_home(&dir);
-    let mut session =
-        Session::open(None, [false, true, false, false, false]).with_home(&home, &state_dir);
-    assert_eq!(session.app.connected, [false, true, false, false, false]);
+    let mut session = Session::open(None, [false, true, false, false]).with_home(&home, &state_dir);
+    assert_eq!(session.app.connected, [false, true, false, false]);
     let (app, launches) = recorded(session.app.clone());
     session.app = app;
     swarm(&mut session, "Ship it");
@@ -190,8 +189,7 @@ fn q_quits_from_an_empty_workspace_prompt() {
 fn typing_q_in_the_prompt_does_not_quit_the_session() {
     let dir = TempDir::new("quit");
     let (home, state_dir) = codex_home(&dir);
-    let mut session =
-        Session::open(None, [false, true, false, false, false]).with_home(&home, &state_dir);
+    let mut session = Session::open(None, [false, true, false, false]).with_home(&home, &state_dir);
     for ch in "/swarm quick fix".chars() {
         assert!(matches!(
             press(&mut session, KeyCode::Char(ch)),
@@ -204,8 +202,8 @@ fn typing_q_in_the_prompt_does_not_quit_the_session() {
 #[test]
 fn a_swarm_without_a_launch_target_says_why() {
     let app = App::default().with_hosts(HostStatus {
-        detected: [false, true, false, false, false],
-        connected: [false, true, false, false, false],
+        detected: [false, true, false, false],
+        connected: [false, true, false, false],
     });
     let mut session = Session::with_app(app);
     printed(&mut session);
@@ -230,7 +228,7 @@ fn a_failed_launch_prints_the_error() {
         .with_home(&home, &state_dir)
         .with_launch_cwd(dir.path().join("missing"))
         .with_launch_start(Arc::new(|_, _, _, _| Ok(())));
-    assert_eq!(app.connected, [false, true, false, false, false]);
+    assert_eq!(app.connected, [false, true, false, false]);
     let mut session = Session::with_app(app);
     printed(&mut session);
     swarm(&mut session, "Ship it");
@@ -386,8 +384,8 @@ fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
     fs::create_dir_all(&state_dir).expect("create state dir");
     let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
     let mut session =
-        Session::goal_dialog([false, true, false, false, false]).with_home(&home, &state_dir);
-    assert_eq!(session.app.connected, [false; 5]);
+        Session::goal_dialog([false, true, false, false]).with_home(&home, &state_dir);
+    assert_eq!(session.app.connected, [false; 4]);
     let (app, first_launches) = recorded(session.app.clone());
     session.app = app;
 
@@ -549,34 +547,26 @@ fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
 
 #[test]
 fn slash_swarm_refuses_when_no_launchable_tool_is_connected() {
-    for (connected, why) in [
-        (
-            [false; 5],
-            "Connect Claude Code, Codex, Grok Build, or Antigravity first",
-        ),
-        (
-            [false, false, false, false, true],
-            "This tool cannot launch in a swarm.",
-        ),
-    ] {
-        let (app, launches) = recorded(App::default().with_hosts(HostStatus {
-            detected: connected,
-            connected,
-        }));
-        let mut session = Session::with_app(app);
-        printed(&mut session);
-        swarm(&mut session, "Ship it");
-        let shown = printed(&mut session);
-        assert!(shown.contains(why), "{connected:?}\n{shown}");
-        assert!(launches.lock().expect("launches").is_empty());
-    }
+    let (app, launches) = recorded(App::default().with_hosts(HostStatus {
+        detected: [false; 4],
+        connected: [false; 4],
+    }));
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Ship it");
+    let shown = printed(&mut session);
+    assert!(
+        shown.contains("Connect Claude Code, Codex, Grok Build, or Antigravity first"),
+        "{shown}"
+    );
+    assert!(launches.lock().expect("launches").is_empty());
 }
 
 #[test]
 fn slash_swarm_starts_one_agent_of_each_connected_tool() {
     let (app, launches) = recorded(App::default().with_hosts(HostStatus {
-        detected: [true, true, false, false, false],
-        connected: [true, true, false, false, false],
+        detected: [true, true, false, false],
+        connected: [true, true, false, false],
     }));
     let mut session = Session::with_app(app);
     swarm(&mut session, "Add dark mode.");

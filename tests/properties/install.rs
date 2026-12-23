@@ -3,8 +3,7 @@
 //! Installing LangSpan's hooks into a host's settings file and then removing
 //! them gives back the original JSON value. When the file did not exist before
 //! install, removing LangSpan's hooks leaves a file `json_left_empty` marks
-//! for deletion, so uninstall leaves no empty `{}` or bare Cursor `version`
-//! file behind.
+//! for deletion, so uninstall leaves no empty `{}` file behind.
 
 use crate::generators as g;
 use langspan::install::{
@@ -25,12 +24,7 @@ fn config() -> ProptestConfig {
 }
 
 fn json_vendor() -> impl Strategy<Value = Vendor> {
-    prop::sample::select(vec![
-        Vendor::ClaudeCode,
-        Vendor::Codex,
-        Vendor::Cursor,
-        Vendor::Antigravity,
-    ])
+    prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity])
 }
 
 #[derive(Debug, Clone)]
@@ -119,44 +113,37 @@ fn existing_settings(vendor: Vendor) -> impl Strategy<Value = Value> {
         0..=4,
     );
     let user_hook_count = 0_usize..=2;
-    let cursor_has_version = any::<bool>();
-    (extra_keys, user_hook_count, cursor_has_version).prop_map(
-        move |(extra_keys, user_hook_count, cursor_has_version)| {
-            let mut root = Map::new();
-            for (key, value) in extra_keys {
-                root.insert(key.to_owned(), value);
-            }
-            if vendor == Vendor::Cursor && cursor_has_version {
-                root.insert("version".into(), json!(1));
-            }
-            if user_hook_count > 0 {
-                let table_key = if vendor == Vendor::Antigravity {
-                    langspan::install::ANTIGRAVITY_HOOK_NAME
-                } else {
-                    "hooks"
+    (extra_keys, user_hook_count).prop_map(move |(extra_keys, user_hook_count)| {
+        let mut root = Map::new();
+        for (key, value) in extra_keys {
+            root.insert(key.to_owned(), value);
+        }
+        if user_hook_count > 0 {
+            let table_key = if vendor == Vendor::Antigravity {
+                langspan::install::ANTIGRAVITY_HOOK_NAME
+            } else {
+                "hooks"
+            };
+            let events = vendor.hook_events();
+            let mut table = Map::new();
+            for event in events.into_iter().take(user_hook_count) {
+                let entry = match vendor {
+                    Vendor::Antigravity
+                        if !langspan::install::ANTIGRAVITY_EVENTS.contains(&event) =>
+                    {
+                        json!([{"type": "command", "command": "echo user-hook"}])
+                    }
+                    _ => json!([{
+                        "matcher": ".*",
+                        "hooks": [{"type": "command", "command": "echo user-hook"}]
+                    }]),
                 };
-                let events = vendor.hook_events();
-                let mut table = Map::new();
-                for event in events.into_iter().take(user_hook_count) {
-                    let entry = match vendor {
-                        Vendor::Cursor => json!([{"command": "echo user-hook", "matcher": ".*"}]),
-                        Vendor::Antigravity
-                            if !langspan::install::ANTIGRAVITY_EVENTS.contains(&event) =>
-                        {
-                            json!([{"type": "command", "command": "echo user-hook"}])
-                        }
-                        _ => json!([{
-                            "matcher": ".*",
-                            "hooks": [{"type": "command", "command": "echo user-hook"}]
-                        }]),
-                    };
-                    table.insert(event.to_owned(), entry);
-                }
-                root.insert(table_key.to_owned(), Value::Object(table));
+                table.insert(event.to_owned(), entry);
             }
-            Value::Object(root)
-        },
-    )
+            root.insert(table_key.to_owned(), Value::Object(table));
+        }
+        Value::Object(root)
+    })
 }
 
 proptest! {
@@ -172,7 +159,7 @@ proptest! {
             .map_err(TestCaseError::fail)?;
         let installed_bytes = json_bytes(&installed)
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        prop_assert!(!json_left_empty(vendor, &installed_bytes));
+        prop_assert!(!json_left_empty(&installed_bytes));
 
         let again = plan_user_for(vendor, Some(installed.clone()), Some(&reg))
             .map_err(TestCaseError::fail)?;
@@ -183,7 +170,7 @@ proptest! {
         let removed_bytes = json_bytes(&removed)
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert!(
-            json_left_empty(vendor, &removed_bytes),
+            json_left_empty(&removed_bytes),
             "{vendor:?} left non-empty after uninstall: {removed}"
         );
     }
@@ -196,7 +183,7 @@ proptest! {
         let reg = spec.to_registration();
         let existing_bytes = json_bytes(&existing)
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let was_empty = json_left_empty(vendor, &existing_bytes);
+        let was_empty = json_left_empty(&existing_bytes);
 
         let installed = plan_user_for(vendor, Some(existing.clone()), Some(&reg))
             .map_err(TestCaseError::fail)?;
@@ -205,16 +192,7 @@ proptest! {
         let removed_bytes = json_bytes(&removed)
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
-        if vendor == Vendor::Cursor && existing.get("version").is_none() {
-            let mut expected = existing.clone();
-            expected
-                .as_object_mut()
-                .unwrap()
-                .insert("version".into(), json!(1));
-            prop_assert_eq!(&removed, &expected);
-        } else {
-            prop_assert_eq!(&removed, &existing);
-        }
-        prop_assert_eq!(json_left_empty(vendor, &removed_bytes), was_empty);
+        prop_assert_eq!(&removed, &existing);
+        prop_assert_eq!(json_left_empty(&removed_bytes), was_empty);
     }
 }

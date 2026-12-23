@@ -270,7 +270,7 @@ Code, otherwise its next prompt.
 
 ## Where a searched name is defined
 
-After a Claude Code or Cursor `Grep` whose pattern is one plain name, the
+After a Claude Code `Grep` whose pattern is one plain name, the
 model is given where the index defines that name, next to the host's own
 result. A plain name has 3 to 64 characters, with or without `\b` word
 boundaries.
@@ -305,7 +305,7 @@ shows the recent ones it is not editing, when the briefing has room.*
 
 | Source | Paths recorded |
 | --- | --- |
-| Claude Code and Cursor `Read` and `Grep` | The path read; a search records only the path it was scoped to (its `path` input, else its working directory, never the whole checkout). |
+| Claude Code `Read` and `Grep` | The path read; a search records only the path it was scoped to (its `path` input, else its working directory, never the whole checkout). |
 | A shell command, on every host | Each operand of `cat`, `head`, `tail`, `less`, `more`, `wc`, `nl`, `ls`, `stat`, `file`, `diff`, `tree` or `du`. |
 | A shell `grep`, `egrep`, `fgrep` or `rg` | The operands after the pattern, when its options are all flags that program takes without a value. Any other option, such as `rg -E` or `grep -e`, records nothing for that command. |
 | After `cd`, `pushd`, `popd`, `source`, `.` or `eval` | Only absolute paths. |
@@ -464,7 +464,6 @@ files the session works on or has read mention.
 | Claude Code | Yes | A command hook with `"asyncRewake": true` runs in the background; when it exits with code 2, Claude Code wakes the model and shows the hook's stderr as a system reminder ([hooks reference](https://code.claude.com/docs/en/hooks), command hook fields). |
 | Grok Build | No: the next hook's briefing | Grok runs every hook in the foreground. Its hooks guide lists `async` and `asyncRewake` as unsupported. |
 | Codex | No: the next hook's briefing | Its [hooks](https://developers.openai.com/codex/hooks) run at a session's start, a prompt, a tool call and a reply's end; LangSpan uses no background hook there. |
-| Cursor | No: the next hook's briefing | Its [hooks](https://cursor.com/docs/agent/hooks) run at a session's start, a prompt and a tool call ([ADR 0032](../adr/0032-cursor-adapter.md)). |
 | Antigravity | No: the next hook's briefing | Its [hooks](https://antigravity.google/docs/hooks/) run at a session's start, an invocation and a tool call ([ADR 0035](../adr/0035-antigravity-adapter.md)). |
 | Gemini CLI | No: the next hook's briefing | Its [hooks](https://github.com/google-gemini/gemini-cli/blob/v0.70.0/docs/hooks/index.md) run at a session's start, an agent turn and a tool call ([ADR 0033](../adr/0033-gemini-cli-adapter.md)). |
 
