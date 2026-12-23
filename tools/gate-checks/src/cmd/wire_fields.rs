@@ -18,7 +18,14 @@ rename, and each `outcome:TYPE` the release's `Outcome` enum has, one per line,
 sorted. The list over-approximates, because a function parameter looks like a
 field, so it can only let an unknown field pass, never fail a known one.
 tests/protocol.rs checks that nothing sent to a release holds a name outside
-its list. Lists are frozen: an existing one is never replaced.";
+its list. Lists are frozen: an existing one is never replaced.
+
+A list whose first line is `base RELEASE` holds only what changed since that
+release's list: `NAME` for a name added and `-NAME` for one removed. A list is
+written against the newest earlier release in the folder, or in full when there
+is none.";
+
+const DIR: &str = "fixtures/wire-fields";
 
 const DERIVE: &str = "Deserialize";
 
@@ -109,6 +116,58 @@ pub fn scanned(name: &str) -> bool {
         && !name.starts_with("tools/")
 }
 
+fn number(version: &str) -> Option<Vec<u64>> {
+    version.split('.').map(|part| part.parse().ok()).collect()
+}
+
+fn earlier_release(version: &str) -> Result<Option<String>, String> {
+    let wanted = number(version).ok_or_else(|| format!("{version}: not a release number"))?;
+    let mut newest = None;
+    for entry in std::fs::read_dir(DIR).map_err(|error| format!("{DIR}: {error}"))? {
+        let name = entry
+            .map_err(|error| format!("{DIR}: {error}"))?
+            .file_name();
+        let name = name.to_string_lossy();
+        let Some(release) = name.strip_suffix(".txt") else {
+            continue;
+        };
+        if let Some(found) = number(release).filter(|found| *found < wanted) {
+            newest = newest.max(Some((found, release.to_owned())));
+        }
+    }
+    Ok(newest.map(|(_, release)| release))
+}
+
+fn names_of(release: &str) -> Result<BTreeSet<String>, String> {
+    let path = format!("{DIR}/{release}.txt");
+    let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let (base, changes) = match text.split_once('\n') {
+        Some((first, rest)) if first.starts_with("base ") => (first.strip_prefix("base "), rest),
+        _ => (None, text.as_str()),
+    };
+    let mut names = base.map_or_else(|| Ok(BTreeSet::new()), names_of)?;
+    for change in changes.lines() {
+        match change.strip_prefix('-') {
+            Some(removed) => names.remove(removed),
+            None => names.insert(change.to_owned()),
+        };
+    }
+    Ok(names)
+}
+
+fn list(names: &BTreeSet<String>, base: Option<(&str, &BTreeSet<String>)>) -> String {
+    let Some((release, before)) = base else {
+        return names.iter().map(|name| format!("{name}\n")).collect();
+    };
+    let changes = names.symmetric_difference(before).map(|name| {
+        let removed = if names.contains(name) { "" } else { "-" };
+        format!("{removed}{name}\n")
+    });
+    std::iter::once(format!("base {release}\n"))
+        .chain(changes)
+        .collect()
+}
+
 fn run(version: &str) -> Result<String, String> {
     let tag = std::env::var("RELEASE_REF")
         .ok()
@@ -140,13 +199,15 @@ fn run(version: &str) -> Result<String, String> {
         return Err(format!("no Outcome enum found at {tag}"));
     }
     names.extend(outcomes);
-    let path = format!("fixtures/wire-fields/{version}.txt");
+    let base = earlier_release(version)?;
+    let before = base.as_deref().map(names_of).transpose()?;
+    let text = list(&names, base.as_deref().zip(before.as_ref()));
+    let path = format!("{DIR}/{version}.txt");
     let mut out = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
         .map_err(|error| format!("{path}: {error}"))?;
-    let text: String = names.iter().map(|name| format!("{name}\n")).collect();
     out.write_all(text.as_bytes())
         .map_err(|error| format!("{path}: {error}"))?;
     Ok(format!(
@@ -180,6 +241,25 @@ mod tests {
     fn a_path_before_a_double_colon_is_no_field() {
         let text = "pub struct A {\n    pub name: String,\n    other::path: x,\n    pub(crate) kind : u8,\n}\nlet x = y\n   ::z;\n";
         assert_eq!(fields(text), ["name", "kind"]);
+    }
+
+    #[test]
+    fn a_list_with_a_base_holds_only_what_changed() {
+        let names = |text: &str| text.split(' ').map(str::to_owned).collect::<BTreeSet<_>>();
+        let before = names("age gone kept");
+        let now = names("added age kept");
+        assert_eq!(list(&now, None), "added\nage\nkept\n");
+        assert_eq!(
+            list(&now, Some(("1.2.0", &before))),
+            "base 1.2.0\nadded\n-gone\n"
+        );
+        assert_eq!(list(&now, Some(("1.2.0", &now))), "base 1.2.0\n");
+    }
+
+    #[test]
+    fn releases_are_ordered_by_number() {
+        assert!(number("0.10.0") > number("0.9.1"));
+        assert_eq!(number("known-gaps"), None);
     }
 
     #[test]

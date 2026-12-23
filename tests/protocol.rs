@@ -5828,6 +5828,26 @@ fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<
     }
 }
 
+/// The names in `fixtures/wire-fields/<release>.txt`. After a first line
+/// `base <earlier release>` the file holds only the names added since that
+/// release and, after a `-`, the ones removed.
+fn declared_names(root: &std::path::Path, release: &str) -> std::collections::BTreeSet<String> {
+    let path = root.join(format!("fixtures/wire-fields/{release}.txt"));
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"));
+    let mut names = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        if let Some(base) = line.strip_prefix("base ") {
+            names = declared_names(root, base);
+        } else if let Some(removed) = line.strip_prefix('-') {
+            assert!(names.remove(removed), "{release}: {removed} was not there");
+        } else {
+            assert!(names.insert(line.to_string()), "{release}: {line} twice");
+        }
+    }
+    names
+}
+
 /// Issue #412: every response, outcome and event vector, encoded for each
 /// release's requests, holds only field names that release declares
 /// (`fixtures/wire-fields/<release>.txt`, written from its tag by
@@ -5861,13 +5881,8 @@ fn each_release_is_sent_only_field_names_it_declares() {
     let mut checked = 0;
     let mut gaps = std::collections::BTreeSet::new();
     for (release, version, named, types) in RELEASES {
-        let declared: std::collections::BTreeSet<String> =
-            std::fs::read_to_string(root.join(format!("fixtures/wire-fields/{release}.txt")))
-                .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"))
-                .lines()
-                .map(str::to_string)
-                .chain(["type".to_string()])
-                .collect();
+        let mut declared = declared_names(root, release);
+        declared.insert("type".to_string());
         let (granted, named) = release_grant(version, named);
         for (name, response) in &responses {
             let wire = encode_with(granted, named.as_deref(), response).unwrap();
