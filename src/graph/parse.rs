@@ -6,16 +6,14 @@ use super::write::{innermost, read_exact_version};
 use langspan_graph::{Call, FileGraph, Language, MAX_SOURCE_BYTES};
 use std::{
     collections::BTreeMap,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::Path,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
+    sync::{Mutex, PoisonError, mpsc},
     time::Instant,
 };
 
-/// Files parsed and waiting to be written: enough to keep the threads busy,
-/// few enough that a pass stops close to its deadline.
+/// Files begun and not yet written, at most: enough to keep the threads busy,
+/// few enough to bound memory and to stop a pass close to its deadline.
 const AHEAD: usize = 32;
 /// At most half of the machine's cores, and never more than this.
 const MAX_THREADS: usize = 8;
@@ -77,14 +75,13 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
     }))
 }
 
-/// Parse each of `files`, a path with its scanned digest, and hand each to
-/// `write` in that order while later ones are still being parsed. Stops at
-/// the first one not begun by `deadline`.
+/// Parse each of `files`, a path with its scanned digest, and `write` each in
+/// that order, up to the first one not begun by `deadline`.
 pub(super) fn parse_each<E>(
     root: &Path,
     files: &[(&str, &str)],
     deadline: Instant,
-    mut write: impl FnMut(usize, Parsed) -> Result<(), E>,
+    write: impl FnMut(usize, Parsed) -> Result<(), E>,
 ) -> Result<(), E> {
     let one = |at: usize| {
         let (path, digest) = files.get(at)?;
@@ -92,41 +89,64 @@ pub(super) fn parse_each<E>(
     };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let threads = (cores / 2).clamp(1, MAX_THREADS).min(files.len());
+    in_order(files.len(), threads, one, write)
+}
+
+fn in_order<T: Send, E>(
+    count: usize,
+    threads: usize,
+    one: impl Fn(usize) -> Option<T> + Sync,
+    mut write: impl FnMut(usize, T) -> Result<(), E>,
+) -> Result<(), E> {
     if threads < 2 {
-        for at in 0..files.len() {
+        for at in 0..count {
             let Some(parsed) = one(at) else { break };
             write(at, parsed)?;
         }
         return Ok(());
     }
-    let next = AtomicUsize::new(0);
+    let (begin, begun) = mpsc::channel();
+    let begun = Mutex::new(begun);
     std::thread::scope(|scope| {
-        let (sender, parsed) = mpsc::sync_channel(AHEAD);
+        let begin = begin;
+        let (sender, done) = mpsc::channel();
         for _ in 0..threads {
-            let (sender, next, one) = (sender.clone(), &next, &one);
+            let (sender, begun, one) = (sender.clone(), &begun, &one);
             scope.spawn(move || {
                 loop {
-                    let at = next.fetch_add(1, Ordering::Relaxed);
-                    if at >= files.len() || sender.send((at, one(at))).is_err() {
-                        break;
+                    let next = begun.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                    let Ok(at) = next else { break };
+                    let found = catch_unwind(AssertUnwindSafe(|| one(at)));
+                    let (found, panicked) = match found {
+                        Ok(found) => (found, None),
+                        Err(panic) => (None, Some(panic)),
+                    };
+                    let _ = sender.send((at, found));
+                    if let Some(panic) = panicked {
+                        resume_unwind(panic);
                     }
                 }
             });
         }
-        drop(sender);
+        for at in 0..count.min(AHEAD) {
+            let _ = begin.send(at);
+        }
         let mut early = BTreeMap::new();
-        for at in 0..files.len() {
+        for at in 0..count {
             let found = loop {
                 if let Some(found) = early.remove(&at) {
                     break found;
                 }
-                let Ok((done, found)) = parsed.recv() else {
+                let Ok((done, found)) = done.recv() else {
                     return Ok(());
                 };
                 early.insert(done, found);
             };
             let Some(found) = found else { break };
             write(at, found)?;
+            if at + AHEAD < count {
+                let _ = begin.send(at + AHEAD);
+            }
         }
         Ok(())
     })
@@ -135,11 +155,50 @@ pub(super) fn parse_each<E>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, time::Duration};
+    use std::{
+        fs,
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
 
-    /// Files are parsed on several threads, the first and largest finishing
-    /// late, yet are handed over in the order given; an error from `write`
-    /// ends the pass, and one that has run out of time hands over nothing.
+    #[test]
+    fn a_slow_file_holds_back_all_but_a_few_after_it() {
+        let begun = AtomicUsize::new(0);
+        let one = |at: usize| {
+            begun.fetch_add(1, Ordering::SeqCst);
+            if at == 0 {
+                let far = Instant::now() + Duration::from_secs(30);
+                while begun.load(Ordering::SeqCst) < AHEAD && Instant::now() < far {
+                    std::thread::yield_now();
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                return Some(begun.load(Ordering::SeqCst));
+            }
+            Some(at)
+        };
+        let mut seen = Vec::new();
+        let ended = in_order(4 * AHEAD, 4, one, |at, given| {
+            seen.push((at, given));
+            Ok::<_, ()>(())
+        });
+        assert_eq!(ended, Ok(()));
+        let expected = (0..4 * AHEAD).map(|at| (at, if at == 0 { AHEAD } else { at }));
+        assert_eq!(seen, expected.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_panic_on_a_thread_ends_the_pass() {
+        let ended = catch_unwind(|| {
+            in_order(
+                4 * AHEAD,
+                4,
+                |at| (at != 1).then_some(at).or_else(|| panic!("on purpose")),
+                |_, _| Ok::<_, ()>(()),
+            )
+        });
+        assert!(ended.is_err());
+    }
+
     #[test]
     fn files_are_handed_over_in_order_until_an_error_or_the_deadline() {
         let root = std::env::temp_dir().join(format!("ls-parse-each-{}", std::process::id()));
