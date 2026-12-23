@@ -735,6 +735,40 @@ accepted with the real shell and compare the directory.
 A change something outside the hooks made while such a command ran was
 credited to the command before. It is no longer credited to anyone.
 
+## Amendment (23 December 2026): the snapshot uses Git's untracked cache
+
+Most of a snapshot's `git status` was listing directories for untracked files.
+Git has a cache for that, kept in the index, and only a command that writes
+the index fills it. The hook writes neither the user's index nor their
+configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
+`STATE/git-index/`, one per checkout, and passes `core.untrackedCache` with
+`-c`. Median `git status` on the development Mac under load, 20 to 30 runs:
+
+| Files | before | with the cache | cache and file system monitor |
+| ---: | ---: | ---: | ---: |
+| 3,799 | 32 ms | 13 ms | 20 ms |
+| 200,000 | 577 ms | 209 ms | 32 ms |
+
+- A copy belongs to one state of the user's index (device, inode, size and
+  times). When that changes the copy is made again, by the same `git status`
+  that answers, and so it is after ten minutes.
+- A copy carries the time its reading began. Git looks again at a file or
+  directory changed no earlier than its index, so nothing that changed while
+  the copy was made is missed.
+- Writing a copy runs no hook and touches nothing in the Git directory.
+- The cache does not see an untracked directory become a repository of its own
+  or stop being one. When what is listed shows either, Git is asked as before.
+- The cache relies on directory times, so it is used only on APFS, HFS+, ext4,
+  XFS, Btrfs and tmpfs. Elsewhere, with `GIT_DIR` or `GIT_INDEX_FILE` set, or
+  when anything about the copy fails, Git is asked as before.
+- A side effect: right after a clone or checkout every file is as new as the
+  index, and Git compared all their contents at every hook until the user's own
+  `git status`. Now it does so once.
+
+Git's file system monitor (`core.fsmonitor`) is not started. It is one process
+per worktree, about 8 MB each, which stays until it is stopped or its worktree
+is removed. A user who has turned it on gets its gain here too.
+
 ## Known limit: BSD `sed -i` on macOS
 
 The parser reads `sed -i` in its GNU form, where `-i` takes no argument. BSD

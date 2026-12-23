@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1e97fd34fc14edb30878101272acd8549ba78119aa6b4e8b32141dd123f41803 # shrinks to steps = [Move("three/four"), Remove("one/two/d.log"), Remove("b.log"), Ignore(".git/info/exclude", "two/\n"), Folder("three/four"), Git(["add", "one"]), Repository("three/four"), Slip("one", 187), Slip("three/four", 20), Remove("one/a.txt"), Write("a.txt", "b\n"), Write("a.txt", "a\n"), Write("one/two/a.txt", "longer\n"), Repository("one"), Write("one/c.txt", "longer\n"), Write("one/two/d.log", "longer\n")]

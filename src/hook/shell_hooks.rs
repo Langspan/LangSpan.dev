@@ -314,7 +314,7 @@ impl Session<'_> {
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
-        let before = crate::shell::snapshot(self.root, snapshot_deadline);
+        let before = crate::shell::snapshot(&self.config.state_dir, self.root, snapshot_deadline);
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
             && let Some(hold) = worktree::formatter_notice(
@@ -457,19 +457,20 @@ impl Session<'_> {
                 let result = match &record.before {
                     Err(reason) => Err(reason.clone()),
                     Ok(before) => {
-                        crate::shell::snapshot(self.root, self.deadline).and_then(|after| {
-                            let changed = crate::shell::changed(before, &after, |path| {
-                                file_state(self.root, path)
-                            });
-                            if record.moves_checkout {
-                                checkout = crate::shell::checkout_left(
-                                    before,
-                                    &after,
-                                    changed.as_ref().is_ok_and(|files| !files.is_empty()),
-                                );
-                            }
-                            changed
-                        })
+                        crate::shell::snapshot(&self.config.state_dir, self.root, self.deadline)
+                            .and_then(|after| {
+                                let changed = crate::shell::changed(before, &after, |path| {
+                                    file_state(self.root, path)
+                                });
+                                if record.moves_checkout {
+                                    checkout = crate::shell::checkout_left(
+                                        before,
+                                        &after,
+                                        changed.as_ref().is_ok_and(|files| !files.is_empty()),
+                                    );
+                                }
+                                changed
+                            })
                     }
                 };
                 let mut run = record;
