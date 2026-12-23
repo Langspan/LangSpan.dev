@@ -5,6 +5,8 @@ mod identity_tests;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod oid;
+#[cfg(unix)]
+mod own_checkout;
 pub(crate) mod ref_lock;
 pub mod remote;
 pub(crate) mod sha1;
@@ -87,11 +89,19 @@ const IDENTITY: [&str; 4] = [
 ];
 
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
+    #[cfg(unix)]
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(identity);
+    }
     let paths = output(cwd, &IDENTITY, deadline, 16 * 1024)?;
     identity_from(cwd, &paths, deadline)
 }
 
 pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
+    #[cfg(unix)]
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(Some(identity));
+    }
     let untranslated_git_messages: &[(&str, &std::ffi::OsStr)] =
         &[("LC_ALL", std::ffi::OsStr::new("C"))];
     let (status, paths, errors) = run(

@@ -76,6 +76,20 @@ fn asked(cwd: &Path) -> Option<Identity> {
     })
 }
 
+/// Whether the answer needs no Git process.
+fn without_git(cwd: &Path) -> bool {
+    #[cfg(unix)]
+    let found = super::own_checkout::identity(cwd, Instant::now() + Duration::from_secs(20));
+    #[cfg(windows)]
+    let found: Option<Identity> = None;
+    found.is_some()
+}
+
+/// A suite run from a Git hook inherits its variables.
+fn redirected() -> bool {
+    std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(b"GIT_"))
+}
+
 fn agrees(cwd: &Path) -> Option<Identity> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let expected = asked(cwd);
@@ -91,6 +105,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     let main = scratch.repo("main");
     for dir in [&main, &main.join("src"), &main.join("src/deep")] {
         assert_eq!(agrees(dir).unwrap().root, main);
+        assert_eq!(without_git(dir), cfg!(unix) && !redirected());
     }
 
     let linked = scratch.0.join("linked");
@@ -123,6 +138,9 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     );
     agrees(&moved);
     agrees(&elsewhere);
+    for dir in [&linked, &outer.join("sub"), &moved, &elsewhere] {
+        assert!(!without_git(dir), "{}", dir.display());
+    }
 }
 
 #[test]
@@ -178,6 +196,7 @@ fn a_repository_git_cannot_read_gets_no_answer() {
         let root = scratch.repo(name);
         damage(&root);
         agrees(&root);
+        assert!(!without_git(&root), "{name}");
     }
 }
 
@@ -209,6 +228,7 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
 fn answers_as_git_does_in_this_environment() {
     if let Some(cwd) = std::env::var_os(CHILD_CWD) {
         agrees(Path::new(&cwd));
+        assert!(!without_git(Path::new(&cwd)));
     }
 }
 
