@@ -255,6 +255,7 @@ impl Index {
             }
             Ok::<_, Failure>(())
         })?;
+        write::mark_built(&batch, workspace_id)?;
         batch.commit()?;
         self.unfinished = tried > 0 && tried < untried;
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
