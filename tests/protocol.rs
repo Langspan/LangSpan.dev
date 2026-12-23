@@ -5,6 +5,7 @@ use langspan::protocol::{
     PROTOCOL_VERSION_10, Request, Response, encode, encode_for, encode_record_for, read_frame,
 };
 use langspan_core::Command;
+use std::{collections::BTreeSet, path::Path};
 
 #[path = "support/releases.rs"]
 mod releases;
@@ -173,7 +174,7 @@ fn swarm_wait_source_requires_the_observations_capability() {
                 .and_then(|v| v.as_str()),
             (name == "with").then_some("SessionStart")
         );
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "fixtures/capabilities/swarm_observations/{name}.json"
         ));
         if std::env::var_os("LANGSPAN_UPDATE_GOLDEN").is_some() {
@@ -978,12 +979,12 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
         panic!("{response:?}");
     };
     briefing.delta = true;
-    let check = |label: &str, version, names: Option<&[&str]>| {
-        let expected = names
-            .is_some_and(|names| names.contains(&"delta_briefings"))
+    let check = |label: &str, version, named: Option<&[String]>| {
+        let expected = named
+            .is_some_and(|names| names.iter().any(|name| name == "delta_briefings"))
             .then_some(serde_json::Value::Bool(true));
-        let (granted, named) = release_grant(version, names);
-        let bytes = encode_with(granted, named.as_deref(), &response).unwrap();
+        let granted = Capabilities::negotiate(version, named);
+        let bytes = encode_with(granted, named, &response).unwrap();
         let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             wire.pointer("/outcome/briefing/delta"),
@@ -991,10 +992,10 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
             "{label}"
         );
     };
-    check("advertised", 10, Some(&["delta_briefings"]));
+    check("advertised", 10, Some(&names(&["delta_briefings"])));
     check("unadvertised", 10, Some(&[]));
-    for (release, version, names, _) in RELEASES {
-        check(release, version, names);
+    for release in released() {
+        check(release.version, release.protocol, release.named.as_deref());
     }
 }
 
@@ -3400,2159 +3401,260 @@ fn two_new_capabilities_are_added_on_lines_of_their_own() {
     );
 }
 
-/// The capabilities 0.5.0 and 0.5.1 name in a request: each one that has a
-/// version.
-const NAMED_0_5: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "refusal_outcomes",
-    "renames",
-    "symbol_findings",
-    "trails",
-];
+/// Each release on a line: its version, the protocol version it speaks, and
+/// the capabilities its requests name that the line before did not (`+`) or
+/// that they stopped naming (`-`). Before 0.5.0 a request named none.
+/// `write_the_release_row` adds the next line at a release (issue #331).
+const RELEASES: &str = "\
+0.1.0 3
+0.2.0 3
+0.3.0 8
+0.4.0 9
+0.5.0 10 +anchored_notes +briefing_memory +inflight_partial +interface_notices +landing_rewrites +outline_reads +refusal_outcomes +renames +symbol_findings +trails
+0.5.1 10
+0.6.0 10 +recap_since +tolerant_responses +withheld_events
+0.7.0 10
+0.8.0 10 +rename_holds
+0.9.0 10
+0.9.1 10
+0.10.0 10 +confirmed_briefings
+0.11.0 10
+0.12.0 10 +reservations
+0.13.0 10 +remote_messages +versioned_keys
+0.14.0 10
+0.15.0 10 +build_errors +composition_table +subscriptions
+0.15.1 10 +briefing_outcomes +intent_frames +intent_overlaps +notice_recipients +opaque_events +place_told +refused_roots +same_task
+0.16.0 10 +collisions +git_trouble +intent_contracts +landing_held +message_paths +sender_source +session_limits +usage +worked_examples
+0.16.1 10
+0.16.2 10
+0.17.0 10 +push_messages +standing_decisions
+0.18.0 10 +unreadable_waits
+0.18.1 10
+0.18.2 10
+0.19.0 10
+0.20.0 10 +rename_held
+0.21.0 10 +chained_events
+0.22.0 10 +wake
+0.23.0 10
+0.24.0 10 +interface_held
+0.25.0 10
+0.26.0 10 +collision_resolve
+0.27.0 10
+0.28.0 10 +interface_calls
+0.29.0 10
+0.29.1 10
+0.29.2 10
+0.30.0 10
+0.31.0 10 +delta_briefings
+0.31.1 10
+0.31.2 10
+0.31.3 10
+0.31.4 10
+0.31.5 10
+0.31.6 10
+0.32.0 10
+0.32.1 10
+0.33.0 10
+0.34.0 10
+0.35.0 10
+0.36.0 10
+0.37.0 10
+0.38.0 10
+0.39.0 10
+0.40.0 10 +inflight_output +output_receipts
+0.41.0 10
+0.42.0 10
+0.43.0 10
+0.44.0 10
+0.44.1 10
+0.45.0 10
+0.46.0 10
+0.46.1 10
+0.47.0 10
+0.47.1 10 +checkout_clock
+0.47.2 10
+0.48.0 10
+0.49.0 10
+0.49.1 10
+0.50.0 10 +session_resume +swarms +task_ledger
+0.51.0 10
+0.52.0 10
+0.53.0 10 +observed_unadmitted +swarm_add
+0.53.1 10
+0.54.0 10 +swarm_end +swarm_observations +swarm_pane_watcher
+0.55.0 10 +swarm_wait_source
+0.56.0 10
+0.57.0 10 +lead_writes
+0.57.1 10
+0.57.2 10
+0.58.0 10
+0.59.0 10
+0.59.1 10
+0.59.2 10
+0.60.0 10
+0.61.0 10 +state_summary
+0.62.0 10
+0.63.0 10 +exclusive_files +semantic_status +swarm_headless
+0.64.0 10
+0.64.1 10
+0.65.0 10 +intent_lease
+0.65.1 10
+0.65.2 10
+0.66.0 10
+0.67.0 10
+0.67.1 10
+0.67.2 10
+0.67.3 10
+0.67.4 10
+0.67.5 10
+0.68.0 10
+0.68.1 10
+0.69.0 10
+0.70.0 10
+";
 
-/// The capabilities 0.6.0 and 0.7.0 name: 0.5.1's and three without one.
-const NAMED_0_6: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// The capabilities 0.8.0 names: 0.7.0's and `rename_holds`.
-const NAMED_0_8: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.10.0 adds `confirmed_briefings` (a briefing is marked delivered only once
-/// the hook has returned it, #531/#573).
-const NAMED_0_10: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.12.0 adds `reservations` (the next number of a named counter is reserved
-/// before it is used, #299).
-const NAMED_0_12: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.13.0 adds `remote_messages` (messages to sessions on other machines,
-/// #65) and `versioned_keys` (structured keys with their versions, #629).
-const NAMED_0_13: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.15.0 adds `build_errors`, `composition_table`, `subscriptions` (written by `write_the_release_row`).
-const NAMED_0_15: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "build_errors",
-    "composition_table",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.15.1 adds `briefing_outcomes`, `intent_frames`, `intent_overlaps`, `notice_recipients`, `opaque_events`, `place_told`, `refused_roots`, `same_task` (written by `write_the_release_row`).
-const NAMED_0_15_1: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "composition_table",
-    "confirmed_briefings",
-    "inflight_partial",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_rewrites",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.16.0 adds `collisions`, `git_trouble`, `intent_contracts`, `landing_held`, `message_paths`, `sender_source`, `session_limits`, `usage`, `worked_examples` (written by `write_the_release_row`).
-const NAMED_0_16: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.17.0 adds `push_messages`, `standing_decisions` (written by `write_the_release_row`).
-const NAMED_0_17: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.18.0 adds `unreadable_waits` (written by `write_the_release_row`).
-const NAMED_0_18: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.20.0 adds `rename_held` (written by `write_the_release_row`).
-const NAMED_0_20: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.21.0 adds `chained_events` (written by `write_the_release_row`).
-const NAMED_0_21: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.22.0 adds `wake` (written by `write_the_release_row`).
-const NAMED_0_22: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.24.0 adds `interface_held` (written by `write_the_release_row`).
-const NAMED_0_24: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.26.0 adds `collision_resolve` (written by `write_the_release_row`).
-const NAMED_0_26: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.28.0 adds `interface_calls` (written by `write_the_release_row`).
-const NAMED_0_28: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.31.0 adds `delta_briefings` (written by `write_the_release_row`).
-const NAMED_0_31: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.40.0 adds `inflight_output`, `output_receipts` (written by `write_the_release_row`).
-const NAMED_0_40: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.47.1 adds `checkout_clock` (written by `write_the_release_row`).
-const NAMED_0_47_1: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.50.0 adds `session_resume`, `swarms`, `task_ledger` (written by `write_the_release_row`).
-const NAMED_0_50: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.53.0 adds `observed_unadmitted`, `swarm_add` (written by `write_the_release_row`).
-const NAMED_0_53: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.54.0 adds `swarm_end`, `swarm_observations`, `swarm_pane_watcher` (written by `write_the_release_row`).
-const NAMED_0_54: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_55: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_57: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_61: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_63: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "exclusive_files",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "semantic_status",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_headless",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_65: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "exclusive_files",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_lease",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "semantic_status",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_headless",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// Each release, the protocol version it speaks, the capabilities it names
-/// (none before 0.5.0), and the event types it reads, frozen from that
-/// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 105] = [
-    (
-        "0.1.0",
-        3,
-        None,
-        include_str!("../fixtures/event-types/0.1.0.txt"),
-    ),
-    (
-        "0.2.0",
-        3,
-        None,
-        include_str!("../fixtures/event-types/0.2.0.txt"),
-    ),
-    (
-        "0.3.0",
-        8,
-        None,
-        include_str!("../fixtures/event-types/0.3.0.txt"),
-    ),
-    (
-        "0.4.0",
-        9,
-        None,
-        include_str!("../fixtures/event-types/0.4.0.txt"),
-    ),
-    (
-        "0.5.0",
-        10,
-        Some(NAMED_0_5),
-        include_str!("../fixtures/event-types/0.5.0.txt"),
-    ),
-    (
-        "0.5.1",
-        10,
-        Some(NAMED_0_5),
-        include_str!("../fixtures/event-types/0.5.1.txt"),
-    ),
-    (
-        "0.6.0",
-        10,
-        Some(NAMED_0_6),
-        include_str!("../fixtures/event-types/0.6.0.txt"),
-    ),
-    (
-        "0.7.0",
-        10,
-        Some(NAMED_0_6),
-        include_str!("../fixtures/event-types/0.7.0.txt"),
-    ),
-    (
-        "0.8.0",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.8.0.txt"),
-    ),
-    (
-        "0.9.0",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.9.0.txt"),
-    ),
-    (
-        "0.9.1",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.9.1.txt"),
-    ),
-    (
-        "0.10.0",
-        10,
-        Some(NAMED_0_10),
-        include_str!("../fixtures/event-types/0.10.0.txt"),
-    ),
-    (
-        "0.11.0",
-        10,
-        Some(NAMED_0_10),
-        include_str!("../fixtures/event-types/0.11.0.txt"),
-    ),
-    (
-        "0.12.0",
-        10,
-        Some(NAMED_0_12),
-        include_str!("../fixtures/event-types/0.12.0.txt"),
-    ),
-    (
-        "0.13.0",
-        10,
-        Some(NAMED_0_13),
-        include_str!("../fixtures/event-types/0.13.0.txt"),
-    ),
-    (
-        "0.14.0",
-        10,
-        Some(NAMED_0_13),
-        include_str!("../fixtures/event-types/0.14.0.txt"),
-    ),
-    (
-        "0.15.0",
-        10,
-        Some(NAMED_0_15),
-        include_str!("../fixtures/event-types/0.15.0.txt"),
-    ),
-    (
-        "0.15.1",
-        10,
-        Some(NAMED_0_15_1),
-        include_str!("../fixtures/event-types/0.15.1.txt"),
-    ),
-    (
-        "0.16.0",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.0.txt"),
-    ),
-    (
-        "0.16.1",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.1.txt"),
-    ),
-    (
-        "0.16.2",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.2.txt"),
-    ),
-    (
-        "0.17.0",
-        10,
-        Some(NAMED_0_17),
-        include_str!("../fixtures/event-types/0.17.0.txt"),
-    ),
-    (
-        "0.18.0",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.0.txt"),
-    ),
-    (
-        "0.18.1",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.1.txt"),
-    ),
-    (
-        "0.18.2",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.2.txt"),
-    ),
-    (
-        "0.19.0",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.19.0.txt"),
-    ),
-    (
-        "0.20.0",
-        10,
-        Some(NAMED_0_20),
-        include_str!("../fixtures/event-types/0.20.0.txt"),
-    ),
-    (
-        "0.21.0",
-        10,
-        Some(NAMED_0_21),
-        include_str!("../fixtures/event-types/0.21.0.txt"),
-    ),
-    (
-        "0.22.0",
-        10,
-        Some(NAMED_0_22),
-        include_str!("../fixtures/event-types/0.22.0.txt"),
-    ),
-    (
-        "0.23.0",
-        10,
-        Some(NAMED_0_22),
-        include_str!("../fixtures/event-types/0.23.0.txt"),
-    ),
-    (
-        "0.24.0",
-        10,
-        Some(NAMED_0_24),
-        include_str!("../fixtures/event-types/0.24.0.txt"),
-    ),
-    (
-        "0.25.0",
-        10,
-        Some(NAMED_0_24),
-        include_str!("../fixtures/event-types/0.25.0.txt"),
-    ),
-    (
-        "0.26.0",
-        10,
-        Some(NAMED_0_26),
-        include_str!("../fixtures/event-types/0.26.0.txt"),
-    ),
-    (
-        "0.27.0",
-        10,
-        Some(NAMED_0_26),
-        include_str!("../fixtures/event-types/0.27.0.txt"),
-    ),
-    (
-        "0.28.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.28.0.txt"),
-    ),
-    (
-        "0.29.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.0.txt"),
-    ),
-    (
-        "0.29.1",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.1.txt"),
-    ),
-    (
-        "0.29.2",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.2.txt"),
-    ),
-    (
-        "0.30.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.30.0.txt"),
-    ),
-    (
-        "0.31.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.0.txt"),
-    ),
-    (
-        "0.31.1",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.1.txt"),
-    ),
-    (
-        "0.31.2",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.2.txt"),
-    ),
-    (
-        "0.31.3",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.3.txt"),
-    ),
-    (
-        "0.31.4",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.4.txt"),
-    ),
-    (
-        "0.31.5",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.5.txt"),
-    ),
-    (
-        "0.31.6",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.6.txt"),
-    ),
-    (
-        "0.32.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.32.0.txt"),
-    ),
-    (
-        "0.32.1",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.32.1.txt"),
-    ),
-    (
-        "0.33.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.33.0.txt"),
-    ),
-    (
-        "0.34.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.34.0.txt"),
-    ),
-    (
-        "0.35.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.35.0.txt"),
-    ),
-    (
-        "0.36.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.36.0.txt"),
-    ),
-    (
-        "0.37.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.37.0.txt"),
-    ),
-    (
-        "0.38.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.38.0.txt"),
-    ),
-    (
-        "0.39.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.39.0.txt"),
-    ),
-    (
-        "0.40.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.40.0.txt"),
-    ),
-    (
-        "0.41.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.41.0.txt"),
-    ),
-    (
-        "0.42.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.42.0.txt"),
-    ),
-    (
-        "0.43.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.43.0.txt"),
-    ),
-    (
-        "0.44.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.44.0.txt"),
-    ),
-    (
-        "0.44.1",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.44.1.txt"),
-    ),
-    (
-        "0.45.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.45.0.txt"),
-    ),
-    (
-        "0.46.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.46.0.txt"),
-    ),
-    (
-        "0.46.1",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.46.1.txt"),
-    ),
-    (
-        "0.47.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.47.0.txt"),
-    ),
-    (
-        "0.47.1",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.47.1.txt"),
-    ),
-    (
-        "0.47.2",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.47.2.txt"),
-    ),
-    (
-        "0.48.0",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.48.0.txt"),
-    ),
-    (
-        "0.49.0",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.49.0.txt"),
-    ),
-    (
-        "0.49.1",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.49.1.txt"),
-    ),
-    (
-        "0.50.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.50.0.txt"),
-    ),
-    (
-        "0.51.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.51.0.txt"),
-    ),
-    (
-        "0.52.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.52.0.txt"),
-    ),
-    (
-        "0.53.0",
-        10,
-        Some(NAMED_0_53),
-        include_str!("../fixtures/event-types/0.53.0.txt"),
-    ),
-    (
-        "0.53.1",
-        10,
-        Some(NAMED_0_53),
-        include_str!("../fixtures/event-types/0.53.1.txt"),
-    ),
-    (
-        "0.54.0",
-        10,
-        Some(NAMED_0_54),
-        include_str!("../fixtures/event-types/0.54.0.txt"),
-    ),
-    (
-        "0.55.0",
-        10,
-        Some(NAMED_0_55),
-        include_str!("../fixtures/event-types/0.55.0.txt"),
-    ),
-    (
-        "0.56.0",
-        10,
-        Some(NAMED_0_55),
-        include_str!("../fixtures/event-types/0.56.0.txt"),
-    ),
-    (
-        "0.57.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.0.txt"),
-    ),
-    (
-        "0.57.1",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.1.txt"),
-    ),
-    (
-        "0.57.2",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.2.txt"),
-    ),
-    (
-        "0.58.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.58.0.txt"),
-    ),
-    (
-        "0.59.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.0.txt"),
-    ),
-    (
-        "0.59.1",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.1.txt"),
-    ),
-    (
-        "0.59.2",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.2.txt"),
-    ),
-    (
-        "0.60.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.60.0.txt"),
-    ),
-    (
-        "0.61.0",
-        10,
-        Some(NAMED_0_61),
-        include_str!("../fixtures/event-types/0.61.0.txt"),
-    ),
-    (
-        "0.62.0",
-        10,
-        Some(NAMED_0_61),
-        include_str!("../fixtures/event-types/0.62.0.txt"),
-    ),
-    (
-        "0.63.0",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.63.0.txt"),
-    ),
-    (
-        "0.64.0",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.64.0.txt"),
-    ),
-    (
-        "0.64.1",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.64.1.txt"),
-    ),
-    (
-        "0.65.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.0.txt"),
-    ),
-    (
-        "0.65.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.1.txt"),
-    ),
-    (
-        "0.65.2",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.2.txt"),
-    ),
-    (
-        "0.66.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.66.0.txt"),
-    ),
-    (
-        "0.67.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.0.txt"),
-    ),
-    (
-        "0.67.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.1.txt"),
-    ),
-    (
-        "0.67.2",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.2.txt"),
-    ),
-    (
-        "0.67.3",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.3.txt"),
-    ),
-    (
-        "0.67.4",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.4.txt"),
-    ),
-    (
-        "0.67.5",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.5.txt"),
-    ),
-    (
-        "0.68.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.68.0.txt"),
-    ),
-    (
-        "0.68.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.68.1.txt"),
-    ),
-    (
-        "0.69.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.69.0.txt"),
-    ),
-    (
-        "0.70.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.70.0.txt"),
-    ),
-];
-
-/// What a release's requests are granted: the capabilities it names, or
-/// its version's set when it names none.
-fn release_grant(version: u16, named: Option<&[&str]>) -> (Capabilities, Option<Vec<String>>) {
-    let named: Option<Vec<String>> =
-        named.map(|names| names.iter().map(|name| (*name).to_string()).collect());
-    (Capabilities::negotiate(version, named.as_deref()), named)
-}
-
-/// What a build speaks: its version, its protocol version and the
-/// capabilities its requests name. The event types it reads are in its
-/// frozen list, which its row includes whatever they are.
-struct Build<'a> {
-    version: &'a str,
+/// A line of `RELEASES`, with every capability the release names and the
+/// event types it reads, frozen from its tag.
+struct Release {
+    version: &'static str,
     protocol: u16,
-    named: Vec<String>,
+    named: Option<Vec<String>>,
+    event_types: BTreeSet<String>,
 }
 
-/// Issue #590, #662: `source`, this file, with a `RELEASES` row for
-/// `build`, which must be newer than the newest row: its version, protocol
-/// version and frozen list, and the newest row's capability list when
-/// `build` names the same ones. Otherwise a new `NAMED_` list for it goes
-/// before `RELEASES` (`named_list`), and the row names that.
-fn with_release_row(source: &str, build: &Build) -> Result<String, String> {
-    let (newest, _, named, _) = RELEASES[RELEASES.len() - 1];
-    let version = build.version;
-    if releases::required(version, newest) {
-        return Err(format!(
-            "{version} is not newer than {newest}, the newest row in RELEASES"
-        ));
+impl Release {
+    /// What this release's requests are granted: the capabilities it names,
+    /// or its version's set when it names none.
+    fn granted(&self) -> Capabilities {
+        Capabilities::negotiate(self.protocol, self.named.as_deref())
     }
-    let header = format!(
-        "const RELEASES: [(&str, u16, Option<&[&str]>, &str); {}] = [\n",
-        RELEASES.len()
-    );
-    let head = source.find(&header).ok_or("no RELEASES header")?;
-    let start = head + header.len();
-    let end = start + source[start..].find("\n];\n").ok_or("no end of RELEASES")? + 1;
-    let row_start = source[..end].rfind("    (\n").ok_or("no row in RELEASES")?;
-    let doc = source[..head]
-        .rfind("/// Each release,")
-        .ok_or("no doc comment on RELEASES")?;
-    let previous = named.unwrap_or_default();
-    let mut ours: Vec<&str> = build.named.iter().map(String::as_str).collect();
-    let mut theirs = previous.to_vec();
-    ours.sort_unstable();
-    theirs.sort_unstable();
-    let (list, named) = if ours == theirs {
-        let line = source[row_start..end]
-            .lines()
-            .nth(3)
-            .ok_or("the newest row in RELEASES has no capabilities line")?;
-        (String::new(), line.trim().to_string())
-    } else {
-        let ident = named_ident(version);
-        if source.contains(&format!("\nconst {ident}:")) {
-            return Err(format!(
-                "{ident} exists already: add the {version} row to RELEASES in \
-                 tests/protocol.rs by hand, with a list of the capabilities it names"
-            ));
+}
+
+fn released() -> Vec<Release> {
+    let lists = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/event-types");
+    let mut named = BTreeSet::new();
+    let read = |line: &'static str| {
+        let mut words = line.split(' ');
+        let version = words.next().unwrap();
+        let protocol = words.next().unwrap().parse().expect(line);
+        for word in words {
+            let changed = match word.split_at(1) {
+                ("+", name) => named.insert(name.to_string()),
+                ("-", name) => named.remove(name),
+                _ => false,
+            };
+            assert!(changed, "{version}: {word}");
         }
-        let list = named_list(version, &build.named);
-        (list, format!("Some({ident}),"))
+        let list = std::fs::read_to_string(lists.join(format!("{version}.txt")));
+        Release {
+            version,
+            protocol,
+            named: (!named.is_empty()).then(|| named.iter().cloned().collect()),
+            event_types: list.expect(version).lines().map(str::to_string).collect(),
+        }
     };
-    let row = format!(
-        "    (\n        \"{version}\",\n        {},\n        {named}\n        \
-         include_str!(\"../fixtures/event-types/{version}.txt\"),\n    ),\n",
-        build.protocol
-    );
-    let grown = header.replace(
-        &format!("; {}]", RELEASES.len()),
-        &format!("; {}]", RELEASES.len() + 1),
-    );
-    Ok(format!(
-        "{}{list}{}{grown}{}{row}{}",
-        &source[..doc],
-        &source[doc..head],
-        &source[start..end],
-        &source[end..]
-    ))
+    RELEASES.lines().map(read).collect()
 }
 
-/// The name of `version`'s capability list: `NAMED_0_12` for 0.12.0 and
-/// `NAMED_0_12_1` for 0.12.1.
-fn named_ident(version: &str) -> String {
-    let short = version
-        .strip_suffix(".0")
-        .filter(|short| short.matches('.').count() == 1)
-        .unwrap_or(version);
-    format!("NAMED_{}", short.replace('.', "_"))
+/// The line of a build released after `last`, which must be newer.
+fn next_row(
+    last: &Release,
+    version: &str,
+    protocol: u16,
+    named: &[String],
+) -> Result<String, String> {
+    if releases::required(version, last.version) {
+        let newest = last.version;
+        return Err(format!("{version} is not newer than {newest}"));
+    }
+    let before = last.named.iter().flatten().collect::<BTreeSet<_>>();
+    let now = named.iter().collect::<BTreeSet<_>>();
+    let added = now.difference(&before).map(|name| format!(" +{name}"));
+    let dropped = before.difference(&now).map(|name| format!(" -{name}"));
+    let changes: String = added.chain(dropped).collect();
+    Ok(format!("{version} {protocol}{changes}\n"))
 }
 
-/// `version`'s `NAMED_` list of `names`, sorted, with no comment line so
-/// releases do not grow the comment ratchet.
-fn named_list(version: &str, names: &[String]) -> String {
-    let mut names = names.to_vec();
-    names.sort_unstable();
-    let entries: String = names
-        .iter()
-        .map(|name| format!("    {name:?},\n"))
+/// Issues #590, #662: every line of `RELEASES` is the one its release would
+/// be given after the line before it.
+#[test]
+fn each_release_row_is_the_one_its_build_would_be_given() {
+    let releases = released();
+    let written: String = releases
+        .windows(2)
+        .map(|pair| {
+            let named = pair[1].named.clone().unwrap_or_default();
+            next_row(&pair[0], pair[1].version, pair[1].protocol, &named).unwrap()
+        })
         .collect();
-    format!(
-        "const {}: &[&str] = &[\n{entries}];\n\n",
-        named_ident(version)
-    )
+    let first = RELEASES.split_inclusive('\n').next().unwrap();
+    assert_eq!(format!("{first}{written}"), RELEASES);
 }
 
-/// What the newest row speaks, as a build of `version`.
-fn newest_build(version: &str) -> Build<'_> {
-    let (_, protocol, named, _) = RELEASES[RELEASES.len() - 1];
-    Build {
-        version,
-        protocol,
-        named: named
-            .unwrap_or_default()
-            .iter()
-            .map(|name| (*name).to_string())
-            .collect(),
+/// Issues #590, #662: the next release's line says only what changed since
+/// the newest one, and a release that is not newer gets none.
+#[test]
+fn the_next_release_row_says_what_changed_since_the_newest() {
+    let newest = released().pop().unwrap();
+    let named = newest.named.clone().unwrap();
+    let (kept, dropped) = (&named[1..], &named[0]);
+    let more = |names: &[&str]| [kept, &self::names(names)].concat();
+    let protocol = newest.protocol;
+    for (case, version, protocol, named, row) in [
+        (
+            "the same",
+            "99.0.0",
+            protocol,
+            &named,
+            format!("99.0.0 {protocol}\n"),
+        ),
+        (
+            "another protocol",
+            "99.0.0",
+            protocol + 1,
+            &named,
+            format!("99.0.0 {}\n", protocol + 1),
+        ),
+        (
+            "other capabilities, unsorted",
+            "99.0.0",
+            protocol,
+            &more(&["zz_new", "a_new"]),
+            format!("99.0.0 {protocol} +a_new +zz_new -{dropped}\n"),
+        ),
+        (
+            "a patch release",
+            "99.0.1",
+            protocol,
+            &more(&[dropped, "a_new"]),
+            format!("99.0.1 {protocol} +a_new\n"),
+        ),
+    ] {
+        assert_eq!(
+            next_row(&newest, version, protocol, named),
+            Ok(row),
+            "{case}"
+        );
+    }
+    for version in [newest.version, "0.1.0"] {
+        let error = next_row(&newest, version, protocol, &named).unwrap_err();
+        assert!(error.contains("is not newer"), "{version}: {error}");
     }
 }
 
-/// Issue #590: a hypothetical next release that speaks what the newest row
-/// does gets a copy of that row and one more entry; nothing else changes.
-#[test]
-fn the_next_release_gets_a_copy_of_the_newest_row() {
-    let source = include_str!("protocol.rs");
-    let (newest, _, _, _) = RELEASES[RELEASES.len() - 1];
-    let written = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let row = |text: &str, version: &str| {
-        let start = text
-            .find(&format!("    (\n        \"{version}\",\n"))
-            .unwrap();
-        let end = start + text[start..].find("    ),\n").unwrap() + "    ),\n".len();
-        text[start..end].to_string()
-    };
-    let (added, copied) = (row(&written, "99.0.0"), row(source, newest));
-    assert_eq!(added.replace("99.0.0", newest), copied);
-    assert!(added.contains("include_str!(\"../fixtures/event-types/99.0.0.txt\")"));
-    assert!(written.contains(&format!("{copied}{added}];\n")), "{added}");
-    let length = |count: usize| format!("Option<&[&str]>, &str); {count}] = [");
-    assert!(written.contains(&length(RELEASES.len() + 1)));
-    let removed = written.replacen(&added, "", 1).replacen(
-        &length(RELEASES.len() + 1),
-        &length(RELEASES.len()),
-        1,
-    );
-    assert_eq!(removed, source);
+/// `source`, this file, with `row` after the last line of `RELEASES`.
+fn with_row(source: &str, row: &str) -> String {
+    let (before, after) = source.split_once(RELEASES).expect("RELEASES");
+    format!("{before}{RELEASES}{row}{after}")
 }
 
-/// Issue #662: a release that speaks another protocol version gets a row
-/// with that version and the newest row's capabilities.
+/// Issue #590: a new row goes last in the table, and nothing else changes.
 #[test]
-fn a_release_on_another_protocol_gets_a_row_with_it() {
+fn a_release_row_is_added_after_the_newest_and_changes_nothing_else() {
     let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.0");
-    build.protocol += 1;
-    let written = with_release_row(source, &build).unwrap();
-    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
-    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let row = "        \"99.0.0\",\n        ";
-    assert_eq!(
-        written,
-        same.replacen(
-            &format!("{row}{protocol},\n"),
-            &format!("{row}{},\n", protocol + 1),
-            1
-        )
-    );
-}
-
-/// Issue #662 (0.10.0 in #621, 0.12.0 in #665): a release whose requests
-/// name other capabilities gets its own sorted `NAMED_` list without a
-/// comment line, before `RELEASES`, and a row naming it.
-#[test]
-fn a_release_that_names_other_capabilities_gets_its_own_list() {
-    let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.0");
-    build.named.remove(0);
-    build.named.insert(0, "zz_new".into());
-    build.named.push("a_new".into());
-    let written = with_release_row(source, &build).unwrap();
-    let mut names = build.named.clone();
-    names.sort();
-    let entries: String = names
-        .iter()
-        .map(|name| format!("    {name:?},\n"))
-        .collect();
-    let list = format!("const NAMED_99_0: &[&str] = &[\n{entries}];\n\n");
-    let doc = "/// Each release, the protocol version it speaks";
-    assert!(written.contains(&format!("{list}{doc}")), "{written}");
-    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let releases = &source[source.find("const RELEASES").unwrap()..];
-    let named = releases[..releases.find("\n];\n").unwrap()]
-        .lines()
-        .rev()
-        .nth(2)
-        .unwrap();
-    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
-    let row = format!("\"99.0.0\",\n        {protocol},\n");
-    let expected = same.replacen(doc, &format!("{list}{doc}"), 1).replacen(
-        &format!("{row}{named}\n"),
-        &format!("{row}        Some(NAMED_99_0),\n"),
-        1,
-    );
-    assert_eq!(written, expected);
-}
-
-/// A patch release's list is `NAMED_X_Y_Z`, so it cannot take its minor
-/// release's name; a name already taken is left for a person.
-#[test]
-fn a_patch_release_list_takes_its_own_name_and_never_a_taken_one() {
-    let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.1");
-    build.named.push("a_new".into());
-    let written = with_release_row(source, &build).unwrap();
-    assert!(written.contains("\nconst NAMED_99_0_1: &[&str] = &[\n"));
-    assert!(written.contains("        Some(NAMED_99_0_1),\n"));
-    let taken = format!("{source}\nconst NAMED_99_0_1: &[&str] = &[];\n");
-    let error = with_release_row(&taken, &build).unwrap_err();
-    assert!(
-        error.contains("NAMED_99_0_1 exists") && error.contains("by hand"),
-        "{error}"
-    );
-}
-
-/// The list is written as rustfmt writes it: 0.12.0's, generated from
-/// 0.10.0's, is the one in this file.
-#[test]
-fn a_generated_list_is_formatted_like_the_hand_written_ones() {
-    let names: Vec<String> = NAMED_0_12.iter().map(|name| (*name).to_string()).collect();
-    let list = named_list("0.12.0", &names);
-    assert!(
-        list.starts_with("const NAMED_0_12: &[&str] = &[\n"),
-        "{list}"
-    );
-    assert!(!list.contains("///"), "{list}");
-    assert!(
-        include_str!("protocol.rs").contains(&format!("\n{}", list.trim_end())),
-        "{list}"
-    );
-}
-
-/// Issue #590: a release not newer than the newest row gets no row.
-#[test]
-fn a_release_not_newer_than_the_newest_gets_no_row() {
-    let source = include_str!("protocol.rs");
-    let (newest, _, _, _) = RELEASES[RELEASES.len() - 1];
-    for version in [newest, "0.1.0"] {
-        let error = with_release_row(source, &newest_build(version))
-            .err()
-            .unwrap_or_else(|| panic!("got a row for {version}"));
-        assert!(error.contains("is not newer"), "{error}");
-    }
+    let written = with_row(source, "99.0.0 10\n");
+    assert!(written.contains(&format!("{RELEASES}99.0.0 10\n\";\n")));
+    assert_eq!(written.replacen("\n99.0.0 10\n", "\n", 1), source);
 }
 
 /// Issue #590: `scripts/release-fixtures.sh` runs this at the release tag,
@@ -5562,21 +3664,17 @@ fn a_release_not_newer_than_the_newest_gets_no_row() {
 #[test]
 #[ignore = "scripts/release-fixtures.sh runs it at a release tag"]
 fn write_the_release_row() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let version = env!("CARGO_PKG_VERSION");
     std::fs::metadata(root.join(format!("fixtures/event-types/{version}.txt"))).unwrap_or_else(
         |error| panic!("fixtures/event-types/{version}.txt: {error}: write the frozen list first"),
     );
     let path = root.join("tests/protocol.rs");
-    let build = Build {
-        version,
-        protocol: PROTOCOL_VERSION,
-        named: Capabilities::ALL.names(),
-    };
-    match with_release_row(&std::fs::read_to_string(&path).unwrap(), &build) {
-        Ok(written) => std::fs::write(&path, written).unwrap(),
-        Err(error) => panic!("{error}"),
-    }
+    let newest = released().pop().unwrap();
+    let named = Capabilities::ALL.names();
+    let row = next_row(&newest, version, PROTOCOL_VERSION, &named).unwrap();
+    let source = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, with_row(&source, &row)).unwrap();
 }
 
 /// The releases `changelog` names that need a frozen list: `current`, the
@@ -5665,8 +3763,8 @@ fn the_repository_changelog_needs_every_list() {
 /// pull request without its list fails.
 #[test]
 fn every_published_release_has_a_frozen_list() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let rows: std::collections::BTreeSet<&str> = RELEASES.iter().map(|row| row.0).collect();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let rows: BTreeSet<&str> = released().iter().map(|row| row.version).collect();
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     for release in published_releases(&changelog, env!("CARGO_PKG_VERSION")) {
         assert!(
@@ -5688,7 +3786,7 @@ fn every_published_release_has_a_frozen_list() {
 /// One event of each type this build has: the event vectors, one per type
 /// (`crates/langspan-core/tests/event_vectors.rs`).
 fn every_event_type() -> Vec<langspan_core::RecordedEvent> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -5704,7 +3802,7 @@ fn every_event_type() -> Vec<langspan_core::RecordedEvent> {
         .collect()
 }
 
-fn event_types(page: &serde_json::Value) -> std::collections::BTreeSet<String> {
+fn event_types(page: &serde_json::Value) -> BTreeSet<String> {
     page["outcome"]["events"]
         .as_array()
         .unwrap()
@@ -5741,16 +3839,17 @@ fn each_release_is_sent_only_the_event_types_it_reads() {
         }))
         .unwrap(),
     );
+    let releases = released();
     let reads = |granted: Capabilities| {
-        RELEASES
+        releases
             .iter()
-            .filter(|(_, version, named, _)| release_grant(*version, *named).0 == granted)
-            .map(|(_, _, _, list)| list.lines().map(str::to_string).collect())
-            .reduce(|both: std::collections::BTreeSet<String>, next| &both & &next)
+            .filter(|release| release.granted() == granted)
+            .map(|release| release.event_types.clone())
+            .reduce(|both, next| &both & &next)
             .unwrap()
     };
-    for (release, version, named, _) in RELEASES {
-        let (granted, named) = release_grant(version, named);
+    for release in &releases {
+        let (version, granted, named) = (release.version, release.granted(), &release.named);
         let expected = if granted.has("opaque_events") {
             current.clone()
         } else {
@@ -5767,19 +3866,19 @@ fn each_release_is_sent_only_the_event_types_it_reads() {
         ] {
             let wire = encode_with(granted, named.as_deref(), &answer(outcome)).unwrap();
             let page: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-            assert_eq!(event_types(&page), expected, "{release}");
+            assert_eq!(event_types(&page), expected, "{version}");
             let left_out = events.len() - expected.len();
             if granted.has("withheld_events") && left_out > 0 {
-                assert_eq!(page["withheld"], left_out, "{release}");
+                assert_eq!(page["withheld"], left_out, "{version}");
             } else {
-                assert!(page.get("withheld").is_none(), "{release}: {page}");
+                assert!(page.get("withheld").is_none(), "{version}: {page}");
             }
         }
     }
 }
 
 /// Every object key in `value`, at any depth.
-fn keys_of(value: &serde_json::Value, into: &mut std::collections::BTreeSet<String>) {
+fn keys_of(value: &serde_json::Value, into: &mut BTreeSet<String>) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, inner) in map {
@@ -5795,7 +3894,7 @@ fn keys_of(value: &serde_json::Value, into: &mut std::collections::BTreeSet<Stri
 /// The field names of this build, found the way `gate-checks wire-fields`
 /// finds a release's: in each source file that derives `Deserialize`, a
 /// name before a `:` at the start of a line, and each serde rename.
-fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<String>) {
+fn field_names_now(dir: &Path, into: &mut BTreeSet<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -5831,11 +3930,11 @@ fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<
 /// The names in `fixtures/wire-fields/<release>.txt`. After a first line
 /// `base <earlier release>` the file holds only the names added since that
 /// release and, after a `-`, the ones removed.
-fn declared_names(root: &std::path::Path, release: &str) -> std::collections::BTreeSet<String> {
+fn declared_names(root: &Path, release: &str) -> BTreeSet<String> {
     let path = root.join(format!("fixtures/wire-fields/{release}.txt"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"));
-    let mut names = std::collections::BTreeSet::new();
+    let mut names = BTreeSet::new();
     for line in text.lines() {
         if let Some(base) = line.strip_prefix("base ") {
             names = declared_names(root, base);
@@ -5858,7 +3957,7 @@ fn declared_names(root: &std::path::Path, release: &str) -> std::collections::BT
 /// not a moved one.
 #[test]
 fn each_release_is_sent_only_field_names_it_declares() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut responses: Vec<(String, Response)> = Vec::new();
     for entry in std::fs::read_dir(root.join("fixtures")).unwrap() {
         let path = entry.unwrap().path();
@@ -5875,22 +3974,22 @@ fn each_release_is_sent_only_field_names_it_declares() {
         }),
     ));
     assert!(responses.len() > 100, "{} vectors", responses.len());
-    let mut fields_now = std::collections::BTreeSet::new();
+    let mut fields_now = BTreeSet::new();
     field_names_now(&root.join("src"), &mut fields_now);
     field_names_now(&root.join("crates"), &mut fields_now);
     let mut checked = 0;
-    let mut gaps = std::collections::BTreeSet::new();
-    for (release, version, named, types) in RELEASES {
-        let mut declared = declared_names(root, release);
+    let mut gaps = BTreeSet::new();
+    for release in released() {
+        let (version, granted, named) = (release.version, release.granted(), &release.named);
+        let mut declared = declared_names(root, version);
         declared.insert("type".to_string());
-        let (granted, named) = release_grant(version, named);
         for (name, response) in &responses {
             let wire = encode_with(granted, named.as_deref(), response).unwrap();
             let mut wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
             if let Some(events) = wire_value["outcome"]["events"].as_array_mut() {
                 events.retain(|recorded| {
                     let kind = recorded["event"]["type"].as_str().unwrap_or_default();
-                    types.lines().any(|known| known == kind)
+                    release.event_types.contains(kind)
                 });
             }
             let kind = wire_value["outcome"]["type"].as_str().unwrap_or_default();
@@ -5898,22 +3997,21 @@ fn each_release_is_sent_only_field_names_it_declares() {
                 continue;
             }
             checked += 1;
-            let mut sent = std::collections::BTreeSet::new();
+            let mut sent = BTreeSet::new();
             keys_of(&wire_value, &mut sent);
             for field in sent
                 .difference(&declared)
                 .filter(|field| fields_now.contains(*field))
             {
-                gaps.insert(format!("{field} in {name}: {release}"));
+                gaps.insert(format!("{field} in {name}: {version}"));
             }
         }
     }
     assert!(checked > 17 * 50, "{checked} encodings checked");
-    let known: std::collections::BTreeSet<String> =
-        include_str!("../fixtures/wire-fields/known-gaps.txt")
-            .lines()
-            .map(str::to_string)
-            .collect();
+    let known: BTreeSet<String> = include_str!("../fixtures/wire-fields/known-gaps.txt")
+        .lines()
+        .map(str::to_string)
+        .collect();
     let new: Vec<_> = gaps.difference(&known).collect();
     assert!(
         new.is_empty(),
@@ -5991,7 +4089,7 @@ fn the_reply_says_how_many_events_it_left_out() {
 #[test]
 fn the_client_ignores_response_fields_it_does_not_know() {
     use serde_json::{Value, json};
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut read = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
