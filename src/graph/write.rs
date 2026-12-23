@@ -269,7 +269,6 @@ impl Index {
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
-            changed: false,
         })
     }
 
@@ -302,7 +301,6 @@ impl Index {
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
-            changed: false,
         })
     }
 

@@ -106,7 +106,7 @@ impl Harness {
         let (notice_sender, notices) = mpsc::sync_channel(notify::QUEUE);
         let worker_tx = owner_tx.clone();
         let worker = std::thread::spawn(move || {
-            index_worker(index_rx, transfer_rx, worker_tx, index, generation, None);
+            index_worker(index_rx, transfer_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
         let check_runs = auto_check::Runs::default();
