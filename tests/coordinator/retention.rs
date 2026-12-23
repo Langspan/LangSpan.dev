@@ -849,6 +849,11 @@ mod daemon {
             History::setup(&mut store);
             History::new(17).days(&mut store, &wall, days, per_day);
             drop(store);
+            // Day-old registrations would go at the daemon's start.
+            Connection::open(&path)
+                .unwrap()
+                .execute("DELETE FROM receipts WHERE request_id NOT LIKE 'op-%'", [])
+                .unwrap();
             let daemon = Self {
                 directory,
                 child: None,

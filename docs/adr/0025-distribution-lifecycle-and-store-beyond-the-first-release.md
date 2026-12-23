@@ -520,3 +520,14 @@ A scan that found a checkout as the stored one has it rewrote that snapshot (up 
 434 KB) and kept a receipt. It now writes neither. When a checkout was last
 found unchanged is kept in the coordinator's memory, and is lost on restart. A
 scan that fails as the last one did keeps no receipt either.
+
+## J7 amendment (23 December 2026): seven days, and one for repeated receipts
+
+Unset, `retention_days` is 7, for a store of any age. Receipts of registrations,
+briefings, scans and liveness readings go after a day: they were 19 of 20
+receipts on one store, and the hook queue, which retries longest, gives up after
+an hour. Other receipts stay for the whole window. An interrupted landing is
+recorded days later under the same ID and would be recorded twice, and the daily
+summary reads refused admissions. A registration or a briefing that changed
+nothing keeps no receipt. A briefing that offers a message or an in-flight
+symbol keeps one, which its confirmation reads.

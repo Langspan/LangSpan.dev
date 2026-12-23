@@ -236,7 +236,8 @@ built into a snapshot and, in the same transaction, deletes the events and
 receipts recorded before the window. The daemon does the same when it starts
 and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
-and restart the daemon.
+and restart the daemon. The receipts of registrations, briefings and scans go
+after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
 so a start replays at most about that many events, however old the store. The

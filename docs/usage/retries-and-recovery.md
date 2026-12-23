@@ -43,8 +43,10 @@ completion, expiry or restart. It is not a fresh admission. Validity is
 observed when the response is produced and cannot fence a later write.
 
 Receipts are kept until [retention](configuration-and-limits.md#retention)
-removes them, at the earliest 7 days after they were recorded; a retry after
-that is a new request.
+removes them, at the earliest 7 days after they were recorded, or 1 day for
+registrations, briefings and the daemon's own scans; a retry after that is a
+new request. A registration, briefing or scan that changed nothing keeps no
+receipt: its retry is answered from the state as it is then.
 
 ## Protocol and schema versions
 

@@ -167,6 +167,36 @@ fn a_compaction_stopped_part_way_is_whole_and_the_next_one_finishes_it() {
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
 }
 
+/// Inside the window a scan's or a hook's receipt goes after a day, and one
+/// that can be asked for again days later stays.
+#[test]
+fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
+    let log = Log::new("day-old");
+    let mut store = log.open("store");
+    let mut run = |id: &str, command: Command| {
+        let done = store.execute(id, &command, &command, 1000).unwrap();
+        assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+    };
+    let register = |id: &str| Command::WorkspaceRegister {
+        workspace_id: id.into(),
+        root: format!("/{id}"),
+    };
+    run("old", register("w"));
+    run("old-again", register("w"));
+    let message = serde_json::json!({
+        "op": "send_message", "workspace_id": "w", "from": null, "to": null, "text": "x", "paths": []
+    });
+    run("message", serde_json::from_value(message).unwrap());
+    log.wall.fetch_add(DAY_MS + 1, Ordering::Relaxed);
+    run("new", register("w-2"));
+    let receipts = |path: &Path| rows(path, "SELECT request_id FROM receipts ORDER BY rowid");
+    let path = log.path("store");
+    assert_eq!(receipts(&path), ["old", "message", "new"]);
+    assert_eq!(begin(&mut store, &path).receipts, 1);
+    finish(&mut store);
+    assert_eq!(receipts(&path), ["message", "new"]);
+}
+
 /// A plan worked out before another compaction ran describes a log that is
 /// no longer there.
 #[test]

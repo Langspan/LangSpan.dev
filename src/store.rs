@@ -6,13 +6,20 @@
 
 use crate::time::clock::UnixMs;
 use faults::{FaultPoint, Faults, StoreEnv};
-/// An observation that changed nothing keeps no receipt; a refused
-/// liveness reading or scan keeps one, so its refusal can be read back.
+/// An observation, registration or briefing that changed nothing keeps no
+/// receipt: a retry is answered from the same state. A refused one keeps it,
+/// so its refusal can be read back.
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
         && match original {
+            // One that offers something to confirm is asked for by its receipt.
+            Command::Brief { .. } => matches!(&decision.outcome, Outcome::Briefing { briefing }
+                if briefing.messages.is_empty() && briefing.inflight.is_empty()),
             Command::SessionSeen { .. } | Command::ObserveNoteAnchors { .. } => true,
-            Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
+            Command::ObserveSessionLiveness { .. }
+            | Command::ObserveScan { .. }
+            | Command::SessionRegister { .. }
+            | Command::WorkspaceRegister { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
             _ => false,
