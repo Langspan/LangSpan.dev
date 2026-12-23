@@ -1532,3 +1532,7 @@ mod tests {
         assert_eq!(asked.len(), 2, "{asked:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/landing.rs"]
+mod landing_properties;

@@ -604,6 +604,10 @@ fn run(
 }
 
 #[cfg(test)]
+#[path = "../tests/support/git.rs"]
+pub mod test_support;
+
+#[cfg(test)]
 mod plain_tests {
     use super::unverbatim;
 

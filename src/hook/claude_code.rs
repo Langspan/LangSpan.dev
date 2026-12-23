@@ -360,7 +360,7 @@ fn pre_read(
 
 /// Returns the replacements for `Edit`/`MultiEdit` or the content for `Write`.
 /// `None` holds the file whole.
-fn replacements(tool: &str, input: &Value) -> Option<crate::regions::Edit> {
+pub(super) fn replacements(tool: &str, input: &Value) -> Option<crate::regions::Edit> {
     let one = |edit: &Value| {
         Some(crate::regions::Replacement {
             old: edit.get("old_string")?.as_str()?.to_owned(),

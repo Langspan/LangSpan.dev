@@ -137,6 +137,10 @@ impl WatchTurn {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/properties/terminal/watch.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

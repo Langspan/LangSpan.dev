@@ -433,6 +433,10 @@ fn host_table_covers_the_offered_hosts() {
 }
 
 #[cfg(test)]
+#[path = "../../tests/properties/terminal/worker_prompt.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

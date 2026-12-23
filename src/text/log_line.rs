@@ -368,3 +368,7 @@ mod tests {
         assert_eq!(next, [RECORDS; THREADS]);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/core_log_line.rs"]
+mod core_properties;

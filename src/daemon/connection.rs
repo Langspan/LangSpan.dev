@@ -803,3 +803,7 @@ async fn dependents(
     .await
     .map_err(|e| unavailable(&e))?
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/properties/core_owner_grant.rs"]
+mod core_properties;

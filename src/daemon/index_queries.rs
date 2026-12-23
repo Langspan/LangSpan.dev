@@ -1759,3 +1759,7 @@ mod inflight_tests;
 
 mod rename_callers;
 pub(super) use rename_callers::{checked_calls, peer_callers};
+
+#[cfg(test)]
+#[path = "../../tests/properties/hosts_daemon.rs"]
+mod properties;

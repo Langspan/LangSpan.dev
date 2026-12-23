@@ -931,6 +931,10 @@ pub fn project_registrations(
     Ok(found)
 }
 
+#[cfg(all(test, unix))]
+#[path = "../tests/properties/terminal/state_dir.rs"]
+mod properties;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1023,7 +1023,7 @@ pub(super) fn lines_of(hunk: &Hunk) -> String {
 
 #[cfg(test)]
 #[path = "../../tests/properties/attribution.rs"]
-mod properties;
+pub(crate) mod properties;
 
 #[cfg(test)]
 mod tests {

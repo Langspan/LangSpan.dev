@@ -73,3 +73,7 @@ pub(super) fn commits(
     }
     Ok(commits)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/landing_review.rs"]
+mod landing_properties;

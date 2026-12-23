@@ -773,3 +773,7 @@ mod tests {
         assert!(render("main", vec![("k".into(), "- x".into())], 10).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/landing_moved.rs"]
+mod landing_properties;

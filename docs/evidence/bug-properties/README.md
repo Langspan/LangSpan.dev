@@ -13,6 +13,20 @@ code private to the crate is compiled into the library's own tests from a
 `properties` test binary. Run them all with
 `cargo nextest run -p langspan --lib --test properties -E 'test(/properties::/) | binary(properties)'`.
 
+A second pass on 22 December 2026 covered the 95 bugs closed since then and
+looked again at the 22 rows below that say "Needs a process". Where a bug is in
+both, the newer table holds:
+
+| Area | Bugs | Property test | Covered | Needs a process | None |
+| --- | --- | --- | --- | --- | --- |
+| [Landing, commits, promotion and releases](fixes-landing.md) | 35 | 18 | 1 | 4 | 12 |
+| [Hooks, shell, hosts and briefings](fixes-hosts.md) | 32 | 21 | 0 | 0 | 11 |
+| [Core, store, coordinator and graph](fixes-core.md) | 29 | 14 | 3 | 2 | 10 |
+| [Swarm, terminal and dispatch](fixes-terminal.md) | 21 | 9 | 0 | 2 | 10 |
+
+Fix commits that have no bug issue (382 of them change shipped code) are not
+covered yet.
+
 ## How each test was shown to fail before its fix
 
 "Fails without the fix" means the test was run on a copy of `trunk` with the

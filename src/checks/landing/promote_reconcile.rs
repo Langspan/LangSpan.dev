@@ -172,3 +172,7 @@ pub(super) fn merged_verdict(
         super::deadline::fresh_budget(),
     )))
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/landing_reconcile.rs"]
+mod landing_properties;

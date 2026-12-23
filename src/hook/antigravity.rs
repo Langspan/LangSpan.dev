@@ -461,7 +461,7 @@ fn tool_call(
 /// states. `Edit::Write` for `write_file` and `write_to_file`. `None` for the
 /// other tools whose file is held whole when their fields are not documented,
 /// including `multi_replace_file_content`.
-fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
+pub(super) fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
     // 1.5.14's `write_file` states `Content`; the documented `write_to_file`
     // states `CodeContent`. Either replaces the whole file.
     if tool == "write_file" || tool == "write_to_file" {

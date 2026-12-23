@@ -179,3 +179,7 @@ mod retry {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/hosts_retry.rs"]
+mod properties;
