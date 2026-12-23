@@ -65,9 +65,9 @@ const STATUS: [&str; 8] = [
 fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
     const NOT_THE_TOP: &str = "the workspace root is not the top level of its Git working tree";
     #[cfg(unix)]
-    if let Some(checkout) = crate::git::own_checkout::identity(root, deadline) {
+    if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         return (checkout.root == root)
-            .then_some(checkout.common_dir)
+            .then_some(checkout.git_dir)
             .ok_or_else(|| NOT_THE_TOP.into());
     }
     let paths = crate::git::output(
@@ -127,8 +127,7 @@ fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::E
     Ok((head.ok_or("git status named no commit")?, entries))
 }
 
-/// The commit checked out and the files under `root` that differ from it or
-/// from the index. Runs no filter program: a file Git would convert is listed.
+/// Runs no filter program: a file Git would convert is listed as different.
 pub(crate) fn differing(
     state_dir: &Path,
     root: &Path,
@@ -170,10 +169,10 @@ const EMPTY_TREES: [&str; 2] = [
 
 fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
     #[cfg(unix)]
-    if let Some(checkout) = crate::git::own_checkout::identity(root, deadline) {
+    if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         let below = root.strip_prefix(&checkout.root).ok()?.to_str()?;
         let end = if below.is_empty() { "" } else { "/" };
-        return Some((checkout.common_dir, format!("{below}{end}")));
+        return Some((checkout.git_dir, format!("{below}{end}")));
     }
     let args = [
         "rev-parse",

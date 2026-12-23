@@ -1,15 +1,33 @@
-//! The one checkout layout whose place needs no Git process: an ordinary
-//! repository of this user, with its own `.git` directory and nothing in its
-//! settings that could move the checkout. Anything else is `None`, and Git
-//! is asked. Read again for every event; nothing is kept between them.
+//! The two checkout layouts whose place needs no Git process: an ordinary
+//! repository of this user, with nothing in its settings that could move the
+//! checkout, and a worktree `git worktree add` linked to one. Anything else is
+//! `None`, and Git is asked. Read again for every event; nothing is kept.
 
 use super::Identity;
-use std::{fs, os::unix::fs::MetadataExt, path::Path, time::Instant};
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
 
+pub(crate) struct Checkout {
+    pub(crate) root: PathBuf,
+    pub(crate) git_dir: PathBuf,
+    common_dir: PathBuf,
+}
+
 pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
+    checkout(cwd, deadline).map(|found| Identity {
+        root: found.root,
+        common_dir: found.common_dir,
+    })
+}
+
+pub(crate) fn checkout(cwd: &Path, deadline: Instant) -> Option<Checkout> {
     let redirected =
         std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(GIT_PREFIX));
     if redirected || Instant::now() >= deadline {
@@ -18,7 +36,7 @@ pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
     placed(cwd)
 }
 
-fn placed(cwd: &Path) -> Option<Identity> {
+fn placed(cwd: &Path) -> Option<Checkout> {
     let cwd = fs::canonicalize(cwd).ok()?;
     let user = rustix::process::geteuid();
     if user.is_root() || !cwd.is_dir() {
@@ -36,29 +54,58 @@ fn placed(cwd: &Path) -> Option<Identity> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return None,
         };
-        let ours = [&place, &found]
-            .iter()
-            .all(|meta| meta.is_dir() && meta.uid() == user.as_raw() && meta.dev() == device);
-        return (ours && ordinary(&git_dir)).then(|| Identity {
+        let ours = |meta: &fs::Metadata| meta.uid() == user.as_raw();
+        if !place.is_dir() || !ours(&place) || !ours(&found) || found.dev() != device {
+            return None;
+        }
+        let (git_dir, common_dir) = if found.is_dir() {
+            (git_dir.clone(), git_dir)
+        } else {
+            let linked = linked(&git_dir)?;
+            ours(&fs::symlink_metadata(&linked.0).ok()?).then_some(linked)?
+        };
+        return ordinary(&common_dir).then(|| Checkout {
             root: dir.to_owned(),
-            common_dir: git_dir,
+            git_dir,
+            common_dir,
         });
     }
     None
 }
 
+fn linked(pointer: &Path) -> Option<(PathBuf, PathBuf)> {
+    let text = small_text(pointer)?;
+    let named = Path::new(text.strip_prefix("gitdir: ")?.strip_suffix('\n')?);
+    let git_dir = named
+        .is_absolute()
+        .then(|| fs::canonicalize(named).ok())??;
+    let worktrees = git_dir.parent()?;
+    (worktrees.file_name()? == "worktrees"
+        && small_text(&git_dir.join("commondir"))? == "../..\n"
+        && missing(&git_dir, "config.worktree")
+        && has_a_head(&git_dir))
+    .then_some(())?;
+    let common_dir = worktrees.parent()?.to_owned();
+    Some((git_dir, common_dir))
+}
+
+fn missing(git_dir: &Path, name: &str) -> bool {
+    fs::symlink_metadata(git_dir.join(name))
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn has_a_head(git_dir: &Path) -> bool {
+    small_text(&git_dir.join("HEAD")).is_some_and(|head| names_a_head(&head) || is_detached(&head))
+}
+
 fn ordinary(git_dir: &Path) -> bool {
-    let missing = |name: &str| {
-        fs::symlink_metadata(git_dir.join(name))
-            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    };
     let is_dir =
         |name: &str| fs::symlink_metadata(git_dir.join(name)).is_ok_and(|meta| meta.is_dir());
-    missing("commondir")
-        && missing("config.worktree")
+    missing(git_dir, "commondir")
+        && missing(git_dir, "config.worktree")
         && is_dir("objects")
         && is_dir("refs")
-        && small_text(&git_dir.join("HEAD")).is_some_and(|head| names_a_head(&head))
+        && has_a_head(git_dir)
         && small_text(&git_dir.join("config")).is_some_and(|config| plain_config(&config))
 }
 
@@ -70,7 +117,13 @@ fn small_text(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-/// A branch checked out. A detached or unusual `HEAD` is left to Git.
+fn is_detached(head: &str) -> bool {
+    head.strip_suffix('\n').is_some_and(|oid| {
+        oid.len() == 40 && oid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// A branch checked out. An unusual `HEAD` is left to Git.
 fn names_a_head(head: &str) -> bool {
     head.strip_prefix("ref: refs/heads/")
         .and_then(|branch| branch.strip_suffix('\n'))
@@ -122,7 +175,7 @@ fn plain_config(config: &str) -> bool {
                 "true" | "false",
             ) => true,
             ("remote", "url" | "fetch" | "pushurl", _)
-            | ("branch", "remote" | "merge", _)
+            | ("branch", "remote" | "merge" | "vscode-merge-base", _)
             | ("user", "name" | "email", _) => true,
             _ => false,
         };
