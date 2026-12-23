@@ -204,12 +204,15 @@ also keeps a session current where no process is bound (row J12).
 ### Bounded, passive Git observations
 
 One background worker reads Git metadata and file contents outside the state
-owner. It uses one two-second scan budget and a round-robin scan opportunity
-every two seconds at most (since 23 December 2026, fifty times as long after a
-scan as it took, from 50 ms: an unchanged checkout is scanned in milliseconds; a
-checkout an agent works in never takes two turns while another's is due). With N
-workspaces, nominal revisit time is up to about N × two seconds before load and scan overruns; no global two-second freshness guarantee
-is implied.
+owner. Every checkout has its turn. After a turn that found nothing the worker
+rests fifty times what the scan took, or two hundred times once that is over two
+seconds, and at most 30 s, so that looking at a large idle repository takes
+about half a percent of one core. A checkout that changed is scanned again after
+ten times what its scan took, and that wait doubles with each scan that finds
+nothing. One that is not read whole yet goes on after twice what the scan took.
+A checkout an agent works in or that changed never takes two scans while another's turn is
+due. No global freshness guarantee is implied: an edit made outside any hook in
+a checkout at rest is seen by its next turn.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.
 `GIT_NO_LAZY_FETCH=1` prevents missing promisor objects from triggering a fetch;
@@ -217,8 +220,39 @@ missing required local data fails the scan instead.
 It hashes regular-file bytes and symlink target text without following symlinks
 outside the workspace. It retains file kind as well as digest, so a same-digest
 regular-file/symlink transition remains a change. Incomplete reads, warnings,
-metadata movement, Git output over 4 MiB or more than 1,024 local branches fail
-the scan; they do not manufacture deletions or replace the last complete view.
+metadata that keeps moving, one Git record over 4 MiB or more than 1,024 local
+branches fail the scan; they do not manufacture deletions or replace the last complete view.
+
+#### A scan asks only about what moved
+
+Amended 23 December 2026. The worker keeps, for each checkout, every answer
+with the file-system stamps of what it was read from, taken before the question
+was asked. A stamp is trusted once it is three seconds older than the scan.
+
+- A file whose stamp moved is read again. All other files are only looked at
+  (`lstat`), which takes about 1.5 microseconds a file.
+- When a directory moved, its names are compared with those known, and Git is
+  asked only whether the new ones are ignored.
+- When the index, `HEAD` or a ref moved, Git is asked for the index and for
+  what in it differs from `HEAD` (`diff-index --cached`), not for the tree.
+- When an ignore file, the configuration or a repository inside moved, or a
+  great many names came at once, the whole tree is listed again.
+- Every half hour everything is asked and, as time allows, read again, for what
+  no stamp shows.
+
+Git's listings are read as a stream, so they may have any length; one record is
+bounded. A scan reads files for at most half a second. What is left is counted
+as `omitted`, the scan is partial and says so, and the next goes on from there:
+first what changed, then what was never read. When Git takes longer than the
+deadline (four seconds), what is known is kept and the next scan of that
+checkout may take twice as long, up to 32 s. A file that changes while it is
+read is left for the next scan.
+
+The last scan stays in memory for the comparison with the next. A scan of more
+than 4,096 files is stored in `git_snapshots` as its own row and up to 256 rows
+beside it, named after the workspace, a slash and a number, each with the files
+whose paths fall in it, so that a change rewrites one or two of them. An older
+coordinator reads such a scan as a partial one that versioned no file.
 
 #### Content bounds make a scan partial, not failed
 
@@ -227,19 +261,10 @@ repository over 4,096 files, one file over 4 MiB, 64 MiB of content, a single
 submodule or a sparse checkout failed every scan, so LangSpan observed nothing
 there at all.
 
-- **Versioning order.** When the listing has more than 4,096 file keys, the
-  observer asks `git status` which paths changed (staged, modified, unmerged,
-  untracked) and versions those first, then clean files in path order until
-  4,096 are versioned. Within the count bound, clean files are versioned in
-  path order while they fit; the first time one does not fit the byte budget,
-  `git status` is asked and only changed files are versioned after that.
-- **Bounds.** At most 4,096 files are versioned. A file over 4 MiB is listed,
-  not read, and counted as too large. Clean files may use at most half of the
-  64 MiB content budget, so changed files always have the other half. Clean
-  files are versioned only in the first half of the scan's deadline, so the
-  changed files and the final consistency listing fit in the rest. The
-  two-second daemon deadline still bounds the whole scan; exceeding it still
-  fails the scan.
+- **Bounds** (amended 23 December 2026). Neither the number of files nor their
+  total size is bounded; both were, at 4,096 files and 64 MiB. A file over 4 MiB
+  is listed, not read, and counted as too large. Time bounds one scan: what it
+  does not reach the next one reads, changed files first.
 - **No process per file.** A clean file is compared with its indexed blob by
   computing the Git blob ID of its working bytes (SHA-1 or SHA-256, as the
   repository's object IDs are), not by `git cat-file`. Before this, each clean
@@ -268,16 +293,17 @@ there at all.
   partial and say what that means. A partial scan does not make `doctor` exit
   non-zero: it is a stated limit, not something to fix.
 - **Nothing left out is a change.** A path the current scan listed but did not
-  version is not reported deleted. After a partial scan, a path it did not
-  version is treated like a first baseline: reported only if it is dirty, with
-  its earlier version unknown. The source index keeps such paths as they were
+  version is not reported deleted. A path it had no time for keeps the version
+  last known, so a change made meanwhile is found when it is read. One that no
+  scan versioned yet is treated like a first baseline: reported only if it is
+  dirty, with its earlier version unknown. The source index keeps such paths as they were
   indexed and does not report their exports as removed.
-- **Limits.** In a partial scan, a clean file that is left out is not
-  watched: a change that leaves it clean (a checkout that rewrites thousands
-  of files) is seen only for the files that were versioned. Which clean
-  files are versioned can differ from one scan to the next, as the changed
-  set and the time taken change. Tests: `tests/git_observer.rs`
-  (`a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage`,
+- **Limits.** Until a first pass has read a clean file, a change that leaves it
+  clean (a checkout that rewrites thousands of files) is not seen in it. Tests:
+  `src/git/observer/memo_tests.rs` (a remembering scan equals a fresh one after
+  every kind of change), `tests/git_observer.rs`
+  (`every_file_is_versioned_however_many_there_are`,
+  `a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage`,
   `the_byte_budget_leaves_clean_files_out_before_changed_ones`,
   `a_partial_scan_asks_git_for_changes_without_running_repository_filters`,
   `a_submodule_is_recorded_as_present_and_never_read_into`,
@@ -286,7 +312,7 @@ there at all.
   `tests/store_scan_integration.rs`
   (`a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions`)
   and, through the real daemon with its own bounds, `tests/repository_shapes.rs`
-  (`a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so`: 4,202
+  (`a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound`: 4,202
   files and a 5 MiB file).
 
 #### Checkout changes under a shared checkout

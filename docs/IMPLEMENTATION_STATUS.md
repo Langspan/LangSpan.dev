@@ -700,7 +700,7 @@ benchmark arm.
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
 | Extraction | `langspan-graph`: definitions, mentions, imports, export status and signatures for Rust, Python, TypeScript/JavaScript, Go | Name matching only. Other languages are not indexed. |
-| Index | Derived `graph.sqlite3`, keyed by workspace, path and content digest; incremental after each scan; rebuilt if deleted | Holds the files the observer's scan versioned (at most 4,096; partial scans keep the rest as last indexed); lags by one scan and one pass. |
+| Index | Derived `graph.sqlite3`, keyed by workspace, path and content digest; incremental after each scan; rebuilt if deleted | Holds the files the observer's scan versioned (partial scans keep the rest as last indexed); lags by one scan and one pass. |
 | Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/graph.rs`, `tests/mcp.rs`); no agent has called it on a host. |
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
 | Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
@@ -771,15 +771,13 @@ participants must use the same daemon/state directory.
 
 #### Scheduling, freshness and input limits
 
-The daemon offers one round-robin Git scan at least every two seconds, and sooner
-after a quick one, with a two-second
-scan budget. N registered workspaces therefore have a nominal revisit time of
-about N × two seconds before load or overruns. This is a configured schedule,
-not a measured global freshness bound. Scans version at most 4,096 files, read
-at most 4 MiB per file and 64 MiB in all, and permit 4 MiB of Git output and
-1,024 local branches. Over the content bounds a scan is partial and records its
-coverage (ADR 0003); over the output or branch bounds it fails.
-The snapshot projection is also bounded to 4 MiB when serialized.
+Every checkout has its turn to be scanned. A turn that found nothing is followed
+by a rest of fifty to two hundred times what the scan took, at most 30 s; a
+checkout that changed is scanned again sooner. This is a configured schedule,
+not a measured global freshness bound. A scan looks at every file and reads
+those that moved, for at most half a second; it is partial, and records its
+coverage, until every file is read (ADR 0003). It reads at most 4 MiB per file
+and permits 1,024 local branches, over which it fails.
 
 Liveness maintenance visits at most 64 process bindings per one-second pass and
 rotates through larger sets. Unchanged non-exited samples are coalesced for
