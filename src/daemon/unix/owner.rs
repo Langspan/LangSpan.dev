@@ -414,13 +414,15 @@ impl Owner {
         let (nothing, unread) = found.unwrap_or((true, left));
         let goes_on = found.is_some() && unread > 0 && (left == 0 || unread < left);
         let times = if goes_on { 2 } else { 5 };
-        self.next_eager = began + took * times;
-        let longest = (took * 10).max(self.scan_every / 2);
+        let usual = self.scan_every.max(took * 2);
+        let soon = (took * times).min(usual);
+        self.next_eager = began + soon;
+        let longest = (took * 10).clamp(self.scan_every / 2, usual);
         let restless = |last: &Eager| began.duration_since(last.changed) < self.scan_every * 2;
         let (rest, changed) = match last {
-            _ if goes_on => (took * times, began),
+            _ if goes_on => (soon, began),
             Some(last) if !nothing && restless(&last) => (self.scan_every, began),
-            _ if !nothing => (took * times, began),
+            _ if !nothing => (soon, began),
             Some(last) => ((last.rest * 2).min(longest), last.changed),
             None => return,
         };
