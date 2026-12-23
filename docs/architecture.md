@@ -59,7 +59,6 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `usage` | transcript reading and per-turn offsets |
 | | `dashboard` | the HTTP server and embedded browser assets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |
-| | `refactor` | coordinated refactoring |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |

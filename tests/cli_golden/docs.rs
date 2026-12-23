@@ -6,7 +6,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/adr/0043-coordination-protocol.md",
     "docs/adr/0046-shared-checkout-by-default.md",
     "docs/common-tasks.md",
-    "docs/common-tasks.md#rename-a-function-and-its-calls",
     "docs/concepts/commit-mine.md",
     "docs/concepts/how-langspan-works.md",
     "docs/concepts/land-and-promote.md",

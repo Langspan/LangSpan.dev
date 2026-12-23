@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 13 | 13 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
@@ -298,17 +298,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/graph.rs`, `tests/graph_golden.rs`, `tests/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
-
-### Typed refactors
-
-`typed-refactors`: Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.
-
-- **Status:** released
-- **Where you meet it:** `langspan refactor rename|add-parameter|move|recipe`, MCP `langspan_refactor`
-- **Code:** `src/refactor.rs`, `src/refactor`, `src/cli/refactor.rs`
-- **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md), [docs/common-tasks.md#rename-a-function-and-its-calls](common-tasks.md#rename-a-function-and-its-calls)
-- **Tests:** `tests/refactor.rs`
-- **Verify:** langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing
 
 ### Worked examples
 

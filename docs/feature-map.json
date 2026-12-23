@@ -289,18 +289,6 @@
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
         },
         {
-          "id": "typed-refactors",
-          "name": "Typed refactors",
-          "status": "released",
-          "summary": "Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.",
-          "where": ["`langspan refactor rename|add-parameter|move|recipe`", "MCP `langspan_refactor`"],
-          "commands": ["refactor"],
-          "modules": ["src/refactor.rs", "src/refactor", "src/cli/refactor.rs"],
-          "docs": ["docs/usage/look-up-symbols-and-affected-files.md", "docs/common-tasks.md#rename-a-function-and-its-calls"],
-          "tests": ["tests/refactor.rs"],
-          "verify": "langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing"
-        },
-        {
           "id": "worked-examples",
           "name": "Worked examples",
           "status": "released",

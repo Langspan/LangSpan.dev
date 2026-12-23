@@ -1,12 +1,15 @@
 # A typed rename on a real host: native-host evidence
 
+LangSpan removed typed refactors on 23 December 2026. This page keeps the
+record of the run.
+
 **Recorded:** 29 November 2026, macOS 27.2 (arm64), Claude Code 2.1.332 run
 headless (`claude -p`), a debug build of `trunk` as fetched before the move
 slice landed, with issue #36's move and recipe slices applied. Sign-in was the agents' own folder. Issue #36.
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
 claude_refactor --run-ignored only`
-([test](../../../tests/live/claude_refactor.rs)).
+(`tests/live/claude_refactor.rs`, since removed).
 
 ## Observed
 
