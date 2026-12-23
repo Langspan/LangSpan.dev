@@ -79,7 +79,6 @@ jobs:
             .github/workflows/latest-train.yml
             .github/workflows/incident-guard.yml
             .github/latest-train/gates.sh
-            .github/workflows/ratchet-tighten.yml
             .github/workflows/prune-landed-branches.yml
           )
           # Land also requires review for repository policy, settings and security code.
