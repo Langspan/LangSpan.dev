@@ -90,12 +90,12 @@ write_lists
 bash scripts/gate-checks.sh gen-docs
 echo "wrote tests/fixtures/store-$version, $list and fixtures/wire-fields/$version.txt"
 
-by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and a NAMED_ list of the capabilities its requests name"
+by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and the capabilities its requests started (+) or stopped (-) naming"
 cargo test --locked --test protocol write_the_release_row -- --ignored --exact || {
   echo "the $version row was not written: $by_hand" >&2
   exit 1
 }
-grep -qF "include_str!(\"../fixtures/event-types/$version.txt\")" tests/protocol.rs || {
+grep -q "^${version//./\\.} " tests/protocol.rs || {
   echo "v$version's tests/protocol.rs has no write_the_release_row: $by_hand" >&2
   exit 1
 }

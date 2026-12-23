@@ -1,6 +1,6 @@
 //! What is extracted from each supported language, and what a change to an
 //! exported symbol looks like.
-use langspan_graph::{Change, FileGraph, Language, SymbolKind, diff, extract};
+use langspan_graph::{Change, FileGraph, Language, SymbolChange, SymbolKind, diff, extract};
 
 fn names(graph: &FileGraph) -> Vec<(&str, SymbolKind, bool)> {
     graph
@@ -8,6 +8,60 @@ fn names(graph: &FileGraph) -> Vec<(&str, SymbolKind, bool)> {
         .iter()
         .map(|symbol| (symbol.name.as_str(), symbol.kind, symbol.exported))
         .collect()
+}
+
+/// The graph of `source`, which must parse whole and define exactly what
+/// `expected` lists, a row each: first and last line, whether another file
+/// can reach it, kind, name and signature.
+fn defines(language: Language, source: &str, expected: &str) -> FileGraph {
+    let graph = extract(language, source.as_bytes()).unwrap();
+    assert!(!graph.partial, "{language:?}");
+    let found: Vec<String> = graph
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let reach = if symbol.exported {
+                "exported"
+            } else {
+                "hidden"
+            };
+            format!(
+                "{}-{} {reach} {} {}: {}",
+                symbol.line,
+                symbol.end_line,
+                symbol.kind.name(),
+                symbol.name,
+                symbol.signature
+            )
+        })
+        .collect();
+    let expected: Vec<&str> = expected.trim().lines().map(str::trim).collect();
+    assert_eq!(found, expected, "{language:?}");
+    graph
+}
+
+fn imports(graph: &FileGraph) -> Vec<&str> {
+    graph.imports.iter().map(|i| i.name.as_str()).collect()
+}
+
+/// What `diff` says of two versions of one file.
+fn changed(language: Language, before: &str, after: &str) -> Vec<SymbolChange> {
+    diff(
+        &extract(language, before.as_bytes()).unwrap(),
+        &extract(language, after.as_bytes()).unwrap(),
+    )
+}
+
+/// The change of one signature, as `diff` reports it.
+fn resigned(name: &str, kind: SymbolKind, before: &str, after: &str) -> [SymbolChange; 1] {
+    [SymbolChange {
+        name: name.into(),
+        kind,
+        change: Change::SignatureChanged {
+            before: before.into(),
+            after: after.into(),
+        },
+    }]
 }
 
 fn refers(graph: &FileGraph, name: &str) -> bool {
@@ -188,68 +242,38 @@ public @interface Audited {
 }
 "#;
 
+/// Exported is what another package can reach: `protected` members, which
+/// subclasses elsewhere see, and annotation elements, which are public, but
+/// not package-private ones, and no member of an anonymous class.
 #[test]
 fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::Java, ORDERS_JAVA.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    let found: Vec<(&str, SymbolKind, u32, u32, &str)> = graph
-        .symbols
-        .iter()
-        .map(|symbol| {
-            (
-                symbol.name.as_str(),
-                symbol.kind,
-                symbol.line,
-                symbol.end_line,
-                symbol.signature.as_str(),
-            )
-        })
-        .collect();
-    use SymbolKind::{Constant, Interface, Method, Type};
-    assert_eq!(
-        found,
-        [
-            (
-                "Orders",
-                Type,
-                9,
-                49,
-                "public class Orders extends Base implements Placer"
-            ),
-            ("LIMIT", Constant, 10, 10, "public static final int LIMIT"),
-            ("PREFIX", Constant, 11, 11, "static final String PREFIX"),
-            ("SUFFIX", Constant, 11, 11, "static final String SUFFIX"),
-            ("Orders", Method, 14, 16, "public Orders(Cart cart)"),
-            ("place", Method, 19, 21, "public Order place(Cart cart)"),
-            (
-                "history",
-                Method,
-                23,
-                25,
-                "protected <T> List<T> history(int limit) throws java.io.IOException"
-            ),
-            ("helper", Method, 27, 29, "private Order helper(Cart cart)"),
-            ("packagePrivate", Method, 31, 31, "void packagePrivate()"),
-            ("Status", Type, 33, 40, "public enum Status"),
-            ("OPEN", Constant, 34, 34, "OPEN"),
-            ("CLOSED", Constant, 35, 35, "CLOSED"),
-            ("done", Method, 37, 39, "public boolean done()"),
-            (
-                "Line",
-                Type,
-                42,
-                42,
-                "public record Line(String sku, int quantity)"
-            ),
-            ("run", Method, 44, 48, "public void run()"),
-            ("tick", Method, 46, 46, "public void tick()"),
-            ("Placer", Interface, 51, 57, "interface Placer"),
-            ("MAX", Constant, 52, 52, "int MAX"),
-            ("place", Method, 54, 54, "Order place(Cart cart)"),
-            ("secret", Method, 56, 56, "private void secret()"),
-            ("Audited", Interface, 59, 61, "public @interface Audited"),
-            ("value", Method, 60, 60, "String value()"),
-        ]
+    let graph = defines(
+        Language::Java,
+        ORDERS_JAVA,
+        r#"
+        9-49 exported type Orders: public class Orders extends Base implements Placer
+        10-10 exported constant LIMIT: public static final int LIMIT
+        11-11 hidden constant PREFIX: static final String PREFIX
+        11-11 hidden constant SUFFIX: static final String SUFFIX
+        14-16 exported method Orders: public Orders(Cart cart)
+        19-21 exported method place: public Order place(Cart cart)
+        23-25 exported method history: protected <T> List<T> history(int limit) throws java.io.IOException
+        27-29 hidden method helper: private Order helper(Cart cart)
+        31-31 hidden method packagePrivate: void packagePrivate()
+        33-40 exported type Status: public enum Status
+        34-34 exported constant OPEN: OPEN
+        35-35 exported constant CLOSED: CLOSED
+        37-39 exported method done: public boolean done()
+        42-42 exported type Line: public record Line(String sku, int quantity)
+        44-48 exported method run: public void run()
+        46-46 hidden method tick: public void tick()
+        51-57 hidden interface Placer: interface Placer
+        52-52 exported constant MAX: int MAX
+        54-54 exported method place: Order place(Cart cart)
+        56-56 hidden method secret: private void secret()
+        59-61 exported interface Audited: public @interface Audited
+        60-60 exported method value: String value()
+        "#,
     );
     let place = &graph.symbols[5];
     assert!(ORDERS_JAVA[place.bytes.clone()].starts_with("public Order place(Cart cart) {"));
@@ -259,9 +283,8 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
         graph.references.iter().all(|r| r.name != "packagePrivate"),
         "a definition's own name is not a reference to it"
     );
-    let imports: Vec<&str> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(
-        imports,
+        imports(&graph),
         [
             "java.util.List",
             "java.util.*",
@@ -288,60 +311,34 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
 }
 
 #[test]
-fn java_exports_what_another_package_can_reach() {
-    let graph = extract(Language::Java, ORDERS_JAVA.as_bytes()).unwrap();
-    let exported = |name: &str, line: u32| {
-        graph
-            .symbols
-            .iter()
-            .find(|symbol| symbol.name == name && symbol.line == line)
-            .unwrap_or_else(|| panic!("{name} at {line}"))
-            .exported
-    };
-    assert!(exported("Orders", 9) && exported("Orders", 14) && exported("place", 19));
-    assert!(
-        exported("history", 23),
-        "protected reaches subclasses elsewhere"
-    );
-    assert!(exported("LIMIT", 10) && exported("Status", 33) && exported("Line", 42));
-    assert!(!exported("PREFIX", 11) && !exported("SUFFIX", 11));
-    assert!(!exported("helper", 27) && !exported("packagePrivate", 31));
-    assert!(!exported("Placer", 51), "a package-private interface");
-    assert!(exported("OPEN", 34) && exported("CLOSED", 35));
-    assert!(exported("MAX", 52) && exported("place", 54));
-    assert!(!exported("secret", 56));
-    assert!(exported("value", 60), "an annotation element is public");
-    assert!(!exported("tick", 46));
-}
-
-#[test]
 fn a_java_rewrap_or_annotation_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::Java, before.as_bytes()).unwrap();
-        let after = extract(Language::Java, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let one_line = "public class Orders {\n    public Order place(Cart cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
     let wrapped = "public class Orders {\n  public Order place(\n      Cart cart,\n      Coupon coupon,\n      int quantity) {\n    return null;\n  }\n}\n";
-    assert_eq!(changed(one_line, wrapped), [], "google-java-format");
+    assert_eq!(
+        changed(Language::Java, one_line, wrapped),
+        [],
+        "google-java-format"
+    );
     let annotated = "public class Orders {\n    @Deprecated\n    @Override public Order place(Cart cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
-    assert_eq!(changed(one_line, annotated), [], "annotation");
+    assert_eq!(
+        changed(Language::Java, one_line, annotated),
+        [],
+        "annotation"
+    );
     let retyped = "public class Orders {\n    public Order place(Basket cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
     assert_eq!(
-        changed(one_line, retyped),
-        [langspan_graph::SymbolChange {
-            name: "place".into(),
-            kind: SymbolKind::Method,
-            change: Change::SignatureChanged {
-                before: "public Order place(Cart cart, Coupon coupon, int quantity)".into(),
-                after: "public Order place(Basket cart, Coupon coupon, int quantity)".into(),
-            },
-        }]
+        changed(Language::Java, one_line, retyped),
+        resigned(
+            "place",
+            SymbolKind::Method,
+            "public Order place(Cart cart, Coupon coupon, int quantity)",
+            "public Order place(Basket cart, Coupon coupon, int quantity)"
+        )
     );
     let before = "public class Orders {\n    public Order place(Cart cart) { return null; }\n}\n";
     let after = "public class Orders {\n    public Order place(Cart cart, Coupon coupon) { return null; }\n}\n";
     assert_eq!(
-        changed(before, after)[0].change,
+        changed(Language::Java, before, after)[0].change,
         Change::SignatureChanged {
             before: "public Order place(Cart cart)".into(),
             after: "public Order place(Cart cart, Coupon coupon)".into(),
@@ -349,7 +346,7 @@ fn a_java_rewrap_or_annotation_is_not_a_signature_change_and_a_type_change_is() 
     );
     let body = "public class Orders {\n    public Order place(Cart cart) { return cart.order(); }\n    private void hidden(int a) {}\n}\n";
     let body_after = "public class Orders {\n    public Order place(Cart cart) { return null; }\n    private void hidden(long a) {}\n}\n";
-    assert_eq!(changed(body, body_after), []);
+    assert_eq!(changed(Language::Java, body, body_after), []);
 }
 
 #[test]
@@ -375,14 +372,12 @@ fn a_java_constant_array_dimension_after_its_name_is_part_of_its_signature() {
     );
     assert_eq!(
         changes,
-        [langspan_graph::SymbolChange {
-            name: "IDS".into(),
-            kind: SymbolKind::Constant,
-            change: Change::SignatureChanged {
-                before: "public static final int IDS[]".into(),
-                after: "public static final int IDS[][]".into(),
-            },
-        }]
+        resigned(
+            "IDS",
+            SymbolKind::Constant,
+            "public static final int IDS[]",
+            "public static final int IDS[][]"
+        )
     );
     let mixed =
         "public class Ids {\n    public static final int A = 1, B[] = null, C[][] = null;\n}\n";
@@ -412,14 +407,12 @@ fn a_java_annotation_element_change_or_removal_is_an_interface_change() {
     );
     assert_eq!(
         diff(&before, &retyped),
-        [langspan_graph::SymbolChange {
-            name: "value".into(),
-            kind: SymbolKind::Method,
-            change: Change::SignatureChanged {
-                before: "String value()".into(),
-                after: "String[] value()".into(),
-            },
-        }]
+        resigned(
+            "value",
+            SymbolKind::Method,
+            "String value()",
+            "String[] value()"
+        )
     );
     let removed = graph("public @interface Audited {\n    int level() default 1;\n}\n");
     let changes = diff(&before, &removed);
@@ -463,14 +456,57 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
 }
 
 #[test]
-fn a_java_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(
-        Language::Java,
-        b"public class Ok {\n    public void fine() {}\n}\nclass Broken {\n    void half( {{{\n",
-    )
-    .unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+fn a_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    for (language, whole, source) in [
+        (
+            Language::Java,
+            "fine",
+            "public class Ok {\n    public void fine() {}\n}\nclass Broken {\n    void half( {{{\n",
+        ),
+        (
+            Language::CSharp,
+            "Fine",
+            "public class Ok\n{\n    public void Fine() { }\n}\nclass Broken\n{\n    void Half( {{{\n",
+        ),
+        (
+            Language::C,
+            "fine",
+            "int fine(void) { return 0; }\nint half( {{{\n",
+        ),
+        (
+            Language::Ruby,
+            "fine",
+            "def fine(a)\n  a\nend\ndef half(( {{{\n",
+        ),
+        (
+            Language::Php,
+            "fine",
+            "<?php\nfunction fine($a) { return $a; }\nfunction half(( {{{\n",
+        ),
+        (
+            Language::Cpp,
+            "fine",
+            "int fine(int a) { return a; }\nclass Half { void f( {{{\n",
+        ),
+        (
+            Language::Kotlin,
+            "fine",
+            "fun fine(a: Int) = a\nfun half(( {{{\n",
+        ),
+        (
+            Language::Swift,
+            "fine",
+            "func fine(a: Int) {}\nfunc half(( {{{\n",
+        ),
+    ] {
+        let graph = extract(language, source.as_bytes()).unwrap();
+        assert!(graph.partial, "{language:?}");
+        let mut symbols = graph.symbols.iter();
+        assert!(
+            symbols.any(|symbol| symbol.name == whole),
+            "{language:?}: {whole}"
+        );
+    }
 }
 
 /// A C# source file as an SDK-style project lays it out, with every kind of
@@ -546,94 +582,41 @@ public struct Cart
 }
 "#;
 
+/// Exported is what another assembly can reach: `protected internal`, which
+/// subclasses elsewhere see, but not `private protected`, a top-level type
+/// (internal by default) or an explicit implementation, which is reached
+/// through its interface.
 #[test]
 fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::CSharp, ORDERS_CS.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    let found: Vec<(&str, SymbolKind, u32, u32, &str)> = graph
-        .symbols
-        .iter()
-        .map(|symbol| {
-            (
-                symbol.name.as_str(),
-                symbol.kind,
-                symbol.line,
-                symbol.end_line,
-                symbol.signature.as_str(),
-            )
-        })
-        .collect();
-    use SymbolKind::{Constant, Interface, Method, Type};
-    assert_eq!(
-        found,
-        [
-            (
-                "Orders",
-                Type,
-                10,
-                52,
-                "public sealed class Orders : Base, IPlacer"
-            ),
-            ("Limit", Constant, 12, 12, "public const int Limit"),
-            ("Prefix", Constant, 13, 13, "internal const string Prefix"),
-            ("Suffix", Constant, 13, 13, "internal const string Suffix"),
-            (
-                "Timeout",
-                Constant,
-                14,
-                14,
-                "public static readonly TimeSpan Timeout"
-            ),
-            ("Orders", Method, 17, 20, "public Orders(Cart cart)"),
-            ("Place", Method, 23, 26, "public Order Place(Cart cart)"),
-            (
-                "HistoryAsync",
-                Method,
-                28,
-                31,
-                "protected internal async Task<IList<T>> HistoryAsync<T>(int limit = 10) where T : class"
-            ),
-            (
-                "Helper",
-                Method,
-                33,
-                33,
-                "private protected Order Helper(Cart cart)"
-            ),
-            ("Reset", Method, 35, 35, "internal void Reset()"),
-            (
-                "Count",
-                Method,
-                37,
-                37,
-                "public int Count { get; private set; }"
-            ),
-            ("Label", Method, 39, 39, "public string Label { get; }"),
-            ("Status", Type, 41, 45, "public enum Status"),
-            ("Open", Constant, 43, 43, "Open"),
-            ("Closed", Constant, 44, 44, "Closed"),
-            (
-                "Line",
-                Type,
-                47,
-                47,
-                "public record Line(string Sku, int Quantity)"
-            ),
-            (
-                "Changed",
-                Type,
-                49,
-                49,
-                "public delegate void Changed(object sender, EventArgs e)"
-            ),
-            ("Cancel", Method, 51, 51, "void IPlacer.Cancel(Order order)"),
-            ("IPlacer", Interface, 54, 63, "interface IPlacer"),
-            ("Max", Constant, 56, 56, "const int Max"),
-            ("Place", Method, 58, 58, "Order Place(Cart cart)"),
-            ("Cancel", Method, 60, 60, "void Cancel(Order order)"),
-            ("Secret", Method, 62, 62, "private void Secret()"),
-            ("Cart", Type, 65, 68, "public struct Cart"),
-        ]
+    let graph = defines(
+        Language::CSharp,
+        ORDERS_CS,
+        r#"
+        10-52 exported type Orders: public sealed class Orders : Base, IPlacer
+        12-12 exported constant Limit: public const int Limit
+        13-13 hidden constant Prefix: internal const string Prefix
+        13-13 hidden constant Suffix: internal const string Suffix
+        14-14 exported constant Timeout: public static readonly TimeSpan Timeout
+        17-20 exported method Orders: public Orders(Cart cart)
+        23-26 exported method Place: public Order Place(Cart cart)
+        28-31 exported method HistoryAsync: protected internal async Task<IList<T>> HistoryAsync<T>(int limit = 10) where T : class
+        33-33 hidden method Helper: private protected Order Helper(Cart cart)
+        35-35 hidden method Reset: internal void Reset()
+        37-37 exported method Count: public int Count { get; private set; }
+        39-39 exported method Label: public string Label { get; }
+        41-45 exported type Status: public enum Status
+        43-43 exported constant Open: Open
+        44-44 exported constant Closed: Closed
+        47-47 exported type Line: public record Line(string Sku, int Quantity)
+        49-49 exported type Changed: public delegate void Changed(object sender, EventArgs e)
+        51-51 hidden method Cancel: void IPlacer.Cancel(Order order)
+        54-63 hidden interface IPlacer: interface IPlacer
+        56-56 exported constant Max: const int Max
+        58-58 exported method Place: Order Place(Cart cart)
+        60-60 exported method Cancel: void Cancel(Order order)
+        62-62 hidden method Secret: private void Secret()
+        65-68 exported type Cart: public struct Cart
+        "#,
     );
     let place = &graph.symbols[6];
     assert!(ORDERS_CS[place.bytes.clone()].starts_with("public Order Place(Cart cart)\n"));
@@ -648,9 +631,8 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
         !refers(&graph, "Shop"),
         "a namespace's own name is not a mention"
     );
-    let imports: Vec<&str> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(
-        imports,
+        imports(&graph),
         [
             "System",
             "System.Collections.Generic",
@@ -666,42 +648,7 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
 }
 
 #[test]
-fn csharp_exports_what_another_assembly_can_reach() {
-    let graph = extract(Language::CSharp, ORDERS_CS.as_bytes()).unwrap();
-    let exported = |name: &str, line: u32| {
-        graph
-            .symbols
-            .iter()
-            .find(|symbol| symbol.name == name && symbol.line == line)
-            .unwrap_or_else(|| panic!("{name} at {line}"))
-            .exported
-    };
-    assert!(exported("Orders", 10) && exported("Orders", 17) && exported("Place", 23));
-    assert!(
-        exported("HistoryAsync", 28),
-        "protected internal reaches subclasses elsewhere"
-    );
-    assert!(exported("Limit", 12) && exported("Timeout", 14));
-    assert!(exported("Count", 37) && exported("Label", 39));
-    assert!(exported("Status", 41) && exported("Line", 47) && exported("Changed", 49));
-    assert!(exported("Cart", 65));
-    assert!(!exported("Prefix", 13) && !exported("Suffix", 13));
-    assert!(
-        !exported("Helper", 33),
-        "private protected stays in the assembly"
-    );
-    assert!(!exported("Reset", 35));
-    assert!(
-        !exported("IPlacer", 54),
-        "a top-level type is internal by default"
-    );
-    assert!(
-        !exported("Cancel", 51),
-        "an explicit implementation is reached through its interface"
-    );
-    assert!(exported("Open", 43) && exported("Closed", 44));
-    assert!(exported("Max", 56) && exported("Place", 58) && exported("Cancel", 60));
-    assert!(!exported("Secret", 62));
+fn a_csharp_interface_member_is_exported_unless_it_is_explicit_or_internal() {
     let derived = extract(
         Language::CSharp,
         b"public interface IDerived : IBase\n{\n    void IBase.Run() { }\n    internal void Tune();\n    protected internal void Reach();\n}\n",
@@ -720,33 +667,30 @@ fn csharp_exports_what_another_assembly_can_reach() {
 
 #[test]
 fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::CSharp, before.as_bytes()).unwrap();
-        let after = extract(Language::CSharp, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let one_line = "public class Orders\n{\n    public Order Place(Cart cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
     let wrapped = "public class Orders\n{\n    public Order Place(\n        Cart cart,\n        Coupon coupon,\n        int quantity)\n    {\n        return null;\n    }\n}\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap");
+    assert_eq!(changed(Language::CSharp, one_line, wrapped), [], "a rewrap");
     let attributed = "public class Orders\n{\n    [Obsolete]\n    [return: NotNull] public Order Place(Cart cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
-    assert_eq!(changed(one_line, attributed), [], "attribute");
+    assert_eq!(
+        changed(Language::CSharp, one_line, attributed),
+        [],
+        "attribute"
+    );
     let retyped = "public class Orders\n{\n    public Order Place(Basket cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
     assert_eq!(
-        changed(one_line, retyped),
-        [langspan_graph::SymbolChange {
-            name: "Place".into(),
-            kind: SymbolKind::Method,
-            change: Change::SignatureChanged {
-                before: "public Order Place(Cart cart, Coupon coupon, int quantity)".into(),
-                after: "public Order Place(Basket cart, Coupon coupon, int quantity)".into(),
-            },
-        }]
+        changed(Language::CSharp, one_line, retyped),
+        resigned(
+            "Place",
+            SymbolKind::Method,
+            "public Order Place(Cart cart, Coupon coupon, int quantity)",
+            "public Order Place(Basket cart, Coupon coupon, int quantity)"
+        )
     );
     let before = "public class Orders\n{\n    public Order Place(Cart cart) => null;\n}\n";
     let after =
         "public class Orders\n{\n    public Order Place(Cart cart, Coupon coupon) => null;\n}\n";
     assert_eq!(
-        changed(before, after)[0].change,
+        changed(Language::CSharp, before, after)[0].change,
         Change::SignatureChanged {
             before: "public Order Place(Cart cart)".into(),
             after: "public Order Place(Cart cart, Coupon coupon)".into(),
@@ -754,32 +698,23 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
     );
     let body = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get; set; } = 1;\n    private void Hidden(int a) { }\n}\n";
     let body_after = "public class Orders\n{\n    public Orders() : this(1) { }\n    public Order Place(Cart cart) => null;\n    public int Count { get; set; } = 2;\n    private void Hidden(long a) { }\n}\n";
-    assert_eq!(changed(body, body_after), []);
+    assert_eq!(changed(Language::CSharp, body, body_after), []);
     let read_only = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get; } = 1;\n    private void Hidden(int a) { }\n}\n";
     assert_eq!(
-        changed(body, read_only),
-        [langspan_graph::SymbolChange {
-            name: "Count".into(),
-            kind: SymbolKind::Method,
-            change: Change::SignatureChanged {
-                before: "public int Count { get; set; }".into(),
-                after: "public int Count { get; }".into(),
-            },
-        }]
+        changed(Language::CSharp, body, read_only),
+        resigned(
+            "Count",
+            SymbolKind::Method,
+            "public int Count { get; set; }",
+            "public int Count { get; }"
+        )
     );
     let bodied = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get { return 1; } set { } }\n    private void Hidden(int a) { }\n}\n";
-    assert_eq!(changed(body, bodied), [], "accessor bodies");
-}
-
-#[test]
-fn a_csharp_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(
-        Language::CSharp,
-        b"public class Ok\n{\n    public void Fine() { }\n}\nclass Broken\n{\n    void Half( {{{\n",
-    )
-    .unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "Fine"));
+    assert_eq!(
+        changed(Language::CSharp, body, bodied),
+        [],
+        "accessor bodies"
+    );
 }
 
 /// A C header as a library lays it out, with every kind of definition C
@@ -851,91 +786,29 @@ int (*picker(void))(int)
 }
 "#;
 
-fn found(graph: &FileGraph) -> Vec<(&str, SymbolKind, u32, u32, &str, bool)> {
-    graph
-        .symbols
-        .iter()
-        .map(|symbol| {
-            (
-                symbol.name.as_str(),
-                symbol.kind,
-                symbol.line,
-                symbol.end_line,
-                symbol.signature.as_str(),
-                symbol.exported,
-            )
-        })
-        .collect()
-}
-
 /// In a header everything is exported: every file that includes it can use
 /// it, `static inline` functions and macros included.
 #[test]
 fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::CHeader, ORDERS_H.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    use SymbolKind::{Constant, Function, Type};
-    assert_eq!(
-        found(&graph),
-        [
-            (
-                "SHOP_ORDERS_H",
-                Constant,
-                2,
-                2,
-                "#define SHOP_ORDERS_H",
-                true
-            ),
-            ("MAX_ITEMS", Constant, 7, 7, "#define MAX_ITEMS", true),
-            ("CLAMP", Function, 8, 8, "#define CLAMP(x, lo, hi)", true),
-            ("order", Type, 11, 14, "struct order", true),
-            (
-                "order_t",
-                Type,
-                16,
-                16,
-                "typedef struct order order_t",
-                true
-            ),
-            (
-                "order_cb",
-                Type,
-                18,
-                18,
-                "typedef int (*order_cb)(struct order *order, void *data)",
-                true
-            ),
-            ("CLOSED", Constant, 20, 20, "CLOSED", true),
-            ("OPEN", Constant, 20, 20, "OPEN", true),
-            ("status", Type, 20, 20, "enum status", true),
-            (
-                "ORDER_LIMIT",
-                Constant,
-                22,
-                22,
-                "extern const int ORDER_LIMIT",
-                true
-            ),
-            (
-                "place",
-                Function,
-                24,
-                24,
-                "struct order *place(struct cart *cart, int quantity)",
-                true
-            ),
-            (
-                "is_open",
-                Function,
-                26,
-                29,
-                "static inline int is_open(const struct order *order)",
-                true
-            ),
-        ]
+    let graph = defines(
+        Language::CHeader,
+        ORDERS_H,
+        r#"
+        2-2 exported constant SHOP_ORDERS_H: #define SHOP_ORDERS_H
+        7-7 exported constant MAX_ITEMS: #define MAX_ITEMS
+        8-8 exported function CLAMP: #define CLAMP(x, lo, hi)
+        11-14 exported type order: struct order
+        16-16 exported type order_t: typedef struct order order_t
+        18-18 exported type order_cb: typedef int (*order_cb)(struct order *order, void *data)
+        20-20 exported constant CLOSED: CLOSED
+        20-20 exported constant OPEN: OPEN
+        20-20 exported type status: enum status
+        22-22 exported constant ORDER_LIMIT: extern const int ORDER_LIMIT
+        24-24 exported function place: struct order *place(struct cart *cart, int quantity)
+        26-29 exported function is_open: static inline int is_open(const struct order *order)
+        "#,
     );
-    let imports: Vec<&str> = graph.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(imports, ["<stddef.h>", "cart.h"]);
+    assert_eq!(imports(&graph), ["<stddef.h>", "cart.h"]);
     assert!(refers(&graph, "cart") && refers(&graph, "id"));
     for own in ["place", "is_open", "order_t", "CLAMP", "OPEN"] {
         assert!(
@@ -960,49 +833,19 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
 /// other file from a `.c` file.
 #[test]
 fn c_source_exports_what_another_translation_unit_can_reach() {
-    let graph = extract(Language::C, ORDERS_C.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    use SymbolKind::{Constant, Function, Type};
-    assert_eq!(
-        found(&graph),
-        [
-            ("LOCAL_LIMIT", Constant, 3, 3, "#define LOCAL_LIMIT", false),
-            ("ORDER_LIMIT", Constant, 5, 5, "const int ORDER_LIMIT", true),
-            (
-                "PREFIX",
-                Constant,
-                6,
-                6,
-                "static const char *const PREFIX",
-                false
-            ),
-            ("ledger", Type, 10, 10, "struct ledger", false),
-            (
-                "count_items",
-                Function,
-                12,
-                12,
-                "static int count_items(struct cart *cart)",
-                false
-            ),
-            (
-                "place",
-                Function,
-                14,
-                20,
-                "struct order *place(struct cart *cart, int quantity)",
-                true
-            ),
-            (
-                "count_items",
-                Function,
-                22,
-                25,
-                "static int count_items(struct cart *cart)",
-                false
-            ),
-            ("picker", Function, 27, 30, "int (*picker(void))(int)", true),
-        ]
+    let graph = defines(
+        Language::C,
+        ORDERS_C,
+        r#"
+        3-3 hidden constant LOCAL_LIMIT: #define LOCAL_LIMIT
+        5-5 exported constant ORDER_LIMIT: const int ORDER_LIMIT
+        6-6 hidden constant PREFIX: static const char *const PREFIX
+        10-10 hidden type ledger: struct ledger
+        12-12 hidden function count_items: static int count_items(struct cart *cart)
+        14-20 exported function place: struct order *place(struct cart *cart, int quantity)
+        22-25 hidden function count_items: static int count_items(struct cart *cart)
+        27-30 exported function picker: int (*picker(void))(int)
+        "#,
     );
     assert!(graph.symbols.iter().all(|symbol| symbol.name != "retries"));
     assert!(refers(&graph, "new_order") && refers(&graph, "MAX_ITEMS") && refers(&graph, "size"));
@@ -1015,45 +858,33 @@ fn c_source_exports_what_another_translation_unit_can_reach() {
 
 #[test]
 fn a_c_rewrap_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::CHeader, before.as_bytes()).unwrap();
-        let after = extract(Language::CHeader, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let one_line = "struct order *place(struct cart *cart, int quantity, const char *note);\n";
     let wrapped = "struct order* place(struct cart* cart,\n                    int quantity,\n                    const char* note);\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap");
+    assert_eq!(
+        changed(Language::CHeader, one_line, wrapped),
+        [],
+        "a rewrap"
+    );
     let retyped = "struct order *place(struct cart *cart, long quantity, const char *note);\n";
     assert_eq!(
-        changed(one_line, retyped),
-        [langspan_graph::SymbolChange {
-            name: "place".into(),
-            kind: SymbolKind::Function,
-            change: Change::SignatureChanged {
-                before: "struct order *place(struct cart *cart, int quantity, const char *note)"
-                    .into(),
-                after: "struct order *place(struct cart *cart, long quantity, const char *note)"
-                    .into(),
-            },
-        }]
+        changed(Language::CHeader, one_line, retyped),
+        resigned(
+            "place",
+            SymbolKind::Function,
+            "struct order *place(struct cart *cart, int quantity, const char *note)",
+            "struct order *place(struct cart *cart, long quantity, const char *note)"
+        )
     );
     let before = "#define LIMIT 1\n#define TWICE(x) ((x) * 2)\nstruct cart { int size; };\nstatic inline int f(int a) { return a; }\n";
     let after = "#define LIMIT 2\n#define TWICE(x) ((x) + (x))\nstruct cart { long size; int n; };\nstatic inline int f(int a) { return a + 1; }\n";
-    assert_eq!(changed(before, after), []);
-    let changes = changed(before, &before.replace("TWICE(x)", "TWICE(x, y)"));
+    assert_eq!(changed(Language::CHeader, before, after), []);
+    let changes = changed(
+        Language::CHeader,
+        before,
+        &before.replace("TWICE(x)", "TWICE(x, y)"),
+    );
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].name, "TWICE");
-}
-
-#[test]
-fn a_c_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(
-        Language::C,
-        b"int fine(void) { return 0; }\nint half( {{{\n",
-    )
-    .unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 #[test]
@@ -1100,7 +931,7 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
     let two = version(
         "pub struct A;\npub struct B;\nimpl A {\n    pub fn text(&self) -> String { String::new() }\n}\nimpl B {\n    pub fn text(&self) -> String { \"b\".into() }\n}\n",
     );
-    let text = |changes: Vec<langspan_graph::SymbolChange>| {
+    let text = |changes: Vec<SymbolChange>| {
         changes
             .into_iter()
             .filter(|change| change.name == "text")
@@ -1181,11 +1012,6 @@ fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
 
 #[test]
 fn a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_change_is() {
-    let changed = |language: Language, before: &str, after: &str| {
-        let before = extract(language, before.as_bytes()).unwrap();
-        let after = extract(language, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let rust =
         "pub fn upload<T: AsRef<str>>(path: T, retries: u32) -> bool where T: Clone { true }\n";
     let rustfmt = "pub fn upload<T: AsRef<str>>(\n    path: T,\n    retries: u32,\n) -> bool\nwhere\n    T: Clone,\n{\n    true\n}\n";
@@ -1224,11 +1050,6 @@ fn a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_c
 
 #[test]
 fn a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_is_not() {
-    let changed = |language: Language, before: &str, after: &str| {
-        let before = extract(language, before.as_bytes()).unwrap();
-        let after = extract(language, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let tuple = "def upload(values=(1,)):\n    return values\n";
     let scalar = "def upload(values=(1)):\n    return values\n";
     assert_eq!(changed(Language::Python, tuple, scalar).len(), 1, "python");
@@ -1306,61 +1127,75 @@ end
 
 #[test]
 fn ruby_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::Ruby, RUBY.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    assert_eq!(
-        names(&graph),
-        [
-            ("Shop", SymbolKind::Module, true),
-            ("MAX", SymbolKind::Constant, true),
-            ("HIDDEN", SymbolKind::Constant, false),
-            ("Orders", SymbolKind::Type, true),
-            ("place", SymbolKind::Method, true),
-            ("build", SymbolKind::Method, true),
-            ("audit", SymbolKind::Method, true),
-            ("secret", SymbolKind::Method, false),
-            ("guarded", SymbolKind::Method, false),
-            ("open_again", SymbolKind::Method, true),
-            ("named", SymbolKind::Method, false),
-            ("Line", SymbolKind::Type, true),
-            ("helper", SymbolKind::Function, true),
-        ]
+    let graph = defines(
+        Language::Ruby,
+        RUBY,
+        r#"
+        4-34 exported module Shop: module Shop
+        5-5 exported constant MAX: MAX
+        6-6 hidden constant HIDDEN: HIDDEN
+        9-31 exported type Orders: class Orders < Base
+        11-13 exported method place: def place(cart, coupon = nil)
+        15-15 exported method build: def self.build(cart)
+        17-17 exported method audit: def audit
+        21-21 hidden method secret: def secret(x)
+        23-23 hidden method guarded: def guarded
+        27-27 exported method open_again: def open_again
+        29-29 hidden method named: def named
+        33-33 exported type Line: class Shop::Orders::Line
+        36-38 exported function helper: def helper(a, b)
+        "#,
     );
-    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
-    assert_eq!(find("place").signature, "def place(cart, coupon = nil)");
-    assert_eq!((find("place").line, find("place").end_line), (11, 13));
-    assert_eq!(find("build").signature, "def self.build(cart)");
-    assert_eq!(find("Orders").signature, "class Orders < Base");
-    assert_eq!(find("audit").signature, "def audit");
-    assert_eq!(find("helper").signature, "def helper(a, b)");
-    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(imports, ["./cart", "json"]);
+    assert_eq!(imports(&graph), ["./cart", "json"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
     assert!(!refers(&graph, "helper"));
 }
 
+/// A rewrap with a new body is no change; each other version, with a type, a
+/// parameter or a label of its own, changes the signature of `place`.
 #[test]
-fn a_ruby_rewrap_is_not_a_signature_change_and_a_parameter_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::Ruby, before.as_bytes()).unwrap();
-        let after = extract(Language::Ruby, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
-    let one_line = "def place(cart, coupon = nil)\n  1\nend\n";
-    let wrapped = "def place(cart,\n          coupon = nil)\n  2\nend\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
-    let more = "def place(cart, coupon = nil, note)\n  1\nend\n";
-    let changes = changed(one_line, more);
-    assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(changes[0].name, "place");
-    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
-}
-
-#[test]
-fn a_ruby_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(Language::Ruby, b"def fine(a)\n  a\nend\ndef half(( {{{\n").unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+fn a_rewrap_is_not_a_signature_change_in_ruby_php_kotlin_or_swift_and_a_parameter_change_is() {
+    let cases: [(Language, &str, &str, &[&str]); 4] = [
+        (
+            Language::Ruby,
+            "def place(cart, coupon = nil)\n  1\nend\n",
+            "def place(cart,\n          coupon = nil)\n  2\nend\n",
+            &["def place(cart, coupon = nil, note)\n  1\nend\n"],
+        ),
+        (
+            Language::Php,
+            "<?php\nclass O { public function place(Cart $cart, int $n): Order { return 1; } }\n",
+            "<?php\nclass O { public function place(\n    Cart $cart,\n    int $n\n): Order { return 2; } }\n",
+            &[
+                "<?php\nclass O { public function place(Cart $cart, string $n): Order { return 1; } }\n",
+            ],
+        ),
+        (
+            Language::Kotlin,
+            "class O {\n    fun place(cart: Cart, n: Int): Order { return a }\n}\n",
+            "class O {\n    fun place(\n        cart: Cart,\n        n: Int\n    ): Order { return b }\n}\n",
+            &["class O {\n    fun place(cart: Cart, n: Long): Order { return a }\n}\n"],
+        ),
+        (
+            Language::Swift,
+            "struct O {\n    func place(cart: Cart, n: Int) -> Order { a }\n}\n",
+            "struct O {\n    func place(\n        cart: Cart,\n        n: Int\n    ) -> Order { b }\n}\n",
+            &[
+                "struct O {\n    func place(cart: Cart, n: Int64) -> Order { a }\n}\n",
+                "struct O {\n    func place(cart: Cart, count n: Int) -> Order { a }\n}\n",
+            ],
+        ),
+    ];
+    for (language, one_line, wrapped, others) in cases {
+        assert_eq!(changed(language, one_line, wrapped), [], "{language:?}");
+        for other in others {
+            let changes = changed(language, one_line, other);
+            assert_eq!(changes.len(), 1, "{language:?} {other}: {changes:?}");
+            assert_eq!(changes[0].name, "place", "{language:?} {other}");
+            let resigned = matches!(changes[0].change, Change::SignatureChanged { .. });
+            assert!(resigned, "{language:?} {other}: {changes:?}");
+        }
+    }
 }
 
 const PHP: &str = r#"<?php
@@ -1392,48 +1227,27 @@ enum Suit: string { case Hearts = 'H'; }
 
 #[test]
 fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::Php, PHP.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    assert_eq!(
-        names(&graph),
-        [
-            ("LIMIT", SymbolKind::Constant, true),
-            ("helper", SymbolKind::Function, true),
-            ("Placer", SymbolKind::Interface, true),
-            ("cancel", SymbolKind::Method, true),
-            ("Orders", SymbolKind::Type, true),
-            ("MAX", SymbolKind::Constant, true),
-            ("SECRET", SymbolKind::Constant, false),
-            ("__construct", SymbolKind::Method, true),
-            ("place", SymbolKind::Method, true),
-            ("hidden", SymbolKind::Method, false),
-            ("guarded", SymbolKind::Method, true),
-            ("Hearts", SymbolKind::Constant, true),
-            ("Suit", SymbolKind::Type, true),
-        ]
-    );
-    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
-    assert_eq!(
-        find("helper").signature,
-        "function helper(int $a, string ...$rest): int"
+    let graph = defines(
+        Language::Php,
+        PHP,
+        r#"
+        9-9 exported constant LIMIT: LIMIT
+        11-11 exported function helper: function helper(int $a, string ...$rest): int
+        13-13 exported interface Placer: interface Placer
+        13-13 exported method cancel: public function cancel(Order $o): void
+        15-23 exported type Orders: abstract class Orders extends Base implements Placer
+        16-16 exported constant MAX: MAX
+        17-17 hidden constant SECRET: SECRET
+        19-19 exported method __construct: public function __construct(private Cart $cart)
+        20-20 exported method place: public function place(Cart $cart, ?Coupon $coupon = null): Order
+        21-21 hidden method hidden: private function hidden()
+        22-22 exported method guarded: protected static function guarded(): void
+        25-25 exported constant Hearts: case Hearts = 'H'
+        25-25 exported type Suit: enum Suit: string
+        "#,
     );
     assert_eq!(
-        find("place").signature,
-        "public function place(Cart $cart, ?Coupon $coupon = null): Order"
-    );
-    assert_eq!(find("place").line, 20);
-    assert_eq!(
-        find("Orders").signature,
-        "abstract class Orders extends Base implements Placer"
-    );
-    assert_eq!(
-        find("cancel").signature,
-        "public function cancel(Order $o): void"
-    );
-    assert_eq!(find("Suit").signature, "enum Suit: string");
-    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(
-        imports,
+        imports(&graph),
         [
             "Shop\\Cart",
             "Shop\\Util\\Money",
@@ -1444,36 +1258,6 @@ fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
     );
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
     assert!(!refers(&graph, "helper") && !refers(&graph, "cart") && !refers(&graph, "a"));
-}
-
-#[test]
-fn a_php_rewrap_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::Php, before.as_bytes()).unwrap();
-        let after = extract(Language::Php, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
-    let one_line =
-        "<?php\nclass O { public function place(Cart $cart, int $n): Order { return 1; } }\n";
-    let wrapped = "<?php\nclass O { public function place(\n    Cart $cart,\n    int $n\n): Order { return 2; } }\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
-    let typed =
-        "<?php\nclass O { public function place(Cart $cart, string $n): Order { return 1; } }\n";
-    let changes = changed(one_line, typed);
-    assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(changes[0].name, "place");
-    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
-}
-
-#[test]
-fn a_php_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(
-        Language::Php,
-        b"<?php\nfunction fine($a) { return $a; }\nfunction half(( {{{\n",
-    )
-    .unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 const ORDERS_HPP: &str = r#"#include "cart.hpp"
@@ -1500,40 +1284,24 @@ enum class Color { Red };
 /// `protected` members: a `class` starts private, a `struct` public.
 #[test]
 fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::CppHeader, ORDERS_HPP.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    use SymbolKind::{Constant, Function, Method, Module, Type};
-    assert_eq!(
-        found(&graph),
-        [
-            ("shop", Module, 2, 18, "namespace shop", true),
-            ("MAX_ITEMS", Constant, 3, 3, "constexpr int MAX_ITEMS", true),
-            ("Id", Type, 4, 4, "using Id = long", true),
-            (
-                "first",
-                Function,
-                5,
-                6,
-                "template <typename T> T first(const T& items, int n = 1)",
-                true
-            ),
-            ("Orders", Type, 7, 15, "class Orders", true),
-            ("audit", Method, 8, 8, "int audit()", false),
-            ("Orders", Method, 10, 10, "Orders(int limit)", true),
-            (
-                "place",
-                Method,
-                11,
-                11,
-                "virtual Order place(Cart cart) const",
-                true
-            ),
-            ("count", Method, 12, 12, "static int count()", true),
-            ("guard", Method, 14, 14, "void guard()", false),
-            ("Point", Type, 16, 16, "struct Point", true),
-            ("Color", Type, 17, 17, "enum class Color", true),
-            ("Red", Constant, 17, 17, "Red", true),
-        ]
+    let graph = defines(
+        Language::CppHeader,
+        ORDERS_HPP,
+        r#"
+        2-18 exported module shop: namespace shop
+        3-3 exported constant MAX_ITEMS: constexpr int MAX_ITEMS
+        4-4 exported type Id: using Id = long
+        5-6 exported function first: template <typename T> T first(const T& items, int n = 1)
+        7-15 exported type Orders: class Orders
+        8-8 hidden method audit: int audit()
+        10-10 exported method Orders: Orders(int limit)
+        11-11 exported method place: virtual Order place(Cart cart) const
+        12-12 exported method count: static int count()
+        14-14 hidden method guard: void guard()
+        16-16 exported type Point: struct Point
+        17-17 exported type Color: enum class Color
+        17-17 exported constant Red: Red
+        "#,
     );
     assert_eq!(graph.imports[0].name, "cart.hpp");
     assert!(refers(&graph, "Cart") && refers(&graph, "Order"));
@@ -1570,35 +1338,19 @@ int total(int a, int b) { return a + b; }
 /// (`Orders::place`) is exported; a member of a class in the file is not.
 #[test]
 fn cpp_source_exports_what_another_translation_unit_can_reach() {
-    let graph = extract(Language::Cpp, ORDERS_CPP.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    use SymbolKind::{Constant, Function, Method, Type};
-    assert_eq!(
-        found(&graph),
-        [
-            ("helper", Function, 3, 3, "int helper(int x)", false),
-            (
-                "local_count",
-                Function,
-                5,
-                5,
-                "static int local_count()",
-                false
-            ),
-            ("LIMIT", Constant, 6, 6, "const int LIMIT", false),
-            ("SHARED", Constant, 7, 7, "extern const int SHARED", true),
-            ("Hidden", Type, 8, 8, "class Hidden", false),
-            ("run", Method, 8, 8, "void run()", false),
-            (
-                "place",
-                Method,
-                9,
-                11,
-                "Order shop::Orders::place(Cart cart) const",
-                true
-            ),
-            ("total", Function, 12, 12, "int total(int a, int b)", true),
-        ]
+    let graph = defines(
+        Language::Cpp,
+        ORDERS_CPP,
+        r#"
+        3-3 hidden function helper: int helper(int x)
+        5-5 hidden function local_count: static int local_count()
+        6-6 hidden constant LIMIT: const int LIMIT
+        7-7 exported constant SHARED: extern const int SHARED
+        8-8 hidden type Hidden: class Hidden
+        8-8 hidden method run: void run()
+        9-11 exported method place: Order shop::Orders::place(Cart cart) const
+        12-12 exported function total: int total(int a, int b)
+        "#,
     );
     assert!(refers(&graph, "Orders") && refers(&graph, "make"));
     assert!(!refers(&graph, "place"));
@@ -1606,42 +1358,32 @@ fn cpp_source_exports_what_another_translation_unit_can_reach() {
 
 #[test]
 fn a_cpp_rewrap_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::CppHeader, before.as_bytes()).unwrap();
-        let after = extract(Language::CppHeader, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
     let one_line = "class Orders {\npublic:\n  Order place(const Cart& cart, int quantity);\n};\ntemplate <typename T> T first(T items);\n";
     let wrapped = "class Orders {\npublic:\n  Order place(const Cart &cart,\n              int quantity);\n};\ntemplate<typename T>\nT first(T items);\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap");
+    assert_eq!(
+        changed(Language::CppHeader, one_line, wrapped),
+        [],
+        "a rewrap"
+    );
     let retyped = one_line.replace("int quantity", "long quantity");
     assert_eq!(
-        changed(one_line, &retyped),
-        [langspan_graph::SymbolChange {
-            name: "place".into(),
-            kind: SymbolKind::Method,
-            change: Change::SignatureChanged {
-                before: "Order place(const Cart& cart, int quantity)".into(),
-                after: "Order place(const Cart& cart, long quantity)".into(),
-            },
-        }]
+        changed(Language::CppHeader, one_line, &retyped),
+        resigned(
+            "place",
+            SymbolKind::Method,
+            "Order place(const Cart& cart, int quantity)",
+            "Order place(const Cart& cart, long quantity)"
+        )
     );
     let private = one_line.replace("public:\n", "");
     assert_eq!(
-        changed(&private, &private.replace("int quantity", "long quantity")),
+        changed(
+            Language::CppHeader,
+            &private,
+            &private.replace("int quantity", "long quantity")
+        ),
         []
     );
-}
-
-#[test]
-fn a_cpp_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(
-        Language::Cpp,
-        b"int fine(int a) { return a; }\nclass Half { void f( {{{\n",
-    )
-    .unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 const KOTLIN: &str = r#"package shop.orders
@@ -1689,76 +1431,33 @@ typealias Id = Long
 
 #[test]
 fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::Kotlin, KOTLIN.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    assert_eq!(
-        names(&graph),
-        [
-            ("LIMIT", SymbolKind::Constant, true),
-            ("TOP", SymbolKind::Constant, true),
-            ("helper", SymbolKind::Function, false),
-            ("Orders", SymbolKind::Type, false),
-            ("place", SymbolKind::Method, false),
-            ("MAX", SymbolKind::Constant, false),
-            ("make", SymbolKind::Method, false),
-            ("Order", SymbolKind::Type, true),
-            ("Color", SymbolKind::Type, true),
-            ("RED", SymbolKind::Constant, true),
-            ("GREEN", SymbolKind::Constant, true),
-            ("Registry", SymbolKind::Type, true),
-            ("add", SymbolKind::Method, true),
-            ("Store", SymbolKind::Interface, true),
-            ("save", SymbolKind::Method, true),
-            ("Id", SymbolKind::Type, true),
-        ]
+    let graph = defines(
+        Language::Kotlin,
+        KOTLIN,
+        r#"
+        6-6 exported constant LIMIT: const val LIMIT
+        7-7 exported constant TOP: val TOP: Int
+        10-10 hidden function helper: private fun helper(x: Int = 1, vararg rest: String): Int
+        13-24 hidden type Orders: internal class Orders(val cart: Cart) : Base(), Store
+        14-18 hidden method place: fun place(cart: Cart, coupon: String? = null): Order
+        21-21 hidden constant MAX: const val MAX
+        22-22 hidden method make: fun make()
+        26-26 exported type Order: data class Order(val id: Int)
+        28-31 exported type Color: enum class Color
+        29-29 exported constant RED: RED
+        30-30 exported constant GREEN: GREEN
+        33-35 exported type Registry: object Registry
+        34-34 exported method add: fun add(order: Order)
+        37-39 exported interface Store: interface Store
+        38-38 exported method save: fun save(order: Order)
+        41-41 exported type Id: typealias Id = Long
+        "#,
     );
-    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
-    assert_eq!(
-        find("helper").signature,
-        "private fun helper(x: Int = 1, vararg rest: String): Int"
-    );
-    assert_eq!(
-        find("place").signature,
-        "fun place(cart: Cart, coupon: String? = null): Order"
-    );
-    assert_eq!((find("place").line, find("place").end_line), (14, 18));
-    assert!(find("place").block.is_some());
-    assert_eq!(
-        find("Orders").signature,
-        "internal class Orders(val cart: Cart) : Base(), Store"
-    );
-    assert_eq!((find("Orders").line, find("Orders").end_line), (13, 24));
-    assert_eq!(find("TOP").signature, "val TOP: Int");
-    assert_eq!(find("Store").signature, "interface Store");
-    assert_eq!(find("Id").signature, "typealias Id = Long");
-    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(imports, ["shop.cart.Cart", "shop.util.*"]);
+    let place = graph.symbols.iter().find(|s| s.name == "place").unwrap();
+    assert!(place.block.is_some());
+    assert_eq!(imports(&graph), ["shop.cart.Cart", "shop.util.*"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
     assert!(!refers(&graph, "helper") && !refers(&graph, "orders") && !refers(&graph, "inner"));
-}
-
-#[test]
-fn a_kotlin_rewrap_is_not_a_signature_change_and_a_type_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::Kotlin, before.as_bytes()).unwrap();
-        let after = extract(Language::Kotlin, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
-    let one_line = "class O {\n    fun place(cart: Cart, n: Int): Order { return a }\n}\n";
-    let wrapped = "class O {\n    fun place(\n        cart: Cart,\n        n: Int\n    ): Order { return b }\n}\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
-    let typed = "class O {\n    fun place(cart: Cart, n: Long): Order { return a }\n}\n";
-    let changes = changed(one_line, typed);
-    assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(changes[0].name, "place");
-    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
-}
-
-#[test]
-fn a_kotlin_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(Language::Kotlin, b"fun fine(a: Int) = a\nfun half(( {{{\n").unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 const SWIFT: &str = r#"import Foundation
@@ -1795,84 +1494,40 @@ private struct Secret { func peek() {} }
 
 #[test]
 fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
-    let graph = extract(Language::Swift, SWIFT.as_bytes()).unwrap();
-    assert!(!graph.partial);
-    assert_eq!(
-        names(&graph),
-        [
-            ("limit", SymbolKind::Constant, true),
-            ("place", SymbolKind::Function, true),
-            ("helper", SymbolKind::Function, false),
-            ("half", SymbolKind::Function, false),
-            ("Basket", SymbolKind::Type, true),
-            ("init", SymbolKind::Method, true),
-            ("add", SymbolKind::Method, true),
-            ("subscript", SymbolKind::Method, true),
-            ("Point", SymbolKind::Type, true),
-            ("Color", SymbolKind::Type, true),
-            ("green", SymbolKind::Constant, true),
-            ("red", SymbolKind::Constant, true),
-            ("blue", SymbolKind::Constant, true),
-            ("Counter", SymbolKind::Type, true),
-            ("Shape", SymbolKind::Interface, true),
-            ("area", SymbolKind::Method, true),
-            ("Id", SymbolKind::Type, true),
-            ("total", SymbolKind::Method, true),
-            ("Secret", SymbolKind::Type, false),
-            ("peek", SymbolKind::Method, false),
-        ]
+    let graph = defines(
+        Language::Swift,
+        SWIFT,
+        r#"
+        4-4 exported constant limit: let limit
+        8-11 exported function place: public func place(_ cart: Cart, by user: User = .guest) -> Order
+        13-13 hidden function helper: private func helper()
+        14-14 hidden function half: fileprivate func half()
+        16-21 exported type Basket: class Basket: Base
+        17-17 exported method init: init(items: [Item])
+        18-18 exported method add: func add(_ item: Item)
+        19-19 exported method subscript: subscript(index: Int) -> Item
+        23-23 exported type Point: struct Point
+        24-25 exported type Color: enum Color
+        24-24 exported constant green: green
+        24-24 exported constant red: red
+        25-25 exported constant blue: blue(Int)
+        26-26 exported type Counter: actor Counter
+        27-27 exported interface Shape: protocol Shape
+        27-27 exported method area: func area() -> Double
+        28-28 exported type Id: typealias Id = String
+        29-29 exported method total: func total() -> Int
+        30-30 hidden type Secret: private struct Secret
+        30-30 hidden method peek: func peek()
+        "#,
     );
-    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
-    assert_eq!(
-        find("place").signature,
-        "public func place(_ cart: Cart, by user: User = .guest) -> Order"
-    );
-    assert_eq!((find("place").line, find("place").end_line), (8, 11));
-    assert!(find("place").block.is_some());
-    assert_eq!(find("Basket").signature, "class Basket: Base");
-    assert_eq!((find("Basket").line, find("Basket").end_line), (16, 21));
-    assert_eq!(find("init").signature, "init(items: [Item])");
-    assert_eq!(find("subscript").signature, "subscript(index: Int) -> Item");
-    assert_eq!(find("limit").signature, "let limit");
-    assert_eq!(find("blue").signature, "blue(Int)");
-    assert_eq!(find("green").signature, "green");
-    assert_eq!(find("Shape").signature, "protocol Shape");
-    assert_eq!(find("Id").signature, "typealias Id = String");
-    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(imports, ["Foundation", "Shop.Cart"]);
+    let place = graph.symbols.iter().find(|s| s.name == "place").unwrap();
+    assert!(place.block.is_some());
+    assert_eq!(imports(&graph), ["Foundation", "Shop.Cart"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
     assert!(refers(&graph, "Basket"));
     for own in ["place", "inner", "limit", "red", "Shape", "Id", "area"] {
         assert!(!refers(&graph, own), "{own}");
     }
-}
-
-#[test]
-fn a_swift_rewrap_is_not_a_signature_change_and_a_type_or_label_change_is() {
-    let changed = |before: &str, after: &str| {
-        let before = extract(Language::Swift, before.as_bytes()).unwrap();
-        let after = extract(Language::Swift, after.as_bytes()).unwrap();
-        diff(&before, &after)
-    };
-    let one_line = "struct O {\n    func place(cart: Cart, n: Int) -> Order { a }\n}\n";
-    let wrapped = "struct O {\n    func place(\n        cart: Cart,\n        n: Int\n    ) -> Order { b }\n}\n";
-    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
-    for after in [
-        "struct O {\n    func place(cart: Cart, n: Int64) -> Order { a }\n}\n",
-        "struct O {\n    func place(cart: Cart, count n: Int) -> Order { a }\n}\n",
-    ] {
-        let changes = changed(one_line, after);
-        assert_eq!(changes.len(), 1, "{changes:?}");
-        assert_eq!(changes[0].name, "place");
-        assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
-    }
-}
-
-#[test]
-fn a_swift_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
-    let graph = extract(Language::Swift, b"func fine(a: Int) {}\nfunc half(( {{{\n").unwrap();
-    assert!(graph.partial);
-    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 #[test]
