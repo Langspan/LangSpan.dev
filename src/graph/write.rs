@@ -15,9 +15,7 @@ use std::{
 };
 
 const EXTRACTOR: i64 = 1;
-/// A new file's page size: half the writes of SQLite's own 4096.
 const PAGE_BYTES: i64 = 8192;
-/// The writer's page cache, four times this in a pass of `MANY_FILES`.
 const CACHE_KIB: i64 = 32 * 1024;
 const MANY_FILES: usize = 100;
 
@@ -267,14 +265,14 @@ impl Index {
         Ok(Self {
             connection,
             checkpoint_pending: false,
+            log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
+            changed: false,
         })
     }
 
-    /// Hold the pages a pass over `files` files touches until its commit writes
-    /// each once, and give them back when called with 0.
     pub(super) fn cache_for(&self, files: usize) -> Result<(), Failure> {
         let kib = if files < MANY_FILES {
             CACHE_KIB
@@ -300,9 +298,11 @@ impl Index {
         Ok(Self {
             connection,
             checkpoint_pending: false,
+            log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
+            changed: false,
         })
     }
 

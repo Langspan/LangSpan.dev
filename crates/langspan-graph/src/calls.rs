@@ -190,7 +190,6 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     Ok(calls_in(language, &mut parser, &tree, source))
 }
 
-/// The call sites in `tree`, which `parser` made of `source`.
 pub(crate) fn calls_in(
     language: Language,
     parser: &mut Parser,
@@ -276,7 +275,6 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     }
 }
 
-/// The tree of `source`, and the parser that made it.
 pub(crate) fn parsed(
     language: Language,
     source: &[u8],

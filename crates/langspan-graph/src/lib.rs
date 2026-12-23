@@ -251,8 +251,6 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     Ok(structure(language, &tree, source))
 }
 
-/// What `extract` and `calls` each give for `source`, from one parse. `None`
-/// when they would fail.
 pub fn extract_with_calls(language: Language, source: &[u8]) -> Option<(FileGraph, Vec<Call>)> {
     let (mut parser, tree) = calls::parsed(language, source).ok()?;
     let found = calls::calls_in(language, &mut parser, &tree, source);

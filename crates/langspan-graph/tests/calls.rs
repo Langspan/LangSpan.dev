@@ -678,8 +678,6 @@ impl A {
     );
 }
 
-/// One parse gives what two did, also when the calls inside an assertion are
-/// parsed on their own in between and when the file has a syntax error.
 #[test]
 fn one_parse_gives_the_same_structure_and_calls() {
     let rust = "use a::b;\npub fn f() { assert!(g(1)); b(2); }\nmod m { fn h() {} }\n";

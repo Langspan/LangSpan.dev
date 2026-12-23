@@ -13,7 +13,6 @@ use std::{
     time::Instant,
 };
 
-/// Versions at `HEAD` read from Git in one pass, each by its own process.
 const BLOBS_PER_PASS: usize = 200;
 
 type InflightEntry = (String, &'static str, String, Option<String>, bool);
