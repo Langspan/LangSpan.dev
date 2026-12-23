@@ -253,7 +253,7 @@ stop the coordinator, move only these files out of the state directory:
 (keeping `config.json`, `graph.sqlite3`, and landing state intact). Then
 restart; this discards coordination history and starts with an empty store. A
 `config.json` key the earlier build doesn't know also stops it; remove the
-key. A landing or dispatch state file the earlier build can't read stops the
+key. A landing state file the earlier build can't read stops the
 command that reads it with one line naming that file; move only that file
 aside, or start the later build again.
 [ADR 0038](../adr/0038-store-rollback.md) is the compatibility policy.

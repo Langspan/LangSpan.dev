@@ -64,7 +64,6 @@ Each guide does one task and starts from its goal.
 | Goal | Guide |
 | --- | --- |
 | Start a lead and up to three members in `tmux` panes, and follow their tasks | [Start a swarm](usage/start-a-swarm.md) |
-| Keep a few agents working through an ordered list of GitHub issues | [Dispatch agents from an issue queue](usage/dispatch-agents.md) |
 | Start Claude Code headless for a message no session took up | [Wake an agent for a message nobody took](usage/wake-an-agent.md) |
 
 ### Work with several agents
