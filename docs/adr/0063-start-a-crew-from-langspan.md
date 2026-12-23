@@ -93,7 +93,8 @@ the only one: agents started by hand are coordinated exactly as before.**
    sees and can type into every session. A pane is only offered for an
    agent with a terminal interface: `claude`, `codex`, `cursor-agent` and
    `agy`. The Cursor and Antigravity editors keep joining through their
-   existing hooks as sessions started by hand.
+   existing hooks as sessions started by hand. (Cursor support was removed on
+   23 December 2026, [ADR 0032](0032-cursor-adapter.md).)
 4. **tmux is the pane engine, and the owner never needs to know tmux.**
    - Outside tmux, LangSpan runs its own tmux server with its own
      configuration. It never reads or changes the owner's `.tmux.conf`,
