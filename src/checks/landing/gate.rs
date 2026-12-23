@@ -351,11 +351,15 @@ pub(super) fn recorded_command(
     ))
 }
 
+/// The check that lands `merged` onto `tip`, unless that would turn
+/// promotion on.
 pub(super) fn for_attempt(
     root: &Path,
     tip: &str,
+    merged: &str,
     check: Option<&Check>,
 ) -> Result<Option<Check>, crate::Error> {
+    refuse_turning_on(root, tip, merged)?;
     check
         .filter(|c| c.baseline)
         .map(|c| at_base(root, tip, c))
@@ -533,7 +537,7 @@ pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
 }
 
 /// Refuse a landing of `merged` onto `tip` that would turn promotion on.
-pub(super) fn refuse_turning_on(root: &Path, tip: &str, merged: &str) -> Result<(), crate::Error> {
+fn refuse_turning_on(root: &Path, tip: &str, merged: &str) -> Result<(), crate::Error> {
     let deadline = Instant::now() + super::GIT_BUDGET;
     match read(root, merged, deadline) {
         Ok(after) if after.promote && !read(root, tip, deadline).is_ok_and(|c| c.promote) => {
