@@ -253,7 +253,7 @@ fn a_malformed_row_stops_the_check() {
         assert_eq!(output.status.code(), Some(2), "{row}: {output:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr).contains(&format!(
-                "ratchets: {TABLE}:1: expected `python_files\\tN`, `frozen_benchmark_python_files\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`"
+                "ratchets: {TABLE}:1: expected `python_files\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`"
             )),
             "{row}: {output:?}"
         );
