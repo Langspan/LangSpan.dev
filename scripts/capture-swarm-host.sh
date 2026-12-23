@@ -42,7 +42,7 @@ config, recorder, out, vendor, mode = sys.argv[1:]
 path = Path(config)
 settings = json.loads(path.read_text())
 command = shlex.join([sys.executable, '-I', '-B', recorder, out])
-group = 'hooks' if vendor == 'cursor' else next(
+group = next(
     name for name in ('langspan-project', 'langspan') if name in settings)
 events = settings[group]
 if not events:
@@ -70,18 +70,15 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 if [[ ( ${1:-} == agy-permission || ${1:-} == agy-permission-ask ) && $# -gt 2 ]]; then
     die "Usage: $0 $1 [new-output-directory]"
 fi
-[[ $# -ge 1 && $# -le 2 ]] || die "Usage: $0 {cursor|agy} [new-output-directory]"
+[[ $# -ge 1 && $# -le 2 ]] || die "Usage: $0 agy [new-output-directory]"
 case $1 in
-    cursor) program=cursor-agent; vendor=cursor; config=.cursor/hooks.json ;;
     agy|agy-permission|agy-permission-ask) program=agy; vendor=antigravity; config=.agents/hooks.json ;;
-    *) die "Choose cursor or agy." ;;
+    *) die "Choose agy." ;;
 esac
 mode=$1
 [[ -t 0 && -t 1 ]] || die "Run this from an interactive terminal."
 echo "Create a temporary Git workspace and private tmux server. Install project hooks."
-if [[ $vendor == cursor ]]; then
-    echo "Launch cursor-agent --new-session-id UUID once."
-elif [[ $mode == agy-permission* ]]; then
+if [[ $mode == agy-permission* ]]; then
     echo "Launch agy once with no ID. Screens are excluded."
 else
     echo "Launch agy once with no ID, then once with --conversation UUID."
@@ -134,7 +131,7 @@ from pathlib import Path
 
 binary, directory, program = sys.argv[1:]
 path = Path(binary).resolve(strict=True)
-pattern = r'\d{4}\.\d{2}\.\d{2}-[0-9a-f]+' if program == 'cursor-agent' else r'\d+\.\d+\.\d+'
+pattern = r'\d+\.\d+\.\d+'
 version = next((m.group() for p in reversed(path.parts)
                 if (m := re.fullmatch(f'({pattern})(?:,[0-9]+)?', p))), None)
 if not version:
@@ -219,7 +216,7 @@ from pathlib import Path
 directory, vendor, label, start, before, end = sys.argv[1:]
 out = Path(directory)
 supplied = (out / 'supplied-id.txt').read_text().strip()
-fields = ('conversation_id', 'session_id') if vendor == 'cursor' else ('conversationId',)
+fields = ('conversationId',)
 rows = (out / 'hooks.jsonl').read_text().splitlines()[int(start):int(end)]
 verdict = 'NO HOOK RECEIVED'
 with (out / 'verdict.txt').open('a') as report:
@@ -370,8 +367,6 @@ exit_permission() {
 
 if [[ $mode == agy-permission* ]]; then
     run_permission
-elif [[ $vendor == cursor ]]; then
-    run_capture cursor "$bin" --new-session-id "$id"
 else
     run_capture agy-no-id "$bin"
     run_capture agy-conversation "$bin" --conversation "$id"

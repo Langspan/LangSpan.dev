@@ -41,7 +41,7 @@ pub fn run(
         return Ok(Verdict::NotDeclared);
     }
     let config = gate::read(root, base, deadline)?;
-    retention::check_floor(state_dir, None)?;
+    retention::check_floor(state_dir)?;
     let (_, log) = gate_log::start(&gate_log::latest(state_dir, workspace_id), tree)?;
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);

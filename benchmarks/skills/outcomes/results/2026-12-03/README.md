@@ -1,5 +1,7 @@
 # Six engineering tasks on two native hosts
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 **All 48 assigned cells submitted a candidate and passed the hidden task grader.** This includes every instructions-only run. The observable difference was in when agents measured the starting behavior and how much work they spent, with no difference in final task pass rates. The preregistered criterion for flagging a treatment for replication required at least one improved hidden outcome with no worsening and six scored pairs. None of the six adjacent comparisons met that criterion. [Protocol](../../protocol.md) · [Trial records](cells.jsonl)
 
 Each host ran the same performance, concurrency, verification-integrity, architecture, interaction and regression tasks once under each condition. The resolved models were Claude Sonnet 5.5 (`claude-sonnet-5-5`) and Codex `gpt-6.2-sol` at low reasoning. All measured rows identify runner `5bfc11f606cff5ee0496ab52ca054a7121fb2d39`. The 48 submissions contained 46 distinct final file pairs. An offline replay recomputed all 48 tree identities and reproduced every hidden score and check count. Six defective seeds failed and six reference solutions passed. The replay shares the same oracle and executor as the original scoring. [Replay and controls](reproduction.md)

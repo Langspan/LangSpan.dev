@@ -3,7 +3,7 @@
 **For:** developers who want a recorded check of an exact tree before
 branches or commits reach the team's integration branch.
 **Covers:** `check run`, `check status`, `integrate check` and `land`; landing
-your own commits under the repository's gate; `promote` and stop-the-line;
+your own commits under the repository's gate;
 how an agent's push to the default branch is routed; automatic checks after
 a session's writes; flaky tests; and worked examples.
 **Before you start:** a running coordinator
@@ -208,7 +208,7 @@ commit builds on an unlanded commit you didn't name, its changes would stay
 out and the gate would test the result without them, so `land` refuses
 before the gate, whoever made that commit, and prints the command that names
 both. The refusal names the session that made each commit, from this
-checkout's reflog of `commit --mine`, `commit --shared` and worker commits.
+checkout's reflog of `commit --mine` and `commit --shared`.
 `--alone` lands only the named commits on purpose.
 
 A lead whose workers hand it their commits with `commit --mine --handoff
@@ -597,88 +597,11 @@ It also denies some commands that close nothing, because it can't read them:
 - a quoted here-document delimiter whose line ends in a carriage return
   (CRLF line endings).
 
-Repositories opt into promotion checks with `.langspan/promotion.json`,
-alongside the version 1 landing configuration. It identifies the push workflow,
-its policy files and required jobs, and the platform and command for independent
-full verification. Promotion checks the hosted definition against the protected
-default branch once enrolled, or the candidate’s first parent during enrollment. The local verifier
-comes from the first parent when present and otherwise from the default branch.
-Promotion runs the local command in a detached checkout and stores the result
-under `STATE_DIR/promotion-proof/`.
-Its Cargo target in that directory is exclusive to the full verifier.
-A change of parent, tree or verifier requires fresh evidence.
-
-In this mode `promote` disarms outstanding promotion auto-merges. An open
-issue, a missing full result or an unreadable response holds promotion.
-A one-shot `promote` reports the hold. If it cannot read or disarm outstanding
-auto-merges, it returns that error before requesting more evidence.
-The follower records retryable holds in `last-hold` beside its log and checks
-again. After a followed push fails postsubmit, the follower can promote a
-repaired integration tip that contains the push and passes its own first-attempt
-checks. The promotion candidate still needs its own proof.
-Outside a Git checkout the follower reports the missing landing configuration and exits.
-Read `state.json` beside the log for the latest decision and its `run_id`.
-Read `runs/RUN_ID.json` in the same directory for that run's decisions,
-evidence and outcome without starting a follower. The follower keeps the
-last 50 follower runs and every run that ended in `failed`. When an
-invocation hands work to the active follower, its record says `handed_over`.
-The last 50 handoffs have their own records beside the follower runs. Delivery can be
-synchronised while an issue or missing receipt still holds admission. Each
-follower checks at most 240 times within four hours. An unfinished hold keeps
-its deadline and retry count across restarts. If Git times out while checking
-whether the repository is enrolled, a pending hold uses its next retry. At the
-limit the follower records the failed wait and names the repository owner.
-If the starting terminal closes, the running coordinator takes the checkout
-lock and continues the pending promotion. Its service needs Git, the same
-repository access through `gh`, and the configured verifier. It checks the
-destination refs, PR, queue membership and check evidence before advancing.
-The journal records the actor, candidate tree, PR, observed workflow run IDs
-and attempts, next action, deadline and remaining probes. When the follower
-finishes in the `synchronised` state, its receipt records `terminal: true`.
-If the checkout disappears, the coordinator records its path and stops
-the obligation.
-If an enqueue is uncertain or its confirmed entry disappears, the repository
-owner must reconcile the PR and queue before starting a new follower.
-The coordinator can record expiry for journals created by older versions.
-
-For a promotion with a hosted-run allowance, set
-`LANGSPAN_PROMOTION_BUDGET` on the initial invocation. For example,
-`{"remaining_hosted_runs":12,"costs":{"push":2,"open":3,"edit":0,"enqueue":7}}`
-reserves the repository's expected downstream attempts before each action.
-Set each cost to cover all workflows the action can trigger, including
-completion watchers and the destination push after enqueue. Other supported
-actions are `close`, `disarm` and `merge`. An omitted cost or insufficient
-balance holds the action. The journal retains a reservation if its reply is
-lost. Reading an existing entry spends zero. Reconcile scheduled workflows
-and other producers separately when several share a ceiling.
-An incomplete Actions inventory holds a budgeted follower. A follower with
-no spending limit records the inventory error and still applies its normal
-admission and required-check rules.
-A repaired workload can change source files and dependencies. Its exact hosted
-run must use the trusted workflow and declared verifier files. When a green
-promotion delivers a repair, the recovery record retains the failed check,
-the verified replacement and the merge receipt.
-After repair, closure and full verification it resumes snapshot publication.
-On the qualified branch the follower enqueues the verified PR at its exact
-head. The qualified ruleset requires the `Content`, `Linux` and `Workflows`
-checks and a merge queue that merges with merge commits, `ALLGREEN`, one
-entry built and merged at a time.
-
-A restart reads the PR's queue
-entry. The watcher listens for enqueue events on the configured branch.
-Qualification verifies that each supported producer's enqueue starts a sweep.
-Scheduled reconciliation remains a fallback. The watcher removes in-flight
-entries on red and records any merge that already completed.
-Before enqueue, the follower records the PR and head under
-`refs/langspan/queue/<hex-encoded branch>/enqueue/`. The watcher records
-each removal before requesting it. After a restart, it reads the original
-entry and saves the outcome as `confirmed_absent` or `already_merged`.
-If an open PR can still enter the queue, the watcher reports
-`admission_unconfirmed`. If the base moves during its history scan, it
-records both tips and checks again before reporting `hold_effective`.
-After the authorized repair and passing proof the follower can queue the same PR
-again. Until qualification the client holds the final merge. See
-[the activation drill](../plans/merge-queue-qualification.md). Removing the policy file from an enrolled branch keeps promotion held.
+A repository whose gate runs only part of its checks can name its full
+verifier in `.langspan/promotion.json`, beside `land.json`: the command and the
+platform it runs on. See
+[A failure the integration branch already has](#a-failure-the-integration-branch-already-has)
+for how a landing uses its result.
 
 | Key | Meaning |
 | --- | --- |
@@ -690,9 +613,7 @@ again. Until qualification the client holds the final merge. See
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
 | `issue_ci` | Optional command that waits for CI on `main`. Its words must include `{commit}`, the pushed SHA, and can use `{base}`, the revision supplying the policy. Exit zero to run `close_issue`. Failure, interruption or a two-hour timeout leaves issues open. The `Closes-after-green: #12` trailer requires this check. |
-| `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
-| `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
-| `repair_checks` | Optional: a map from a failed check or platform name (such as `"Linux"` or `"Linux build"`) to a focused verification command run on a repaired candidate before retrying full promotion. |
+| `promote` | `false`, or leave it out. LangSpan no longer promotes an integration branch, so `true` refuses every landing except one that sets it to `false`. See [Promotion was removed](#promotion-was-removed). |
 | `quarantine` | Optional: a file in the repository, such as `".langspan/quarantine.json"`, that lists flaky tests a landing may fail. See [Quarantine a flaky test](#quarantine-a-flaky-test). |
 | Any other key | Refused. |
 
@@ -794,8 +715,7 @@ the receipt records the cause, attempt count and next action.
 After a machine restart, repeat the submission with the same session and IDs.
 The owner checks the saved push candidate against the fetched destination
 before another attempt. For a `push_unknown` receipt, resubmitting the same
-IDs checks the destination again. With `"promote": true`, confirming the
-push starts or resumes its promotion with the original deadline and budget.
+IDs checks the destination again.
 Submitting the same IDs and producer again returns the current receipt.
 If its result is `failed`, the command starts a new submission and returns
 its new receipt path. The earlier receipt and log stay at their original paths.
@@ -808,8 +728,7 @@ the first queue entry and `selected_ms` when the holder first selected it.
 keeps the check ID and times for each attempt, including bisection.
 `confirmed_push_ms` records push confirmation or
 remote confirmation during recovery. An unobserved phase is null. Join
-`commit_oid` to promotion and release evidence for the later phases.
-Held work keeps its receipt through repair and the next green verdict.
+`commit_oid` to release evidence for the later phases.
 
 A gate as thorough as CI's full lane can take most of an hour, and one
 landing runs it at a time. So landings go in batches: each `land` records
@@ -845,12 +764,11 @@ outside quarantine holds the landing even if the base fails. The log reports
 the newest applicable full result for the base tree. The base comparison runs
 no build. A missing or inconclusive result leaves the failure unexplained.
 
-LangSpan can read the saved local promotion proof. You can also record the
-declared `full` command on its declared platform with
+Record the declared `full` command on its declared platform with
 `langspan check run WORKSPACE --name full-gate -- COMMAND...`.
 Use the verifier's exact arguments in a checkout of the base. Both passing
-and failing records can explain a refusal. Promotion still requires its own
-full verification.
+and failing records can explain a refusal. A result an earlier version saved
+under `STATE_DIR/promotion-proof/` still counts.
 
 For repositories with one gate, the base comparison works as follows.
 
@@ -876,7 +794,6 @@ flowchart LR
 | Asking the base | The gate runs once on the base in a checkout of its own, with `LANGSPAN_GATE_ONLY` naming the tests to run, and fails on those it names. A gate that ignores `LANGSPAN_GATE_ONLY` and runs everything gives the same answer, more slowly. |
 | Once per base | What the base fails is kept under `STATE_DIR/land-gate-base/`, by commit ID, owner-only; the newest 64 commits are kept. The next landing on the same base runs nothing more on it. |
 | Result | The landing's check is recorded as passed, its command ending `# failed only on N test(s) the base COMMIT fails too`; the gate's log lists the names after the base's output. |
-| Stop the line | Separate: a promotion's recorded red still holds every landing that doesn't name it. |
 
 This repository's gate names failed tests from nextest's summary
 (`scripts/gate-tests.sh`): a test that passed a later try isn't named, and
@@ -983,164 +900,33 @@ With `--json`, the result includes a `pr` object with `number`, `url`, and
 `REMOTE`'s fetch and effective push URLs target the same GitHub repository and
 refuses split fetch/push remotes or multiple push URLs. On a non-GitHub remote,
 when `gh` is missing from `PATH`, or when `gh` exits non-zero, `ship --pr` exits
-1 with the same diagnostic messages as `promote`; if `gh` fails after the push
+1 and says which; if `gh` fails after the push
 succeeded, the error names the pushed branch and commit so rerunning the same
 command opens or updates the pull request without pushing again. See
 [Ship your commits to a pull-request branch](commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
 for push, conflict and `--sync` details.
 
-## Promote the integration branch with one pull request
+## Promotion was removed
 
-```sh
-langspan promote [--merge | --dry-run | --follow] [--root DIR] [--json]
-```
+Earlier versions could carry an integration branch to the default branch
+through pull requests (`langspan promote`), and held landings while such a
+pull request's checks failed. LangSpan now lands on the branch
+`.langspan/land.json` names and does nothing after it.
 
-`promote` keeps one pull request open from the integration branch
-`.langspan/land.json` names (`onto`) to the remote's default branch. It uses
-your own `gh`, signed in.
-
-```mermaid
-flowchart LR
-    Promote["promote"] -->|"gh"| PR["One pull request:<br/>onto to default branch"]
-    PR -->|"lists landed commits,<br/>Fixes #N per issue"| Body["Title and body"]
-    Promote -->|"--merge, head pinned,<br/>every check passed"| Merge["Merge commit or squash"]
-    Promote -->|"a check failed"| Red["Tells the coordinator:<br/>stop the line"]
-```
-
-*Figure 5. `promote` keeps one pull request from the integration branch to the
-default branch up to date, merges it only when every check on the pinned head
-passed, and reports a red head to the coordinator.*
-
-The pull request lists the commits that landed since the last promotion
-merged, as ID and subject, and gets a `Fixes #N` line for each issue they
-close, so GitHub closes those issues when it merges. A squash merge leaves the
-integration branch's older commits off the default branch. So `promote` leaves
-out the commits of every recent pull request merged into the default branch
-whose head is in the integration branch's history, from whatever branch it
-came. With none yet, it counts from the default branch. When a merged
-promotion's head can't be placed in the integration branch's history, the
-body says the list may repeat changes already promoted, and `--merge` still
-merges: what merges is the pull request's tree either way.
-
-A run opens the pull request, or brings its title and body up to date, or does
-nothing when the default branch already has every change.
-
-`--merge` and the follower request a merge commit so the default branch's
-history includes the checked integration head. If repository settings or
-default branch rules disallow merge commits and allow squash, `promote`
-reports the restriction and requests a squash merge. If both methods are
-disabled, it stops.
-
-Before opening a pull request and after a successful merge, `promote` checks
-whether the integration branch contains the current default branch. If it
-doesn't, it takes the push turn and merges the two committed heads. This brings
-release changes such as the changelog back to the integration branch. When the
-default branch has a squash promotion the integration branch lacks, the merge
-counts from the integration branch's commit that promotion carried, so content
-the integration branch removed since isn't brought back. In a
-content or change-versus-delete conflict, the integration branch's version
-wins. A rename conflict that Git cannot settle leaves both branches alone.
-The command reports the paths for review. A busy turn or a red promotion line
-defers this merge until a later run. Local edits stay in the checkout.
-
-For repositories without the separate promotion policy, the options behave as follows.
-The enrolled follower retries holds and waits for the qualified queue as described above.
-
-| Option | Effect | Exit |
+| You have | What happens | What to do |
 | --- | --- | --- |
-| `--merge` | Pins the merge to the checked pull request head. GitHub must report success for every required check, or every reported check when the branch rules are unreadable. While a required check runs, it requests auto-merge at the same head. | 0 when it requests a merge or auto-merge. 7 while checks run with unreadable rules or GitHub's head differs. 1 when a check fails. |
-| `--dry-run` | Prints the title and body and changes nothing. | |
-| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed, a repair is pending or a run failed, and after four hours or 240 runs. Its last line, `The follower stopped:` (`--json`: `stopped` and `next`, and `failed` when a run failed), says which and what to do. Every landing starts a follower again. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit; 1 when a run failed. |
+| `"promote": true` | `land` refuses and pushes nothing, also when what you land would turn it on. A push outside `land`, such as `ship`, isn't checked; the next `land` refuses. | Set it to `false`, set `onto` to the branch to land on, commit the file and land that commit; it is let through. If that branch takes only pull requests, use [`ship --pr`](#ship-commits-and-open-a-pull-request). |
+| `"promote": false`, or `snapshot`, `commit_override`, `max_batch` or `repair_checks` | Landings go on as before. LangSpan ignores these keys. | Remove them when you like. |
+| `langspan promote` in a script | It exits 1 and says the command was removed. | Remove it. |
+| Commits on the old integration branch that were never promoted | They stay there. LangSpan doesn't move them, and landing on another branch doesn't include them. | Before you change `onto`, list them with `git log origin/main..origin/trunk`, and open a pull request from that branch, or merge it, yourself. |
+| An open promotion pull request | It stays open and nothing updates it. If auto-merge is on, GitHub still merges it once its checks pass. | Merge it, or turn auto-merge off with `gh pr merge NUMBER --disable-auto` and close it. |
+| A follower still running (`langspan promote --follow`) | It keeps running the old program for up to four hours, and can still open and merge pull requests. | Stop it when you upgrade: `pgrep -fl 'promote --follow'`, then `kill` that process. |
+| A line stopped by a failed `promotion` check | It holds nothing. The failed check stays in the history. | Nothing. `Fixes-promotion:` has no effect. |
+| Landings queued behind a stopped line | Nothing lands them and nothing drops them. `langspan doctor`, and a landing you run yourself, say how many are left. | `langspan land-queue WORKSPACE --onto BRANCH` lists each with its session, its commits as they were named then, the command that lands it and the command that clears it. Clear it once you landed it: LangSpan never clears one itself. With `--json` they are in `held`, which is absent when there are none. |
 
-The default branch's own rules, such as reviews or a merge queue, still apply.
-`land.json` can change three promotion settings:
-
-| Key | Effect |
-| --- | --- |
-| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a branch pushed once at the integration branch's head. Later landings leave its checks running. A failed snapshot is replaced when a newer head repairs a reproducible failure (or after an infrastructure failure or superseded head). A snapshot that GitHub reports as conflicting is replaced once the newer head contains the default branch. Closing or merging the snapshot deletes its branch. |
-| `"commit_override": true` | For a squash promotion, the PR body ends with a `BEGIN_COMMIT_OVERRIDE` block listing each landed conventional subject for release-please. It skips subjects containing `@`. For a merge commit, release-please reads the landed commits directly. |
-| `"repair_checks": {...}` | Maps a failed check, job, or platform name (for example `"Linux"`, `"Linux build"`, or `"*"`) to a focused command that verifies a repaired candidate before `promote` retries full promotion. |
-
-The title is always conventional: `feat: land N change(s) from BRANCH`,
-`fix:` when nothing landed is a feature, else `chore:`. See
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
-
-`promote` works only with a `github.com` remote. With any other remote,
-including `--dry-run`, it changes nothing and exits 1:
-
-```text
-origin is not a github.com remote; promote opens its pull request on GitHub through gh
-```
-
-The tests run `promote` against real Git with a stand-in for `gh`; no run
-against GitHub is recorded in these docs.
-
-### Batches
-
-Nothing holds a green branch back to collect more landings: `promote --merge`
-while the required checks run asks GitHub to merge once they pass, so nobody
-has to run it again. Each run prints the
-batch, the number of landings it carries and how long ago the oldest landed
-(its commit's committer time, which `land` sets), and `--json` gives it as
-`batch`. The pull request body records the batch size, the oldest landing's ID
-and its time. A batch over `max_batch` adds a warning to the output and to the
-body.
-
-## Stop the line while the integration branch is red
-
-When `promote` finds a check failed on the integration branch's head, it tells
-the coordinator, and `langspan land` then holds every commit that doesn't say
-it fixes that failure. A held landing pushes nothing, exits 7, and says which
-commit is red and what it waits for. To land a fix now, add this line to its
-message, with the red commit's ID (at least 7 digits):
-
-```text
-Fixes-promotion: 3f9c2a1
-```
-
-```mermaid
-flowchart LR
-    Red["promote: a check failed<br/>on the head"] -->|"tells"| Coord["Coordinator"]
-    Coord -->|"land without<br/>Fixes-promotion"| Held["Held, exit 7;<br/>queued with a session"]
-    Coord -->|"land with<br/>Fixes-promotion"| Lands["Lands now"]
-    Green["promote: every check<br/>passed on a later head"] -->|"lifts the hold,<br/>runs the queue in order"| Queue["Each through the gate;<br/>session told how it ended"]
-```
-
-*Figure 6. A red integration branch holds every landing that doesn't name the
-failure it fixes; a green promotion lifts the hold and lands the queue in
-order.*
-
-The hold lifts once `promote` finds every check passed on a later head.
-If GitHub already merged that head while the coordinator still showed red,
-run `langspan promote` again. It checks the merged promotion for the current
-integration head before recording green and running the queued landings.
-
-| Topic | Behavior |
-| --- | --- |
-| Queue | With a session, a held landing is also queued, and `land` returns at once (still exit 7, nothing pushed) so the agent can take its next task. |
-| Running the queue | When a promotion passes, `promote` runs the queue in the order it was queued, each landing through the same gate as any other, and sends the session a message saying how it ended (landed, conflict or gate failure) for its next turn. |
-| Landing again while queued | Keeps the first place. |
-| Storage | One file per landing under `land-queue/` in the state directory. |
-| Inspect a landing | Run `langspan land-queue WORKSPACE --onto BRANCH` to see who holds the push turn and who is waiting for it. After a promotion runs a held landing, check the session's message for its result. |
-
-### Route promotion failures and verify repairs
-
-When a required promotion check fails, `promote` identifies the first failing required job (preferring the earliest failed sub-job in the same workflow run when the required check is an aggregator), reads its failed log through `gh run view --job ID --log-failed`, and routes one bounded notice to the responsible live landing session.
-
-- **Owner fallback.** If attribution is ambiguous, no landing session is recorded, or the responsible session has ended, `promote` routes the notice to the landing owner (in `promote`'s output and the latest owner-only notice for that repository and branch under `STATE_DIR/promote-repair/owner/`) with the exact next step.
-- **Untrusted log data.** `promote` strips ANSI escapes and control characters, redacts secrets, validates source paths against the candidate commit's Git tree, labels the excerpt as log data, and keeps every notice within 400 bytes. Duplicate check events and follower restarts produce one notice per failure.
-- **Suppress unchanged failures.** For a reproducible compile, lint, format, or test failure, an unrelated landing that neither touches a blamed file nor declares `Fixes-promotion:` does not launch a repeat promotion (`result: "repair_pending"`, exit 1). Infrastructure failures (timeouts, runner shutdowns, network errors) and superseded heads (rewritten integration history) are handled separately and are not suppressed.
-- **Focused verification before retry.** When a repaired candidate arrives, `promote` runs the matching `repair_checks` command in a temporary checkout of that exact commit without holding the push turn. A missing check command or a host OS different from the failed job’s platform keeps promotion pending. If focused verification fails, full promotion stays suppressed and one diagnostic notice is routed. Once focused verification passes, `promote` retries full promotion with the normal required checks and gated merge-back, recording elapsed timings from first failure to notification (`failure_to_notice_ms`) and to the first corrected candidate (`failure_to_corrected_ms`).
-
-If the result says `not_configured`, add the failing build or test command to
-`repair_checks` in `.langspan/land.json` and commit the configuration. For
-example, a Rust workspace whose failed Linux check is `cargo check --locked
---all-targets` can use `"repair_checks": {"Linux": ["cargo", "check",
-"--locked", "--all-targets"]}`. Run `langspan promote --merge` from the
-checkout containing that configuration on the affected platform.
-
-See [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line)
-and the [promotion repair replay](../evidence/promotion-repair.md).
+LangSpan doesn't hold landings when the branch's own CI fails after a push. A
+repository can do that in its gate, as this one's
+[Tier 1 does](#land-your-own-commits-under-the-repositorys-gate).
 
 ## An agent's push to the default branch
 
@@ -1161,7 +947,7 @@ flowchart LR
     Push -->|"cannot be checked"| Refused["Refused, naming the word"]
 ```
 
-*Figure 7. The hook dry-runs an agent's push; a push that would change the
+*Figure 5. The hook dry-runs an agent's push; a push that would change the
 default branch is refused with the landing command, and a push it cannot check
 is refused too.*
 
@@ -1233,14 +1019,14 @@ flowchart LR
     Run -->|"check record"| Told["Sessions told once at<br/>their next briefing point"]
 ```
 
-*Figure 8. After a session's writes, the daemon waits for the workspace's
+*Figure 6. After a session's writes, the daemon waits for the workspace's
 sessions to pause, checks the exact working tree, restarts on a newer tree,
 and tells the sessions the result once.*
 
 After a session writes files and reaches the end of a tool batch (Claude
 Code's `PostToolBatch`) or of its reply (`Stop` on Claude Code and Codex), the
-daemon runs the command. The hook never waits for it. Cursor and Antigravity
-have no such event hooked, so their sessions start no automatic check.
+daemon runs the command. The hook never waits for it. Antigravity has no
+such event hooked, so its sessions start no automatic check.
 
 | Rule | Detail |
 | --- | --- |
@@ -1332,7 +1118,7 @@ flowchart LR
     Wider -->|"passed: kept,<br/>failed: broke"| Told["Changer and sessions on<br/>mentioning files told"]
 ```
 
-*Figure 9. When a session's writes change an exported name other files
+*Figure 7. When a session's writes change an exported name other files
 mention, the wider command runs after the regular one, and its result is told
 to the changer and to sessions on the mentioning files.*
 
@@ -1452,7 +1238,7 @@ flowchart LR
     Offer -->|"no"| None["Not offered"]
 ```
 
-*Figure 10. A passing check after a session's last write keeps its task as a
+*Figure 8. A passing check after a session's last write keeps its task as a
 worked example, which a later session's prompt is offered once when the code
 briefing finds one of its names nearby.*
 

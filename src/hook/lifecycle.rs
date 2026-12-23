@@ -194,38 +194,11 @@ fn record_prompt(
     }
 }
 
-/// A lifecycle event a vendor adapter has already parsed, for a host whose
-/// envelope differs from the one `lifecycle_event` reads. `event_id` makes a
+/// A lifecycle event an adapter has already parsed, for a host whose
+/// envelope differs from the one `lifecycle_event` reads, in a workspace it
+/// has already resolved (`resolve_workspace`). `event_id` makes a
 /// redelivered prompt the same request. The reply's context is in the shape
 /// `lifecycle_event` writes; the adapter translates it.
-pub fn lifecycle_parsed(
-    source: &str,
-    host_session: &str,
-    kind: LifecycleKind,
-    (event_name, event_id): (&str, Option<&str>),
-    cwd: Option<&str>,
-    config: &Config,
-    deadline: Instant,
-) -> Reply {
-    if !valid_host_id(host_session) {
-        return no_session_identity();
-    }
-    match resolve_workspace(config, cwd, deadline) {
-        Ok(config) => lifecycle_resolved(
-            source,
-            host_session,
-            kind,
-            (event_name, event_id),
-            &config,
-            deadline,
-            BRIEFING_LIMIT,
-        ),
-        Err(reply) => reply,
-    }
-}
-
-/// `lifecycle_parsed` for a workspace the adapter has already resolved
-/// (`resolve_workspace`), for a host whose session identity depends on it.
 /// `room` is what is left of the briefing limit for this workspace's
 /// context when one reply joins several (at most `BRIEFING_LIMIT`). With
 /// less than the whole limit, the briefing is first looked at without
@@ -327,7 +300,6 @@ fn lifecycle(
     }
     let join_event = super::swarm::join_event(&kind, source, event_name);
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
-    let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
             let now = Instant::now();
@@ -351,7 +323,6 @@ fn lifecycle(
             };
         }
         LifecycleKind::Prompt { prompt } => {
-            prompt_text = prompt.clone();
             let (lines, ask) = prompt_parts(prompt.as_deref(), config);
             let recorded = lines.is_some();
             if let Some(lines) = lines
@@ -488,9 +459,6 @@ fn lifecycle(
     let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
         .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
     let context = joined(context, offer);
-    let wip_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
-    let wip = super::wip_limit::notice(&step, config, &ids.session_id, prompt_text.as_deref());
-    let context = joined(context, wip.filter(|text| text.len() <= wip_room));
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);

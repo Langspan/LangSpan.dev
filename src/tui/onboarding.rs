@@ -2,12 +2,11 @@ use crossterm::event::KeyCode;
 
 use super::model::SetupUpdate;
 
-pub(super) const TOOLS: [(&str, &str); 5] = [
+pub(super) const TOOLS: [(&str, &str); 4] = [
     ("Claude Code", "claude"),
     ("Codex", "codex"),
     ("Grok Build", "grok"),
     ("Antigravity", "antigravity"),
-    ("Legacy CLI", "cursor"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,21 +27,21 @@ pub(crate) enum Outcome {
 pub struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
-    pub(crate) reached: [u8; 5],
+    pub(crate) reached: [u8; 4],
     pub(crate) phase: Phase,
     pub(crate) fault: Option<String>,
     pub(crate) settled: bool,
 }
 
 impl Onboarding {
-    pub(crate) fn new(detected: [bool; 5]) -> Self {
+    pub(crate) fn new(detected: [bool; 4]) -> Self {
         Self {
             tools: (0..TOOLS.len())
                 .filter(|i| detected.get(*i).copied().unwrap_or(false))
                 .map(|i| (i, true))
                 .collect(),
             selected: 0,
-            reached: [0; 5],
+            reached: [0; 4],
             phase: Phase::Approve,
             fault: None,
             settled: false,
@@ -73,7 +72,7 @@ impl Onboarding {
             (Phase::Approve, KeyCode::Enter) if self.tools.is_empty() => return Outcome::Open,
             (Phase::Approve, KeyCode::Enter) if !self.chosen().is_empty() => {
                 self.phase = Phase::Connecting;
-                self.reached = [0; 5];
+                self.reached = [0; 4];
                 self.fault = None;
             }
             (Phase::Approve, KeyCode::Up | KeyCode::Char('k')) => {

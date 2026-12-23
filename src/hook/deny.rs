@@ -619,12 +619,6 @@ mod tests {
             let again = refusal.reply();
             prop_assert_eq!(&again.stdout, &reply.stdout);
             prop_assert_eq!(again.coverage, reply.coverage);
-            let cursor: Value = serde_json::from_str(&super::super::cursor::translate(reply).stdout)
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            prop_assert_eq!(
-                cursor,
-                json!({"permission": "deny", "user_message": reason, "agent_message": reason})
-            );
         }
     }
 }

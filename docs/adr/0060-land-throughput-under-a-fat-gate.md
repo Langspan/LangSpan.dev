@@ -17,6 +17,10 @@ turn ([ADR 0054](0054-landing-gate-declared-in-the-repository.md)). Every
 trunk push starts the full Linux lane. A failed postsubmit holds the line
 for an owner-directed revert. [Measurements and scope](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit)
 
+**Amended 23 December 2026.** Promotion was removed, so the promote batch and
+"promote when green" no longer apply ([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
+Landings in batches stand.
+
 ADR 0047 records the limits of issue dispatch and
 swarm task assignment.
 

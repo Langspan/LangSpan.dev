@@ -377,6 +377,37 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     }
 }
 
+/// Every form of the removed `dispatch` command, old options included, exits
+/// 1 with the same sentence and leaves the state directory as it was.
+#[test]
+fn dispatch_says_it_was_removed_and_what_replaces_it() {
+    let scratch = Scratch::new("dispatch-removed");
+    let state = scratch.0.join("state");
+    let elsewhere = scratch.0.join("elsewhere").display().to_string();
+    for args in [
+        vec!["dispatch"],
+        vec!["dispatch", "status", "--json"],
+        vec!["--json", "--state-dir", &elsewhere, "dispatch", "status"],
+        vec!["dispatch", "run", "--queue", "q", "--max", "2", "--once"],
+        vec!["dispatch", "retry", "7"],
+        vec!["dispatch", "worker-commit", "enable", "--branch", "work"],
+        vec!["dispatch", "worker-commit", "request", "-m", "text"],
+    ] {
+        let args: Vec<String> = args.into_iter().map(Into::into).collect();
+        let output = run(&scratch.0, &state, &args);
+        let shown = shown(&args);
+        assert_eq!(output.status.code(), Some(1), "`langspan {shown}`");
+        assert!(output.stdout.is_empty(), "`langspan {shown}`: {output:?}");
+        let line: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(
+            line["message"],
+            "`langspan dispatch` was removed; `langspan swarm start` runs several agents at once.",
+            "`langspan {shown}`"
+        );
+        assert!(!state.exists() && !Path::new(&elsewhere).exists());
+    }
+}
+
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
     "swarm start --lead claude-code",

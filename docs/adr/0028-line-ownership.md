@@ -322,8 +322,8 @@ were taken at their smallest:
 Tests:
 
 - `tests/line_ownership.rs`: real daemon and hook executables, a real Git
-  checkout, shell commands run between their hooks on the Codex, Claude Code
-  and Cursor shell tools, and constructed Cursor `Write` events.
+  checkout, shell commands run between their hooks on the Codex and
+  Claude Code shell tools.
 - `src/hook.rs` (`journal_lookup`): no written lines past the locating
   deadline.
 - `crates/langspan-core/tests/line_ownership.rs`: the rule and its bounds.

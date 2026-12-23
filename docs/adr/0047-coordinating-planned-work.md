@@ -10,9 +10,10 @@ run agent work.
 
 **Amended 4 December 2026.** A session's intent remains advisory. The project
 chooses priorities and review policy. With the owner's opt-in, dispatch selects
-eligible issues and starts workers within its limits. The swarm ledger records
+eligible issues and starts workers within its limits (removed on 23 December
+2026). The swarm ledger records
 task ownership and evidence. A review handoff carries evidence and unresolved
-concerns. Promotion follows its own gate. Revisit if an intent alone starts a
+concerns. Revisit if an intent alone starts a
 worker or a handoff changes merge authority.
 [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)
 [ADR 0063](0063-start-a-crew-from-langspan.md)

@@ -4,10 +4,10 @@
 # FILE:bytes and FILE:lines: the size of a root prose file every agent session loads. Keep it to pointers.
 # Lower ceilings with `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/file-ceilings.tsv`.
 python_files	0
-frozen_benchmark_python_files	131
+frozen_benchmark_python_files	66
 own_git_test_files	1
-own_git_or_hook_test_files	32
-AGENTS.md:bytes	1449
+own_git_or_hook_test_files	31
+AGENTS.md:bytes	1447
 AGENTS.md:lines	19
 CLAUDE.md:bytes	241
 CLAUDE.md:lines	4

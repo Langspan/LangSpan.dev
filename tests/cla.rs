@@ -419,7 +419,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
         !on.lines().any(|l| l.starts_with("  pull_request:")),
         "{on}"
     );
-    assert!(on.lines().any(|l| l.trim_end() == "  merge_group:"), "{on}");
     assert!(text.contains("\npermissions: {}\n"));
     assert!(
         !text.contains("ref:"),

@@ -1,8 +1,12 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
 pub(crate) mod github;
+#[cfg(test)]
+mod identity_tests;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod oid;
+#[cfg(unix)]
+pub(crate) mod own_checkout;
 pub(crate) mod ref_lock;
 pub mod remote;
 pub(crate) mod sha1;
@@ -75,20 +79,37 @@ pub struct Identity {
     pub common_dir: PathBuf,
 }
 
+/// One Git process for both paths: `--path-format` leaves `--show-toplevel`,
+/// which is absolute already, as it is.
+const IDENTITY: [&str; 4] = [
+    "rev-parse",
+    "--show-toplevel",
+    "--path-format=absolute",
+    "--git-common-dir",
+];
+
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
-    let root = output(cwd, &["rev-parse", "--show-toplevel"], deadline, 8192)?;
-    identity_from(cwd, root, deadline)
+    #[cfg(unix)]
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(identity);
+    }
+    let paths = output(cwd, &IDENTITY, deadline, 16 * 1024)?;
+    identity_from(cwd, &paths, deadline)
 }
 
 pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
+    #[cfg(unix)]
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(Some(identity));
+    }
     let untranslated_git_messages: &[(&str, &std::ffi::OsStr)] =
         &[("LC_ALL", std::ffi::OsStr::new("C"))];
-    let (status, root, errors) = run(
+    let (status, paths, errors) = run(
         cwd,
-        &["rev-parse", "--show-toplevel"],
+        &IDENTITY,
         untranslated_git_messages,
         deadline,
-        8192,
+        16 * 1024,
     )?;
     if status.code() == Some(128) && errors.starts_with(b"fatal: not a git repository") {
         return Ok(None);
@@ -101,25 +122,29 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
     if !errors.is_empty() {
         return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
     }
-    identity_from(cwd, root, deadline).map(Some)
+    identity_from(cwd, &paths, deadline).map(Some)
 }
 
-fn identity_from(cwd: &Path, root: Vec<u8>, deadline: Instant) -> Result<Identity, GitError> {
-    let common = output(
-        cwd,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        deadline,
-        8192,
-    )?;
-    let path = |bytes: Vec<u8>| -> Result<PathBuf, GitError> {
-        let text = String::from_utf8(bytes).map_err(|_| corrupt("Git path is not UTF-8"))?;
-        let text = text.strip_suffix('\n').unwrap_or(&text);
+/// The two lines `IDENTITY` prints. A path that holds a newline makes more
+/// than two; each is then asked for alone.
+fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity, GitError> {
+    let path = |bytes: &[u8]| -> Result<PathBuf, GitError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| corrupt("Git path is not UTF-8"))?;
+        let text = text.strip_suffix('\n').unwrap_or(text);
         fs::canonicalize(text)
             .map_err(|e| GitError::Io(format!("cannot resolve Git identity: {e}")))
     };
+    let lines: Vec<&[u8]> = paths.split_inclusive(|byte| *byte == b'\n').collect();
+    if let [root, common] = lines.as_slice() {
+        return Ok(Identity {
+            root: path(root)?,
+            common_dir: path(common)?,
+        });
+    }
+    let [verb, root, format, common] = IDENTITY;
     Ok(Identity {
-        root: path(root)?,
-        common_dir: path(common)?,
+        root: path(&output(cwd, &[verb, root], deadline, 8192)?)?,
+        common_dir: path(&output(cwd, &[verb, format, common], deadline, 8192)?)?,
     })
 }
 

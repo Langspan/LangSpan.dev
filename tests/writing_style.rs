@@ -69,9 +69,9 @@ const PROPER_NOUNS: &[&str] = &[
     "Build",
 ];
 
-const TITLE_CASE_HEADINGS: usize = 9;
+const TITLE_CASE_HEADINGS: usize = 2;
 
-const BARE_URLS: usize = 23;
+const BARE_URLS: usize = 21;
 
 const PROSE_EXCLAMATIONS: usize = 0;
 
@@ -103,8 +103,6 @@ const MONTHS: &[&str] = &[
     "december",
     "dec",
 ];
-
-const ALLOWED_SUCCESS_WORDS: usize = 0;
 
 fn markdown_files(root: &Path) -> Vec<String> {
     let output = Command::new("git")
@@ -225,8 +223,6 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
         .output()
         .unwrap();
     assert!(output.status.success(), "git ls-files failed");
-    let allowed = ["src/dispatch/worker_commit_native.rs: successfully"];
-    let mut allowed_hits = 0;
     let mut hits = Vec::new();
     let files: Vec<String> = String::from_utf8(output.stdout)
         .unwrap()
@@ -258,23 +254,13 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
                     (lower.contains("an error occurred"), "an error occurred"),
                     (exclaims || literal.contains("!\\n"), "exclamation mark"),
                 ] {
-                    if !found {
-                        continue;
-                    }
-                    if allowed.contains(&format!("{file}: {word}").as_str()) {
-                        allowed_hits += 1;
-                    } else {
+                    if found {
                         hits.push(format!("{file}:{}: {word}", line + 1));
                     }
                 }
             }
         }
     }
-    assert!(
-        allowed_hits == ALLOWED_SUCCESS_WORDS,
-        "src/dispatch/worker_commit_native.rs has {allowed_hits} \"successfully\" literals, \
-         more than the {ALLOWED_SUCCESS_WORDS} allowed; rewrite the new one as a plain state"
-    );
     assert!(
         hits.is_empty(),
         "Rust messages leave out \"successfully\", \"an error occurred\" and exclamation marks; \

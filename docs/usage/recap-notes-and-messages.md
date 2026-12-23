@@ -290,7 +290,7 @@ pushes.*
 
 | Sent from | Sender | `sender_source` |
 | --- | --- | --- |
-| An agent's shell tool (Claude Code, Codex, Gemini CLI or Cursor with the hooks installed) | The session running it; `--from` is not needed. `--from` naming that session is accepted; naming another is refused with `sender_differs`, and nothing is sent. If several sessions run the command at once it is refused until `--from` names one of them. | `"shell_hook"` |
+| An agent's shell tool (Claude Code, Codex or Antigravity with the hooks installed) | The session running it; `--from` is not needed. `--from` naming that session is accepted; naming another is refused with `sender_differs`, and nothing is sent. If several sessions run the command at once it is refused until `--from` names one of them. | `"shell_hook"` |
 | A terminal, with `--from SESSION` | That session, as given; the reader's line says "sender given by hand". | `"given"` |
 | A terminal, without `--from` | The owner. | Not stated. |
 | MCP | As the call gives it. | `"mcp"` |
@@ -509,8 +509,7 @@ started that way.
 
 ## The trail a session leaves when it ends
 
-When a session ends (Claude Code, Codex and Gemini CLI `SessionEnd`, Cursor
-`sessionEnd`), LangSpan records a trail of it without anyone running
+When a session ends (Claude Code and Codex `SessionEnd`), LangSpan records a trail of it without anyone running
 `handoff`. The next session of the same checkout to start or be prompted gets
 it first in its briefing, once:
 

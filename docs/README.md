@@ -53,7 +53,7 @@ Each guide does one task and starts from its goal.
 | --- | --- |
 | Install with the script, Homebrew, npm, the Claude Code plugin or by hand; verify the download; upgrade or remove LangSpan | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
-| Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md), [Hermes](hosts/hermes.md) |
+| Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md), [Antigravity](hosts/antigravity.md) |
 | Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
 | Run the coordinator yourself | [Start the coordinator](usage/start-the-coordinator.md) |
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
@@ -64,7 +64,6 @@ Each guide does one task and starts from its goal.
 | Goal | Guide |
 | --- | --- |
 | Start a lead and up to three members in `tmux` panes, and follow their tasks | [Start a swarm](usage/start-a-swarm.md) |
-| Keep a few agents working through an ordered list of GitHub issues | [Dispatch agents from an issue queue](usage/dispatch-agents.md) |
 | Start Claude Code headless for a message no session took up | [Wake an agent for a message nobody took](usage/wake-an-agent.md) |
 
 ### Work with several agents
@@ -124,7 +123,7 @@ take over an ended session's work.
 | [How LangSpan works](concepts/how-langspan-works.md) | The parts, and what happens when an agent writes |
 | [The shared checkout](concepts/shared-checkout.md) | Many agents in one working tree, and the checks a write passes |
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
-| [Land and promote](concepts/land-and-promote.md) | How commits reach the default branch, the push turn, and what stops the line |
+| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, the gate and the push turn |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session, and the proposed wake |
 | [The Value view](concepts/value-view.md) | What the dashboard shows about delivered work, and its sources |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |

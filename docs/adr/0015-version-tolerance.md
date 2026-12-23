@@ -86,11 +86,16 @@ including publication, checks, landing and push-turn events. Every later build
 must open them (`stores_written_by_earlier_releases_still_open`). Renaming the
 `turn_renewed` event made that test fail. A release that changes the event
 format adds a directory of its own stores; earlier ones are never replaced.
-Every release has one, `store-0.1.0/` through `store-0.8.0/`; each was made
+Every release from 0.53.0, the oldest whose stores this build opens, has one.
+Of the earlier releases only eight are kept (`KEPT_BEFORE_FLOOR`,
+`tests/golden_stores.rs`): an upgraded store still holds events they wrote,
+and these cover every event shape, status word and table layout in the others,
+which were removed on 23 December 2026. Each was made
 by `scripts/golden-stores.sh VERSION`, which builds `langspan` from tag
 `vVERSION` with its lockfile and runs that tag's own demonstration with it.
 `every_release_has_a_golden_store_directory` fails for a changelog version
-up to and including the current one without a directory; the release
+from 0.53.0 up to and including the current one, or a kept earlier one,
+without a directory; the release
 workflow adds it to the release pull request
 ([ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)).
 Event types the demonstration does not produce (for example `scan_failed`,

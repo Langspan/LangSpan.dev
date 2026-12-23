@@ -17,7 +17,11 @@ Where the text below says trunk, read the integration branch. The "Promotion cut
 
 ## Amendment: no merge queue, 22 December 2026
 
-The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. `.github/desired-settings.json`, its tests and the workflows' `merge_group` triggers still describe the queue.
+The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. On 23 December 2026 the queue was removed from `.github/desired-settings.json`, with the ruleset proposal, the workflows' `merge_group` triggers and the gate code that read a merge group. Turning a queue on again needs those first, or its required checks never report.
+
+## Amendment: promotion removed, 23 December 2026
+
+LangSpan's `promote` command, its follower and its hold on landings were removed ([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)). Every rule below about promoting, snapshots, the follower or its hold is a record. The bounded gate, the push turn and full proof before publication stand.
 
 ## Context
 
@@ -104,7 +108,7 @@ a minimum group size of one, zero accumulation wait, merge commits and a
 checks. It puts no bound on revocation. The proposal removes the live
 repository-role PR bypass so that the same requirements govern each PR.
 Review changes to the workflow that supplies a required context as part of
-the trusted policy. [Ruleset proposal](../../.github/main-merge-queue.proposed.json)
+the trusted policy. The ruleset proposal was `.github/main-merge-queue.proposed.json`.
 
 On a promotion PR the check validates its immutable push evidence. In the
 group it verifies every declared hosted job on that group SHA and the first

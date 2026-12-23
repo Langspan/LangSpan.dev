@@ -47,8 +47,7 @@ pub(crate) fn session_paths(
         .collect()
 }
 
-/// Distinct files whose uncommitted change `left_sessions` reads, at most:
-/// two bounded Git reads each.
+/// Distinct files whose uncommitted change `left_sessions` reads, at most.
 const LEFT_PATHS: usize = 32;
 
 /// The sessions other than `me` whose journaled lines are still among the

@@ -445,7 +445,6 @@ fn the_presence_options_are_installed_recognised_replaced_and_removed() {
     for vendor in [
         install::Vendor::ClaudeCode,
         install::Vendor::Codex,
-        install::Vendor::Cursor,
         install::Vendor::Antigravity,
     ] {
         let installed = install::plan_for(vendor, None, Some(&unseen)).unwrap();

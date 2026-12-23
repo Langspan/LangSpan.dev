@@ -14,9 +14,6 @@ Usage:
       commit in REV..HEAD (or ..--head) that is not a merge is read too: when
       one marks a breaking change (type!: or a BREAKING CHANGE: footer), the
       title must carry the `!`, since squashing keeps only the title.
-  gate-checks pr-title --queue --base REV [--head REV]
-      A merge-queue commit: every first-parent commit in REV..HEAD must be a
-      squash commit (one parent) whose subject passes the title check above.
 Exit status: 0 pass, 1 a check failed, 2 usage or git error.
 ";
 
@@ -45,15 +42,10 @@ struct Commit {
     message: String,
 }
 
-fn commits(base: &str, head: &str, first_parent: bool) -> Result<Vec<Commit>, String> {
+fn commits(base: &str, head: &str) -> Result<Vec<Commit>, String> {
     let range = format!("{base}..{head}");
-    let mut args = vec!["log", "--format=%H %P%x00%B%x01"];
-    if first_parent {
-        args.push("--first-parent");
-    }
-    args.push(&range);
     let out = Command::new("git")
-        .args(&args)
+        .args(["log", "--format=%H %P%x00%B%x01", &range])
         .output()
         .map_err(|e| format!("pr-title: cannot run git: {e}"))?;
     if !out.status.success() {
@@ -101,7 +93,7 @@ fn title_problems(title: &str, base: Option<&str>, head: &str) -> Result<Vec<Str
     if marked_breaking(title) {
         return Ok(problems);
     }
-    for commit in commits(base, head, false)? {
+    for commit in commits(base, head)? {
         if commit.parents < 2 && breaking(&commit.message) {
             problems.push(format!(
                 "commit {} marks a breaking change, but the title does not; squashing keeps only the title, so add the ! (such as feat!: ...) or move the breaking change to a pull request of its own",
@@ -112,41 +104,11 @@ fn title_problems(title: &str, base: Option<&str>, head: &str) -> Result<Vec<Str
     Ok(problems)
 }
 
-fn queue_problems(base: &str, head: &str) -> Result<Vec<String>, String> {
-    let found = commits(base, head, true)?;
-    if found.is_empty() {
-        return Err(format!(
-            "pr-title: the merge-queue commit has no commit in {base}..{head}"
-        ));
-    }
-    let mut problems = Vec::new();
-    for commit in found {
-        let subject = commit.message.lines().next().unwrap_or("");
-        if commit.parents != 1 {
-            problems.push(format!(
-                "commit {} has {} parents: the merge queue must squash (the main ruleset's merge method), so each pull request is one commit",
-                commit.sha, commit.parents
-            ));
-        } else if !conventional(subject) {
-            problems.push(format!(
-                "commit {} has the subject {subject:?}, which is not a Conventional Commit; the pull request's title becomes it, so fix the title",
-                commit.sha
-            ));
-        }
-    }
-    Ok(problems)
-}
-
 pub fn main(argv: &[String]) -> i32 {
-    let (mut title_env, mut base, mut head, mut queue) = (None, None, "HEAD".to_string(), false);
+    let (mut title_env, mut base, mut head) = (None, None, "HEAD".to_string());
     let mut index = 0;
     while index < argv.len() {
         match (argv[index].as_str(), argv.get(index + 1)) {
-            ("--queue", _) => {
-                queue = true;
-                index += 1;
-                continue;
-            }
             ("--title-env", Some(v)) => title_env = Some(v.clone()),
             ("--base", Some(v)) if !v.is_empty() => base = Some(v.clone()),
             ("--head", Some(v)) if !v.is_empty() => head.clone_from(v),
@@ -161,18 +123,15 @@ pub fn main(argv: &[String]) -> i32 {
         }
         index += 2;
     }
-    let checked = match (queue, title_env, base.as_deref()) {
-        (true, None, Some(base)) => queue_problems(base, &head),
-        (false, Some(name), base) => match std::env::var(&name) {
-            Ok(title) => title_problems(&title, base, &head),
-            Err(_) => Err(format!(
-                "pr-title: the environment variable {name} holding the title is not set"
-            )),
-        },
-        _ => {
-            eprint!("{USAGE}");
-            return 2;
-        }
+    let Some(name) = title_env else {
+        eprint!("{USAGE}");
+        return 2;
+    };
+    let checked = match std::env::var(&name) {
+        Ok(title) => title_problems(&title, base.as_deref(), &head),
+        Err(_) => Err(format!(
+            "pr-title: the environment variable {name} holding the title is not set"
+        )),
     };
     match checked {
         Err(e) => {

@@ -223,9 +223,7 @@ Usage: langspan --help
                                  at once rather than one after another.
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
-                                 file's close_issue for each issue they fix, then
-                                 starts promote --follow in the background when the
-                                 file sets "promote".
+                                 file's close_issue for each issue they fix.
                                  A COMMIT that builds on an unlanded commit of yours,
                                  or one no session made, that isn't named is refused;
                                  --alone lands it without that commit.
@@ -265,65 +263,12 @@ Usage: langspan --help
                                  with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  promote [--merge | --dry-run | --follow] [--root DIR]
-                                 Open or update the one pull request from the
-                                 integration branch .langspan/land.json names to the
-                                 remote's default branch, through gh: what landed
-                                 since the last promotion merged, and the issues it
-                                 fixes. --merge asks GitHub to merge it at that head
-                                 only once every check the default branch requires
-                                 passed on it, through GitHub's auto-merge while one
-                                 runs (every check, when its rules can't be read;
-                                 exit 7 while one runs then, 1 if one failed). Pushes nothing, unless
-                                 land.json sets "snapshot": then the pull request comes
-                                 from promote/COMMIT, a new branch at the integration
-                                 branch's head, pushed once and never forced; a failed
-                                 one is closed and replaced by the newest head.
-                                 --follow runs --merge until nothing waits: while
-                                 GitHub checks the pull request it waits and runs
-                                 again, and once it merges it merges back and opens
-                                 the next. It stops when a check fails or a pull
-                                 request needs review. One per checkout; a second
-                                 tells the first to run again
-  dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
-       [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
-       [--every-s N] [--once | --dry-run] [--root DIR]
-                                 Keep up to N agents (1) working through the queue's
-                                 GitHub issues in this checkout: a pass every N s
-                                 (120). Each pick uses the selected host on the
-                                 agents' own sign-in. Codex needs CODEX_HOME and --model.
-                                 Claude Code uses CLAUDE_CONFIG_DIR. Each host reads the
-                                 prompt from the template (.langspan/dispatch.md).
-                                 Off by default: "dispatch": true in config.json.
-                                 --dry-run says what one pass would start
-  dispatch status                Show the loop, running agents, parked issues and transient retries
-  dispatch record-failure ISSUE ATTEMPT deterministic|transient
-       --check FILE --definition BLOB --tree TREE --cause TEXT
-                                 Record the cause and inputs of a failed attempt
-  dispatch retry ISSUE           Release a parked attempt in this checkout
-  dispatch worker-commit enable --branch BRANCH [--root DIR]
-                                 Turn on the owner-only worker-commit policy for one
-                                 canonical worktree root and exact local branch
-                                 (refs/heads/<branch>), after verifying that the state
-                                 directory and its ancestors lie outside the worker's
-                                 writable sandbox. Off by default; stored in
-                                 worker-commit-policy.json (0600)
-  dispatch worker-commit disable --branch BRANCH [--root DIR]
-                                 Revoke the worker-commit policy grant for that worktree
-                                 and local branch at once
-  dispatch worker-commit status [--root DIR] [--branch BRANCH]
-                                 Show active worker-commit policy grants, or whether one
-                                 canonical worktree and local branch is on or off
-  dispatch worker-commit request --request-id ID -m MESSAGE [-m MESSAGE]... [--path PATH]...
-                                 Send one typed commit request from an enrolled Codex
-                                 worker over its confined per-job socket
-                                 (LANGSPAN_WORKER_COMMIT_SOCKET and
-                                 LANGSPAN_WORKER_COMMIT_TOKEN). Repeat -m or --message
-                                 for each paragraph, in order
   land-queue WORKSPACE --onto BRANCH
-                                 Who holds BRANCH's push turn and who waits for it
+                                 Who holds BRANCH's push turn and who waits for it,
+                                 and landings an earlier version left held
   land-cancel WORKSPACE --onto BRANCH --request-id ID
-                                 Stop the waiting landing ID; it pushes nothing
+                                 Stop the waiting landing ID; it pushes nothing.
+                                 Clears a landing an earlier version left held
   graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
@@ -616,7 +561,7 @@ Usage: langspan --help
   hosts [--home DIR]             Show each host's detection and user-level install
                                  status (none, current, outdated, other_state_dir,
                                  unknown) and its install command. Reads only
-  guidance [--format agents|cursor-rules]
+  guidance [--format agents]
                                  Print LangSpan's coordination instructions for
                                  AGENTS.md or a project rule. Without hooks they
                                  are advice, not a gate

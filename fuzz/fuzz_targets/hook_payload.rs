@@ -1,6 +1,6 @@
 #![no_main]
 
-use langspan::hook::{Config, claude_code, codex, cursor};
+use langspan::hook::{Config, claude_code, codex};
 use langspan::install::Vendor;
 use libfuzzer_sys::fuzz_target;
 use std::path::PathBuf;
@@ -75,11 +75,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    let reply = match host % 4 {
+    let reply = match host % 3 {
         0 => claude_code::run_until(payload, &config(Vendor::ClaudeCode, false), deadline),
         1 => claude_code::run_until(payload, &config(Vendor::ClaudeCode, true), deadline),
-        2 => codex::run_until(payload, &config(Vendor::Codex, false), deadline),
-        _ => cursor::run_until(payload, &config(Vendor::Cursor, false), deadline),
+        _ => codex::run_until(payload, &config(Vendor::Codex, false), deadline),
     };
     if !reply.stdout.is_empty() {
         let parsed: serde_json::Value = serde_json::from_str(&reply.stdout).unwrap();

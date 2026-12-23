@@ -46,8 +46,7 @@ agents, then opens each agent's own interface in a `tmux` pane. Version
 delegates the work; LangSpan coordinates edits, messages and the task
 ledger. See [starting a swarm](usage/start-a-swarm.md) and the retained
 [Claude Code keyboard recordings](evidence/swarm-claude-code/README.md).
-Keep this separate from issue dispatch and from unshipped additions to
-the launcher.
+Keep this separate from unshipped additions to the launcher.
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean
 Git merge that fails a combined check. Its briefing-assisted recovery is an
@@ -57,7 +56,7 @@ illustration, not an observed customer outcome.
 
 | Term | Meaning |
 | --- | --- |
-| harness | The tool that runs an agent, such as Claude Code, Codex, Cursor CLI or Antigravity. |
+| harness | The tool that runs an agent, such as Claude Code, Codex, Grok Build or Antigravity. |
 | agent | One running instance of a coding agent. |
 | swarm | The agents you start together on one task. |
 | lead | The agent you give the task to. |
@@ -125,10 +124,9 @@ symbol publication is not a released capability. See
   see [B28: coordination policy](https://github.com/Langspan/LangSpan.dev/issues/171).
 - Native Claude Code and Codex observations, real two-machine briefing delivery,
   scripted coordinator tests, and authored illustrations are different kinds
-  of evidence. Cursor CLI has a retained real-host run, but the Cursor editor
-  has not been verified. Antigravity CLI and Hermes also have host-specific
-  evidence with documented limits. Read [current host availability](reference-overview.md#current-availability)
-  before naming supported hosts. Gemini CLI support was removed. The 5+5
+  of evidence. Antigravity CLI also has host-specific evidence with documented
+  limits. Read [current host availability](reference-overview.md#current-availability)
+  before naming supported hosts. Gemini CLI, Cursor and Hermes support was removed. The 5+5
   topology is illustrative, not a scale test.
 - The goal is more **accepted, releasable software per unit of engineering investment**,
   with less avoidable repair and fewer delivery delays. This is a hypothesis,

@@ -15,7 +15,12 @@ use std::{
 };
 
 const EXTRACTOR: i64 = 1;
+const PAGE_BYTES: i64 = 8192;
+const CACHE_KIB: i64 = 32 * 1024;
+const MANY_FILES: usize = 100;
 
+/// The `retries` stage, under an empty path, of a workspace with a committed pass.
+pub(super) const BUILT: &str = "built";
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
@@ -134,10 +139,11 @@ impl Index {
     pub fn open(path: &Path) -> Result<Self, Failure> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_millis(250))?;
+        connection.pragma_update(None, "page_size", PAGE_BYTES)?;
         let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
-        connection.pragma_update(None, "cache_size", -32 * 1024)?;
+        connection.pragma_update(None, "cache_size", -CACHE_KIB)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA {
             let tx = connection.transaction()?;
@@ -254,17 +260,35 @@ impl Index {
                     clear_baseline.execute([&workspace_id, &path])?;
                 }
             }
+            tx.execute("DELETE FROM retries WHERE stage = ?1", [BUILT])?;
             tx.execute("DELETE FROM extractor", [])?;
             tx.execute("INSERT INTO extractor (revision) VALUES (?1)", [EXTRACTOR])?;
         }
+        tx.execute(
+            "INSERT OR IGNORE INTO retries
+             SELECT workspace_id, '', ?1, '', 0, 0 FROM roots r WHERE EXISTS (
+                 SELECT 1 FROM files f WHERE f.workspace_id = r.workspace_id AND digest IS NOT NULL)",
+            [BUILT],
+        )?;
         tx.commit()?;
         Ok(Self {
             connection,
             checkpoint_pending: false,
+            log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
         })
+    }
+
+    pub(super) fn cache_for(&self, files: usize) -> Result<(), Failure> {
+        let kib = if files < MANY_FILES {
+            CACHE_KIB
+        } else {
+            4 * CACHE_KIB
+        };
+        self.connection.pragma_update(None, "cache_size", -kib)?;
+        Ok(())
     }
 
     /// Parse at most `files` per pass from now on. Only tests set it.
@@ -282,6 +306,7 @@ impl Index {
         Ok(Self {
             connection,
             checkpoint_pending: false,
+            log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
@@ -831,11 +856,18 @@ impl Index {
             }
         }
         if apply {
+            mark_built(&tx, ws)?;
             tx.commit()?;
             self.checkpoint_after_batch();
         }
         Ok(counts)
     }
+}
+
+pub(super) fn mark_built(tx: &Connection, workspace_id: &str) -> Result<(), Failure> {
+    tx.prepare_cached("INSERT OR IGNORE INTO retries VALUES (?1, '', ?2, '', 0, 0)")?
+        .execute([workspace_id, BUILT])?;
+    Ok(())
 }
 
 /// For each call, in the same order, the name of the innermost definition

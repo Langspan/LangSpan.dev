@@ -43,9 +43,8 @@ fn shallow_checkout_base() -> Option<String> {
     }
 }
 
-const RUNS_THE_RATCHETS: [&str; 4] = [
+const RUNS_THE_RATCHETS: [&str; 3] = [
     "scripts/check.sh",
-    "scripts/coverage.sh",
     "cargo nextest run --workspace",
     "cargo test --locked --workspace",
 ];

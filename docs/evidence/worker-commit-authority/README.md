@@ -1,5 +1,8 @@
 # Who can turn on Codex worker commits?
 
+LangSpan removed this permission and the dispatched workers it served on
+23 December 2026. This page keeps the record of how it was tested.
+
 [Issue #981](https://github.com/Langspan/LangSpan.dev/issues/981) requires the
 owner to control unattended commits for one registered linked worktree and one
 exact local branch ([ADR 0062](../../adr/0062-codex-worker-commit-permission.md)).
@@ -14,7 +17,7 @@ applies to every owner-grant command from every same-user client. Neither that
 switch nor a session ID supplied on the socket establishes the narrower
 authority required here.
 
-At `20fe7a24`, the [Codex launcher](../../../src/dispatch/host.rs) canonicalized
+At `20fe7a24`, the Codex launcher (`src/dispatch/host.rs`) canonicalized
 the checkout, the per-worktree Git directory and the common Git directory, added
 filesystem write access to both Git directories, and placed the state directory
 in the Unix socket allowlist. Its preflight probed temporary-file creation in

@@ -21,11 +21,10 @@ been written down since this index was added.
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
-| Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. 2026-12-01: Cursor CLI on cursor-agent 2026.12.01-2cce722 ([fixtures/cursor-cli-2026.12.01-2cce722](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md)); the editor is not yet verified. |
+| Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
-| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent), [Dispatching agents from an issue queue](#dispatching-agents-from-an-issue-queue) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). 2026-11-30: dispatch's command line, switch, sign-in check, lock, refused bypass settings and session counting by `tests/dispatch.rs` (issue #883). |
-| Enrolled Codex worker → trusted commit writer | [Unattended Codex worker commits (ADR 0062)](#unattended-codex-worker-commits-adr-0062) | 2026-12-03: policy store, sandbox boundary probe, confined per-job socket, and strict ADR 0026 publisher verified with linked-worktree tests and stand-in host scripts (`tests/worker_commit.rs`, `tests/dispatch.rs`, issue #981). Native-host Codex `workspace-write` verification (gates 1–5) pending before rollout. |
+| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
@@ -240,24 +239,6 @@ With the daemon unavailable, failure evidence remains best-effort stderr or
 host retention. There is no durable local failure spool or complete operation
 denominator in M3.
 
-## Cursor adapter
-
-[ADR 0032](../adr/0032-cursor-adapter.md). Cursor CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified. The new boundaries are three:
-
-- Cursor's event JSON on the hook's stdin;
-- the command string Cursor runs through a shell, with that JSON appended as a heredoc;
-- the `.cursor/hooks.json` and `.cursor/mcp.json` files LangSpan writes (project) and `~/.cursor/hooks.json` and `~/.cursor/mcp.json` (user).
-
-| Threat | Control | Residual risk |
-| --- | --- | --- |
-| **Spoofing**: another program's event, or another host's, is taken for a Cursor session | Identity comes only from `conversation_id`/`session_id` and `tool_use_id`, as `cursor.<id>`. An ID outside the grammar becomes a digest. A subagent call becomes its own session under its parent. The Claude Code adapter refuses any payload carrying `cursor_version`, so Cursor running Claude Code's hooks never coordinates one call under two identities. | Any local process that can run the hook command can claim a Cursor session. That is the same as for the other hosts, since the hook is not an authentication boundary. |
-| **Tampering**: event text runs as shell code | Cursor CLI 2026.11.22 appends the event to the command as a heredoc. LangSpan's command therefore has no trailing comment: its marker is a leading `LANGSPAN_MANAGED=…` assignment, and every argument is single-quoted. A test runs the installed command that way under `sh`, `bash` and `zsh` with `$(touch …)` in a Write's content, and checks that the event is read as data. | The transport comes from the CLI's source. A Cursor version that builds the command differently has not been seen. The editor's transport is not known. |
-| **Tampering**: the install damages the user's Cursor configuration | The same guarded writer as the other hosts: dry run first, every file planned before any write, a concurrent change never overwritten, mode kept, new files `0600`, symlinks refused, 1 MiB bound. Only entries with LangSpan's exact marked shape are replaced or removed. `version`, which Cursor requires, is added only if missing and never removed. | A hand-written entry in LangSpan's exact shape is treated as LangSpan's. |
-| **Repudiation** | Each run writes one structured line to stderr with its coverage. Cursor keeps hook runs in its Hooks output channel. `doctor` reports what is installed. | Where Cursor keeps stderr is not documented. |
-| **Information disclosure** | Fields that are read and never kept: `user_email`, `transcript_path`, `model`, a Write's `content` and a Shell's output. The prompt is used only as for the other hosts: a redacted first line if shared, and names for a local index lookup. A reply carries only the denial reason or briefing, both labeled as data and capped, and the briefing under Cursor's 10,000-character limit. | Project `.cursor/*.json` files are often committed, and LangSpan's entries hold this machine's executable and state-directory paths. The installer says so; it does not edit `.git/info/exclude`. `LANGSPAN_CAPTURE_DIR`, opt-in, saves raw events, which include the email and paths, as `0600` files. |
-| **Denial of service**: LangSpan blocks Cursor's work | No `failClosed`, so a crash or timeout lets the action proceed. Every non-decision is an empty reply, which Cursor treats as a failed hook that does not block. Only documented fields are sent, because Cursor blocks a permission hook on a reply it cannot read. 5 s host timeout, 1.5 s own budget. | Each empty reply is logged by Cursor as a failed hook. A Cursor version that starts blocking on empty replies would block every covered call. The capture must confirm that it does not. |
-| **Elevation of privilege** | The adapter never answers `allow`, which Cursor would merge as an approval, and never exits 2. Cursor's workspace trust, MCP approval and command permissions are not written or weakened. | Installing hooks is the owner's grant of a command that runs on every covered Cursor call. It is shown before it is written. |
-
 ## User-level install
 
 `langspan install` writes to each host's user configuration
@@ -270,7 +251,7 @@ and per-project trust state.
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: an entry that looks like LangSpan's is treated as LangSpan's, or the reverse | Hooks carry a user-level marker distinct from the project marker and must match the exact generated shape. The JSON MCP entry is LangSpan's only in its exact shape; the TOML table only between LangSpan's marker lines. A `langspan` server LangSpan did not write stops `install` with nothing written and is never removed. | Someone who hand-writes the exact generated shape has written LangSpan's entry, and `uninstall` will remove it. |
-| **Tampering**: the install damages or loses the user's configuration | Dry run by default; every file planned and every refusal raised before any write; JSON key order kept; TOML edited only inside LangSpan's lines; symlinked or non-regular files refused; 1 MiB bound; atomic replace keeping the file's mode, new files `0600`, new directories `0700`. `~/.claude.json` is never created. Just before each rename the file is read again and compared with the bytes the plan was made from; a change made meanwhile (Claude Code rewrites `~/.claude.json` often) is kept and planned against once more, and a second change refuses with nothing written. `uninstall` removes a file only when nothing but LangSpan's entries was in it (`{}`, empty text, or Cursor's bare `version: 1`), never `~/.claude.json`, and only while the file still holds the bytes the plan was made from, with the same replan and refusal. | A file the owner kept holding only `{}` or Cursor's bare `version` is removed by `uninstall`; it configured nothing. The moment between that last read and the rename (or removal) remains: with no lock the hosts honor it can be made short, not closed. Same-user races are not an isolation boundary. |
+| **Tampering**: the install damages or loses the user's configuration | Dry run by default; every file planned and every refusal raised before any write; JSON key order kept; TOML edited only inside LangSpan's lines; symlinked or non-regular files refused; 1 MiB bound; atomic replace keeping the file's mode, new files `0600`, new directories `0700`. `~/.claude.json` is never created. Just before each rename the file is read again and compared with the bytes the plan was made from; a change made meanwhile (Claude Code rewrites `~/.claude.json` often) is kept and planned against once more, and a second change refuses with nothing written. `uninstall` removes a file only when nothing but LangSpan's entries was in it (`{}`, empty text, or the bare `version: 1` an earlier version put in Cursor's file), never `~/.claude.json`, and only while the file still holds the bytes the plan was made from, with the same replan and refusal. | A file the owner kept holding only `{}` or Cursor's bare `version` is removed by `uninstall`; it configured nothing. The moment between that last read and the rename (or removal) remains: with no lock the hosts honor it can be made short, not closed. Same-user races are not an isolation boundary. |
 | **Tampering**: repository text switches coordination off | A LangSpan-shaped project hook in a repository makes the user-level hook defer to it. | A committed `.claude/settings.json` can opt a repository out of user-level coordination. The deferred-to hook still runs only if the host trusts the repository. Repository text is read only to look for that marker, never executed or relayed. |
 | **Repudiation**: what was installed is unclear later | The dry run prints each file in full; `doctor` reports what is installed for each host, the executable and the state directory. | No install log is kept beyond the files themselves. |
 | **Information disclosure** | Nothing is read from the configuration files beyond the keys LangSpan owns and the shape checks; no credential, token or account field is read, logged or printed except as part of a settings file the user asked to see in a dry run. For `~/.claude.json`, which holds the host's account and project state, the dry run shows only LangSpan's entry. The MCP entry carries only the executable path and state directory. | A dry run prints the whole planned `settings.json`, `hooks.json` and `config.toml`, including any value the user keeps in them (for example an `env` block), to the terminal that ran it, as the project install already does. |
@@ -380,9 +361,8 @@ recorded events. It is off by default.
 
 `langspan install --skill` writes agent guidance where each host reads it on
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
-`~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md`,
-Antigravity's rule file, and, with `hooks install cursor --skill`, the project
-rule `.cursor/rules/langspan.mdc`. A section an earlier Gemini CLI install
+`~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md` and
+Antigravity's rule file. A section an earlier Gemini CLI install
 wrote to `~/.gemini/GEMINI.md` is left for the owner to remove by hand. This text reaches the model directly, so it
 is an installed configuration that shapes what agents do.
 
@@ -426,7 +406,7 @@ files for each worktree `git worktree list` names.
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Tampering: repository text switches the inherited hook off | It steps aside only on a host known to run the worktree's own hooks there (Claude Code), and only for a hook of the same host in LangSpan's exact generated shape that names this worktree as its root and the same state directory: the hook the host runs there itself. The file is read with the installer's guards (no symlink, 1 MiB bound); anything unreadable is no match. Nothing in it is executed or relayed. A worktree's settings could already add or remove hooks the host runs there, so this switches off nothing the worktree's own settings could not. On any other host, a match never silences the hook. |
-| Tampering: repository text chooses the workspace | On Codex, Cursor and Antigravity a matching hook's workspace ID and opt-outs are adopted for that worktree. The worktree must first share the installed checkout's Git common directory, and its root is the one Git reports. Its ID is the one the worktree's own install would register there; a file naming another workspace's ID for this root meets the coordinator's ordinary overlap and alias refusals. Opt-outs only ever narrow: either install's `off` holds. |
+| Tampering: repository text chooses the workspace | On Codex and Antigravity a matching hook's workspace ID and opt-outs are adopted for that worktree. The worktree must first share the installed checkout's Git common directory, and its root is the one Git reports. Its ID is the one the worktree's own install would register there; a file naming another workspace's ID for this root meets the coordinator's ordinary overlap and alias refusals. Opt-outs only ever narrow: either install's `off` holds. |
 | Information disclosure | Only the hook command's own words are parsed; no other setting in the file is read or printed. `doctor` prints the worktree path, file path and workspace ID, as it already does for the main checkout. |
 | Denial of service | Stepping aside costs a few `stat`s and one small JSON read, with no Git process and no coordinator call. Deciding instead costs two bounded `git rev-parse` calls within the hook's deadline, as covering a worktree without an install already did. `doctor` runs one `git worktree list` with a 5 s deadline and a 1 MiB output bound. |
 
@@ -623,9 +603,20 @@ one line on stderr that names `~/.gemini/settings.json`, each project's
 | Denial of service | The hook does no coordination work and exits at once. |
 | Elevation of privilege | The hook exits 1 with nothing on stdout: Gemini CLI reports a warning and its own approval decides. It never answers `allow` and never exits 2, which Gemini CLI reads as a block. |
 
-## Hermes session directory
+## Cursor and Hermes hooks left by an earlier version
 
-[ADR 0053](../adr/0053-hermes-agent-adapter.md) (issue #719) makes the Hermes hook read one column of another program's database: the `cwd` of the `sessions` row for the event's session ID, in `$HERMES_HOME/state.db` (default `~/.hermes/state.db`). The file is opened read-only with a 500 ms busy wait and is never written. The value is data: it is bounded to 4096 bytes, and only places the session in a workspace the hook then resolves as it does any directory. Another same-user process that can write `state.db` could place a session in another repository, as it could forge any hook event. `HERMES_HOME` comes from the hook's own environment, which the host gave it. A missing file, table, row or empty value gives no decision, so the control fails toward no coordination, never toward the gateway's directory.
+LangSpan removed both adapters ([ADR 0032](../adr/0032-cursor-adapter.md),
+[ADR 0053](../adr/0053-hermes-agent-adapter.md)). Entries an earlier version
+wrote still run `langspan hook cursor` or `langspan hook hermes`.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. The Claude Code adapter refuses any payload carrying `cursor_version`, so Cursor running Claude Code's hooks never becomes a Claude Code session. |
+| Tampering | The hook discards stdin, starts no coordinator, writes no file and sends nothing to the socket. `uninstall` and `hooks remove` take out only entries in the exact shape LangSpan wrote, through the same guarded writer as the other hosts. |
+| Repudiation | The hook keeps no record. |
+| Information disclosure | The one line on stderr is fixed text. `uninstall` reads the old settings files to find LangSpan's entries; its dry run shows what each file would become, as for the other hosts. |
+| Denial of service | The hook does no coordination work and exits at once. |
+| Elevation of privilege | The hook exits 0 with nothing on stdout, which both tools read as no decision: their own approval decides. It never answers `allow` and never exits 2. |
 
 ## Antigravity
 
@@ -892,13 +883,6 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
-**Promoting after a landing.** With `"promote": true`, the landing that
-pushed a batch runs the same `promote --merge` a person would, with the same
-`gh` sign-in, pins and checks, so it opens or merges nothing that a manual
-run would not. Whoever can change `.langspan/land.json` on the integration
-branch can turn it on, as they can change the gate. Its failure is reported
-and leaves the landing as it is.
-
 **The session's unlanded commits.** With no commits named, `land` reads
 `HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
 (at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
@@ -936,73 +920,15 @@ input is that file, written by the gate, and a second gate run on the base.
 | Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
 | Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
 
-### Promoting the integration branch
-
-`langspan promote` (issue #727,
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion))
-opens, edits and with `--merge` asks GitHub to merge one pull request from
-the integration branch to the default branch. **The new boundary is writing
-to GitHub through the owner's `gh`**, run from the CLI when a person or
-their loop runs the command; the dashboard's `gh` stays read-only.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | `gh` is found on `PATH` and run by its path with fixed argument lists and no shell, as for the [Value view](#value-view-data-and-github-through-gh). The repository is `OWNER/NAME` from the configured remote's `github.com` URL, never the URL itself. A same-user process can put another `gh` first on `PATH`. |
-| Tampering | Commit messages are repository text. In the body, each subject is one line of at most 150 characters with control characters replaced, indented as a code block so it renders as no markdown and mentions no one; only the digits after a closing keyword become a `Fixes #N` line, at most 100. The pull request's title, body, head and checks are parsed into typed fields. The merge is asked only when GitHub's head for it is the integration branch's commit just fetched and every check on it completed with success, skipped or neutral (none at all is not a pass), with `--match-head-commit`, so a commit that landed later is not merged unchecked. While a required check runs, the merge is asked with `--auto` and the same pin, so GitHub merges only once its rules' required checks pass on that head; with the rules unread, nothing is asked. |
-| Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
-| Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
-| Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
-| Elevation of privilege | Without `snapshot`, nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
-
-**Snapshot branches** (issue #877). With `"snapshot": true` in `land.json`,
-`promote` pushes one branch, `promote/` and the first 12 digits of the
-integration branch's head, with the owner's Git credentials, and opens the
-pull request from it; it closes a failed one with its branch through `gh`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The branch name is built from a commit ID Git gave, never from repository text. Any open pull request into the default branch from a `promote/` branch counts as the snapshot; a person or tool that opens one there is trusted as the owner's. |
-| Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
-| Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
-| Information disclosure | The branch carries only commits already on the pushed integration branch. |
-| Denial of service | A new snapshot can replace a failed one. It can also replace a conflicting snapshot whose name matches its commit once the new integration head contains the fetched default branch. Closing or merging deletes the spent branch. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
-
-**Merging the default branch back** (issue #877). When the integration
-branch lacks the default branch's head, `promote` merges it in, in the
-object database under the push turn, and pushes the merge to the integration
-branch with the owner's Git credentials.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
-| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. A merge whose tree differs from the integration branch's is pushed only after the gate in `land.json` on the integration branch passed on exactly that merge, in a temporary checkout. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
-| Repudiation | The merge commit names both parents; Git and the remote record the push. |
-| Information disclosure | The merge carries only commits both branches already hold on the remote. Each merge-back gate writes an owner-only run log under the workspace's gate-log retention limits. |
-| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
-
-**Routing promotion failures and focused repair verification** (issue #1044). When a required check fails, `promote` reads the failing job's failed step logs through `gh run view --job ID --log-failed`, attributes the commits to a live session or falls back to the landing owner, keeps bounded repair state under `STATE_DIR/promote-repair/`, and runs any matching `repair_checks` command from `.langspan/land.json` in a temporary checkout of the repaired candidate without holding the push turn.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Job IDs are parsed strictly as ASCII digits from validated HTTP(S) Actions job URLs. Commit-to-session attribution is written locally by `land` in owner-only files (`0600`) and checked against live registered sessions in the coordinator; ended or ambiguous sessions fall back to the owner. |
-| Tampering | CI job logs are untrusted data. `promote` scans at most 512 KiB, strips ANSI escapes and control characters, redacts secrets, checks every extracted source path against the candidate commit's Git tree (`git cat-file -e`), labels the bounded excerpt as `log data`, and fits every coordinator notice within 400 bytes. `repair_checks` commands are parsed with the same word, byte, and NUL bounds as `gate` and run without a shell. |
-| Repudiation | Each repair notice uses a deterministic request ID keyed by workspace, candidate commit, and failing job, so coordinator receipts and local state deduplicate retries and follower restarts. Elapsed times start at the CI job's reported completion and end at the local delivery or verification timestamp. A missing completion time leaves the duration unknown. |
-| Information disclosure | State files and verification logs live under `STATE_DIR/promote-repair/` with owner-only modes (`0700`/`0600`). An owner fallback writes the notice to the owner-only file for that repository and integration branch. Redaction runs before truncation. |
-| Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
-| Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
-
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. Two
-readers compare the listed paths, `.langspan/promotion.json` itself and the
+on `main` stops automatic delivery until the owner has reviewed it. One
+reader compares the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
 | Reader | What a changed path does |
 | --- | --- |
-| `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
 Nothing in the list stops a landing on `main`: the landing gate does that,
@@ -1075,7 +1001,7 @@ promoted, and what could switch that off:
   every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification `langspan promote` requires, run from the tree of `main`, and
+  verification, run from the tree of `main`, and
   the gate it runs, which runs `check.sh`.
 
 The rest of CI is not listed and lands like any other change. A change there
@@ -1102,7 +1028,7 @@ client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary, and `promote` does not accept it as proof. A change that made it pass without its tests would drop the
+holds a Windows binary. A change that made it pass without its tests would drop the
 Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
@@ -1186,57 +1112,19 @@ Accepted in [ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md) and 
 | Denial of service | Off by default, per workspace. One wake per workspace, a run limit of 60 to 14,400 s (1,800 by default) after which the process group gets `SIGTERM` then `SIGKILL` 10 s later, a host that names no session within 120 s stopped the same way, and every wake stopped when the coordinator stops and recorded `interrupted` at its next start. Each wake uses the owner's model quota, bounded by `--max-per-day`. A daemon that is down starts nothing. The worktrees stay for the owner to review and remove. `LANGSPAN_TEST_WAKE_SECOND_MS` shortens a wake's second for the timing tests in a debug build only. |
 | Elevation of privilege | **The woken agent runs outside any caller's sandbox**, as the coordinator's user, under the host's own settings, with no trust, bypass or permission-skipping flag. A confined agent can therefore get an agent started that isn't confined the way it was. Turning wake on is an owner grant, refused with `owner_grant_off` without `"owner_grants": true`; there is no MCP tool for it. An owner who sandboxes agents for safety should leave wake off, or allow the host's headless mode no more than the sandbox does. |
 
-## Dispatching agents from an issue queue
+## Removed: dispatch and worker commits
 
-With `--host codex`, each worker starts from the checkout's canonical path
-under the dedicated `CODEX_HOME`, using the OpenAI provider and stripping
-ambient GitHub and provider API token environment variables. Its
-`langspan-dispatch` permissions profile extends `:workspace` with write access
-only to the checkout's canonical Git directory and common Git directory (so
-`langspan commit --mine` works in a linked shared checkout), keeps the network
-proxy domain allowlist empty, and permits Unix sockets only under the state and
-temporary directories. The dispatcher probes temporary-file creation in both
-Git metadata directories inside that sandbox (including managed configuration)
-before starting any worker. The operator reviews LangSpan hooks through Codex.
-The dispatcher records the host and model and leaves issues pending, with zero
-starts on any other host, when sign-in or the sandbox check fails.
-
-Accepted in [ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md) (issue #883). `langspan dispatch run --queue FILE --max N` starts `claude -p` in the checkout, one process per issue it picks, until N agents work there. The new boundaries are LangSpan starting several agents unattended from a file and GitHub's labels, and reading GitHub through `gh` to choose.
+`langspan dispatch` ([ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md))
+and its channel for unattended Codex commits
+([ADR 0062](../adr/0062-codex-worker-commit-permission.md)) were removed on
+23 December 2026, and their boundaries with them: LangSpan starts no agents
+from GitHub issues, and no process of its own commits for a sandboxed worker.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | The loop is the owner's own command, run as the owner. `"dispatch": true` in the owner-only `config.json` is required before each pass; any process running as the owner can write that file, as for `owner_grants` ([caller authority](#caller-authority)). The agents run on their own sign-in: the loop refuses to start unless `CLAUDE_CONFIG_DIR` names an absolute folder other than `~/.claude`, and passes the environment it was started with to each agent. LangSpan reads the variable, never the folder. A headless session that a same-user process registers with the coordinator can hold a slot and an issue; it cannot start one. |
-| Tampering (prompt injection) | The prompt is the owner's template, with only the issue number, the `OWNER/NAME` from the remote's URL, the attempt number and a log path filled in. Issue titles and bodies never enter it; the agent reads the issue itself, as data. Of each issue only its number and label names are kept, and the title is matched against fixed words and dropped. Labels choose the model, the class and the area, so whoever can label an issue on GitHub can move it up the refill order, hold it (`blocked`), or give it another model with `model: NAME`; the name is passed as one `--model` argument, never through a shell. The queue and parked files are the owner's. |
-| Repudiation | Each start is a line of `dispatch/started.jsonl` in the state directory: the issue, the attempt, the model, the host's process identity, the time and the log path; the prompt given is kept beside the log. The agents' own actions are in the coordinator's log through their hooks, as for any session. |
-| Information disclosure | Each agent reads the repository and sends it to the host's provider, as a session the owner starts would. `gh api` reads the repository's open issues with the person's own `gh` sign-in; LangSpan never reads `gh`'s credentials. The logs and prompts are owner-only files in the state directory, and hold model output. |
-| Denial of service | At most `--max` (1 to 64) agents, counted from this loop's live hosts and the coordinator's live headless sessions in the workspace, each process once; a coordinator that cannot be asked starts nothing that pass. One loop per state directory, by a lock. Every Git and `gh` call of a pass shares a 120-second bound, and `gh` reads at most 10 pages. Each agent uses the agents' model quota; nothing stops an agent but its own end, so an agent that never ends keeps its slot until the owner stops it. |
-| Elevation of privilege | **Each agent runs outside any caller's sandbox**, as the owner, in the checkout, under the checkout's project and local Claude Code settings and the `--host-settings` file. The command line is fixed (`tests/dispatch.rs` checks it) and carries no trust, bypass or permission-skipping flag; a project, local or given settings file that sets `permissions.defaultMode` to `bypassPermissions` stops the loop before it starts anything. What the settings allow without asking is the owner's choice and the effective limit on each agent. |
-
-## Unattended Codex worker commits (ADR 0062)
-
-Accepted in [ADR 0062](../adr/0062-codex-worker-commit-permission.md) (issue
-#981). The owner policy store (`src/dispatch/worker_commit_policy.rs`),
-confined per-job request channel (`src/dispatch/worker_commit_channel.rs`),
-strict ADR 0026 publisher (`src/dispatch/worker_commit_publisher.rs`), and
-Codex dispatch integration are implemented and verified with real Git linked
-worktrees and stand-in host scripts; native-host Codex `workspace-write`
-verification (ADR 0062 gates 1–5) remains pending before unattended rollout.
-The permission stays off by default until the owner explicitly turns it on for
-one registered workspace and its exact local work branch. This design extends
-[ADR 0039](../adr/0039-caller-authority.md) ([caller authority](#caller-authority))
-and [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)
-([commits in a shared checkout](#commits-in-a-shared-checkout)). The new
-boundary is a sandboxed Codex worker requesting one typed local commit
-operation from a trusted writer outside the worker's sandbox.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Ordinary coordinator socket access, matching effective user ID, and caller-supplied session IDs do not prove commit authority ([ADR 0039](../adr/0039-caller-authority.md)). Starting a worker with this capability requires both explicit launch-time job enrollment (binding workspace, canonical linked-worktree identity, exact local branch, host, and session) and a verified, confined request channel exclusive to that worker; inability to enforce either blocks launch. Wrong-worker, ended, and expired grants are refused. |
-| Tampering | The worker supplies only a commit message and optional in-workspace paths as a filter; the trusted side determines session, source, parent, target ref, and resulting tree. Ownership reuses [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md) with a stricter policy: positive attribution through trusted host records bound to that worker, no claiming unobserved lines by naming paths, no session adoption, no stale-peer hold overrides, no taking another session's staged work, and a recoverable conflict on ambiguous attribution. Each attempt binds to the immutable proposed tree, message, and starting `HEAD`; repository hooks, filters, and tools never run with the trusted writer's rights, and any unsafe or mutating check invalidates the attempt. Publish attempts are serialized with expected-HEAD compare-and-swap and bounded recomputation on races. |
-| Repudiation | Owner opt-in and revocation are controlled outside the worker; enrollment records the bound job fields; resulting commit SHAs are durably recorded against request IDs; post-commit shared-index reconciliation failures report the committed SHA; and commits honor configured Git signing and mandatory hook checks. |
-| Information disclosure | No remote credentials enter the worker or trusted commit path. Conflict replies name only paths, line numbers, and session IDs, never peer line content; Git stderr stays bounded and redacted (`git::said`). The per-job request channel stays confined to the owner and enrolled worker. |
-| Denial of service | Publish serialization, strict retry bounds on `HEAD` races, durable idempotent request IDs that recover the recorded SHA without duplicate commits across timeouts or restarts, and existing ADR 0026 diff and file bounds limit resource use. Revoking the workspace permission immediately blocks further commits, including from workers already running, and revocation is rechecked at publish time. |
-| Elevation of privilege | The permission is `off` by default per workspace and local branch, kept separate from broad `"owner_grants": true` and host approval-prompt automation. Trusted writes are restricted to verified local Git objects, a private temporary index, the single bound local branch ref update, and existing ADR 0026 owned-hunk shared-index reconciliation. The worker receives zero direct Git metadata write access, no command runner, no arbitrary ref updates, no push, and no remote credentials. A sandbox denial never triggers an automatic retry through a more privileged process. |
+| Elevation of privilege | A `worker-commit-policy.json` an earlier build wrote grants nothing here, since no code reads it. An earlier build started again would honor it. A whole `langspan uninstall --apply` deletes it; deleting the file by hand does the same. A dispatch loop that was running during an upgrade keeps the earlier build's rules until its process is stopped. |
+| Tampering | Every commit an agent makes goes through the commit guard and `commit --mine` ([commits in a shared checkout](#commits-in-a-shared-checkout)). |
+| Information disclosure | Prompts, logs and job records under `dispatch/` stay in the owner-only state directory until it is removed. |
 
 ## Starting a swarm
 
@@ -1458,7 +1346,7 @@ The HTTP listener has been retired. `langspan dashboard` prints a pointer to the
 | Repudiation | Reads are not recorded: the dashboard leaves no trace in the event log. The server logs its start and address to stderr, not who read it. |
 | Information disclosure | Loopback only unless `--allow-network` is given, which warns; a non-loopback address is refused otherwise, and an IPv4-mapped loopback address counts as non-loopback. Plain HTTP: off the machine, the token and view are only as private as the channel, so the documented way from a phone is an SSH tunnel or a private VPN reverse proxy on loopback (`--allow-host`). Responses are `no-store`, `no-referrer`, `nosniff` and not frameable. A teammate's work is shown as it was published to this machine; nothing new leaves the machine. The page requests nothing beyond its own origin: `/api/*` data routes and the compile-time static `/manifest.webmanifest` and brand icons, which carry no token or coordination state. The view's row IDs add a teammate's published participant ID, which the publication already carries on the Git remote. The page keeps an accepted token in same-origin `localStorage` so a saved home-screen shortcut can reopen `/` without putting the token in the manifest or icon URLs, and clears it on a 401 or 403. |
 | Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads 1,000-event pages from the log for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
-| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the work-mix policy (issue #741) with read-only `git cat-file blob` from the landing branch, at most 4 KiB: it is parsed into three percentages and, in version 2, a limit per area from 1 to 64, and a file with any other key, another version or shares not adding up to 100 is refused with the parser's reason, which can quote a key name from the file; nothing else from it reaches the page. Its work in progress keeps only the earliest issue number in each session's latest prompt, never the prompt's text, and serves GitHub's `area:` label names as text of at most 80 characters, placed with `textContent` like every other value. It reads the backlog ranking (`.langspan/wsjf.json`, issue #743) the same way, at most 256 KiB: it is parsed into issue numbers and scores of at most 1,000, at most 2,000 issues, and a file with any other key, another version, a size of 0 or an issue scored twice is refused with the reason; only those numbers reach the page, and only for issues GitHub lists as open. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
+| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
 
 ## Value view data and GitHub through `gh`
 
@@ -2062,7 +1950,7 @@ has any other branch policy, and a `policy_reviewed_through` run while
 dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
 branch; only npm's binding to the environment and that environment's branch
 policy stop the copy from publishing. A writer who can push to `main` can
-change those workflows there. A landing passes Tier 1, not the merge queue,
+change those workflows there. A landing passes Tier 1, not the pull request checks,
 so the owner's review of
 [hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gates them:
 `next.yml`, `release.yml`, `npm-publish.yml` and `release-build.yml` are
@@ -2111,17 +1999,17 @@ It reads a repository's merged pull requests and `needs-owner` issues through
 
 ## CI build cache
 
-The Rust checks (`check.yml`) restore three build caches, each in its own `actions/cache` entry: the Cargo build cache (the crates registry, compiled dependencies in `target/` and the cargo-nextest binary), the `cargo-audit` binary and, on Linux, the `gate-checks` binary that `scripts/gate-checks.sh` builds (keyed on exactly the inputs of that script's own key: `tools/gate-checks`' sources and lockfile and the toolchain, with no prefix fallback, so a hit is the binary of the commit's own `tools/gate-checks`). There is no compiler cache (sccache was removed). What a job restores is code it then runs, so each cache is a boundary between runs. The `cargo-nextest` binary is never trusted from cache: `scripts/install-ci-tools.sh` downloads its upstream release every run and verifies it against a pinned SHA-256 before unpacking. `bench.yml`, which runs the benchmark dry runs, restores `check.yml`'s Cargo build cache entry for its platform the same way and saves nothing, as `dst-nightly.yml` does for the Linux entry. The threat to rule out is a pull request or merge group writing an entry that a later run on `trunk`, `main`, or a release restores. The release workflow uses no cache.
+The Rust checks (`check.yml`) restore three build caches, each in its own `actions/cache` entry: the Cargo build cache (the crates registry, compiled dependencies in `target/` and the cargo-nextest binary), the `cargo-audit` binary and, on Linux, the `gate-checks` binary that `scripts/gate-checks.sh` builds (keyed on exactly the inputs of that script's own key: `tools/gate-checks`' sources and lockfile and the toolchain, with no prefix fallback, so a hit is the binary of the commit's own `tools/gate-checks`). There is no compiler cache (sccache was removed). What a job restores is code it then runs, so each cache is a boundary between runs. The `cargo-nextest` binary is never trusted from cache: `scripts/install-ci-tools.sh` downloads its upstream release every run and verifies it against a pinned SHA-256 before unpacking. `dst-nightly.yml` restores `check.yml`'s Cargo build cache entry for Linux the same way and saves nothing. The threat to rule out is a pull request writing an entry that a later run on `trunk`, `main`, or a release restores. The release workflow uses no cache.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Tampering** (cache poisoning): a pull request plants compiled code that `trunk` or `main` runs | Only a `push` run on `refs/heads/main` or `refs/heads/trunk` saves (`actions/cache/save`, after its checks pass or fail, never after a canceled or timed-out run; the Cargo build cache also never after a run that built no tests (`scripts/ci-cache-prune.sh`)); pull requests, merge groups, nightly runs and manual runs only restore, and `cold` manual runs restore nothing. A failed check doesn't change who wrote the entry: it holds what the trusted branch's own committed code built, as a passing run's does. GitHub also scopes an entry to the branch that saved it, so `main` cannot restore entries saved by `trunk` or a pull request, and `trunk` cannot restore entries saved by a pull request. Every action is pinned by commit. | Code pushed to `trunk` or merged to `main` runs with the job's token and saves what it builds; `main` requires a reviewed merge through the merge queue, and `trunk` requires push access to the repository. A compromised runner image or cache service is outside this control. |
+| **Tampering** (cache poisoning): a pull request plants compiled code that `trunk` or `main` runs | Only a `push` run on `refs/heads/main` or `refs/heads/trunk` saves (`actions/cache/save`, after its checks pass or fail, never after a canceled or timed-out run; the Cargo build cache also never after a run that built no tests (`scripts/ci-cache-prune.sh`)); pull requests, nightly runs and manual runs only restore, and `cold` manual runs restore nothing. A failed check doesn't change who wrote the entry: it holds what the trusted branch's own committed code built, as a passing run's does. GitHub also scopes an entry to the branch that saved it, so `main` cannot restore entries saved by `trunk` or a pull request, and `trunk` cannot restore entries saved by a pull request. Every action is pinned by commit. | Code pushed to `trunk` or merged to `main` runs with the job's token and saves what it builds; `main` requires a pull request whose required checks pass, and `trunk` requires push access to the repository. A compromised runner image or cache service is outside this control. |
 | **Tampering**: a release built from cached artifacts | `release.yml` restores no cache and builds with `--locked` from the tag (see the release pipeline). | None known. |
 | **Spoofing**: a stale entry taken for a current one | The Cargo build cache key names the runner's OS and architecture, the job, the toolchain and the lockfile; cargo's fingerprints rebuild anything whose inputs differ. Every run falls back by prefix to the latest trusted entry for the same platform, job and toolchain (`rust-v1-…-`, `cargo-audit-v1-…-`); the fallback is still a trusted branch entry, so the boundary doesn't move. | A run can restore an entry from an older commit or lockfile; cargo rebuilds what changed. An entry saved after a fallback can keep older compiled artifacts; the size limit bounds disk use, and bumping `v1` in a key drops older entries. |
 | **Repudiation** | The run log names each key restored and saved. | Log retention is GitHub's. |
 | **Information disclosure**: a secret in a cached path | The paths hold build outputs, the public crates registry and public tools; no step that writes them receives a secret, and checkouts don't persist credentials. | Anyone who can read the repository's Actions caches can read the entries, which hold only what a public build produces. |
 | **Denial of service**: an entry that grows until it evicts the others | Trusted pushes prune the workspace's own crates, the release build and test reports from `target/`, then save the Cargo cache only when the total is at most `CACHE_LIMIT_MB` (2,048 MB), warning otherwise (`scripts/ci-cache-size.sh`). An entry is saved once per key. | A cold cache slows a run: it builds every dependency, which the job timeouts allow. |
-| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code; so does `bench.yml`'s nightly report, its only writer, with `issues: write` alone. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `gate-checks ci-main-red`, built from that checkout or restored from the `gate-checks` entry a push to `main` saved for the same sources, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The command is code from `main`, which only the merge queue changes. |
+| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `gate-checks ci-main-red`, built from that checkout or restored from the `gate-checks` entry a push to `main` saved for the same sources, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The command is code from `main`, which only a landing or a merged pull request changes. |
 
 The full lane's test shards run code another job built: the build job
 uploads its nextest archive and the cargo-nextest that made it as an
@@ -2136,20 +2024,8 @@ reports, bounded at 64 MiB each by the scripts that parse them, and fail
 unless the build and every shard passed. A canceled or timed-out part
 fails them; it doesn't leave them skipped.
 
-The Linux benchmark dry runs run on the owner's self-hosted runner, which
-keeps its disk between jobs
-([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)); no
-`check.yml` job does, so no required check runs there. The threat is a
-fork's code leaving something on the machine that a later run on `main`
-executes. The job picks the runner only for an event other than
-`pull_request`, or for a pull request whose branch is in this repository.
-A fork's pull request gets `ubuntu-24.04`, and `tests/ci_workflows.rs`
-holds that rule. The residual risk is that someone who can push a branch to
-this repository can leave state on the machine, and that state could change
-the result of a later run there. They can already open a pull request whose
-code CI runs. The job saves no build cache and publishes no release, so
-the most such state can change is the result of a check that isn't
-required.
+No workflow uses a self-hosted runner, which would keep its disk between jobs
+([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)).
 
 The fuzz workflow (`fuzz.yml`) restores and saves no cache, and runs only
 nightly on `main` or when started by hand, never for a pull request. Its fuzz

@@ -123,11 +123,11 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 ### A state file was written by a newer build
 
 ```text
-~/.local/state/langspan/dispatch/started.jsonl was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/dispatch/started.jsonl aside
+~/.local/state/langspan/websocket-clients.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/websocket-clients.json aside
 ```
 
 **Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing, dispatch, review, swarm, WebSocket client or
+know into a state file: landing, review, swarm, WebSocket client or
 hook state.
 
 **Fix:** start the newer build again, or move only the named file aside. The
@@ -149,7 +149,7 @@ a newer LangSpan wrote".
 A file you edit by hand, such as `prices.json`, keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
 repository file LangSpan reads from Git, such as `.langspan/land.json`,
-`.langspan/wsjf.json`, `.langspan/work-mix.json`, `.langspan/promotion.json` or
+`.langspan/promotion.json` or
 `.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.
@@ -168,7 +168,6 @@ LangSpan`; export it again with this build.
 | --- | --- | --- |
 | `No supported coding agent found in ~. Start your agent once, then run this again, or use --hosts with claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes.` | LangSpan found no host data directory, supported executable or application for automatic setup. | Start your agent host once, close it, and run `langspan setup` again. |
 | `~/.claude.json does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.` | Claude Code hasn't created its user file. | Start Claude Code once, close it, and run setup again. The hooks are already installed. |
-| `~/.hermes does not exist: start the agent once to create its profile, then run this again. Nothing was changed` | The Hermes profile doesn't exist yet. | Run the Hermes agent once, then `langspan install --hosts hermes --apply`. |
 | `Codex runs a new or changed hook only after you review and trust it with /hooks.` | Codex doesn't run a hook you haven't trusted. | In Codex, run `/hooks` and trust LangSpan's hooks. |
 
 ## Refusals an agent sees
@@ -219,9 +218,8 @@ lists them.
 | --- | --- | --- |
 | `land` prints the end of the gate's output and exits 1 | The repository's gate failed on the combined result. Nothing was pushed. | Fix the failure and land again. The full output is in `STATE_DIR/land-gate-WORKSPACE.log`. |
 | `land` exits 2 and prints hunks | Your commits conflict with the integration branch. | Edit the files so your change fits the branch, commit with `commit --mine`, and land again. |
-| `land` exits 7 and names a red commit | The line is stopped: a check failed on the integration branch. | Land a fix whose message ends `Fixes-promotion: COMMIT`, or wait until a later head passes. See [stop the line](concepts/land-and-promote.md#stop-the-line). |
-| `land` exits 7 without a red commit | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
-| `origin is not a github.com remote; promote opens its pull request on GitHub through gh` | `promote` works only with a `github.com` remote. | Promote from a checkout whose `origin` is on GitHub. |
+| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. See [promotion was removed](usage/checks-and-landing.md#promotion-was-removed). |
+| `land` exits 7 | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
 
 ## Still stuck
 

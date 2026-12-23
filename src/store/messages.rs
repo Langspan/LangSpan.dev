@@ -1,6 +1,7 @@
 //! Messages read back from the event log: the outbound audit, a sent
 //! message, and who was given it.
 
+use super::sql::{RETRACTED_AFTER, SENT_MESSAGE};
 use super::{Store, StoreResult, retention};
 use langspan_core::{
     Command, Decision, Delivery, Event, Message, Outcome, Recipient, SentPublication,
@@ -151,11 +152,11 @@ impl Store {
             });
         }
         let mut statement = self.connection.prepare(
-            "SELECT seq, event_json FROM events
-             WHERE json_valid(event_json)
-               AND json_extract(event_json, '$.type') = 'remote_published'
+            r#"SELECT seq, event_json FROM events
+             WHERE event_json LIKE '{"type":"remote_published",%'
+               AND json_valid(event_json)
                AND json_extract(event_json, '$.workspace_id') = ?1
-             ORDER BY seq DESC LIMIT ?2",
+             ORDER BY seq DESC LIMIT ?2"#,
         )?;
         let mut rows = statement.query(params![workspace_id, i64::from(limit)])?;
         let mut sent = Vec::new();
@@ -247,8 +248,7 @@ impl Store {
     }
 
     /// The newest `message_sent` event for the message: its sequence and
-    /// JSON. Messages are rare, so the scan reads few rows past the cheap
-    /// prefix test.
+    /// JSON.
     fn sent_event(
         &self,
         workspace_id: &str,
@@ -256,17 +256,9 @@ impl Store {
     ) -> StoreResult<Option<(i64, String)>> {
         Ok(self
             .connection
-            .query_row(
-                r#"SELECT seq, event_json FROM events
-                 WHERE event_json LIKE '{"type":"message_sent",%'
-                   AND json_valid(event_json)
-                   AND json_extract(event_json, '$.type') = 'message_sent'
-                   AND json_extract(event_json, '$.message.workspace_id') = ?1
-                   AND json_extract(event_json, '$.message.message_id') = ?2
-                 ORDER BY seq DESC LIMIT 1"#,
-                params![workspace_id, message_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .query_row(SENT_MESSAGE, params![workspace_id, message_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()?)
     }
 
@@ -280,13 +272,7 @@ impl Store {
         message_id: &str,
     ) -> StoreResult<bool> {
         Ok(self.connection.query_row(
-            r#"SELECT EXISTS (SELECT 1 FROM events
-                 WHERE seq > ?1
-                   AND event_json LIKE '{"type":"message_retracted",%'
-                   AND json_valid(event_json)
-                   AND json_extract(event_json, '$.type') = 'message_retracted'
-                   AND json_extract(event_json, '$.workspace_id') = ?2
-                   AND json_extract(event_json, '$.message_id') = ?3)"#,
+            RETRACTED_AFTER,
             params![after, workspace_id, message_id],
             |row| row.get(0),
         )?)
@@ -349,6 +335,21 @@ impl Store {
             }
             None => (0, None),
         };
+        let mut acks = Vec::new();
+        let status = |acks: &[_], retracted| {
+            langspan_core::message_status(
+                &self.state,
+                workspace_id,
+                &message_id,
+                sent.as_ref(),
+                acks,
+                retracted,
+                now_ms,
+            )
+        };
+        if status(&acks, false).is_none() {
+            return self.no_status(workspace_id, &message_id);
+        }
         let mut statement = self.connection.prepare(
             r#"SELECT event_json FROM events
              WHERE seq > ?1
@@ -360,7 +361,6 @@ impl Store {
              ORDER BY seq LIMIT ?4"#,
         )?;
         let mut rows = statement.query(params![after, workspace_id, message_id, ACK_ROWS + 1])?;
-        let mut acks = Vec::new();
         while let Some(row) = rows.next()? {
             let json: String = row.get(0)?;
             let Event::MessageAcknowledged {
@@ -383,32 +383,30 @@ impl Store {
         let cut = acks.len() as i64 > ACK_ROWS;
         acks.truncate(ACK_ROWS as usize);
         let retracted = self.retracted_after(after, workspace_id, &message_id)?;
-        match langspan_core::message_status(
-            &self.state,
-            workspace_id,
-            &message_id,
-            sent.as_ref(),
-            &acks,
-            retracted,
-            now_ms,
-        ) {
-            Some(mut status) => {
-                status.partial |= cut;
-                Ok(Outcome::MessageStatus { status })
-            }
-            None if self.first_kept_event()?.is_some() => Ok(Outcome::Error {
+        let Some(mut status) = status(&acks, retracted) else {
+            return self.no_status(workspace_id, &message_id);
+        };
+        status.partial |= cut;
+        Ok(Outcome::MessageStatus { status })
+    }
+
+    /// The refusal for a message neither held nor in the log.
+    fn no_status(&self, workspace_id: &str, message_id: &str) -> StoreResult<Outcome> {
+        Ok(if self.first_kept_event()?.is_some() {
+            Outcome::Error {
                 code: "message_not_kept".into(),
                 message: format!(
                     "message {message_id:?} is neither held nor in the event log of workspace {workspace_id:?}; if it was sent before the log's oldest kept event, who received it is no longer kept"
                 ),
-            }),
-            None => Ok(Outcome::Error {
+            }
+        } else {
+            Outcome::Error {
                 code: "unknown_message".into(),
                 message: format!(
                     "no message {message_id:?} was sent in workspace {workspace_id:?}; `langspan recap {workspace_id}` lists the messages still pending"
                 ),
-            }),
-        }
+            }
+        })
     }
 
     /// `Some(N)` once events before sequence N have been deleted (by

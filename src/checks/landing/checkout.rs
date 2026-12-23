@@ -214,7 +214,7 @@ pub(super) fn run<T>(
         )
     });
     let state = fs::canonicalize(state_dir)?;
-    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref(), None)? else {
+    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref())? else {
         return integrate::with_checkout(root, commit, deadline, body);
     };
     let (name, reused) = take_checkout(&cache, commit)?;
