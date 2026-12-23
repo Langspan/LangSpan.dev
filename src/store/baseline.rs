@@ -22,23 +22,12 @@ use std::{
 const WHOLE: usize = 4096;
 const PARTS: u32 = 256;
 
-/// The last recorded scan, as the state owner hands it to the scanner.
 pub(crate) enum Previous {
     None,
-    /// `written`: whether the stored rows hold it.
-    Known {
-        scan: Arc<Snapshot>,
-        written: bool,
-    },
-    /// Read from the store when the coordinator started: the scan's own row
-    /// and its parts.
-    Stored {
-        row: String,
-        parts: Vec<String>,
-    },
+    Known { scan: Arc<Snapshot>, written: bool },
+    Stored { row: String, parts: Vec<String> },
 }
 
-/// A scan's own row. `in_parts` counts the files in the rows beside it.
 #[derive(Serialize, Deserialize)]
 struct Row {
     #[serde(flatten)]
@@ -47,17 +36,13 @@ struct Row {
     in_parts: Option<u64>,
 }
 
-/// The rows to write for a scan.
 pub(super) struct Rows {
     pub(super) row: String,
-    /// The parts that differ, each by its number; those not named stay.
     pub(super) parts: Vec<(u32, String)>,
-    /// Whether every stored part goes first.
     pub(super) afresh: bool,
 }
 
 impl Previous {
-    /// The scan, and whether the stored rows hold it as they would be written.
     fn load(self) -> StoreResult<(Option<Arc<Snapshot>>, bool)> {
         let (row, parts) = match self {
             Self::None => return Ok((None, false)),
@@ -86,7 +71,6 @@ fn part_of(path: &str) -> u32 {
 }
 
 impl Rows {
-    /// `scan` as rows, given what the stored ones hold.
     fn of(stored: Option<&Snapshot>, scan: &Snapshot) -> StoreResult<Self> {
         if scan.files.len() <= WHOLE {
             return Ok(Self {
@@ -152,21 +136,14 @@ impl Rows {
     }
 }
 
-/// A scan checked against the last one recorded, and what it changes.
 pub(crate) struct VerifiedBaseline {
     pub(super) previous: Option<Arc<Snapshot>>,
-    /// Whether the stored rows hold `previous`.
     written: bool,
-    /// Whether the checkout is now reached by another path than the one stored.
     pub(super) respelled: bool,
-    /// What to compare the next scan with: this one, and for each file it had
-    /// no time to read the version last known.
     pub(super) scan: Arc<Snapshot>,
-    /// Whether that is what `previous` is.
     pub(super) same: bool,
     pub(super) changes: Vec<Change>,
     rows: Option<Rows>,
-    /// When the scan began reading (`Snapshot::scanned_from_ms`).
     pub(crate) scanned_from_ms: Option<u64>,
 }
 
@@ -227,7 +204,6 @@ impl VerifiedBaseline {
         Ok(checked)
     }
 
-    /// Whether the scan found all as the last one did.
     pub(crate) fn found_nothing(&self) -> bool {
         self.same && !self.respelled
     }
@@ -241,7 +217,6 @@ impl VerifiedBaseline {
         self.rows.take().map_or_else(|| self.write(), Ok)
     }
 
-    /// The scan to compare the next one with when this one was not stored.
     pub(super) fn unstored(self) -> Previous {
         Previous::Known {
             written: self.written && self.same,
@@ -250,7 +225,6 @@ impl VerifiedBaseline {
     }
 }
 
-/// `found`, with the version `previous` has of each file it did not get to.
 fn carried(previous: &Snapshot, found: &Arc<Snapshot>) -> Arc<Snapshot> {
     let known: Vec<_> = found
         .unread
@@ -317,7 +291,6 @@ mod tests {
         }
     }
 
-    /// The stored rows of a workspace, as the store keeps them.
     #[derive(Default)]
     struct Kept(String, BTreeMap<u32, String>);
 
@@ -376,8 +349,6 @@ mod tests {
         assert_eq!(kept.read(), (Some(Arc::new(small)), true));
     }
 
-    /// A file a scan had no time to read keeps the version last known, so what
-    /// changed in it meanwhile is found by the scan that reads it.
     #[test]
     fn what_a_scan_did_not_get_to_is_compared_with_what_was_known_before() {
         let first = Arc::new(scan(3));

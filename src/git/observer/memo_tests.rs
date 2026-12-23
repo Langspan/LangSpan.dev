@@ -111,7 +111,6 @@ fn quick() -> Memo {
     }
 }
 
-/// Whether the next scan would ask nothing, were nothing to move.
 fn remembered(memo: &Memo) -> bool {
     let listing = |refs: &Refs| refs.watched.as_ref().is_some_and(unmoved);
     memo.rules
@@ -455,8 +454,6 @@ fn everything_is_read_again_once_the_memo_is_old() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// A first scan that is out of time names what it left, and the next ones go
-/// on from there.
 #[test]
 fn a_scan_out_of_time_goes_on_where_it_stopped() {
     let repo = Repo::new("slices");

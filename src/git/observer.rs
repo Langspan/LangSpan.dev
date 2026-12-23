@@ -104,7 +104,6 @@ pub struct Limits {
     pub max_files: usize,
     /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
-    /// Content read per scan.
     pub max_total_bytes: u64,
     /// The longest record of a Git listing, and the most of any other answer.
     pub max_git_output_bytes: usize,
@@ -201,12 +200,10 @@ pub fn scan_with_limits(
     }
 }
 
-/// The paths a scan looks at, in order, and what it lists without looking.
 #[cfg(unix)]
 struct Candidates {
     paths: Vec<String>,
     coverage: langspan_core::ScanCoverage,
-    /// Submodules and sparse files.
     unobserved: BTreeSet<String>,
 }
 
@@ -395,8 +392,6 @@ fn changed_paths(
     Ok(changed)
 }
 
-/// Each path `git status` names, with its two letters: of everything, or of
-/// what is at or below `only`.
 fn status(
     root: &Path,
     options: &[&str],
@@ -535,7 +530,6 @@ fn git_records(
     )
 }
 
-/// What Git's index and refs say.
 #[derive(PartialEq, Eq)]
 struct Listing {
     head: Option<String>,
@@ -632,7 +626,6 @@ enum Mode {
     File,
     Executable,
     Symlink,
-    /// A submodule commit.
     Gitlink,
 }
 
@@ -678,7 +671,6 @@ struct Indexed {
     skip_worktree: bool,
 }
 
-/// The space-separated fields of a record and the path after its tab.
 fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
     let malformed = "Git enumeration is malformed";
     let tab = record
@@ -722,7 +714,6 @@ fn index(
     Ok(entries)
 }
 
-/// What `head` holds at each path where `index` does not hold the same.
 fn staged(
     root: &Path,
     head: &str,
@@ -775,10 +766,8 @@ fn staged(
     Ok(differs)
 }
 
-/// Paths named to one Git process.
 const NAMES_PER_CALL: usize = 256;
 
-/// What `tree` holds at each of `paths`, where it holds a file.
 fn tree_entries(
     root: &Path,
     tree: &str,
@@ -840,7 +829,6 @@ fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, Strin
     Ok(branches)
 }
 
-/// What a scan found at a path.
 #[cfg(unix)]
 enum Content {
     Missing,
@@ -878,8 +866,6 @@ pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     }
 }
 
-/// What is at `path` now, its content left in `bytes`; `None` when it changed
-/// while it was read.
 #[cfg(unix)]
 fn observe_file(
     root_fd: &rustix::fd::OwnedFd,

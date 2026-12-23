@@ -6,12 +6,6 @@
 //! in the same clock tick as the read would otherwise leave no trace. A stamp
 //! is taken before the question it belongs to is asked, so whatever moves
 //! meanwhile shows at the next look.
-//!
-//! What moved is asked about by itself: a file is read again, the names that
-//! came or went in a directory are asked of Git, and a commit or a staged
-//! file asks for the index. Only a changed ignore rule or configuration, or
-//! another repository inside, lists the whole tree again. A scan that runs
-//! out of time leaves everything it read here, and the next goes on from it.
 
 use super::{
     Candidates, Content, Limits, Listing, Snapshot, Unread, observe_file, open_root,
@@ -47,7 +41,6 @@ pub(super) struct Stamp {
     changed: (i64, i64),
 }
 
-/// The bits of a field of any integer type a platform gives it.
 fn bits(field: impl TryInto<i128>) -> u64 {
     let wide: i128 = field.try_into().unwrap_or(i128::MAX);
     u64::try_from(wide & i128::from(u64::MAX)).unwrap_or(u64::MAX)
@@ -99,7 +92,6 @@ impl Seen {
     }
 }
 
-/// Paths looked at by name, each with what was there.
 pub(super) type Watched = Vec<(PathBuf, Seen)>;
 
 pub(super) fn unmoved(watched: &Watched) -> bool {
@@ -108,14 +100,12 @@ pub(super) fn unmoved(watched: &Watched) -> bool {
         .all(|(path, seen)| seen.still(stamp_of(path)))
 }
 
-/// Whether everything is where it was, trusted or not.
 fn same(watched: &Watched) -> bool {
     watched
         .iter()
         .all(|(path, seen)| stamp_of(path) == seen.stamp)
 }
 
-/// A path that counts as moved every time.
 pub(super) fn never(path: &Path) -> (PathBuf, Seen) {
     let seen = Seen {
         stamp: None,
@@ -124,7 +114,6 @@ pub(super) fn never(path: &Path) -> (PathBuf, Seen) {
     (path.to_path_buf(), seen)
 }
 
-/// The checkout, and every file that decides how Git reads it.
 struct Rules {
     identity: crate::git::Identity,
     watched: Watched,
@@ -133,14 +122,12 @@ struct Rules {
 
 struct Refs {
     listing: Listing,
-    /// `None` when these refs cannot be stamped: they are asked every time.
     watched: Option<Watched>,
 }
 
 struct KeptFile {
     seen: Seen,
     content: Content,
-    /// The audit it was last read in.
     audit: u32,
 }
 
@@ -154,14 +141,12 @@ pub(crate) struct Memo {
     /// ignored ones with tracked files, links and missing ones.
     apart: Vec<String>,
     files: HashMap<String, KeptFile>,
-    /// The last snapshot given, and whether the listing is another one since.
     published: Option<Arc<Snapshot>>,
     relisted: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
     now_ms: u64,
     audit: u32,
-    /// When the last audit began.
     since: Instant,
     /// The longest a scan reads files. Without one, half of its deadline.
     slice: Option<Duration>,
@@ -190,24 +175,20 @@ impl Default for Memo {
     }
 }
 
-/// A path a scan has to read, with what is there now.
 struct Waiting<'a> {
     rank: Rank,
     path: &'a String,
     stamp: Option<Stamp>,
 }
 
-/// What a scan reads first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {
     Changed,
     Unread,
-    /// Read before and unmoved since: only an audit reads it again.
     Audited,
 }
 
 impl Memo {
-    /// A memo whose scans each read files for at most `slice`.
     pub(crate) fn sliced(slice: Duration) -> Self {
         Self {
             slice: Some(slice),
@@ -262,8 +243,6 @@ impl Memo {
             .collect()
     }
 
-    /// Bring the listing up to date with the checkout at `root`. `false` when
-    /// it moved meanwhile.
     pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<bool, GitError> {
         let canonical = std::fs::canonicalize(root).ok();
         let held = self.rules.as_ref().is_some_and(|rules| {
@@ -362,7 +341,6 @@ impl Memo {
         Ok(())
     }
 
-    /// Work out what to look at, when the listing is another one.
     fn list(&mut self) {
         let (None, Some(refs), Some(tree)) = (&self.candidates, &self.refs, &self.tree) else {
             return;
@@ -397,8 +375,6 @@ impl Memo {
         self.candidates = Some(candidates);
     }
 
-    /// Forget the files whose directory is no longer one: what is reached
-    /// through a link is not in this checkout.
     fn forget_astray(&mut self, folder: &OwnedFd) {
         let astray: Vec<_> = self
             .apart
@@ -412,8 +388,6 @@ impl Memo {
         }
     }
 
-    /// Read what moved, then what was never read, until the slice is over.
-    /// `None` when everything is as it was published.
     pub(super) fn read(&mut self, deadline: Instant) -> Result<Option<Snapshot>, GitError> {
         let now = Instant::now();
         let half = deadline.saturating_duration_since(now) / 2;
@@ -433,7 +407,6 @@ impl Memo {
         done
     }
 
-    /// What has to be read, in the order to read it.
     fn waiting<'a>(&self, folder: &OwnedFd, candidates: &'a Candidates) -> Vec<Waiting<'a>> {
         let (Some(refs), Some(tree)) = (&self.refs, &self.tree) else {
             return Vec::new();
@@ -530,7 +503,6 @@ impl Memo {
         Ok(left)
     }
 
-    /// The snapshot these files make, all but those `left` unread.
     fn assemble(
         &self,
         candidates: &Candidates,
@@ -596,7 +568,6 @@ impl Memo {
         }
     }
 
-    /// Give out `snapshot`, or the last one again when nothing in it differs.
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {
         self.relisted = false;
         let given = match (self.published.take(), snapshot) {

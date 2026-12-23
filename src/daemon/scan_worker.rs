@@ -11,7 +11,6 @@ use std::{
 
 pub(super) type ScanJob = (Registration, StoreResult<Previous>);
 
-/// A scan, what it changes in the last one, and what the index needs of it.
 pub(super) struct Scanned {
     pub(super) snapshot: Arc<Snapshot>,
     pub(super) checked: VerifiedBaseline,

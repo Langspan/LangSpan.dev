@@ -429,7 +429,6 @@ pub struct Store {
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
-    /// The last recorded scan of each workspace scanned since the start.
     scans: std::collections::HashMap<String, baseline::Previous>,
     /// The daily compaction, while it is applied.
     deleting: Option<retention::Deleting>,

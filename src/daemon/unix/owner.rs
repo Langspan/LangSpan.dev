@@ -64,28 +64,20 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-/// Why a scan runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lane {
-    /// Every checkout has its turn.
     Turn,
-    /// An agent works in it.
     Urgent,
-    /// It changed a moment ago, or is not read whole yet.
     Eager,
 }
 
-/// A checkout to scan again before its turn. The wait doubles with each scan
-/// that finds nothing.
 struct Eager {
     due: Instant,
     rest: Duration,
-    /// How many files were still unread.
     unread: u64,
     changed: Instant,
 }
 
-/// How long after its last change a checkout is still scanned out of turn.
 const LIVELY: Duration = Duration::from_secs(120);
 
 /// The longest wait between turns. A scan looks at every file, which in a
@@ -107,14 +99,12 @@ pub(super) struct Owner {
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
-    /// The checkouts that changed when last scanned, or are not read whole.
     eager: BTreeMap<String, Eager>,
     /// When the next of them may be scanned. They share a fifth of a core.
     next_eager: Instant,
     /// What a scan of each checkout takes when nothing changed and the machine
     /// is not busy, which makes one take many times longer.
     usual: BTreeMap<String, Duration>,
-    /// The scans the indexer had no room for, the last of each checkout.
     unindexed: BTreeMap<String, IndexJob>,
     pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
@@ -136,10 +126,8 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
-/// How long to rest after a turn that found nothing: two hundred times what it
-/// took once that is longer than the usual wait, `most`, so that looking at a
-/// large idle repository takes about half a percent of one core. A `most`
-/// shortened for a test stays the longest.
+/// Looking at a large idle repository so takes about half a percent of a core.
+/// A `most` shortened for a test stays the longest.
 fn rest_unchanged(took: Duration, most: Duration) -> Duration {
     if took * 200 <= most || most < Duration::from_secs(2) {
         rest_after(took, 50, most)
@@ -419,7 +407,6 @@ impl Owner {
     /// Decide when a checkout is scanned again out of turn: soon after a scan
     /// that found something, and at once while a first one gets further. One
     /// that changes all the time is scanned no more often than others.
-    /// `found` is whether the scan found nothing, and what it left unread.
     fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<(bool, u64)>) {
         let last = self.eager.remove(workspace_id);
         let began = self.scan_began;
@@ -449,7 +436,6 @@ impl Owner {
         }
     }
 
-    /// How long to rest after a turn.
     fn rest(&mut self, workspace_id: &str, took: Duration, nothing: bool) -> Duration {
         if !nothing {
             return rest_after(took, 50, self.scan_every);
@@ -459,7 +445,6 @@ impl Owner {
         rest_unchanged(*usual, self.scan_every)
     }
 
-    /// Hand the indexer what it had no room for.
     fn index_waiting(&mut self) {
         while let Some((id, job)) = self.unindexed.pop_first() {
             let sent = self.parts.index_sender.try_send(IndexWork::Update(job));

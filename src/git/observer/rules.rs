@@ -1,5 +1,3 @@
-//! Which files outside the tree decide what Git answers about a checkout.
-
 use super::Limits;
 use crate::git::GitError;
 use std::{
@@ -7,7 +5,6 @@ use std::{
     time::Instant,
 };
 
-/// `None` when an answer names what cannot be stamped.
 type Asked = Result<Option<()>, GitError>;
 
 /// A link's own stamp says nothing of the file it leads to.
@@ -46,8 +43,6 @@ fn included(root: &Path, deadline: Instant, limits: Limits, paths: &mut Vec<Path
     Ok(Some(()))
 }
 
-/// Every configuration file Git reads here, those it would read if they
-/// existed, and the ignore and attributes files they name.
 pub(super) fn configuration(
     root: &Path,
     deadline: Instant,
@@ -180,8 +175,6 @@ pub(super) fn repository(
     Some(paths)
 }
 
-/// The files of the repository itself that decide what is ignored and how the
-/// rest is read. Every one belongs with the configuration, not with the refs.
 pub(super) fn of_repository(identity: &crate::git::Identity) -> Vec<PathBuf> {
     let common = &identity.common_dir;
     ["config", "info", "info/exclude", "info/attributes"]

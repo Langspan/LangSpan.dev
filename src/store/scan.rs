@@ -217,8 +217,6 @@ impl Store {
         Ok(branches)
     }
 
-    /// The last recorded scan. What was stored before this coordinator started
-    /// is handed over as it is stored: the scanner reads it.
     pub(crate) fn previous_scan(&self, workspace_id: &str) -> StoreResult<Previous> {
         if let Some(Previous::Known { scan, written }) = self.scans.get(workspace_id) {
             return Ok(Previous::Known {
@@ -499,8 +497,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Of a large scan a change rewrites its own part, a restart finds all of
-    /// it again, and nothing of it stays when the workspace goes.
     #[test]
     fn a_large_scan_outlives_a_restart_and_goes_with_its_workspace() {
         let (dir, mut store) = test_store("large");

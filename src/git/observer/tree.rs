@@ -13,26 +13,18 @@ use std::{
     time::Instant,
 };
 
-/// When more directories than this moved, or more names came, the whole tree
-/// is listed again.
 const MANY_DIRECTORIES: usize = 512;
 const MANY_NAMES: usize = 2048;
 
 #[derive(Default)]
 pub(super) struct Tree {
-    /// Every directory Git looks in for untracked files.
     pub(super) directories: BTreeMap<String, Seen>,
-    /// Ignore files, and what makes a directory another repository. When one
-    /// moves, the whole tree is listed again.
     decisive: Watched,
     pub(super) untracked: BTreeSet<String>,
-    /// Names Git has still to say whether they are untracked.
     ask: BTreeSet<String>,
-    /// What Git reported as changed when it listed the tree: read first.
     pub(super) reported: BTreeSet<String>,
 }
 
-/// Where and until when Git and the file system are asked about the tree.
 pub(super) struct Asker<'a> {
     pub(super) root: &'a Path,
     pub(super) folder: &'a OwnedFd,
@@ -41,7 +33,6 @@ pub(super) struct Asker<'a> {
 }
 
 impl Asker<'_> {
-    /// The untracked files, of everything or of what is at or below `only`.
     fn untracked(&self, only: &[&str], found: &mut BTreeSet<String>) -> Result<(), GitError> {
         let mut arguments = vec!["ls-files", "--others", "--exclude-standard", "-z", "--"];
         arguments.extend(only);
@@ -51,7 +42,6 @@ impl Asker<'_> {
         })
     }
 
-    /// The ignored directories; what else Git reports goes into `reported`.
     fn ignored(
         &self,
         only: &[&str],
@@ -89,7 +79,6 @@ pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }
 
-/// The keys below `directory`, in an ordered map of paths.
 fn inside(directory: &str) -> (std::ops::Bound<String>, std::ops::Bound<String>) {
     use std::ops::Bound::{Excluded, Unbounded};
     if directory.is_empty() {
@@ -164,8 +153,6 @@ impl Tree {
         Ok(())
     }
 
-    /// Take in another index: a path it no longer holds may now be untracked.
-    /// `false` when the whole tree has to be asked again.
     pub(super) fn reindex(&mut self, old: &Listing, new: &Listing) -> bool {
         let decisive = |path: &str, indexed: Option<&Indexed>| {
             indexed.is_some_and(|indexed| {
@@ -195,9 +182,6 @@ impl Tree {
         true
     }
 
-    /// Look at the directories that moved and ask Git about the names that
-    /// came. Says whether anything is listed differently, or `None` when the
-    /// whole tree has to be asked again.
     pub(super) fn refresh(
         &mut self,
         memo: &Memo,
@@ -261,9 +245,6 @@ impl Tree {
         ))
     }
 
-    /// Compare the names in `directory` with those known, noting which to ask
-    /// Git about and which of them are `folders`. `false` when one of them may
-    /// change what is ignored.
     fn names(
         &mut self,
         asker: &Asker<'_>,
@@ -327,8 +308,6 @@ impl Tree {
     }
 }
 
-/// What makes `dot_git` a repository of its own, or not: itself and the `HEAD`
-/// of the directory it is or names.
 fn nested(dot_git: &Path) -> [PathBuf; 2] {
     let named = std::fs::read_to_string(dot_git).unwrap_or_default();
     let head = match (named.strip_prefix("gitdir:"), dot_git.parent()) {

@@ -68,8 +68,6 @@ proptest! {
     }
 }
 
-/// The most that scans may take of the time: those of 300 ms in six
-/// workspaces prompted without a pause.
 #[test]
 fn six_workspaces_with_slow_scans_leave_time_for_everything_else() {
     prompted(8, vec![(0, 0)], 0, Some((300, 200)), 6).unwrap();
