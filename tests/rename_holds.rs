@@ -9,96 +9,33 @@
 #[path = "rename_holds/continuation.rs"]
 mod continuation;
 mod support;
-use support::git;
+use support::{HookRun, World, git};
 
 use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const WAIT: Duration = Duration::from_secs(60);
 const CONFIG: &str = "pub fn parse_config(text: &str) -> u32 {\n    text.len() as u32\n}\n\npub fn other_name(x: u32) -> u32 {\n    x\n}\n";
 const CALLER: &str = "mod config;\nfn main() {\n    let _ = config::parse_config(\"a\");\n}\n";
 
-struct World {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
-
-struct Run {
-    coverage: String,
-    detail: String,
-    stdout: String,
-}
-
-impl Run {
-    fn reason(&self) -> String {
-        let reply: Value = serde_json::from_str(&self.stdout).unwrap();
-        let specific = &reply["hookSpecificOutput"];
-        assert_eq!(specific["permissionDecision"], "deny", "{}", self.stdout);
-        specific["permissionDecisionReason"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    }
-}
-
 impl World {
     /// A repository with `src/config.rs` and a linked worktree of it,
     /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
-        let base = support::scratch_dir("ls-ren-holds");
-        let work = base.join("work");
-        fs::create_dir_all(work.join("src")).unwrap();
-        fs::write(work.join("src/config.rs"), CONFIG).unwrap();
-        git(&work, &["init", "--quiet", "--initial-branch=main"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "init"]);
-        let tree = base.join("tree");
+        let world = World::files("ls-ren-holds", &[("src/config.rs", CONFIG)]).committed();
+        let tree = world.base.join("tree");
+        let path = tree.to_str().unwrap();
         git(
-            &work,
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                "-b",
-                "feature",
-                tree.to_str().unwrap(),
-            ],
+            &world.work(),
+            &["worktree", "add", "--quiet", "-b", "feature", path],
         );
-        let state = base.join("state");
-        support::private_dir(&state);
-        let mut world = Self { base, daemon: None };
-        world.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(&state))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while world.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        for (workspace, root) in [("app", world.root("app")), ("tree", world.root("tree"))] {
-            let added = world.cli(&[
-                "workspace",
-                "add",
-                workspace,
-                root.to_str().unwrap(),
-                "--request-id",
-                &format!("ws-{workspace}"),
-            ]);
-            assert_eq!(added.0, 0, "{}", added.1);
-        }
+        let world = world.started(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "200")]);
+        world.register("app", &world.work());
+        world.register("tree", &tree);
         world
     }
     fn root(&self, workspace: &str) -> PathBuf {
@@ -108,49 +45,18 @@ impl World {
             workspace
         })
     }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
-        )
-    }
     fn feed(&self) -> Value {
-        let (code, text) = self.cli(&["events", "--after", "0", "--limit", "1000", "--json"]);
+        let (code, text, _) = self.cli(&["events", "--after", "0", "--limit", "1000", "--json"]);
         assert_eq!(code, 0, "{text}");
         serde_json::from_str(&text).unwrap()
     }
-    fn hook(&self, vendor: &str, workspace: &str, event: Value) -> Run {
-        self.hook_in(vendor, workspace, &self.root(workspace), event)
-    }
-    fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> Run {
-        let output = support::hook_call(
-            &self.base.join("state"),
-            vendor,
-            workspace,
-            root,
-            &[],
-            &event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or("").into(),
-            stdout: String::from_utf8(output.stdout).unwrap(),
-        }
+    fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> HookRun {
+        support::hook_run(&self.state_dir(), vendor, workspace, root, &[], &event)
     }
     /// A Claude Code `Write` of `file` in `workspace` before it lands.
     /// A present file is read first so this is the write itself, not the
     /// one-time refusal of a file the session has never seen.
-    fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> Run {
+    fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> HookRun {
         self.write_in(workspace, &self.root(workspace), session, call, file, text)
     }
     fn write_in(
@@ -161,7 +67,7 @@ impl World {
         call: &str,
         file: &str,
         text: &str,
-    ) -> Run {
+    ) -> HookRun {
         let path = root.join(file);
         if path.is_file() {
             let read = self.hook_in(
@@ -186,7 +92,7 @@ impl World {
         file: &str,
         text: &str,
         phase: &str,
-    ) -> Run {
+    ) -> HookRun {
         self.claude_in(
             workspace,
             &self.root(workspace),
@@ -204,7 +110,7 @@ impl World {
         call: &str,
         file: &str,
         text_phase: (&str, &str),
-    ) -> Run {
+    ) -> HookRun {
         let (text, phase) = text_phase;
         self.hook_in(
             "claude-code",
@@ -239,10 +145,11 @@ impl World {
             (text, "PostToolUseFailure"),
         );
     }
-    fn codex_patch(&self, session: &str, call: &str, patch: &str) -> Run {
-        self.hook(
+    fn codex_patch(&self, session: &str, call: &str, patch: &str) -> HookRun {
+        self.hook_in(
             "codex",
             "app",
+            &self.root("app"),
             json!({
                 "session_id": session, "turn_id": "turn-1", "transcript_path": null,
                 "cwd": self.root("app"), "hook_event_name": "PreToolUse", "model": "example",
@@ -250,16 +157,6 @@ impl World {
                 "tool_use_id": call, "tool_input": {"command": patch},
             }),
         )
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -643,7 +540,7 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
 
-    let (code, text) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let (code, text, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert_eq!(code, 0, "{text}");
     let events: Value = serde_json::from_str(&text).unwrap();
     let held: Vec<Value> = events["outcome"]["events"]

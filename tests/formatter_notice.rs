@@ -11,223 +11,65 @@
 //! files. The same command again runs.
 
 mod support;
-use support::git;
+use support::{HookRun, World, git};
 
-use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
-};
+use serde_json::json;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const NOTICE: &str = "LangSpan held this command: it may rewrite files";
 
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<Child>,
-    calls: AtomicU64,
-}
-
-#[derive(Debug)]
-struct Run {
-    coverage: String,
-    detail: String,
-    /// Context the host gives the model before the call runs.
-    context: String,
-    /// A permission decision, if the reply made one.
-    decision: Option<String>,
-    /// The reason a denial gives the model.
-    reason: String,
-}
-
-impl Fixture {
+impl World {
     fn new(files: &[&str]) -> Self {
-        let base = support::scratch_dir("ls-formatter");
-        let work = base.join("work");
-        for file in files {
-            let path = work.join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, format!("// {file}\n")).unwrap();
-        }
-        git(&work, &["init", "-q"]);
-        git(&work, &["config", "user.name", "Owner"]);
-        git(&work, &["config", "user.email", "owner@example.invalid"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "start"]);
-        let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let fixture = Self {
-            base,
-            daemon: Some(daemon),
-            calls: AtomicU64::new(0),
-        };
-        let socket = fixture.state().join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+        let files: Vec<_> = files
+            .iter()
+            .map(|file| (*file, format!("// {file}\n")))
+            .collect();
+        World::files("ls-formatter", &files)
+            .committed()
+            .started(&[])
     }
 
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-
-    fn call_id(&self) -> String {
-        format!("call-{}", self.calls.fetch_add(1, Ordering::Relaxed))
-    }
-
-    fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            context: stdout["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .unwrap_or_default()
-                .into(),
-            decision: stdout["hookSpecificOutput"]["permissionDecision"]
-                .as_str()
-                .map(str::to_owned),
-            reason: stdout["hookSpecificOutput"]["permissionDecisionReason"]
-                .as_str()
-                .unwrap_or_default()
-                .into(),
-        }
-    }
-
-    fn write_event(
-        &self,
-        session: &str,
-        phase: &str,
-        call: &str,
-        file: &str,
-        content: &str,
-    ) -> Run {
-        let path = self.work().join(file);
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": path, "content": content},
-            "tool_response": {"filePath": path},
-        }))
-    }
-
-    /// A whole Claude Code `Write` of `file`: its pre hook, the write as the
-    /// host would make it, and its post hook.
+    /// `session` changes `file` to a text no other write gave it.
     fn write(&self, session: &str, file: &str) {
-        let content = format!("// {file}, changed by {session} in {}\n", self.call_id());
-        self.write_content(session, file, &content);
-    }
-
-    /// A whole Claude Code `Write` of `file` with `content`.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn write_content(&self, session: &str, file: &str, content: &str) {
         let call = self.call_id();
-        let path = self.work().join(file);
-        if path.is_file() {
-            let read = self.hook(json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                "tool_input": {"file_path": path},
-            }));
-            assert_eq!(read.coverage, "read_recorded", "{read:?}");
-        }
-        let pre = self.write_event(session, "PreToolUse", &call, file, content);
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        let path = self.work().join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, content).unwrap();
-        let post = self.write_event(session, "PostToolUse", &call, file, content);
-        assert_eq!(post.coverage, "observed", "{post:?}");
+        let content = format!("// {file}, changed by {session} in {call}\n");
+        self.claude_writes(session, &call, file, &content);
     }
 
     /// A shell call as Claude Code sends it: the pre hook, then (the command
     /// itself is not run: only what LangSpan says before it matters here)
     /// the post hook. Returns the pre hook's reply.
-    fn bash(&self, session: &str, command: &str) -> Run {
+    fn bash(&self, session: &str, command: &str) -> HookRun {
         let call = self.call_id();
-        let event = |phase: &str| {
-            json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-                "tool_name": "Bash", "tool_use_id": call,
-                "tool_input": {"command": command, "description": "format"},
-                "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-            })
+        let hook = |phase: &str| {
+            let input = json!({"command": command, "description": "format"});
+            let mut event = self.tool_event(session, phase, &call, "Bash", input);
+            event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+            self.hook("claude-code", event)
         };
-        let pre = self.hook(event("PreToolUse"));
-        let post = self.hook(event("PostToolUse"));
+        let pre = hook("PreToolUse");
+        let post = hook("PostToolUse");
         assert!(!post.coverage.starts_with("denied"), "{post:?}");
         pre
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut daemon) = self.daemon.take() {
-            let _ = daemon.kill();
-            let _ = daemon.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
 /// The reply lets the command run: no permission decision, no denial, and
 /// nothing told.
-fn not_refused(run: &Run) {
+fn not_refused(run: &HookRun) {
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
-    assert_eq!(run.decision, None, "{run:?}");
-    assert_eq!(run.context, "", "{run:?}");
+    assert_eq!(run.decision(), None, "{run:?}");
+    assert_eq!(run.context().unwrap_or_default(), "", "{run:?}");
 }
 
 /// The command is held: denied once, with a reason that names what it would
 /// rewrite. Returns the reason.
-fn held(run: &Run) -> &str {
+fn held(run: &HookRun) -> String {
     assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
-    assert_eq!(run.decision.as_deref(), Some("deny"), "{run:?}");
-    assert!(run.reason.starts_with(NOTICE), "{run:?}");
-    &run.reason
+    let reason = run.reason();
+    assert!(reason.starts_with(NOTICE), "{run:?}");
+    reason
 }
 
 fn alice() -> String {
@@ -236,7 +78,7 @@ fn alice() -> String {
 
 #[test]
 fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files() {
-    let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
+    let fixture = World::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
     fixture.write(ALICE, "notes.txt");
@@ -266,7 +108,7 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
 
 #[test]
 fn cargo_fmt_with_no_file_arguments_is_held() {
-    let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs"]);
+    let fixture = World::new(&["src/lib.rs", "src/bob.rs"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     let run = fixture.bash(BOB, "cargo fmt");
@@ -280,7 +122,7 @@ fn cargo_fmt_with_no_file_arguments_is_held() {
 /// the session's own tests is not.
 #[test]
 fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
-    let fixture = Fixture::new(&["tests/golden/alice.txt", "src/bob.rs"]);
+    let fixture = World::new(&["tests/golden/alice.txt", "src/bob.rs"]);
     fixture.write(ALICE, "tests/golden/alice.txt");
     fixture.write(BOB, "src/bob.rs");
     for command in [
@@ -304,7 +146,7 @@ fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
 
 #[test]
 fn a_formatter_given_only_this_sessions_files_is_not_held() {
-    let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "web/bob.ts"]);
+    let fixture = World::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "web/bob.ts"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
     fixture.write(BOB, "src/bob.rs");
@@ -328,7 +170,7 @@ fn a_hold_names_at_most_eight_files_and_counts_the_rest() {
     let files: Vec<String> = (0..10).map(|n| format!("src/f{n}.rs")).collect();
     let mut all: Vec<&str> = files.iter().map(String::as_str).collect();
     all.push("src/bob.rs");
-    let fixture = Fixture::new(&all);
+    let fixture = World::new(&all);
     for file in &files {
         fixture.write(ALICE, file);
     }
@@ -345,7 +187,7 @@ fn a_hold_names_at_most_eight_files_and_counts_the_rest() {
 
 #[test]
 fn committed_changes_are_not_named() {
-    let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs"]);
+    let fixture = World::new(&["src/lib.rs", "src/bob.rs"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     git(&fixture.work(), &["commit", "-q", "-am", "both"]);
@@ -362,25 +204,30 @@ fn committed_changes_are_not_named() {
 /// later uncommitted change of the file still holds it.
 #[test]
 fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named() {
-    let fixture = Fixture::new(&["src/lib.rs"]);
-    fixture.write_content(ALICE, "src/lib.rs", "// src/lib.rs\nfn alice() {\n}\n");
+    let fixture = World::new(&["src/lib.rs"]);
+    fixture.claude_writes(
+        ALICE,
+        "write-1",
+        "src/lib.rs",
+        "// src/lib.rs\nfn alice() {\n}\n",
+    );
     git(&fixture.work(), &["commit", "-q", "-am", "alice"]);
-    fixture.write_content(
+    fixture.claude_writes(
         BOB,
+        "write-2",
         "src/lib.rs",
         "// src/lib.rs\nfn alice() {\n}\nfn bob() {\n}\n",
     );
     not_refused(&fixture.bash(BOB, "cargo fmt --all"));
 
     let content = "// src/lib.rs\nfn alice() {\n    todo!()\n}\nfn bob() {\n}\n";
-    let path = fixture.work().join("src/lib.rs");
-    let stale = fixture.hook(json!({
-        "session_id": ALICE, "cwd": fixture.work(), "hook_event_name": "PreToolUse",
-        "tool_name": "Write", "tool_use_id": fixture.call_id(),
-        "tool_input": {"file_path": path, "content": content},
-    }));
+    let input = json!({"file_path": fixture.work().join("src/lib.rs"), "content": content});
+    let stale = fixture.hook(
+        "claude-code",
+        fixture.tool_event(ALICE, "PreToolUse", "stale", "Write", input),
+    );
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
-    fixture.write_content(ALICE, "src/lib.rs", content);
+    fixture.claude_writes(ALICE, "write-3", "src/lib.rs", content);
     let run = fixture.bash(BOB, "cargo fmt --all");
     let reason = held(&run);
     assert!(reason.contains(&alice()), "{run:?}");
