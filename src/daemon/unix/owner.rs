@@ -76,6 +76,13 @@ struct Eager {
     rest: Duration,
     unread: u64,
     changed: Instant,
+    files: BTreeSet<String>,
+}
+
+struct Found {
+    nothing: bool,
+    unread: u64,
+    files: BTreeSet<String>,
 }
 
 const LIVELY: Duration = Duration::from_secs(120);
@@ -406,24 +413,35 @@ impl Owner {
 
     /// Decide when a checkout is scanned again out of turn: soon after a scan
     /// that found something, and at once while a first one gets further. One
-    /// that changes all the time is scanned no more often than others.
-    fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<(bool, u64)>) {
+    /// where the same files change all the time is scanned no more often.
+    fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<Found>) {
         let last = self.eager.remove(workspace_id);
         let began = self.scan_began;
         let left = last.as_ref().map_or(0, |last| last.unread);
-        let (nothing, unread) = found.unwrap_or((true, left));
-        let goes_on = found.is_some() && unread > 0 && (left == 0 || unread < left);
-        let times = if goes_on { 2 } else { 5 };
+        let goes_on = found
+            .as_ref()
+            .is_some_and(|found| found.unread > 0 && (left == 0 || found.unread < left));
+        let found = found.unwrap_or(Found {
+            nothing: true,
+            unread: left,
+            files: BTreeSet::new(),
+        });
         let usual = self.scan_every.max(took * 2);
-        let soon = (took * times).min(usual);
+        let soon = if goes_on { took } else { (took * 5).min(usual) };
         self.next_eager = began + soon;
         let longest = (took * 10).clamp(self.scan_every / 2, usual);
-        let restless = |last: &Eager| began.duration_since(last.changed) < self.scan_every * 2;
-        let (rest, changed) = match last {
-            _ if goes_on => (soon, began),
-            Some(last) if !nothing && restless(&last) => (self.scan_every, began),
-            _ if !nothing => (soon, began),
-            Some(last) => ((last.rest * 2).min(longest), last.changed),
+        let restless = |last: &Eager| {
+            began.duration_since(last.changed) < self.scan_every * 2
+                && !found.files.is_empty()
+                && found.files.is_subset(&last.files)
+        };
+        let (rest, changed, files) = match last {
+            _ if goes_on => (soon, began, found.files),
+            Some(last) if !found.nothing && restless(&last) => {
+                (self.scan_every, began, found.files)
+            }
+            _ if !found.nothing => (soon, began, found.files),
+            Some(last) => ((last.rest * 2).min(longest), last.changed, last.files),
             None => return,
         };
         if began.duration_since(changed) < LIVELY {
@@ -431,8 +449,9 @@ impl Owner {
             let eager = Eager {
                 due: began + rest,
                 rest,
-                unread,
+                unread: found.unread,
                 changed,
+                files,
             };
             self.eager.insert(workspace_id.to_owned(), eager);
         }
@@ -463,9 +482,10 @@ impl Owner {
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
-        let found = snapshot.as_ref().ok().map(|scanned| {
-            let unread = scanned.snapshot.coverage.omitted;
-            (scanned.checked.found_nothing(), unread)
+        let found = snapshot.as_ref().ok().map(|scanned| Found {
+            nothing: scanned.checked.found_nothing(),
+            unread: scanned.snapshot.coverage.omitted,
+            files: scanned.checked.changed_files(),
         });
         let began = self.scan_began;
         match self.lane {
@@ -476,7 +496,7 @@ impl Owner {
             }
             Lane::Eager => {}
             Lane::Turn => {
-                let nothing = found.is_some_and(|(nothing, _)| nothing);
+                let nothing = found.as_ref().is_some_and(|found| found.nothing);
                 self.next_scan = began + self.rest(&workspace_id, took, nothing);
             }
         }

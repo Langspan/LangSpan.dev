@@ -205,18 +205,18 @@ also keeps a session current where no process is bound (row J12).
 
 One background worker reads Git metadata and file contents outside the state
 owner. Every checkout has its turn. After a turn that found nothing the worker
-rests fifty times what the scan took, or two hundred times once that is over two
-seconds, and at most 30 s, so that looking at a large idle repository takes
-about half a percent of one core. A checkout that changed is scanned again after
-five times what its scan took, or after two seconds when it had also changed in
-the four seconds before. That wait doubles with each scan that finds nothing,
-up to a second or ten times what the scan took. None of these waits is over two
-seconds or twice what the scan took, whichever is longer. The checkout has no other turn
-meanwhile, and two minutes after its last change it is back to its turn. One
-that is not read whole yet goes on after twice what the scan took. A checkout
-an agent works in or that changed never takes two scans while another's turn is
-due. No global freshness guarantee is implied: an edit made outside any hook in
-a checkout at rest is seen by its next turn.
+rests fifty times what the scan took, or two hundred times once that is over
+two seconds, and at most 30 s, so that looking at a large idle repository takes
+about half a percent of one core. A checkout that changed is scanned again
+after five times what its scan took, or after two seconds when only files that
+had also changed in the four seconds before did. That wait doubles with each
+scan that finds nothing, up to a second or ten times what the scan took. None
+of these waits is over two seconds or twice what the scan took, whichever is
+longer. The checkout has no other turn meanwhile, and two minutes after its
+last change it is back to its turn. One that is not read whole yet goes on at
+once. A checkout an agent works in or that changed never takes two scans while
+another's turn is due. No global freshness guarantee is implied: an edit made
+outside any hook in a checkout at rest is seen by its next turn.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.
 `GIT_NO_LAZY_FETCH=1` prevents missing promisor objects from triggering a fetch;
