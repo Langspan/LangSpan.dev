@@ -39,7 +39,7 @@ pub fn hooks(
         false => None,
     };
     let with_skill = options.remove("--skill").is_some();
-    let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
+    let project_skill = vendor == install::Vendor::Antigravity;
     if with_skill && !(install && project_skill) {
         return Err("--skill is valid for `hooks install antigravity`: it reads the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }

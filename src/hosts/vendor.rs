@@ -68,7 +68,6 @@ pub enum Vendor {
 pub enum Hooks {
     Reliable,
     Native,
-    PerProfile,
 }
 
 pub struct HostRow {
@@ -133,29 +132,8 @@ pub(crate) const fn ids_with<const N: usize>(hooks: Hooks) -> [&'static str; N] 
 }
 
 impl Vendor {
-    pub const EVERY: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Antigravity];
-
-    /// The hosts help text, checks and the guide list, in table order.
-    pub const ALL: [Self; 3] = {
-        let mut out = [Self::ClaudeCode; 3];
-        let mut matched = 0;
-        let (mut every, mut slots): (&[Self], &mut [Self]) = (&Self::EVERY, &mut out);
-        while let [vendor, rest @ ..] = every {
-            if !matches!(vendor.hooks(), Hooks::PerProfile) {
-                matched += 1;
-                slots = match slots {
-                    [slot, more @ ..] => {
-                        *slot = *vendor;
-                        more
-                    }
-                    empty => empty,
-                };
-            }
-            every = rest;
-        }
-        assert!(matched == 3 && slots.is_empty());
-        out
-    };
+    /// Every host, in the order help text, checks and the guide list them.
+    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Antigravity];
 
     const fn row(self) -> &'static HostRow {
         match self {
@@ -191,7 +169,7 @@ impl Vendor {
 
     /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::EVERY.into_iter().find(|vendor| vendor.name() == name)
+        Self::ALL.into_iter().find(|vendor| vendor.name() == name)
     }
 
     pub(crate) fn headless(self) -> bool {

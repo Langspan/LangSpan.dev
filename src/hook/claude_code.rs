@@ -429,8 +429,10 @@ fn shell(
         matches!(phase, Phase::Pre),
         background,
         &config.root,
-        true,
-        true,
+        crate::hook::ShellContext {
+            mid_turn_context: true,
+            pre_tool_context: true,
+        },
     );
     let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
     Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))

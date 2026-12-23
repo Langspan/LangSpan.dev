@@ -219,8 +219,10 @@ fn parse_shell(
         // Codex 0.172.0 sends identical Bash output for exit 0 and exit 2.
         false,
         &config.root,
-        false,
-        true,
+        hook::ShellContext {
+            mid_turn_context: false,
+            pre_tool_context: true,
+        },
     );
     let result = matches!(operation.phase, Phase::ShellPost)
         .then(|| {

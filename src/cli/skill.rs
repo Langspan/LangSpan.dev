@@ -45,10 +45,6 @@ pub const MESSAGES: [&str; 12] = [
 /// The hosts `langspan install --skill` writes the skill for, at user level.
 pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
 
-/// The hosts `hooks install HOST --skill` writes the skill for, in the
-/// project.
-pub(crate) const PROJECT_HOSTS: [Vendor; 1] = [Vendor::Antigravity];
-
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
 /// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
 /// host's own variable moves it).
