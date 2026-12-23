@@ -455,10 +455,8 @@ fn without_a_signed_in_gh_the_install_says_provenance_was_not_checked() {
     let fixture = Fixture::new("gh-absent");
     let tools = fixture.base.join("no-gh");
     fs::create_dir_all(&tools).unwrap();
-    for stub in ["curl", "uname"] {
-        std::os::unix::fs::symlink(fixture.base.join("stubs").join(stub), tools.join(stub))
-            .unwrap();
-    }
+    let stubs = fixture.base.join("stubs");
+    fs::remove_file(stubs.join("gh")).unwrap();
     for tool in [
         "awk",
         "tar",
@@ -485,7 +483,11 @@ fn without_a_signed_in_gh_the_install_says_provenance_was_not_checked() {
             std::os::unix::fs::symlink(found, tools.join(tool)).unwrap();
         }
     }
-    let output = fixture.run_with_path("Linux", "x86_64", &tools.display().to_string());
+    let output = fixture.run_with_path(
+        "Linux",
+        "x86_64",
+        &format!("{}:{}", stubs.display(), tools.display()),
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),

@@ -1,11 +1,7 @@
-//! Stand-in programs that are not new executables. macOS checks an
-//! executable file at its first run, one at a time for the whole machine:
-//! 200 ms on a quiet Mac and over 12 s behind a queue, against 4 ms for one
-//! it has already run. A hard link or symlink shares the checked file; a
-//! copy or an APFS clone is checked again. So every stand-in is a hard link
-//! to one launcher per target directory, which sources the stand-in's text
-//! from a data file beside it, in the same process: `$0`, `$$`, arguments,
-//! environment, stdin, signals and exit codes are the stand-in's own.
+//! Stand-ins that macOS need not check at their first run, which takes from
+//! 0.2 s to over 12 s: each is a hard link to one launcher, already checked,
+//! which sources the text beside it in the same process. A stand-in copied,
+//! moved or symlinked away from its text fails when it runs.
 
 use std::{
     fs,
@@ -15,28 +11,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Read-only, so a test that writes over a stand-in instead of replacing it
-/// fails rather than changing every other test's.
+/// Read-only, so that writing over a shared file fails.
 const SHARED_MODE: u32 = 0o555;
 
 const LAUNCH: &str = r#"case $0 in */*) ;; *) set -- "./$0" "$@"; exec "$@" ;; esac
-if [ -L "$0" ] && [ ! -e "${0%/*}/.${0##*/}.text" ]; then
-  LANGSPAN_STAND_IN_AT=$(/usr/bin/readlink "$0")
-  . "${LANGSPAN_STAND_IN_AT%/*}/.${LANGSPAN_STAND_IN_AT##*/}.text"
-else
-  . "${0%/*}/.${0##*/}.text"
-fi
+. "${0%/*}/.${0##*/}.text"
 "#;
 
-/// Where the text of the stand-in at `path` is.
 pub(crate) fn text_of(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap().to_str().unwrap();
     path.with_file_name(format!(".{name}.text"))
 }
 
-/// Puts a stand-in running the shell script `body` at `path`, replacing any
-/// file there. Returns false, having done nothing, when the launcher can't
-/// be linked there because it is on another volume.
+/// False, leaving nothing at `path`, when no link can be made there.
 #[track_caller]
 pub(crate) fn link_script(path: &Path, body: &str) -> bool {
     let shebang = match body.lines().next() {
@@ -67,7 +54,6 @@ pub(crate) fn link_script(path: &Path, body: &str) -> bool {
     true
 }
 
-/// As [`link_script`], writing a new executable file across volumes.
 #[track_caller]
 pub(crate) fn write_script(path: &Path, body: &str) {
     if !link_script(path, body) {
@@ -84,15 +70,9 @@ pub(crate) fn link(from: &Path, to: &Path) -> bool {
         }
         _ => {}
     }
-    match fs::hard_link(from, to) {
-        Ok(()) => true,
-        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => false,
-        Err(error) => panic!("link {}: {error}", to.display()),
-    }
+    fs::hard_link(from, to).is_ok()
 }
 
-/// The launcher for `shebang`, run once so that macOS has checked it before
-/// a test with a time limit uses it.
 fn launcher(shebang: &str) -> PathBuf {
     let text = format!("{shebang}\n{LAUNCH}");
     let name = shebang.rsplit(['/', ' ']).next().unwrap();
@@ -114,8 +94,6 @@ pub(crate) fn shared_dir() -> PathBuf {
         .join("tmp/stand-in")
 }
 
-/// The shared file `name`, made by the first test to need it, under a lock
-/// so that later ones wait for a finished file.
 pub(crate) fn prepared(name: &str, make: impl FnOnce(&Path)) -> PathBuf {
     let dir = shared_dir();
     let shared = dir.join(name);
