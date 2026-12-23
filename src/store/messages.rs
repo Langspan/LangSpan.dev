@@ -347,6 +347,9 @@ impl Store {
                 now_ms,
             )
         };
+        if status(&acks, false).is_none() {
+            return self.no_status(workspace_id, &message_id);
+        }
         let mut statement = self.connection.prepare(
             r#"SELECT event_json FROM events
              WHERE seq > ?1
