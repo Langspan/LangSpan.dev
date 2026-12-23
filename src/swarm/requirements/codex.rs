@@ -11,6 +11,13 @@ use std::path::Path;
 struct Config {
     #[serde(default)]
     hooks: Hooks,
+    #[serde(default)]
+    features: Features,
+}
+
+#[derive(Default, Deserialize)]
+struct Features {
+    hooks: Option<bool>,
 }
 
 #[derive(Default, Deserialize)]
@@ -22,16 +29,28 @@ struct Hooks {
 #[derive(Deserialize)]
 struct HookState {
     trusted_hash: Option<String>,
+    enabled: Option<bool>,
 }
 
 pub(super) fn recorded(config: &Path) -> Result<BTreeMap<String, String>, &'static str> {
-    let text = install::read_text(config).map_err(|_| "cannot read")?;
-    let saved: Config =
-        toml::from_str(text.as_deref().unwrap_or_default()).map_err(|_| "cannot parse")?;
-    let states = saved.hooks.state.into_iter();
+    let states = saved(config)?.hooks.state.into_iter();
     Ok(states
         .filter_map(|(key, state)| Some((key, state.trusted_hash?)))
         .collect())
+}
+
+fn saved(config: &Path) -> Result<Config, &'static str> {
+    let text = install::read_text(config).map_err(|_| "cannot read")?;
+    toml::from_str(text.as_deref().unwrap_or_default()).map_err(|_| "cannot parse")
+}
+
+/// Whether Codex runs the hook with this key once it is approved.
+pub(super) fn turned_on(config: &Path) -> impl Fn(&str) -> bool + use<> {
+    let saved = saved(config).unwrap_or_default();
+    move |key| {
+        saved.features.hooks != Some(false)
+            && saved.hooks.state.get(key).and_then(|state| state.enabled) != Some(false)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

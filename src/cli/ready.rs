@@ -150,7 +150,7 @@ mod unix {
     }
 
     pub(super) fn codex() -> Option<PathBuf> {
-        crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref())
+        crate::tmux::resolve_program("codex", crate::tmux::search_path().as_deref())
     }
 
     fn deadline() -> Instant {
@@ -387,7 +387,7 @@ mod unix {
                     return Ok(false);
                 }
                 let program =
-                    crate::tmux::resolve_program(program, std::env::var_os("PATH").as_deref())
+                    crate::tmux::resolve_program(program, crate::tmux::search_path().as_deref())
                         .ok_or_else(|| format!("{program} is not on PATH."))?;
                 crate::process::terminal::hand_over(program, |command| {
                     command.current_dir(cwd);

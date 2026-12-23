@@ -241,6 +241,10 @@ fn a_codex_that_refuses_the_approval_is_named_and_asked_about_again() {
     assert!(!ok, "{shown}");
     assert!(shown.contains("Codex did not take the approval"), "{shown}");
     assert!(shown.contains("review them with /hooks"), "{shown}");
+    assert!(
+        shown.contains("LangSpan is set up, except that Codex has not approved"),
+        "{shown}"
+    );
     let (ok, shown) = codex.setup(&[]);
     assert!(ok && shown.contains(NOT_YET), "{shown}");
 }
@@ -395,6 +399,7 @@ fn an_approval_without_codex_on_path_changes_nothing_and_fails() {
         .args(["setup", "--yes", "--home", &home])
         .args(["--trust-codex-hooks", "0123456789abcdef"])
         .env_clear()
+        .env("LANGSPAN_TEST_TOOL_DIRS", "")
         .env("HOME", base.home())
         .env("PATH", "/usr/bin:/bin")
         .output()
@@ -417,7 +422,9 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     fs::create_dir(&root).unwrap();
     let root = root.canonicalize().unwrap();
     codex.no_login_service();
-    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
+    let installed_since = codex.base.0.join("brew");
+    fs::create_dir(&installed_since).unwrap();
+    codex.stand_in("../brew/tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
     fs::remove_file(home.join(".codex/hooks.json")).unwrap();
     let _ = codex.writes();
     let run = |line: &str| {
@@ -426,6 +433,7 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
             .env_clear()
             .env("HOME", &home)
             .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
+            .env("LANGSPAN_TEST_TOOL_DIRS", &installed_since)
             .current_dir(&root)
             .stdin(Stdio::null())
             .output()
@@ -477,6 +485,18 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     let refused = run(&format!("{stale}{home_option}"));
     assert!(!refused.status.success(), "{}", text(&refused));
     assert!(text(&refused).contains("names another set of hooks"));
+
+    let config = home.join(".codex/config.toml");
+    let approved = fs::read_to_string(&config).unwrap();
+    let one_off = approved.replacen("trusted_hash", "enabled = false\ntrusted_hash", 1);
+    let all_off = format!("[features]\nhooks = false\n{approved}");
+    for off in [one_off, all_off] {
+        fs::write(&config, off).unwrap();
+        let found = check();
+        assert_eq!(found["ready"], false, "{found}");
+        let why = found["missing"][0]["missing"].as_str().unwrap();
+        assert!(why.contains("turn them on"), "{why}");
+    }
 }
 
 #[test]

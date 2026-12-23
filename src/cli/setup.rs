@@ -1187,6 +1187,11 @@ fn plan_and_apply(
     println!("langspan doctor:");
     doctor(&state_dir, None, &home, false)?;
     next_steps(&tools);
+    if !approved {
+        println!(
+            "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` or `langspan swarm start` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
+        );
+    }
     Ok(u8::from(!approved))
 }
 

@@ -287,8 +287,16 @@ fn claude_settings(home: &UserHome) -> serde_json::Value {
     install::read(&hooks).ok().flatten().unwrap_or_default()
 }
 
+fn runs(program: &Path) -> bool {
+    let found = program.metadata();
+    found.is_ok_and(|found| crate::fs::local::is_executable(&found))
+}
+
 pub fn claude_hooks_installed(home: &UserHome) -> bool {
-    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::ClaudeCode, hook);
+    let ours = |hook: &serde_json::Value| {
+        install::parse_user_hook(Vendor::ClaudeCode, hook)
+            .is_some_and(|registration| runs(&registration.executable))
+    };
     !install::managed_hooks(&claude_settings(home), ours).is_empty()
 }
 
@@ -296,7 +304,9 @@ pub fn claude_server_installed(home: &UserHome) -> bool {
     let settings = install::read(&home.files(Vendor::ClaudeCode).mcp);
     settings.ok().flatten().is_some_and(|settings| {
         let entry = settings.pointer("/mcpServers/langspan");
-        entry.is_some_and(|entry| super::parse_claude_entry(entry).is_some())
+        entry
+            .and_then(super::parse_claude_entry)
+            .is_some_and(|server| runs(&server.executable))
     })
 }
 

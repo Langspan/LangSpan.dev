@@ -5,6 +5,7 @@ mod ambiguous;
 
 fn cli(fixture: &Fixture) -> Process {
     let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    cmd.env("LANGSPAN_TEST_TOOL_DIRS", "");
     support::in_home(&mut cmd, &fixture.home())
         .current_dir(fixture.root())
         .env("PATH", fixture.path())

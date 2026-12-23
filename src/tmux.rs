@@ -221,7 +221,7 @@ impl TmuxEnv {
             home: std::env::var_os("HOME")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from),
-            path: std::env::var_os("PATH").filter(|v| !v.is_empty()),
+            path: search_path(),
             #[cfg(debug_assertions)]
             call_timeout: call_timeout_from_env(),
         }
@@ -1104,6 +1104,35 @@ pub fn install_command_for_os_release(os_release: Option<&str>) -> &'static str 
         }
     }
     TMUX_INSTALL_PAGE
+}
+
+/// Where a Mac's package installers put programs. A tool that was open when
+/// one was installed still has the `PATH` of before.
+const TOOL_DIRS: &str = "/opt/homebrew/bin:/usr/local/bin";
+
+/// This process's `PATH`, then [`TOOL_DIRS`].
+pub(crate) fn search_path() -> Option<OsString> {
+    let dirs = TOOL_DIRS.to_owned();
+    #[cfg(debug_assertions)]
+    let dirs = std::env::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
+    with_dirs(std::env::var_os("PATH").as_deref(), &dirs)
+}
+
+fn with_dirs(path: Option<&OsStr>, dirs: &str) -> Option<OsString> {
+    let mut all: Vec<PathBuf> = path
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .collect();
+    for dir in std::env::split_paths(dirs).filter(|dir| dir.is_dir()) {
+        if !all.contains(&dir) {
+            all.push(dir);
+        }
+    }
+    all.retain(|dir| !dir.as_os_str().is_empty());
+    (!all.is_empty())
+        .then(|| std::env::join_paths(all).ok())
+        .flatten()
 }
 
 /// Resolves `name` to an executable file on `path`, or checks it directly if

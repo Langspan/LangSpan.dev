@@ -223,6 +223,7 @@ pub(in crate::swarm) fn preflight(
 fn in_files(home: &detect::UserHome, root: &Path) -> Result<Vec<ReportedHook>, crate::Error> {
     let files = home.files(Vendor::Codex);
     let recorded = super::codex::recorded(&files.mcp).unwrap_or_default();
+    let turned_on = super::codex::turned_on(&files.mcp);
     let mut rows = Vec::new();
     for path in [files.hooks, root.join(".codex/hooks.json")] {
         let settings = install::read(&path)?.unwrap_or_default();
@@ -235,7 +236,7 @@ fn in_files(home: &detect::UserHome, root: &Path) -> Result<Vec<ReportedHook>, c
                     let trusted = recorded.get(&key) == Some(&hook.hash);
                     ReportedHook {
                         event_name: hook.event,
-                        enabled: true,
+                        enabled: turned_on(&key),
                         trust_status: if trusted { "trusted" } else { "untrusted" }.into(),
                         handler_type: "command".into(),
                         command: Some(hook.command),

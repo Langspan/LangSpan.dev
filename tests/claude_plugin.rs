@@ -148,14 +148,17 @@ fn the_plugin_serves_langspan_mcp_from_path() {
 fn setups_own_server_is_told_from_another_and_from_none() {
     use langspan::install::user_install::{
         McpServer,
-        detect::{UserHome, claude_server_installed},
+        detect::{UserHome, claude_hooks_installed, claude_server_installed},
         plan_claude,
     };
     let home = support::scratch_dir("ls-plugin-mcp");
     let found = || claude_server_installed(&UserHome::new(Some(home.clone())).unwrap());
     assert!(!found());
+    let program = home.join("bin/langspan");
+    std::fs::create_dir(home.join("bin")).unwrap();
+    support::write_executable(&program, "#!/bin/sh\n");
     let server = McpServer {
-        executable: "/bin/langspan".into(),
+        executable: program.clone(),
         state_dir: home.join("state"),
         hooked_host: None,
         accept_push: false,
@@ -163,6 +166,21 @@ fn setups_own_server_is_told_from_another_and_from_none() {
     let own = plan_claude(json!({}), Some(&server)).unwrap();
     std::fs::write(home.join(".claude.json"), own.to_string()).unwrap();
     assert!(found());
+    let registration = UserRegistration {
+        executable: program.clone(),
+        state_dir: home.join("state"),
+        share_prompt: true,
+        presence: Presence::default(),
+        outline_reads: false,
+        usage: false,
+    };
+    let hooks = plan_user_for(Vendor::ClaudeCode, None, Some(&registration)).unwrap();
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(home.join(".claude/settings.json"), hooks.to_string()).unwrap();
+    let hooked = || claude_hooks_installed(&UserHome::new(Some(home.clone())).unwrap());
+    assert!(hooked());
+    std::fs::remove_file(&program).unwrap();
+    assert!(!found() && !hooked(), "a program that is gone does nothing");
     let theirs = json!({"mcpServers": {"langspan": {"command": "mine"}}});
     std::fs::write(home.join(".claude.json"), theirs.to_string()).unwrap();
     assert!(!found());
