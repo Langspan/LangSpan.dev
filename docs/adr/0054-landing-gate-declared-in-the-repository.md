@@ -485,8 +485,11 @@ branch-protection choice with the owner if a feature bypass recurs.
 ## Promotion removed, 23 December 2026
 
 The owner removed promotion. LangSpan lands on the branch `.langspan/land.json`
-names and does nothing after the push. The line stopped only when `promote` recorded a failed check, so stop the
-line, `Fixes-promotion:` and the deferred landing queue went with it.
+names and does nothing after the push. What stopped the line was the newest
+`promotion` check record: `promote` wrote it, and so could a person's
+`langspan check run --name promotion`. No landing onto the branch wrote one
+without them, so stop the line, `Fixes-promotion:` and the deferred landing
+queue went too. A check named `promotion` is now a check like any other.
 
 Why: the feature carried one branch to another, which a repository that lands
 on its default branch doesn't need, and this repository stopped needing it on
@@ -496,11 +499,14 @@ It was one of the largest parts of the landing code.
 - `"promote": true` refuses every landing except one whose result sets it to
   `false`. `false` and an absent key behave as before. `snapshot`,
   `commit_override`, `max_batch` and `repair_checks` are ignored.
-- `langspan promote` exits 1 and says it was removed.
+- `langspan promote` exits 1 and says it was removed. It never needed
+  `"promote": true`: that key only made a landing start it. A repository
+  without the key that ran the command by hand keeps landing on its branch,
+  and must bring that branch to the default one itself.
 - A `promotion` check record an earlier version kept stays readable and holds
-  nothing. The next landing takes each queued landing off `land-queue/`, tells
-  its session and lands none of them. `promote-follow/` and `promote-repair/`
-  are left alone.
+  nothing. The next landing takes each queued landing off `land-queue/` once
+  its session was told, or the person landing was shown it, and lands none of
+  them. `promote-follow/` and `promote-repair/` are left alone.
 - `ship BRANCH --sync` still counts from the commit a squash merge carried.
   The full verifier in `.langspan/promotion.json` still explains a landing's
   failed tests.
