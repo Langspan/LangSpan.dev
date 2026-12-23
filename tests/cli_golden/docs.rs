@@ -78,7 +78,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/tokens-per-merged-change.md",
     "docs/usage/tokens-per-session.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
-    "docs/usage/wake-an-agent.md",
 ];
 
 const STUBS: &[(&str, &[&str])] = &[
@@ -135,7 +134,6 @@ const DENY: &[&str] = &[
     "review",
     "promote",
     "ship",
-    "wake",
     "notify",
     "remote",
     "report touches",
@@ -1618,16 +1616,6 @@ fn docs_external_paths_stay_static() {
         let forms = variants(&format!("langspan doctor {path}")).unwrap();
         assert_eq!(denied(&forms[0].words), external, "{path}");
     }
-}
-
-#[test]
-fn docs_wake_requires_a_request_id() {
-    let wake = form(&["wake", "enable", "ws1", "--host", "claude-code"]);
-    assert_eq!(
-        static_check(&wake).as_deref(),
-        Some("mutation without --request-id")
-    );
-    assert!(denied(&wake.words));
 }
 
 #[test]

@@ -166,8 +166,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan review handoff --summary TEXT` | Records a short local reviewer handoff bound to a revision and carries unresolved concerns forward. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan review resolve ID --disposition KIND` | Marks a recorded review concern resolved only with an explicit disposition and `--evidence` or `--note`. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |
-| `langspan wake enable WORKSPACE --host claude-code` | Starts Claude Code headless, in a Git worktree of its own, for an owner message nobody has taken. Off until enabled; an owner grant. | [Wake an agent](../usage/wake-an-agent.md) |
-| `langspan wake disable WORKSPACE` | Turns wake off. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 
 ## Messages, notes and history

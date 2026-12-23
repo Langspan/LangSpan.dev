@@ -32,7 +32,7 @@ A status says how far a feature has gone:
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
-| [Swarms](#swarms) | 6 | 3 | 0 | 3 |
+| [Swarms](#swarms) | 5 | 2 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
@@ -357,17 +357,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/reference/cli.md#swarms-and-their-tasks](reference/cli.md#swarms-and-their-tasks)
 - **Tests:** `tests/swarm_control.rs`, `tests/swarm_hook.rs`
 - **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
-
-### Wake an agent
-
-`wake`: Start Claude Code headless in a worktree of its own for an owner message nobody took up; an owner grant, off by default.
-
-- **Status:** released
-- **Where you meet it:** `langspan wake enable WORKSPACE --host claude-code`, `langspan wake disable WORKSPACE`
-- **Code:** `src/cli/wake.rs`, `crates/langspan-core/src/wake.rs`
-- **Docs:** [docs/usage/wake-an-agent.md](usage/wake-an-agent.md)
-- **Tests:** `tests/wake.rs`
-- **Verify:** langspan wake enable WORKSPACE --host claude-code --request-id ID; workspace list shows wake on
 
 ### Add agents, leave and reattach
 

@@ -276,13 +276,6 @@ pub(crate) fn request(
                 confirm_inflight: false,
                 remote_messages: true,
             },
-            ["wake", "enable", workspace] => Command::WakeEnable {
-                workspace_id: (*workspace).into(),
-                setting: crate::wake::setting(&mut options)?,
-            },
-            ["wake", "disable", workspace] => Command::WakeDisable {
-                workspace_id: (*workspace).into(),
-            },
             ["remote", "enable", workspace] => Command::RemoteEnable {
                 workspace_id: (*workspace).into(),
                 remote: options

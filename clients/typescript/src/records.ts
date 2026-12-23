@@ -254,10 +254,6 @@ export interface Swarm {
   ended?: SwarmEnd;
   ledger?: LedgerTask[];
 }
-/** Wake (ADR 0049); capability `wake`. */
-export type WakeSetting = Fields;
-export type WakeStep = Fields;
-export type WakeWorkspace = Fields;
 export type WorkspaceEnding = Fields;
 export type WorkspaceGit = Fields;
 export type WorkspaceKept = Fields;

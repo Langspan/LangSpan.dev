@@ -357,18 +357,6 @@
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
         },
         {
-          "id": "wake",
-          "name": "Wake an agent",
-          "status": "released",
-          "summary": "Start Claude Code headless in a worktree of its own for an owner message nobody took up; an owner grant, off by default.",
-          "where": ["`langspan wake enable WORKSPACE --host claude-code`", "`langspan wake disable WORKSPACE`"],
-          "commands": ["wake"],
-          "modules": ["src/cli/wake.rs", "crates/langspan-core/src/wake.rs"],
-          "docs": ["docs/usage/wake-an-agent.md"],
-          "tests": ["tests/wake.rs"],
-          "verify": "langspan wake enable WORKSPACE --host claude-code --request-id ID; workspace list shows wake on"
-        },
-        {
           "id": "swarm-lifecycle",
           "name": "Add agents, leave and reattach",
           "status": "proposed",

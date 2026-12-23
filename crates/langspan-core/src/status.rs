@@ -87,7 +87,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         auto_checks,
         replaced_sessions: _,
         swarms: _,
-        wakes,
+        wakes: _,
         check_notices,
         test_learning,
         uninstalled_hosts,
@@ -178,7 +178,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
         auto_checks: auto_checks.clone(),
-        wakes: wakes.clone(),
         check_notices: keep_keys(check_notices, &shown_sessions),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
@@ -264,7 +263,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 27] = [
+const TRIMS: [Trim; 26] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.outlined", outlined),
@@ -297,7 +296,6 @@ const TRIMS: [Trim; 27] = [
     field!("messages", messages),
     field!("workspace_git", workspace_git),
     field!("auto_checks", auto_checks),
-    field!("wakes", wakes),
     field!("scan_failures", scan_failures),
     Trim {
         name: "workspaces",

@@ -60,7 +60,6 @@ vectors! {
     AutoCheckDisabled => "auto-check-disabled-outcome-v10.json",
     TaskLedger => "task-ledger-outcome-v10.json",
     Swarm => "swarm-outcome-v10.json",
-    Wake => "wake-outcome-v10.json",
     Briefing => "briefing-outcome-v10.json",
     StaleBase => "stale-base-outcome-v10.json",
     UnreadLines => "unread-lines-outcome-v10.json",

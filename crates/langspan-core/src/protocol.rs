@@ -95,7 +95,6 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("unreadable_waits", None),
     ("usage", None),
     ("versioned_keys", None),
-    ("wake", None),
     ("withheld_events", None),
     ("worked_examples", None),
 ];

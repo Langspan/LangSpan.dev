@@ -67,8 +67,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "review handoff --summary text",
     "review resolve C1 --disposition addressed --evidence text",
     "check auto w",
-    "wake enable w --host claude-code --request-id r1",
-    "wake disable w --request-id r1",
     "check flaky w",
     "example list w",
     "example retire w e1 --request-id r1",

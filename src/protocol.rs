@@ -201,13 +201,6 @@ pub(crate) fn encode_chained(
         briefing.omitted_tasks = 0;
     }
     let mut value = serde_json::to_value(&earlier)?;
-    if !granted.has("wake")
-        && let Some(state) = value
-            .pointer_mut("/outcome/state")
-            .and_then(Value::as_object_mut)
-    {
-        state.remove("wakes");
-    }
     earlier_shape(granted, &mut value);
     if let Value::Object(fields) = &mut value {
         if answer {
@@ -581,7 +574,7 @@ fn event_needs(event: &Event) -> Needs {
             ..
         } => Needs::Capability("rename_held"),
         // Made by a client's reader, never sent: no daemon holds one.
-        E::Opaque { .. } => Needs::Capability("opaque_events"),
+        E::Opaque { .. } | E::Removed => Needs::Capability("opaque_events"),
         E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
@@ -609,13 +602,6 @@ fn event_needs(event: &Event) -> Needs {
         | E::SwarmEnded { .. }
         | E::SwarmStopped { .. }
         | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
-        E::WakeEnabled { .. }
-        | E::WakeDisabled { .. }
-        | E::WakeStarted { .. }
-        | E::WakeBound { .. }
-        | E::WakeAnswered { .. }
-        | E::WakeFinished { .. }
-        | E::WakeFailed { .. } => Needs::Capability("wake"),
         E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
             Needs::Capability("worked_examples")
         }
@@ -911,11 +897,6 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }
         | Command::ObserveSessionWaiting { .. } => granted.has("swarms"),
-        Command::WakeEnable { .. }
-        | Command::WakeDisable { .. }
-        | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. } => granted.has("wake"),
         _ => true,
     }
 }

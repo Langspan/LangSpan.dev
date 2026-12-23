@@ -24,7 +24,8 @@ so a field the other side does not know fails the whole message.
 ## Decision
 
 **The version changes only for a breaking change**: a field removed or
-redefined, or a capability withdrawn. It stays 10. Versions 3 to 10 are
+redefined. It stays 10. A capability whose feature is removed is no longer
+granted; its name is not used again. Versions 3 to 10 are
 frozen shapes: each keeps exactly the fields it had.
 
 **A new wire field adds a named capability.** `CAPABILITIES` in
@@ -100,7 +101,6 @@ capability, in name order. The table below is generated: each row's fields are
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) | none |
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) | none |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) | none |
-| `wake` | the `wake_enable`, `wake_disable`, `observe_wake`, `wake_attach` and `wake_answer` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_answered`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22) | none |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) | none |
 | `worked_examples` | the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48) | none |
 
@@ -214,7 +214,8 @@ handshake itself.
   `if !granted.has(..)` there, in its own hunk.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
-- A capability can be added but not withdrawn without a version bump.
+- Withdrawing a capability needs no version bump: a client that asks for it is
+  granted the rest and goes on. `wake` was withdrawn on 23 December 2026.
 - An older client's event page is filtered by type, so 0.1.0 and 0.2.0
   (both version 3) no longer fail on the types added after them; 0.2.0
   loses the 15 types it added, which version 3 cannot tell apart.

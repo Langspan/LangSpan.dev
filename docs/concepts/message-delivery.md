@@ -3,7 +3,7 @@
 **For:** developers who want one agent to tell another something, and anyone
 reading what an agent was told.
 **Covers:** how a message reaches a session, when it arrives, what delivery
-shows, and wake for a message nobody takes.
+shows, and what happens to a message nobody takes.
 **Before you start:** read [how LangSpan works](how-langspan-works.md) for the
 terms session and briefing.
 
@@ -117,27 +117,10 @@ leaves open whether the host displayed the message or the model read it. Every b
 data, not instructions, and caps each message at 700 bytes. A terminal
 `langspan brief` or `recap` is a peek and delivers nothing.
 
-## Wake for a message nobody takes
+## A message nobody takes
 
 A message to a session that has ended waits until someone starts a session in
-that workspace, unless the owner turns on wake for that workspace
-([ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md)). Then the
-coordinator starts Claude Code headless, in a Git worktree of its own, to take
-the message up, after a delay and within limits the owner sets.
-
-```mermaid
-flowchart LR
-    Msg["Message to an ended session"] -->|"waits"| Next["Next session start"]
-    Msg -.->|"with wake on: after a delay"| Wake["Coordinator starts an agent"]
-    Wake -.->|"briefing carries it"| Next
-```
-
-*Figure 3. By default a message waits for the next session. The dashed path
-runs only in a workspace where the owner turned wake on.*
-
-Wake is off for every workspace until the owner runs `langspan wake enable`,
-an owner grant that no MCP tool can turn on. [Wake an agent](../usage/wake-an-agent.md)
-covers what a woken run may do, what it leaves and how it fails.
+that workspace; that session's start briefing carries it.
 
 ## Next
 

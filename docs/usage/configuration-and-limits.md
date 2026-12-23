@@ -114,7 +114,6 @@ does and names the setting:
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
-| `langspan wake enable WORKSPACE` | Starts an agent unattended for an owner message nobody took ([wake](wake-an-agent.md)). |
 
 ```mermaid
 flowchart LR
