@@ -306,7 +306,7 @@ fn run_seed(seed: u64) -> Reach {
         activity: activity.clone(),
         check_runs,
         write_counts: auto_check::WriteCounts::default(),
-        retention_days: None,
+        retention_days: langspan_core::MIN_RETENTION_DAYS,
         handoff_after: Duration::from_secs(60),
         link_epochs: Default::default(),
     };

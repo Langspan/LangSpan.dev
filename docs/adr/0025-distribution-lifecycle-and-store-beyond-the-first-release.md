@@ -244,8 +244,8 @@ be retained.
   is not one of them.
 - An upgrade is a new binary from the release; hooks that name a binary path
   are handled by the pipeline's upgrade path, not by self-update.
-- Event logs grow without a bound unless the owner compacts them or sets
-  `retention_days`; with it unset nothing is ever deleted.
+- Event logs grow without a bound unless they are compacted, so the daemon
+  keeps 7 days unless `retention_days` says more.
 
 ## I5: mixed versions, as built
 
@@ -327,7 +327,7 @@ Decided and built 25 November 2026.
   only the events after N. Without `--apply` it deletes nothing and reports
   the counts, the sequence range, the snapshot sequence and the bytes the
   removed records hold. `config.json`'s `retention_days` makes the daemon do
-  the same when it starts and then once a day; unset, nothing is deleted.
+  the same when it starts and then once a day; unset, it is 7.
 - **Ages are wall-clock.** Every event and receipt now records its
   wall-clock time (`recorded_at_ms`). The daemon's monotonic clock starts
   again at each boot, so it cannot date a record across days. Records

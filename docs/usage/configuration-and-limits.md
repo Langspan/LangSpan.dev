@@ -40,7 +40,7 @@ read again at use. A value out of range stops the start.*
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
 | `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
-| `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
+| `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 | `notify_kind_interval_ms`, `notify_handoff_after_ms` | 1000–86400000 | For [desktop notices](desktop-notices.md#desktop-notices). `notify_handoff_after_ms` is read when the coordinator starts. |
 | `notify_hourly_limit` | 1–60 | For desktop notices. |
 | `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
@@ -209,8 +209,8 @@ langspan websocket revoke web   # stops it at once
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-Nothing is ever deleted unless you run `langspan compact --apply` or set
-`retention_days`. For example (the numbers are illustrative):
+The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
+shows and does the same by hand. For example (the numbers are illustrative):
 
 ```text
 $ langspan compact --keep-days 90
@@ -233,9 +233,10 @@ state the daemon holds.*
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
 built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. With `retention_days` in `config.json`
-the daemon does the same when it starts and then once a day, logging a
-`compacted` line.
+receipts recorded before the window. The daemon does the same when it starts
+and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
+and restart the daemon.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
 so a start replays at most about that many events, however old the store. The

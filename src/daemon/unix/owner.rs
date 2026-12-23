@@ -41,7 +41,7 @@ pub(super) struct Parts {
     pub(super) activity: Activity,
     pub(super) check_runs: auto_check::Runs,
     pub(super) write_counts: auto_check::WriteCounts,
-    pub(super) retention_days: Option<u32>,
+    pub(super) retention_days: u32,
     pub(super) handoff_after: Duration,
     pub(super) link_epochs: crate::daemon::remote_worker::LinkEpochs,
 }
@@ -177,13 +177,13 @@ impl Owner {
         self.maintain(now);
         self.take_scan(now);
         let parts = &mut self.parts;
-        if let Some(days) = parts.retention_days
-            && parts
-                .store
-                .compaction_due(self.next_compaction, clock.instant())
+        if parts
+            .store
+            .compaction_due(self.next_compaction, clock.instant())
         {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
-            self.compaction.start(&parts.store, &parts.database, days);
+            self.compaction
+                .start(&parts.store, &parts.database, parts.retention_days);
         }
         self.compaction.step(&mut parts.store);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
