@@ -78,16 +78,16 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host
-- [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065)
+- [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065; promotion removed)
 - [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
 - [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures (delivery clauses superseded by ADR 0065)
-- [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue
+- [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue (removed; superseded by ADR 0063)
 - [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Queue ready landings and batch current waiters (delivery clauses superseded by ADR 0065)
 - [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Verification before and after a trunk push (delivery clauses superseded by ADR 0065)
-- [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
+- [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits (removed)
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks
-- [ADR 0065](0065-delivery-pipeline.md): Deliver each change through a bounded trunk gate and verified promotion
+- [ADR 0065](0065-delivery-pipeline.md): Deliver each change through a bounded trunk gate and verified promotion (promotion removed)
 - [ADR 0066](0066-grok-build-native-hooks.md): Grok Build's native hooks
 - [ADR 0067](0067-block-direct-dependents-of-a-held-exported-symbol.md): Block a write to a direct dependent of a held exported symbol

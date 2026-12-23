@@ -35,7 +35,7 @@ If the command reports an uncertain hook or branch update, inspect
 After you commit, a prompt can still report upstream changes to code you
 edited. Review the listed changes before landing. The hook skips changes
 your branch or the fetched integration branch already has, including
-changes from squash promotions and cherry-picks.
+changes from squash merges and cherry-picks.
 
 Before closing the task, capture verified lessons in a check, test, type,
 issue or existing guide. Cite dated evidence or say why nothing merits keeping.

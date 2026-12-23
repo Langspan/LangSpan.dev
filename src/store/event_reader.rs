@@ -69,8 +69,27 @@ impl EventReader {
         )
     }
 
+    /// The chain links of the events from `first` to `last`, read as one. An
+    /// event a compaction deleted since has none.
     pub(crate) fn links(&self, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
-        super::chain::links(&self.connection, first, last)
+        super::chain::links(&*self.connection.unchecked_transaction()?, first, last)
+    }
+
+    /// Up to `limit` events after `after`, with their chain links when
+    /// `chained`: read as one, since a compaction may be deleting them.
+    pub(crate) fn page(
+        &self,
+        after: u64,
+        limit: u32,
+        chained: bool,
+    ) -> StoreResult<(Vec<Committed>, BTreeMap<u64, Link>)> {
+        let as_one = self.connection.unchecked_transaction()?;
+        let events = self.after(after, limit)?;
+        let links = match (chained, events.first(), events.last()) {
+            (true, Some(first), Some(last)) => super::chain::links(&as_one, first.seq, last.seq)?,
+            _ => BTreeMap::new(),
+        };
+        Ok((events, links))
     }
 
     pub(crate) fn after(&self, after: u64, limit: u32) -> StoreResult<Vec<Committed>> {

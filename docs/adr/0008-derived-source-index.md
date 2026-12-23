@@ -134,9 +134,9 @@ answer every query here.
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs
 on its own thread, removes files that are gone, and parses files whose digest
-differs from the indexed one: at most 200 per pass, within 2 s, only if the
-file on disk still has exactly the scanned digest. The rest wait for the next
-scan.
+differs from the indexed one: at most 1,000 per pass, within 2 s, only if the
+file on disk still has exactly the scanned digest. The next pass, which starts
+at once with the same scan unless a newer one waits, takes the rest.
 
 **Queries**, all read-only and bounded to 200 results, with index coverage in
 every answer:
@@ -252,8 +252,8 @@ not read: up to 4,096 such supported-language paths with the reason, the full
 counts, and the language counts (tables `unread` and `scan_summary`; the paths
 are rewritten only when they change). A file between 1 and 4 MiB is marked
 too large for its scanned digest, so it is not retried every pass and no
-longer takes one of a pass's 200 places, which could stall indexing behind
-200 such files. The mark is set only after the file's bytes, read up to the
+longer takes one of a pass's 1,000 places, which could stall indexing behind
+1,000 such files. The mark is set only after the file's bytes, read up to the
 scan's 4 MiB bound, are confirmed to be that digest: a file scanned small that
 grew before the pass ran is left for the next scan, so its scanned version is
 not skipped if it returns (`a_small_scanned_version_is_not_marked_too_large_by_a_later_large_file`). A complete scan with no supported file now counts as
@@ -897,9 +897,12 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
 - The index lags the working tree by one scan plus one indexing pass. With N
   workspaces a scan comes round about every N × 2 s. A workspace where a
   session acts (a registration, a prompt, a tool call) is scanned ahead of
-  that order: at once, or 5 s after its last scan if that was sooner, so a
-  busy workspace does not take every scan. That bound does not grow with N
-  (issue #146).
+  that order, in the order they asked, whatever N is (issue #146). These scans
+  share one allowance: after each, the next waits five times as long as it
+  took, or twice as long while other workspaces wait too, and 5 s at most. One
+  busy workspace so takes about a fifth of a core, and any number of them
+  about half. A turn that is due goes between two such scans, so a busy
+  workspace does not take every scan.
 - The scan versions at most 4,096 files per workspace. A larger repository is
   scanned partially (ADR 0003): changed files first, then clean ones in path
   order. The index holds the files the scan versioned; a file a partial scan

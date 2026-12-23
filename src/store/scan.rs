@@ -21,7 +21,11 @@ type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
 /// counting as a checkout change (one file is often an edit undone by hand).
 const CHECKOUT_RESTORED_FILES: usize = 2;
 
-pub(crate) struct VerifiedBaseline(Option<Snapshot>);
+pub(crate) struct VerifiedBaseline {
+    previous: Option<Snapshot>,
+    /// Whether the checkout is now reached by another path than the one stored.
+    respelled: bool,
+}
 
 impl VerifiedBaseline {
     pub(crate) fn check(
@@ -34,9 +38,13 @@ impl VerifiedBaseline {
             return Err("scan root differs from the registered physical workspace".into());
         }
         let Some(mut old) = previous else {
-            return Ok(Self(None));
+            return Ok(Self {
+                previous: None,
+                respelled: false,
+            });
         };
-        if old.root != snapshot.root || old.common_dir != snapshot.common_dir {
+        let respelled = old.root != snapshot.root || old.common_dir != snapshot.common_dir;
+        if respelled {
             if !same_root(Path::new(&old.root), root)
                 || !same_root(Path::new(&old.common_dir), Path::new(&snapshot.common_dir))
                 || !old.head.as_deref().is_some_and(|head| {
@@ -49,7 +57,10 @@ impl VerifiedBaseline {
             old.root.clone_from(&snapshot.root);
             old.common_dir.clone_from(&snapshot.common_dir);
         }
-        Ok(Self(Some(old)))
+        Ok(Self {
+            previous: Some(old),
+            respelled,
+        })
     }
 }
 
@@ -78,7 +89,10 @@ impl Store {
         &mut self,
         workspace_id: &str,
         snapshot: &Snapshot,
-        VerifiedBaseline(previous): VerifiedBaseline,
+        VerifiedBaseline {
+            previous,
+            respelled,
+        }: VerifiedBaseline,
         now_ms: u64,
     ) -> StoreResult<usize> {
         let (branches, snapshot_json) = self.validate_scan(workspace_id, snapshot, now_ms)?;
@@ -197,14 +211,18 @@ impl Store {
             coverage: (snapshot.coverage != ScanCoverage::default())
                 .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
+        let summary = serde_json::to_string(&summary)?;
+        if events.is_empty()
+            && !respelled
+            && previous.is_some_and(|previous| same_scan(&previous, snapshot))
+        {
+            self.rescans.insert(workspace_id.into(), summary);
+            return Ok(observed);
+        }
         self.commit_with_snapshot(
             &events,
             None,
-            Some((
-                workspace_id,
-                &snapshot_json,
-                &serde_json::to_string(&summary)?,
-            )),
+            Some((workspace_id, &snapshot_json, &summary)),
         )?;
         Ok(observed)
     }
@@ -274,6 +292,33 @@ impl Store {
                     .any(|v| v.path == path && v.state == *after)
         })
     }
+}
+
+/// Whether a scan found all that `stored` holds. What a snapshot does not
+/// persist is absent from a stored one, so it is not compared.
+fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
+    let Snapshot {
+        root,
+        common_dir,
+        head,
+        head_tree,
+        branch,
+        files,
+        branches,
+        coverage,
+        unobserved: _,
+        unread: _,
+        head_objects: _,
+        scanned_from_ms: _,
+    } = found;
+    stored.root == *root
+        && stored.common_dir == *common_dir
+        && stored.head == *head
+        && stored.head_tree == *head_tree
+        && stored.branch == *branch
+        && stored.files == *files
+        && stored.branches == *branches
+        && stored.coverage == *coverage
 }
 
 fn branch_ref(name: &Option<String>) -> Option<String> {
@@ -442,6 +487,79 @@ mod tests {
             .execute("reg-codex", &reg_codex, &reg_codex, 0)
             .expect("register codex");
         (dir, store)
+    }
+
+    /// Scanning a checkout that nothing touched must not make the store grow,
+    /// yet when it was last scanned stays known.
+    #[test]
+    fn a_scan_that_found_nothing_new_writes_nothing() {
+        let (dir, mut store) = test_store("unchanged");
+        let mut scan = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some("1".repeat(40)),
+            head_tree: Some("2".repeat(40)),
+            branch: Some("main".into()),
+            scanned_from_ms: Some(1),
+            head_objects: BTreeMap::from([("edited.rs".into(), "4".repeat(40))]),
+            unobserved: BTreeSet::from(["large.bin".into()]),
+            unread: BTreeMap::from([("large.bin".into(), crate::git::observer::Unread::TooLarge)]),
+            ..Snapshot::default()
+        };
+        store.record_scan("w1", &scan, 1).expect("first scan");
+        let observe = |store: &mut Store, at: u64, failure: Option<&str>| {
+            let command = Command::ObserveScan {
+                workspace_id: "w1".into(),
+                failure: failure.map(str::to_owned),
+                coverage: None,
+            };
+            let done = store.execute(&format!("scan-{at}"), &command, &command, at);
+            assert!(!matches!(
+                done.expect("observe").outcome,
+                Outcome::Error { .. }
+            ));
+        };
+        observe(&mut store, 2, None);
+        let written = |store: &Store| -> i64 {
+            store
+                .connection
+                .query_row("SELECT total_changes()", [], |row| row.get(0))
+                .expect("count writes")
+        };
+        let before = written(&store);
+        scan.scanned_from_ms = Some(3);
+        store.record_scan("w1", &scan, 4).expect("same scan");
+        observe(&mut store, 5, None);
+        assert_eq!(written(&store), before);
+        let scanned_at = |store: &Store| match store.changes("w1", 0, 1).expect("changes") {
+            Outcome::Changes {
+                scan: Some(scan), ..
+            } => scan.observed_at_ms,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(scanned_at(&store), 4);
+
+        observe(&mut store, 6, Some("unreadable"));
+        let failed = written(&store);
+        assert!(failed > before, "a new failure is recorded");
+        observe(&mut store, 7, Some("unreadable"));
+        assert_eq!(written(&store), failed);
+
+        scan.head = Some("3".repeat(40));
+        store.record_scan("w1", &scan, 8).expect("moved scan");
+        assert!(written(&store) > failed);
+        assert_eq!(scanned_at(&store), 8);
+
+        let moved = written(&store);
+        let respelled = VerifiedBaseline {
+            previous: Some(scan.clone()),
+            respelled: true,
+        };
+        let stored = store.record_verified_scan("w1", &scan, respelled, 9);
+        stored.expect("scan by a new path");
+        assert!(written(&store) > moved, "the new path is stored");
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

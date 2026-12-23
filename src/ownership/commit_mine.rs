@@ -239,49 +239,6 @@ pub(crate) struct Planned {
     pub(crate) refused: Vec<Refusal>,
 }
 
-/// Rewrites adopted entries back to their original writer so unattended
-/// planning (ADR 0062) never treats adopted lines as `me`'s own.
-pub(crate) fn unadopted_entries(entries: &[Entry]) -> Vec<Entry> {
-    entries
-        .iter()
-        .map(|entry| match &entry.adopted_from {
-            Some(original) => {
-                let mut cloned = entry.clone();
-                cloned.session_id = original.clone();
-                cloned
-            }
-            None => entry.clone(),
-        })
-        .collect()
-}
-
-/// Strict ADR 0026 planning for unattended worker commits (ADR 0062):
-/// disables path-based claiming of unobserved lines (`named: None`) and
-/// excludes adopted entries.
-pub(crate) fn plan_strict(
-    me: &str,
-    root: &Path,
-    files: Vec<FileDiff>,
-    entries: &[Entry],
-    head: &str,
-    deadline: Instant,
-) -> Planned {
-    let strict_entries = unadopted_entries(entries);
-    plan(
-        me,
-        root,
-        files,
-        &strict_entries,
-        Reading {
-            head: Some(head),
-            deadline,
-            made: None,
-            named: None,
-            versions: None,
-        },
-    )
-}
-
 pub(super) fn plan(
     me: &str,
     root: &Path,
@@ -464,22 +421,6 @@ pub(super) fn git_in(
     git_bounded(root, args, index, deadline, MAX_DIFF_BYTES)
 }
 
-/// Runs one Git step with `prefix` `-c` arguments prepended, returning bounded
-/// redacted errors through `git::said` (ADR 0062).
-pub(crate) fn git_safe(
-    root: &Path,
-    prefix: &[String],
-    args: &[&str],
-    index: Option<&Path>,
-    deadline: Instant,
-    limit: usize,
-) -> Result<Vec<u8>, crate::Error> {
-    let mut full: Vec<&str> = Vec::with_capacity(prefix.len() + args.len());
-    full.extend(prefix.iter().map(String::as_str));
-    full.extend_from_slice(args);
-    git_bounded(root, &full, index, deadline, limit).map_err(Into::into)
-}
-
 /// The most characters of a Git command line named in an error.
 const SHOWN_COMMAND: usize = 160;
 
@@ -575,18 +516,6 @@ pub(super) fn stage(
     index: Option<&Path>,
     deadline: Instant,
 ) -> Result<(), String> {
-    stage_safe(root, git_dir, staged, index, &[], deadline).map_err(|e| e.to_string())
-}
-
-/// As `stage`, prepending `prefix` safe Git `-c` flags to every Git step.
-pub(crate) fn stage_safe(
-    root: &Path,
-    git_dir: &Path,
-    staged: &[(FileDiff, Choice)],
-    index: Option<&Path>,
-    prefix: &[String],
-    deadline: Instant,
-) -> Result<(), crate::Error> {
     let mut whole: Vec<&str> = Vec::new();
     let mut patches = Vec::new();
     let mut expected: Vec<(&str, Vec<u8>)> = Vec::new();
@@ -608,9 +537,8 @@ pub(crate) fn stage_safe(
         let base = if file.created {
             Vec::new()
         } else {
-            git_safe(
+            git_bounded(
                 root,
-                prefix,
                 &["cat-file", "blob", &format!(":{}", file.path)],
                 index,
                 deadline,
@@ -631,9 +559,8 @@ pub(crate) fn stage_safe(
     if !patches.is_empty() {
         let patch_file = git_dir.join(format!("{}.patch", private_name()));
         fs::write(&patch_file, &patches).map_err(|e| write_failed("the patch", &e))?;
-        let applied = git_safe(
+        let applied = git_bounded(
             root,
-            prefix,
             &[
                 "apply",
                 "--cached",
@@ -648,9 +575,8 @@ pub(crate) fn stage_safe(
         let _ = fs::remove_file(&patch_file);
         applied?;
         for (path, after) in expected {
-            if git_safe(
+            if git_bounded(
                 root,
-                prefix,
                 &["cat-file", "blob", &format!(":{path}")],
                 index,
                 deadline,
@@ -659,8 +585,7 @@ pub(crate) fn stage_safe(
             {
                 return Err(format!(
                     "the patch of {path} was applied, but the index does not hold the version it should"
-                )
-                .into());
+                ));
             }
         }
     }
@@ -674,7 +599,7 @@ pub(crate) fn stage_safe(
             "--",
         ];
         args.extend(whole);
-        git_safe(root, prefix, &args, index, deadline, MAX_DIFF_BYTES)?;
+        git_bounded(root, &args, index, deadline, MAX_DIFF_BYTES)?;
     }
     Ok(())
 }
@@ -1424,53 +1349,6 @@ fn update_shared_index(
         ));
     }
     stage(root, git_dir, &planned.staged, None, deadline)
-}
-
-/// Strict ADR 0026 shared-index reconciliation for unattended worker commits
-/// (ADR 0062): diffs shared index vs working tree using `prefix`, reconciles
-/// only positively attributed unadopted hunks, and leaves peer staged/unstaged
-/// edits untouched.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn update_shared_index_strict(
-    root: &Path,
-    git_dir: &Path,
-    me: &str,
-    committed: &Committed,
-    entries: &[Entry],
-    made: &str,
-    prefix: &[String],
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let pathspecs: Vec<String> = committed
-        .keys()
-        .map(|path| format!(":(literal){path}"))
-        .collect();
-    let mut files = super::commit::diff_safe(root, prefix, &[], &pathspecs, deadline)?;
-    files.extend(
-        super::commit::untracked_safe(root, root, prefix, &pathspecs, deadline)?
-            .into_iter()
-            .filter(|file| committed.contains_key(&file.path)),
-    );
-    let strict_entries = unadopted_entries(entries);
-    let reading = Reading {
-        head: Some(&format!("{made}^")),
-        deadline,
-        made: Some(made),
-        named: None,
-        versions: None,
-    };
-    let mut planned = plan(me, root, files, &strict_entries, reading);
-    planned
-        .refused
-        .retain(|r| !committed.get(&r.path).is_some_and(|l| l.contains(&r.lines)));
-    if let Some(refusal) = planned.refused.first() {
-        return Err(format!(
-            "{} ({}) does not split the same way against it: {}",
-            refusal.path, refusal.lines, refusal.reason
-        )
-        .into());
-    }
-    stage_safe(root, git_dir, &planned.staged, None, prefix, deadline)
 }
 
 #[cfg(test)]

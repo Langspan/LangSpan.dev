@@ -205,8 +205,10 @@ also keeps a session current where no process is bound (row J12).
 
 One background worker reads Git metadata and file contents outside the state
 owner. It uses one two-second scan budget and a round-robin scan opportunity
-every two seconds. With N workspaces, nominal revisit time is about N × two
-seconds before load and scan overruns; no global two-second freshness guarantee
+every two seconds at most (since 23 December 2026, fifty times as long after a
+scan as it took, from 50 ms: an unchanged checkout is scanned in milliseconds; a
+checkout an agent works in never takes two turns while another's is due). With N
+workspaces, nominal revisit time is up to about N × two seconds before load and scan overruns; no global two-second freshness guarantee
 is implied.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.

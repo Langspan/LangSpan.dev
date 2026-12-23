@@ -31,6 +31,9 @@ python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n2-s1-again OU
 python3 -I -B benchmarks/coordination/told_first.py OUT/pd-n2 OUT/pd-n2-s1-again OUT/pd-n5
 ```
 
+`told_first.py` is in Git history at commit
+`cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 [results.md](results.md) is the matrix report, unedited.
 [told-first.jsonl](told-first.jsonl) is the scorer's output, counted as in
 the [first rerun](../k1-told-first/README.md#how-it-is-counted): one line per

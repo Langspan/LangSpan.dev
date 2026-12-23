@@ -104,13 +104,15 @@ the only one: agents started by hand are coordinated exactly as before.**
      per agent in the swarm.
    - A swarm requires tmux. Setup checks for it and shows the exact install
      command for the platform. Starting a swarm without tmux stops with that
-     command; there is no headless fallback for swarms. `dispatch` stays
-     headless ([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)).
+     command; there is no headless fallback for swarms. `dispatch`, the
+     headless way ([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)),
+     was removed on 23 December 2026.
 5. **LangSpan registers and briefs every session before the owner types.**
    Existing shared-checkout admission and commit rules apply. Swarm
-   membership grants no commit permission. Unattended Codex commits still
-   require the separate workspace permission and ownership checks in
-   [ADR 0062](0062-codex-worker-commit-permission.md). Each session is
+   membership grants no commit permission. The separate permission for
+   unattended Codex commits in
+   [ADR 0062](0062-codex-worker-commit-permission.md) was removed on
+   23 December 2026. Each session is
    registered as part of the swarm before its first turn, and its output is
    recorded.
 6. **Every session gets the same brief:** who is in the swarm and who

@@ -117,7 +117,6 @@ struct Sim {
     rng: SplitMix64,
     clock: SimClock,
     owner: Owner,
-    promotion: tokio::sync::watch::Receiver<()>,
     scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     scan_reply_at: Option<(u64, Registration)>,
@@ -125,6 +124,7 @@ struct Sim {
     next_scan: u64,
     next_watch: u64,
     scan_pending: bool,
+    scan_began: u64,
     scan_every: u64,
     scans: usize,
 }
@@ -136,22 +136,26 @@ impl Sim {
         let now = self.clock.ms.fetch_add(delta, Ordering::SeqCst) + delta;
         if let Some((_, of)) = self.scan_reply_at.take_if(|(at, _)| *at <= now) {
             let failed = Err("sim scan failed".into());
+            let took = Duration::from_millis(now - self.scan_began);
             self.scan_results
                 .try_send(ScanResult {
                     of,
                     snapshot: failed,
+                    took,
                 })
                 .unwrap();
             self.scan_pending = false;
+            let rest = rest_after(took, 50, Duration::from_millis(self.scan_every));
+            self.next_scan = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
         }
+        let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
         let spent = self.clock.ms() - now;
         assert!(
             spent <= STEP_BUDGET_MS,
             "seed {seed}: a step at {now} ms took {spent} virtual ms"
         );
-        let ticked = self.promotion.has_changed().unwrap();
-        self.promotion.borrow_and_update();
+        let ticked = self.owner.next_liveness != due;
         assert_eq!(
             ticked,
             now >= self.next_liveness,
@@ -177,6 +181,7 @@ impl Sim {
         );
         if let Some((of, _)) = scanned {
             self.scan_pending = true;
+            self.scan_began = now;
             self.next_scan = now + self.scan_every;
             self.scans += 1;
             self.scan_reply_at = Some((now + self.rng.below(3000), of));
@@ -269,7 +274,6 @@ fn run_seed(seed: u64) -> Reach {
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (promotion_tick, promotion) = tokio::sync::watch::channel(());
     let (transfer_sender, _transfers) = mpsc::sync_channel(1);
     let (report_sender, _reports) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
@@ -291,6 +295,7 @@ fn run_seed(seed: u64) -> Reach {
         )
         .unwrap(),
         store,
+        database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
         transfer_sender,
@@ -299,7 +304,6 @@ fn run_seed(seed: u64) -> Reach {
         scan_sender,
         scan_results,
         index_sender,
-        promotion_tick,
         notice_sender,
         asked_to_stop: asked_to_stop.clone(),
         anchor: StateAnchor::of(&anchor_path).unwrap(),
@@ -320,7 +324,6 @@ fn run_seed(seed: u64) -> Reach {
         rng,
         owner: Owner::start(parts, &clock),
         clock,
-        promotion,
         scan_jobs,
         scan_results: scan_result_tx,
         scan_reply_at: None,
@@ -328,6 +331,7 @@ fn run_seed(seed: u64) -> Reach {
         next_scan: 0,
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
+        scan_began: 0,
         scan_every: scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref())
             .0
             .as_millis() as u64,

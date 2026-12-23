@@ -357,18 +357,6 @@
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
         },
         {
-          "id": "dispatch",
-          "name": "Dispatch agents from issues",
-          "status": "released",
-          "summary": "Keep up to N agents working through a queue of GitHub issues in this checkout, each on its own sign-in; off until enabled.",
-          "where": ["`langspan dispatch run --queue FILE`", "`langspan dispatch status`", "`langspan dispatch worker-commit ...`"],
-          "commands": ["dispatch"],
-          "modules": ["src/dispatch.rs", "src/dispatch", "src/cli/dispatch.rs"],
-          "docs": ["docs/usage/dispatch-agents.md"],
-          "tests": ["tests/dispatch.rs", "tests/worker_commit.rs"],
-          "verify": "langspan dispatch run --queue FILE --dry-run says what one pass would start"
-        },
-        {
           "id": "wake",
           "name": "Wake an agent",
           "status": "released",
@@ -489,7 +477,7 @@
           "commands": ["commit", "adopt", "git-hook"],
           "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/ownership/adopt.rs", "src/cli/local.rs"],
           "docs": ["docs/concepts/commit-mine.md", "docs/usage/commits-in-a-shared-checkout.md"],
-          "tests": ["tests/commit_guard.rs", "tests/adopt.rs", "tests/git_hook.rs", "tests/worker_commit.rs"],
+          "tests": ["tests/commit_guard.rs", "tests/adopt.rs", "tests/git_hook.rs"],
           "verify": "langspan status --mine shows what commit --mine would commit; it changes nothing"
         },
         {
@@ -549,7 +537,7 @@
           "commands": ["land", "land-queue", "land-cancel"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/landing.rs", "tests/land_gate.rs", "tests/stop_the_line.rs"],
+          "tests": ["tests/landing.rs", "tests/land_gate.rs"],
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
         },
         {
@@ -563,18 +551,6 @@
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
           "tests": ["tests/ship.rs", "tests/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
-        },
-        {
-          "id": "promotion",
-          "name": "Promotion",
-          "status": "released",
-          "summary": "Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.",
-          "where": ["`langspan promote [--merge | --dry-run | --follow]`"],
-          "commands": ["promote"],
-          "modules": ["src/checks/landing/promote.rs", "src/checks/landing/follow.rs"],
-          "docs": ["docs/concepts/land-and-promote.md", "docs/usage/value-first-delivery.md"],
-          "tests": ["tests/promote.rs", "tests/promote_merge_back.rs", "tests/promote_repair.rs"],
-          "verify": "langspan promote --dry-run says what the pull request would carry"
         },
         {
           "id": "releases",

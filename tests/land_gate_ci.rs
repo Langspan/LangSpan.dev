@@ -720,6 +720,52 @@ fn the_land_gate_and_release_proof_never_retry_a_test() {
     }
 }
 
+/// The full verifier trusts only the shard logs its own run wrote.
+#[test]
+#[cfg(unix)]
+fn the_shipped_full_verifier_requires_all_six_shard_summaries_in_its_own_target() {
+    let root = support::scratch_dir("ls-full-verifier");
+    let scripts = root.join("scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(
+        scripts.join("verify-promotion.sh"),
+        include_str!("../scripts/verify-promotion.sh"),
+    )
+    .unwrap();
+    fs::write(
+        scripts.join("gate-checks.sh"),
+        format!("exec '{}' \"$@\"\n", support::gate_checks().display()),
+    )
+    .unwrap();
+    fs::write(
+        scripts.join("land-gate.sh"),
+        r#"set -eu
+test "$LANGSPAN_GATE_SHARDS" = 6
+test "$LANGSPAN_REQUIRE_TOOLS" = 1
+for n in $(cat shards); do
+  echo 'Summary [65s] 2 tests run: 2 passed (1 slow), 0 skipped' > "$CARGO_TARGET_DIR/land-gate-shards/shard-$n.log"
+done
+"#,
+    )
+    .unwrap();
+    for (shards, passes) in [
+        ("1 2 3 4 5", false),
+        ("1 2 3 4 5 6", true),
+        ("2 3 4 5 6", false),
+    ] {
+        fs::write(root.join("shards"), shards).unwrap();
+        let output = Command::new("sh")
+            .arg(scripts.join("verify-promotion.sh"))
+            .current_dir(&root)
+            .env_remove("LANGSPAN_GATE_TARGET_DIR")
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), passes, "{shards}: {output:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 #[cfg(unix)]
 fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_for_strays() {

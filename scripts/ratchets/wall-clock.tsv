@@ -2,7 +2,6 @@ src/checks/landing.rs	1
 src/checks/landing/batch.rs	1
 src/checks/landing/deferred.rs	1
 src/checks/landing/gate_log.rs	1
-src/checks/landing/promote_queue.rs	1
 src/checks/landing/quarantine.rs	1
 src/checks/rewrite.rs	1
 src/cli/check.rs	1

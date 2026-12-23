@@ -14,7 +14,6 @@
 | `src/cli/conformance.rs` | 1 lifecycle | The replay adapter owns one protocol child across requests. Retain per-reply deadlines, stdin closure, cancellation and reaping. |
 | `src/ipc/autostart.rs` | 1 lifecycle | Daemon startup hands ownership to the detached coordinator. Stop the identified daemon and observe release of its lock. |
 | `src/cli/demo.rs` | 1 lifecycle | The demo owns and stops its isolated daemon and reaps it on cleanup. |
-| `src/dispatch/host.rs` | 4 short, 2 lifecycle | The host adapter bounds the Codex login and two sandbox probes and the Cursor status probe. Dispatch owns the ordinary worker and native app-server until completion or cancellation. Preserve the probe's bounded prefix when a helper keeps a pipe open. |
 | `src/daemon/wake_worker.rs` | 1 lifecycle | The wake worker owns the agent group, cancellation, termination grace period and final observation. |
 | `src/checks/landing/follow.rs` | 1 lifecycle | The promotion follower owns its detached run, lock, stop and log after the submitting process exits. Coordinate with the delivery owner. |
 | `src/checks/landing/submission.rs` | 1 lifecycle | The landing supervisor owns the detached resume child, cancellation and recovery under the receipt and owner lock. Coordinate with the delivery owner. |
@@ -22,7 +21,7 @@
 | `src/tmux.rs` | 4 named exceptions | Name the tmux adapter for the session probe, version probe, private server creation and socket-targeted command builder. These control clients already run through bounded `run_tmux`. Keep the server and panes alive after the client exits. |
 | `src/tmux/handoff.rs` | 1 interactive | Done in 9de69b2a: the tmux adapter owns interactive attach as its own operation, keeping the owner's terminal, environment cleanup and `exec` semantics without a deadline. Name it as a process exception. |
 
-Process totals are 11 short commands, 9 lifecycle sites, 2 terminal handoffs and 4 proposed exception sites. Defer the last two modules to the Return to swarm owner (#1151), including any CLI wiring.
+Process totals are 7 short commands, 7 lifecycle sites, 2 terminal handoffs and 4 proposed exception sites. Defer the last two modules to the Return to swarm owner (#1151), including any CLI wiring.
 
 ## Waiting and pacing
 
@@ -50,7 +49,6 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |
-| `src/cli/dispatch.rs` | 1 keep | The dispatch scheduler sets the next pass from the configured interval. |
 | `src/daemon/remote_worker.rs` | 2 keep | The daemon's host observer and remote worker each own a recurring check deadline. |
 | `src/mcp.rs` | 1 keep | The MCP tool-list watcher samples hook activity and its quiet-time expiry until the transport closes. |
 | `src/mcp/subscribe.rs` | 1 keep | The subscription owner rate-limits update checks and compares event sequence numbers before notifying the client. |

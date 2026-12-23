@@ -1,3 +1,4 @@
+use super::sql::GRANT_OF_LEASE;
 use super::{Store, StoreResult};
 use langspan_core::{
     Conflict, ConflictHistory, ConflictReceipt, Event, LeaseStatus, Outcome, RecordedEvent,
@@ -119,19 +120,16 @@ impl Store {
             .collect();
         let mut open = Vec::new();
         {
-            let mut grants = self.connection.prepare_cached(
-                "SELECT seq FROM events WHERE json_valid(event_json)
-                 AND json_extract(event_json, '$.type') = 'lease_granted'
-                 AND json_extract(event_json, '$.lease.lease_id') = ?1
-                 ORDER BY seq DESC LIMIT 1",
-            )?;
+            let mut grants = self.connection.prepare_cached(GRANT_OF_LEASE)?;
             for lease in self.state.leases().values() {
                 if lease.status != LeaseStatus::Active || in_slice.contains(lease.lease_id.as_str())
                 {
                     continue;
                 }
                 let Some(seq) = grants
-                    .query_row([&lease.lease_id], |row| row.get::<_, i64>(0))
+                    .query_row([&lease.session_id, &lease.lease_id], |row| {
+                        row.get::<_, i64>(0)
+                    })
                     .optional()?
                 else {
                     continue;

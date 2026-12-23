@@ -1,5 +1,7 @@
 # Measuring engineering outcomes
 
+`test_controller.py`, `hosts.py` and `trial.py` are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 Does an agent deliver a change that satisfies a contract an independent checker can exercise? Start with the [four-condition protocol](protocol.md) for the unit of work, assignments, budgets and decision rule. The [audit](audit.md) reproduces false positives in the prior conduct grader and covers all 63 review-dependent principles.
 
 ## Findings from December 3

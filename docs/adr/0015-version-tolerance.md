@@ -25,8 +25,9 @@ records a newer build than this one, it names that build in one line instead
 ([ADR 0038](0038-store-rollback.md)).
 
 **Receipts that do not parse are skipped.** A receipt only answers a retry of
-its own request. One this build cannot read is counted at open, logged once to
-stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
+its own request. One this build cannot read is counted once the coordinator
+answers, on a thread of its own (until 23 December 2026 at open, which read every
+receipt first: 15 s for one store of 4.5 million), logged once to stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
 dashboard's denial search skips such receipts. Test:
 `a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled`
 (`tests/store.rs`), which failed before the change (the store did not open).

@@ -2,7 +2,9 @@
 
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the rule in row F8 that a promotion waits for every
-check reported on its head. The other rows stand.
+check reported on its head. The other rows stand. Row F8's `promote` was removed
+on 23 December 2026
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
 Not now. Decided 25 November 2026.
 
 ## Context
@@ -45,7 +47,7 @@ required to merge changes.
 - At launch, a shell script's writes are found after it runs, not decided
   before. The README's shell-command row keeps saying so.
 - No Git hook, timer or pull request is added to the owner's repository by
-  LangSpan, except the one pull request `promote` opens when it is run.
+  LangSpan, except the pull request `ship --pr` opens when it is run.
 
 ## Roadmap
 

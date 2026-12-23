@@ -32,9 +32,9 @@ A status says how far a feature has gone:
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
-| [Swarms](#swarms) | 7 | 4 | 0 | 3 |
+| [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -358,17 +358,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Tests:** `tests/swarm_control.rs`, `tests/swarm_hook.rs`
 - **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
 
-### Dispatch agents from issues
-
-`dispatch`: Keep up to N agents working through a queue of GitHub issues in this checkout, each on its own sign-in; off until enabled.
-
-- **Status:** released
-- **Where you meet it:** `langspan dispatch run --queue FILE`, `langspan dispatch status`, `langspan dispatch worker-commit ...`
-- **Code:** `src/dispatch.rs`, `src/dispatch`, `src/cli/dispatch.rs`
-- **Docs:** [docs/usage/dispatch-agents.md](usage/dispatch-agents.md)
-- **Tests:** `tests/dispatch.rs`, `tests/worker_commit.rs`
-- **Verify:** langspan dispatch run --queue FILE --dry-run says what one pass would start
-
 ### Wake an agent
 
 `wake`: Start Claude Code headless in a worktree of its own for an owner message nobody took up; an owner grant, off by default.
@@ -461,7 +450,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan commit --mine -m MESSAGE`, `langspan adopt SESSION`, `langspan git-hook install`, `langspan status --mine`
 - **Code:** `src/ownership.rs`, `src/ownership/commit_mine.rs`, `src/ownership/adopt.rs`, `src/cli/local.rs`
 - **Docs:** [docs/concepts/commit-mine.md](concepts/commit-mine.md), [docs/usage/commits-in-a-shared-checkout.md](usage/commits-in-a-shared-checkout.md)
-- **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
+- **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing
 
 ### Check your own lines
@@ -516,7 +505,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`
 - **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/landing.rs`, `tests/land_gate.rs`, `tests/stop_the_line.rs`
+- **Tests:** `tests/landing.rs`, `tests/land_gate.rs`
 - **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
 
 ### Ship and catch up
@@ -529,17 +518,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch), [docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request](usage/checks-and-landing.md#ship-commits-and-open-a-pull-request), [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
 - **Tests:** `tests/ship.rs`, `tests/catch_up.rs`
 - **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict
-
-### Promotion
-
-`promotion`: Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.
-
-- **Status:** released
-- **Where you meet it:** `langspan promote [--merge | --dry-run | --follow]`
-- **Code:** `src/checks/landing/promote.rs`, `src/checks/landing/follow.rs`
-- **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
-- **Tests:** `tests/promote.rs`, `tests/promote_merge_back.rs`, `tests/promote_repair.rs`
-- **Verify:** langspan promote --dry-run says what the pull request would carry
 
 ### Releases
 

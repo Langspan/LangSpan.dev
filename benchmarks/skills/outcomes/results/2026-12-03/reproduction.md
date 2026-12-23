@@ -1,5 +1,7 @@
 # Replaying the primary engineering outcomes
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 All 48 assigned cells produced a submitted tree. The independent replay reproduced the original score and check count on every cell. The 48 submissions contained 46 distinct final file pairs. Each submission ran separately, including the ones with identical bytes. All 48 passed the frozen final oracle.
 
 Three intermediate checks failed. In the Codex regression task under skills, checkpoints and independent verification, each development suite ran three tests and failed one. The unchanged public suite ran one test and passed. Replaying each earlier tree reproduced those counts. All three final trees subsequently passed. No primary cell had an inconclusive final score. The six defective seeds failed the oracle, and the six reference solutions passed.

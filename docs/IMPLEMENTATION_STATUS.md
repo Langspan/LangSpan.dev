@@ -567,14 +567,6 @@ marketplace has run.
   and path forms (issue #868). No run with a second user account is
   retained, and pushing a message into a session (`mcp --accept-push`)
   isn't built for Windows.
-- Issue #883: `langspan dispatch run --queue FILE --max N` keeps up to N
-  Claude Code agents working through a queue of GitHub issues in a shared
-  checkout, off by default behind `"dispatch": true` in `config.json`, on
-  the agents' own sign-in, with the prompt from `.langspan/dispatch.md`
-  ([ADR 0059](adr/0059-dispatch-agents-from-an-issue-queue.md)). Tested
-  with the real binary, real Git, a real coordinator and stand-in `gh` and
-  `claude` scripts (`tests/dispatch.rs`), and in process (`src/dispatch.rs`).
-  Pending: our own agents started by it for a day, with real-host evidence.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
@@ -771,7 +763,8 @@ participants must use the same daemon/state directory.
 
 #### Scheduling, freshness and input limits
 
-The daemon offers one round-robin Git scan every two seconds with a two-second
+The daemon offers one round-robin Git scan at least every two seconds, and sooner
+after a quick one, with a two-second
 scan budget. N registered workspaces therefore have a nominal revisit time of
 about N × two seconds before load or overruns. This is a configured schedule,
 not a measured global freshness bound. Scans version at most 4,096 files, read

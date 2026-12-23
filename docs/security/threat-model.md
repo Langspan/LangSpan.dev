@@ -24,8 +24,7 @@ been written down since this index was added.
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. 2026-12-01: Cursor CLI on cursor-agent 2026.12.01-2cce722 ([fixtures/cursor-cli-2026.12.01-2cce722](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md)); the editor is not yet verified. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
-| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent), [Dispatching agents from an issue queue](#dispatching-agents-from-an-issue-queue) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). 2026-11-30: dispatch's command line, switch, sign-in check, lock, refused bypass settings and session counting by `tests/dispatch.rs` (issue #883). |
-| Enrolled Codex worker → trusted commit writer | [Unattended Codex worker commits (ADR 0062)](#unattended-codex-worker-commits-adr-0062) | 2026-12-03: policy store, sandbox boundary probe, confined per-job socket, and strict ADR 0026 publisher verified with linked-worktree tests and stand-in host scripts (`tests/worker_commit.rs`, `tests/dispatch.rs`, issue #981). Native-host Codex `workspace-write` verification (gates 1–5) pending before rollout. |
+| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
@@ -892,13 +891,6 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
-**Promoting after a landing.** With `"promote": true`, the landing that
-pushed a batch runs the same `promote --merge` a person would, with the same
-`gh` sign-in, pins and checks, so it opens or merges nothing that a manual
-run would not. Whoever can change `.langspan/land.json` on the integration
-branch can turn it on, as they can change the gate. Its failure is reported
-and leaves the landing as it is.
-
 **The session's unlanded commits.** With no commits named, `land` reads
 `HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
 (at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
@@ -936,73 +928,15 @@ input is that file, written by the gate, and a second gate run on the base.
 | Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
 | Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
 
-### Promoting the integration branch
-
-`langspan promote` (issue #727,
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion))
-opens, edits and with `--merge` asks GitHub to merge one pull request from
-the integration branch to the default branch. **The new boundary is writing
-to GitHub through the owner's `gh`**, run from the CLI when a person or
-their loop runs the command; the dashboard's `gh` stays read-only.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | `gh` is found on `PATH` and run by its path with fixed argument lists and no shell, as for the [Value view](#value-view-data-and-github-through-gh). The repository is `OWNER/NAME` from the configured remote's `github.com` URL, never the URL itself. A same-user process can put another `gh` first on `PATH`. |
-| Tampering | Commit messages are repository text. In the body, each subject is one line of at most 150 characters with control characters replaced, indented as a code block so it renders as no markdown and mentions no one; only the digits after a closing keyword become a `Fixes #N` line, at most 100. The pull request's title, body, head and checks are parsed into typed fields. The merge is asked only when GitHub's head for it is the integration branch's commit just fetched and every check on it completed with success, skipped or neutral (none at all is not a pass), with `--match-head-commit`, so a commit that landed later is not merged unchecked. While a required check runs, the merge is asked with `--auto` and the same pin, so GitHub merges only once its rules' required checks pass on that head; with the rules unread, nothing is asked. |
-| Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
-| Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
-| Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
-| Elevation of privilege | Without `snapshot`, nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
-
-**Snapshot branches** (issue #877). With `"snapshot": true` in `land.json`,
-`promote` pushes one branch, `promote/` and the first 12 digits of the
-integration branch's head, with the owner's Git credentials, and opens the
-pull request from it; it closes a failed one with its branch through `gh`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The branch name is built from a commit ID Git gave, never from repository text. Any open pull request into the default branch from a `promote/` branch counts as the snapshot; a person or tool that opens one there is trusted as the owner's. |
-| Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
-| Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
-| Information disclosure | The branch carries only commits already on the pushed integration branch. |
-| Denial of service | A new snapshot can replace a failed one. It can also replace a conflicting snapshot whose name matches its commit once the new integration head contains the fetched default branch. Closing or merging deletes the spent branch. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
-
-**Merging the default branch back** (issue #877). When the integration
-branch lacks the default branch's head, `promote` merges it in, in the
-object database under the push turn, and pushes the merge to the integration
-branch with the owner's Git credentials.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
-| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. A merge whose tree differs from the integration branch's is pushed only after the gate in `land.json` on the integration branch passed on exactly that merge, in a temporary checkout. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
-| Repudiation | The merge commit names both parents; Git and the remote record the push. |
-| Information disclosure | The merge carries only commits both branches already hold on the remote. Each merge-back gate writes an owner-only run log under the workspace's gate-log retention limits. |
-| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
-
-**Routing promotion failures and focused repair verification** (issue #1044). When a required check fails, `promote` reads the failing job's failed step logs through `gh run view --job ID --log-failed`, attributes the commits to a live session or falls back to the landing owner, keeps bounded repair state under `STATE_DIR/promote-repair/`, and runs any matching `repair_checks` command from `.langspan/land.json` in a temporary checkout of the repaired candidate without holding the push turn.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Job IDs are parsed strictly as ASCII digits from validated HTTP(S) Actions job URLs. Commit-to-session attribution is written locally by `land` in owner-only files (`0600`) and checked against live registered sessions in the coordinator; ended or ambiguous sessions fall back to the owner. |
-| Tampering | CI job logs are untrusted data. `promote` scans at most 512 KiB, strips ANSI escapes and control characters, redacts secrets, checks every extracted source path against the candidate commit's Git tree (`git cat-file -e`), labels the bounded excerpt as `log data`, and fits every coordinator notice within 400 bytes. `repair_checks` commands are parsed with the same word, byte, and NUL bounds as `gate` and run without a shell. |
-| Repudiation | Each repair notice uses a deterministic request ID keyed by workspace, candidate commit, and failing job, so coordinator receipts and local state deduplicate retries and follower restarts. Elapsed times start at the CI job's reported completion and end at the local delivery or verification timestamp. A missing completion time leaves the duration unknown. |
-| Information disclosure | State files and verification logs live under `STATE_DIR/promote-repair/` with owner-only modes (`0700`/`0600`). An owner fallback writes the notice to the owner-only file for that repository and integration branch. Redaction runs before truncation. |
-| Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
-| Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
-
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. Two
-readers compare the listed paths, `.langspan/promotion.json` itself and the
+on `main` stops automatic delivery until the owner has reviewed it. One
+reader compares the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
 | Reader | What a changed path does |
 | --- | --- |
-| `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
 Nothing in the list stops a landing on `main`: the landing gate does that,
@@ -1075,7 +1009,7 @@ promoted, and what could switch that off:
   every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification `langspan promote` requires, run from the tree of `main`, and
+  verification, run from the tree of `main`, and
   the gate it runs, which runs `check.sh`.
 
 The rest of CI is not listed and lands like any other change. A change there
@@ -1102,7 +1036,7 @@ client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary, and `promote` does not accept it as proof. A change that made it pass without its tests would drop the
+holds a Windows binary. A change that made it pass without its tests would drop the
 Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
@@ -1186,57 +1120,19 @@ Accepted in [ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md) and 
 | Denial of service | Off by default, per workspace. One wake per workspace, a run limit of 60 to 14,400 s (1,800 by default) after which the process group gets `SIGTERM` then `SIGKILL` 10 s later, a host that names no session within 120 s stopped the same way, and every wake stopped when the coordinator stops and recorded `interrupted` at its next start. Each wake uses the owner's model quota, bounded by `--max-per-day`. A daemon that is down starts nothing. The worktrees stay for the owner to review and remove. `LANGSPAN_TEST_WAKE_SECOND_MS` shortens a wake's second for the timing tests in a debug build only. |
 | Elevation of privilege | **The woken agent runs outside any caller's sandbox**, as the coordinator's user, under the host's own settings, with no trust, bypass or permission-skipping flag. A confined agent can therefore get an agent started that isn't confined the way it was. Turning wake on is an owner grant, refused with `owner_grant_off` without `"owner_grants": true`; there is no MCP tool for it. An owner who sandboxes agents for safety should leave wake off, or allow the host's headless mode no more than the sandbox does. |
 
-## Dispatching agents from an issue queue
+## Removed: dispatch and worker commits
 
-With `--host codex`, each worker starts from the checkout's canonical path
-under the dedicated `CODEX_HOME`, using the OpenAI provider and stripping
-ambient GitHub and provider API token environment variables. Its
-`langspan-dispatch` permissions profile extends `:workspace` with write access
-only to the checkout's canonical Git directory and common Git directory (so
-`langspan commit --mine` works in a linked shared checkout), keeps the network
-proxy domain allowlist empty, and permits Unix sockets only under the state and
-temporary directories. The dispatcher probes temporary-file creation in both
-Git metadata directories inside that sandbox (including managed configuration)
-before starting any worker. The operator reviews LangSpan hooks through Codex.
-The dispatcher records the host and model and leaves issues pending, with zero
-starts on any other host, when sign-in or the sandbox check fails.
-
-Accepted in [ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md) (issue #883). `langspan dispatch run --queue FILE --max N` starts `claude -p` in the checkout, one process per issue it picks, until N agents work there. The new boundaries are LangSpan starting several agents unattended from a file and GitHub's labels, and reading GitHub through `gh` to choose.
+`langspan dispatch` ([ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md))
+and its channel for unattended Codex commits
+([ADR 0062](../adr/0062-codex-worker-commit-permission.md)) were removed on
+23 December 2026, and their boundaries with them: LangSpan starts no agents
+from GitHub issues, and no process of its own commits for a sandboxed worker.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | The loop is the owner's own command, run as the owner. `"dispatch": true` in the owner-only `config.json` is required before each pass; any process running as the owner can write that file, as for `owner_grants` ([caller authority](#caller-authority)). The agents run on their own sign-in: the loop refuses to start unless `CLAUDE_CONFIG_DIR` names an absolute folder other than `~/.claude`, and passes the environment it was started with to each agent. LangSpan reads the variable, never the folder. A headless session that a same-user process registers with the coordinator can hold a slot and an issue; it cannot start one. |
-| Tampering (prompt injection) | The prompt is the owner's template, with only the issue number, the `OWNER/NAME` from the remote's URL, the attempt number and a log path filled in. Issue titles and bodies never enter it; the agent reads the issue itself, as data. Of each issue only its number and label names are kept, and the title is matched against fixed words and dropped. Labels choose the model, the class and the area, so whoever can label an issue on GitHub can move it up the refill order, hold it (`blocked`), or give it another model with `model: NAME`; the name is passed as one `--model` argument, never through a shell. The queue and parked files are the owner's. |
-| Repudiation | Each start is a line of `dispatch/started.jsonl` in the state directory: the issue, the attempt, the model, the host's process identity, the time and the log path; the prompt given is kept beside the log. The agents' own actions are in the coordinator's log through their hooks, as for any session. |
-| Information disclosure | Each agent reads the repository and sends it to the host's provider, as a session the owner starts would. `gh api` reads the repository's open issues with the person's own `gh` sign-in; LangSpan never reads `gh`'s credentials. The logs and prompts are owner-only files in the state directory, and hold model output. |
-| Denial of service | At most `--max` (1 to 64) agents, counted from this loop's live hosts and the coordinator's live headless sessions in the workspace, each process once; a coordinator that cannot be asked starts nothing that pass. One loop per state directory, by a lock. Every Git and `gh` call of a pass shares a 120-second bound, and `gh` reads at most 10 pages. Each agent uses the agents' model quota; nothing stops an agent but its own end, so an agent that never ends keeps its slot until the owner stops it. |
-| Elevation of privilege | **Each agent runs outside any caller's sandbox**, as the owner, in the checkout, under the checkout's project and local Claude Code settings and the `--host-settings` file. The command line is fixed (`tests/dispatch.rs` checks it) and carries no trust, bypass or permission-skipping flag; a project, local or given settings file that sets `permissions.defaultMode` to `bypassPermissions` stops the loop before it starts anything. What the settings allow without asking is the owner's choice and the effective limit on each agent. |
-
-## Unattended Codex worker commits (ADR 0062)
-
-Accepted in [ADR 0062](../adr/0062-codex-worker-commit-permission.md) (issue
-#981). The owner policy store (`src/dispatch/worker_commit_policy.rs`),
-confined per-job request channel (`src/dispatch/worker_commit_channel.rs`),
-strict ADR 0026 publisher (`src/dispatch/worker_commit_publisher.rs`), and
-Codex dispatch integration are implemented and verified with real Git linked
-worktrees and stand-in host scripts; native-host Codex `workspace-write`
-verification (ADR 0062 gates 1–5) remains pending before unattended rollout.
-The permission stays off by default until the owner explicitly turns it on for
-one registered workspace and its exact local work branch. This design extends
-[ADR 0039](../adr/0039-caller-authority.md) ([caller authority](#caller-authority))
-and [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)
-([commits in a shared checkout](#commits-in-a-shared-checkout)). The new
-boundary is a sandboxed Codex worker requesting one typed local commit
-operation from a trusted writer outside the worker's sandbox.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Ordinary coordinator socket access, matching effective user ID, and caller-supplied session IDs do not prove commit authority ([ADR 0039](../adr/0039-caller-authority.md)). Starting a worker with this capability requires both explicit launch-time job enrollment (binding workspace, canonical linked-worktree identity, exact local branch, host, and session) and a verified, confined request channel exclusive to that worker; inability to enforce either blocks launch. Wrong-worker, ended, and expired grants are refused. |
-| Tampering | The worker supplies only a commit message and optional in-workspace paths as a filter; the trusted side determines session, source, parent, target ref, and resulting tree. Ownership reuses [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md) with a stricter policy: positive attribution through trusted host records bound to that worker, no claiming unobserved lines by naming paths, no session adoption, no stale-peer hold overrides, no taking another session's staged work, and a recoverable conflict on ambiguous attribution. Each attempt binds to the immutable proposed tree, message, and starting `HEAD`; repository hooks, filters, and tools never run with the trusted writer's rights, and any unsafe or mutating check invalidates the attempt. Publish attempts are serialized with expected-HEAD compare-and-swap and bounded recomputation on races. |
-| Repudiation | Owner opt-in and revocation are controlled outside the worker; enrollment records the bound job fields; resulting commit SHAs are durably recorded against request IDs; post-commit shared-index reconciliation failures report the committed SHA; and commits honor configured Git signing and mandatory hook checks. |
-| Information disclosure | No remote credentials enter the worker or trusted commit path. Conflict replies name only paths, line numbers, and session IDs, never peer line content; Git stderr stays bounded and redacted (`git::said`). The per-job request channel stays confined to the owner and enrolled worker. |
-| Denial of service | Publish serialization, strict retry bounds on `HEAD` races, durable idempotent request IDs that recover the recorded SHA without duplicate commits across timeouts or restarts, and existing ADR 0026 diff and file bounds limit resource use. Revoking the workspace permission immediately blocks further commits, including from workers already running, and revocation is rechecked at publish time. |
-| Elevation of privilege | The permission is `off` by default per workspace and local branch, kept separate from broad `"owner_grants": true` and host approval-prompt automation. Trusted writes are restricted to verified local Git objects, a private temporary index, the single bound local branch ref update, and existing ADR 0026 owned-hunk shared-index reconciliation. The worker receives zero direct Git metadata write access, no command runner, no arbitrary ref updates, no push, and no remote credentials. A sandbox denial never triggers an automatic retry through a more privileged process. |
+| Elevation of privilege | A `worker-commit-policy.json` an earlier build wrote grants nothing here, since no code reads it. An earlier build started again would honor it. A whole `langspan uninstall --apply` deletes it; deleting the file by hand does the same. A dispatch loop that was running during an upgrade keeps the earlier build's rules until its process is stopped. |
+| Tampering | Every commit an agent makes goes through the commit guard and `commit --mine` ([commits in a shared checkout](#commits-in-a-shared-checkout)). |
+| Information disclosure | Prompts, logs and job records under `dispatch/` stay in the owner-only state directory until it is removed. |
 
 ## Starting a swarm
 
@@ -1458,7 +1354,7 @@ The HTTP listener has been retired. `langspan dashboard` prints a pointer to the
 | Repudiation | Reads are not recorded: the dashboard leaves no trace in the event log. The server logs its start and address to stderr, not who read it. |
 | Information disclosure | Loopback only unless `--allow-network` is given, which warns; a non-loopback address is refused otherwise, and an IPv4-mapped loopback address counts as non-loopback. Plain HTTP: off the machine, the token and view are only as private as the channel, so the documented way from a phone is an SSH tunnel or a private VPN reverse proxy on loopback (`--allow-host`). Responses are `no-store`, `no-referrer`, `nosniff` and not frameable. A teammate's work is shown as it was published to this machine; nothing new leaves the machine. The page requests nothing beyond its own origin: `/api/*` data routes and the compile-time static `/manifest.webmanifest` and brand icons, which carry no token or coordination state. The view's row IDs add a teammate's published participant ID, which the publication already carries on the Git remote. The page keeps an accepted token in same-origin `localStorage` so a saved home-screen shortcut can reopen `/` without putting the token in the manifest or icon URLs, and clears it on a 401 or 403. |
 | Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads 1,000-event pages from the log for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
-| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the work-mix policy (issue #741) with read-only `git cat-file blob` from the landing branch, at most 4 KiB: it is parsed into three percentages and, in version 2, a limit per area from 1 to 64, and a file with any other key, another version or shares not adding up to 100 is refused with the parser's reason, which can quote a key name from the file; nothing else from it reaches the page. Its work in progress keeps only the earliest issue number in each session's latest prompt, never the prompt's text, and serves GitHub's `area:` label names as text of at most 80 characters, placed with `textContent` like every other value. It reads the backlog ranking (`.langspan/wsjf.json`, issue #743) the same way, at most 256 KiB: it is parsed into issue numbers and scores of at most 1,000, at most 2,000 issues, and a file with any other key, another version, a size of 0 or an issue scored twice is refused with the reason; only those numbers reach the page, and only for issues GitHub lists as open. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
+| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
 
 ## Value view data and GitHub through `gh`
 

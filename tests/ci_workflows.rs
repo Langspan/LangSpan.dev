@@ -1698,11 +1698,11 @@ fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
 }
 
 #[test]
-fn no_source_or_promote_fixture_requires_the_trunk_hold() {
+fn no_source_or_landing_fixture_requires_the_trunk_hold() {
     let mut dirs = vec![
         root().join("src"),
         root().join("tests/fixtures"),
-        root().join("tests/promote"),
+        root().join("tests/land_gate"),
     ];
     let mut read_files = 0;
     while let Some(dir) = dirs.pop() {

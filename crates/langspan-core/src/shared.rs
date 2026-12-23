@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     CoreError, DEFAULT_PATH_HOPS, Lease, LeaseStatus, ObservedFile, State, error, validate_id,
@@ -95,6 +95,19 @@ pub fn live_lease(state: &State, lease: &Lease, now_ms: u64) -> bool {
     lease.status == LeaseStatus::Active
         && lease.generation == state.generation
         && (lease.expires_at_ms > now_ms || state.permission_holds.contains_key(&lease.lease_id))
+}
+
+/// The paths each session holds by a live lease.
+pub(crate) fn held_paths(state: &State, now_ms: u64) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for lease in state.leases.values() {
+        if live_lease(state, lease, now_ms) {
+            held.entry(&lease.session_id)
+                .or_default()
+                .extend(lease.paths.iter().map(String::as_str));
+        }
+    }
+    held
 }
 
 pub(crate) fn take_all<T: Default>(value: &mut T) -> T {

@@ -699,3 +699,67 @@ fn status_shows_the_last_hook_age_and_the_probe_per_session() {
         "{reply}"
     );
 }
+
+/// A hook looks its host up only for a session the coordinator sees no
+/// running process for. A session first seen in the middle of its work is
+/// bound by that hook; the next ones add nothing, and the coordinator alone
+/// notices the exit. A restarted coordinator is told the process once more.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_session_first_seen_mid_way_is_bound_once_and_its_exit_is_still_noticed() {
+    let mut f = Fixture::new();
+    let alice = format!("claude-code.{ALICE}");
+    let mut host = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let other = std::process::id().to_string();
+    let read = |f: &Fixture, call: &str, pid: &str| {
+        f.hook_with_pid(
+            &json!({
+                "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": call,
+                "tool_input": {"file_path": f.root().join("a.txt")},
+                "tool_response": {"type": "text"},
+            }),
+            pid,
+        );
+        f.status().0.session_liveness()[&alice].clone()
+    };
+    let observed = |f: &Fixture| {
+        f.recorded(|event| {
+            matches!(event, Event::SessionLivenessObserved { liveness } if liveness.session_id == alice)
+        })
+    };
+    let bound = read(&f, "first", &host.id().to_string());
+    assert_eq!(bound.process.pid, host.id());
+    assert_eq!(bound.status, LivenessStatus::Alive);
+    assert_eq!(read(&f, "second", &other), bound);
+    assert_eq!(observed(&f), 1);
+    let receipts = |f: &Fixture| -> i64 {
+        rusqlite::Connection::open(f.state_dir().join("state.sqlite3"))
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM receipts WHERE outcome_json LIKE '%process_identity_mismatch%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(receipts(&f), 0, "a watched session's host was looked up");
+
+    let mut daemon = f.child.take().unwrap();
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    f.start(true);
+    let again = read(&f, "third", &host.id().to_string());
+    assert_eq!(again.process, bound.process);
+    assert_eq!(again.status, LivenessStatus::Alive);
+    assert!(again.generation > bound.generation);
+
+    host.kill().unwrap();
+    host.wait().unwrap();
+    support::wait_for("observed exit", Duration::from_secs(20), || {
+        let status = f.status().0.session_liveness()[&alice].status;
+        (status == LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{status:?}"))
+    });
+}

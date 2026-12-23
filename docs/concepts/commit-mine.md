@@ -115,6 +115,6 @@ see [commits in a shared checkout](../usage/commits-in-a-shared-checkout.md).
 
 ## Next
 
-- [Land and promote](land-and-promote.md): put the commit on the integration
+- [Land on the integration branch](land-and-promote.md): put the commit on the integration
   branch behind a check.
 - [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)

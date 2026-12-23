@@ -36,6 +36,9 @@ python3 benchmarks/coordination/rework.py OUT --hardware "Apple M6, 12 cores, 16
   --evidence docs/evidence/k1-rework --output benchmarks/coordination/results/rework-v1.json
 ```
 
+`rework.py` is in Git history at commit
+`cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The trials ran one at a time. [results.md](results.md) is the document
 `matrix.py report` wrote, unedited. `trials/` keeps each trial's
 `record.json` and the matrix journal. The transcripts, hook logs and

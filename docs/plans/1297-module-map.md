@@ -44,6 +44,8 @@ On 7 December 2026 the layout ratchet began failing a top-level module that the 
 
 The dependency checker's role parser accepts two or three components (`MAX_DEPTH = 3`). It distinguishes `hook::between_steps::watch_turn` from `hook::between_steps`. The trusted size check reads `src/cli/task_skills.rs` and resolves its embeds from that directory. The watcher move and the installed-registry move are complete. [Dependency checker](../../tools/gate-checks/src/rules/common.rs) · [Installed skill size check](../../tools/gate-checks/src/cmd/skill_size.rs)
 
+Dispatch, `work_mix` and `hook::wip_limit` were removed on 23 December 2026; their rows here are history.
+
 ### What moved in this branch
 
 Six commits relocate setup receipts, the reusable GitHub operations, automatic checks, work mix, Value and the core operations. Dispatch, workspace resolution and the transcript reader already occupy their adopted homes. The public core names and replay vectors still have their original independent tests. The 24 functions moved into `messages/reach.rs`, `sessions/activity.rs` and `notices/delivery.rs` have the same bodies.
@@ -178,11 +180,8 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `install` | `binary_version.rs`, `guidance.rs`, `hermes_profile.rs`, `plan.rs`, `service.rs`, `settings.rs` | Host installation | Settled |
 | `integrate` | `catch_up.rs`, `pick.rs`, `ship.rs`, `transport.rs` | Checks and integration | Decision · Integration and landing |
 | `ipc` | `autostart.rs`, `mod.rs` | IPC | Settled |
-| `landing` | `baseline.rs`, `batch.rs`, `checkout.rs`, `deferred.rs`, `follow.rs`, `full_result.rs`, `gate.rs`, `gate_log.rs`, `hold.rs`, `line.rs` | Checks and landing | Decision · Integration and landing |
-| `landing` | `promote.rs`, `quarantine.rs`, `submission.rs`, `turn.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/follow` | `journal.rs`, `model_tests.rs`, `monitor.rs`, `obligation_tests.rs`, `push.rs`, `recovery.rs`, `recovery_tests.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/promote` | `admission.rs`, `assessment.rs`, `diagnostic.rs`, `merge_back_gate.rs`, `merge_method.rs`, `postsubmit.rs`, `queue.rs`, `reconcile.rs`, `repair.rs`, `resume.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/promote` | `squash_base.rs`, `supersession.rs` | Checks and landing | Decision · Integration and landing |
+| `landing` | `baseline.rs`, `batch.rs`, `checkout.rs`, `deferred.rs`, `full_result.rs`, `gate.rs`, `gate_log.rs`, `hold.rs` | Checks and landing | Decision · Integration and landing |
+| `landing` | `quarantine.rs`, `squash_base.rs`, `submission.rs`, `turn.rs` | Checks and landing | Decision · Integration and landing |
 | `landing/submission` | `batch_run.rs`, `owner.rs`, `reviewed.rs` | Checks and landing | Decision · Integration and landing |
 | `mcp` | `activity.rs`, `args.rs`, `channel.rs`, `doctor.rs`, `frame.rs`, `subscribe.rs`, `tool_list.rs` | MCP | Settled |
 | `ownership` | `adopt.rs`, `attribution.rs`, `commit.rs`, `commit_diff.rs`, `commit_mine.rs`, `commit_notice.rs`, `formatter.rs`, `git_hook.rs`, `lines.rs`, `liveness.rs` | Line ownership | Settled |

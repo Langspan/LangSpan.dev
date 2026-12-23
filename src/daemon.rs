@@ -21,6 +21,8 @@ mod seen;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
+#[cfg(unix)]
+mod upkeep;
 mod wake_worker;
 mod wcp;
 mod websocket;
@@ -105,9 +107,10 @@ mod unix {
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
-        /// `langspan dispatch run` starts agents only while this is on
-        /// (issue #883, ADR 0059). The dispatcher reads it before each pass.
-        pub(super) dispatch: bool,
+        /// The switch of the removed `langspan dispatch` (ADR 0059): still
+        /// accepted, so a file written for it loads, and never read.
+        #[serde(rename = "dispatch")]
+        _dispatch: serde::de::IgnoredAny,
         /// The opt-in loopback WebSocket (issue #653): off unless set.
         websocket: Option<super::websocket::Settings>,
     }
@@ -131,7 +134,7 @@ mod unix {
                 outline_min_lines: OUTLINE_MIN_LINES,
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
-                dispatch: false,
+                _dispatch: serde::de::IgnoredAny,
                 websocket: None,
             }
         }
@@ -320,6 +323,14 @@ mod unix {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
+    /// How long to rest after a scan that took `took`: fifty times as long, so
+    /// that scanning unchanged checkouts takes about 2% of one core however
+    /// many there are, and never longer than `most`. A scan that reads only
+    /// what moved takes milliseconds, and the next checkout then follows at once.
+    fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
+        (took * times).clamp(most / 40, most)
+    }
+
     /// When a client last connected or finished, for the idle limit.
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
@@ -458,27 +469,6 @@ mod unix {
     #[cfg(not(debug_assertions))]
     fn panic_for_test(_: &str) {}
 
-    /// The daily compaction. Its outcome is a log line; a failure leaves the
-    /// log as it was and is tried again the next day.
-    fn compact_daily(store: &mut Store, days: u32) {
-        let line = match store.compact(days, true) {
-            Ok(Outcome::Compaction { report }) => {
-                if report.events == 0 && report.receipts == 0 {
-                    return;
-                }
-                serde_json::json!({"level":"info","event":"compacted","report":report})
-            }
-            Ok(Outcome::Error { code, message }) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","code":code,"detail":message})
-            }
-            Ok(_) => return,
-            Err(error) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","detail":error.to_string()})
-            }
-        };
-        crate::text::log_line::log_json(&line);
-    }
-
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -543,17 +533,13 @@ mod unix {
             local::check_existing_file(&directory.join(format!("{db}-wal")))?;
             local::check_existing_file(&directory.join(format!("{db}-shm")))?;
         }
-        let mut store = Store::open(&directory.join("state.sqlite3"))
-            .map_err(|e| format!("open coordination store: {e}"))?;
+        let database = directory.join("state.sqlite3");
+        let mut store =
+            Store::open(&database).map_err(|e| format!("open coordination store: {e}"))?;
         phase("store_opened");
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
-        let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
-            directory.clone(),
-            ticks,
-        ));
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
@@ -665,6 +651,7 @@ mod unix {
         let semantic_blocking = store.semantic_blocking;
         let parts = owner::Parts {
             store,
+            database: database.clone(),
             graph_path,
             directory: owner_directory,
             transfer_sender,
@@ -676,7 +663,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            promotion_tick,
             wakes,
             notice_sender,
             asked_to_stop,
@@ -745,6 +731,7 @@ mod unix {
         if let Some(websocket) = websocket {
             websocket.serve(&context);
         }
+        super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );
@@ -1448,14 +1435,20 @@ pub use connection::with_owner_confirmation;
 pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 pub use unix::run;
 
-/// Whether the owner's `config.json` in `state_dir` turns dispatch on
-/// (issue #883). A file that cannot be read or breaks a limit is an error.
-pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
-    unix::Config::read(state_dir).map(|config| config.dispatch)
-}
-
 #[cfg(all(test, unix))]
 mod config_tests {
+    #[test]
+    fn a_config_that_still_switches_dispatch_loads_with_its_other_keys() {
+        let state = std::env::temp_dir().join(format!("ls-config-dispatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        for on in [true, false] {
+            let text = format!(r#"{{"dispatch":{on},"owner_grants":true}}"#);
+            crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+            assert!(super::unix::Config::read(&state).unwrap().owner_grants);
+        }
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
     #[test]
     fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
         let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
@@ -1464,7 +1457,7 @@ mod config_tests {
             .unwrap();
         let shown = state.join("config.json").display().to_string();
         assert_eq!(
-            super::dispatch_granted(&state).unwrap_err().to_string(),
+            super::unix::Config::read(&state).unwrap_err().to_string(),
             format!(
                 "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
             )

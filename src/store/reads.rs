@@ -2,6 +2,7 @@
 //! account, a recap's catch-up, the report, the refusal count, a
 //! definition's history and a workspace's changes.
 
+use super::fit::fits;
 use super::sql::{
     ANCHOR_LOOKUP, ANCHORS, FORGETTING_LOOKUP, GRANTS_AFTER, HISTORY_BEFORE, HISTORY_FOLLOWING,
     INTENT_EVENTS_BEFORE, MOVES_LOOKUP, REFUSAL_EARLIER, REFUSAL_ROWS, RETRACTION_LOOKUP,
@@ -39,6 +40,12 @@ fn refusal_window_ms() -> u64 {
         .unwrap_or(langspan_core::REFUSAL_WINDOW_MS)
 }
 
+/// What no account of the log reads, and most of an idle log is.
+const UNREAD: [&str; 2] = [
+    r#"{"type":"scan_coverage_observed","#,
+    r#"{"type":"session_liveness_observed","#,
+];
+
 impl Store {
     /// Recent refusals for the dashboard. Conflicts are receipts, not
     /// events, and carry no time; stale-source refusals are the events that
@@ -51,11 +58,11 @@ impl Store {
         let conflicts = self.refused_receipts("conflict", window, page)?;
         let semantic = self.refused_receipts("semantic_conflict", window, -1)?;
         let mut statement = self.connection.prepare(
-            "SELECT event_json FROM events
+            r#"SELECT event_json FROM events
              WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - ?1
-               AND json_extract(event_json, '$.type') = 'source_observed'
+               AND event_json LIKE '{"type":"source_observed",%'
                AND json_extract(event_json, '$.origin') = 'refused'
-             ORDER BY seq DESC LIMIT ?2",
+             ORDER BY seq DESC LIMIT ?2"#,
         )?;
         let mut rows = statement.query(params![window, page])?;
         let mut refusals = Vec::new();
@@ -157,10 +164,11 @@ impl Store {
         page: i64,
     ) -> StoreResult<Vec<DenialRecord>> {
         let mut statement = self.connection.prepare(
-            "SELECT command_json, outcome_json, request_id, rowid FROM receipts
+            r#"SELECT command_json, outcome_json, request_id, rowid FROM receipts
              WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM receipts) - ?1
+               AND outcome_json LIKE '{"type":"' || ?3 || '"%'
                AND json_extract(outcome_json, '$.type') = ?3
-             ORDER BY rowid DESC LIMIT ?2",
+             ORDER BY rowid DESC LIMIT ?2"#,
         )?;
         let mut rows = statement.query(params![window, page, kind])?;
         let mut conflicts = Vec::new();
@@ -250,9 +258,7 @@ impl Store {
     ) -> StoreResult<Outcome> {
         self.daily(workspace_id, from_ms, wall_ms, now_ms, |query| {
             let mut today = langspan_core::today(&self.state, query);
-            today.shrink_until(|today| {
-                serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
-            });
+            today.shrink_until(|today| fits(today, PAGE_BUDGET_BYTES));
             Ok(Outcome::Today { today })
         })
     }
@@ -335,21 +341,37 @@ impl Store {
 
     /// The newest `limit` events, oldest first, with the anchor of the
     /// generation the first belongs to (when it was anchored) and whether
-    /// older events exist. `today` and `report` read `today_events`.
-    fn newest_events(
+    /// older events exist. `today` and `report` read `today_events`. The
+    /// `UNREAD` ones only hold their place.
+    pub(super) fn newest_events(
         connection: &Connection,
         limit: usize,
     ) -> StoreResult<(Vec<RecordedEvent>, Option<ClockAnchor>, bool)> {
-        let mut statement =
-            connection.prepare("SELECT seq, event_json FROM events ORDER BY seq DESC LIMIT ?1")?;
-        let mut rows = statement.query([i64::try_from(limit)?])?;
+        let snapshot_seq = retention::compacted_seq(connection)?;
+        let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
+        let mut statement = connection.prepare(&format!(
+            "SELECT seq, event_json FROM events WHERE {} ORDER BY seq DESC LIMIT ?1",
+            retention::LEFT
+        ))?;
+        let mut rows = statement.query([
+            i64::try_from(limit)?,
+            i64::try_from(snapshot_seq)?,
+            i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
+        ])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
-            let json: String = row.get(1)?;
+            let json = row.get_ref(1)?.as_str()?;
             events.push(RecordedEvent {
                 seq: u64::try_from(seq)?,
-                event: serde_json::from_str(&json)?,
+                event: if UNREAD.iter().any(|kind| json.starts_with(kind)) {
+                    Event::ScanCoverageObserved {
+                        workspace_id: String::new(),
+                        coverage: None,
+                    }
+                } else {
+                    serde_json::from_str(json)?
+                },
             });
         }
         events.reverse();
@@ -477,8 +499,8 @@ impl Store {
         from_ms: u64,
         wall_ms: u64,
     ) -> StoreResult<Outcome> {
-        let (events, anchor, earlier) = Self::newest_events(connection, today_events)?;
         let retained_from_ms = retention::since_ms(connection)?;
+        let (events, anchor, earlier) = Self::newest_events(connection, today_events)?;
         let (open_intents, session_workspaces, known) = Self::report_history_before(
             connection,
             snapshot_seq,
@@ -500,9 +522,7 @@ impl Store {
             known: known.as_ref(),
             refusal_window_ms: refusal_window_ms(),
         });
-        report.shrink_until(|report| {
-            serde_json::to_vec(report).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
-        });
+        report.shrink_until(|report| fits(report, PAGE_BUDGET_BYTES));
         Ok(Outcome::Report { report })
     }
 
@@ -693,9 +713,7 @@ impl Store {
             history.truncated = true;
             history.next_seq = Some(oldest);
         }
-        history.shrink_until(|history| {
-            serde_json::to_vec(history).is_ok_and(|bytes| bytes.len() <= HISTORY_BUDGET_BYTES)
-        });
+        history.shrink_until(|history| fits(history, HISTORY_BUDGET_BYTES));
         Ok(Outcome::History { history })
     }
 
@@ -726,6 +744,7 @@ impl Store {
             )
             .optional()?;
         let scan = summary
+            .map(|json| self.rescans.get(workspace_id).cloned().unwrap_or(json))
             .map(|json| serde_json::from_str(&json))
             .transpose()?;
         let mut statement = self.connection.prepare(
