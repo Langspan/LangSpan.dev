@@ -496,6 +496,8 @@ pub(super) fn read_untouched<T>(
         && let Some(uri) = immutable_uri(path)
         && let Ok(mut connection) = Connection::open_with_flags(uri, flags)
     {
+        #[cfg(test)]
+        super::work::count(&mut connection, path);
         let result = read(&mut connection);
         drop(connection);
         if unshared_main_file(path) == Some(before) {
@@ -503,6 +505,8 @@ pub(super) fn read_untouched<T>(
         }
     }
     let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    #[cfg(test)]
+    super::work::count(&mut connection, path);
     connection.busy_timeout(Duration::from_millis(250))?;
     read(&mut connection)
 }

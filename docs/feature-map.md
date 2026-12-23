@@ -318,7 +318,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** `langspan example list WORKSPACE`, `langspan example retire WORKSPACE ID`, a later session's briefing
 - **Code:** `crates/langspan-core/src/examples.rs`, `src/hook/example_offer.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/worked_examples_protocol.rs`
+- **Tests:** `tests/protocol.rs`
 - **Verify:** langspan example list WORKSPACE
 
 ### Desktop notices

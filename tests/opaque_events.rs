@@ -56,33 +56,42 @@ fn the_store_reads_events_strictly_and_never_an_opaque_one() {
     assert_eq!(error.code, "unreadable_event");
 }
 
+/// The capabilities version 10 has, which it need not name, and `extra`.
+fn version_10_and(extra: &[&str]) -> Vec<String> {
+    let mut named = Capabilities::negotiate(10, None).names();
+    named.extend(extra.iter().map(|name| name.to_string()));
+    named
+}
+
+/// The `field` of every event a client naming `named` is sent of a page
+/// holding `events`.
+fn fields_sent(events: &[Value], named: &[String], field: &str) -> Vec<Value> {
+    let numbered: Vec<Value> = (1..)
+        .zip(events)
+        .map(|(seq, event)| serde_json::json!({"seq": seq, "event": event}))
+        .collect();
+    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
+        "generation": 1, "lease_valid": null, "outcome": {"type": "events", "events": numbered}});
+    let response: Response = serde_json::from_value(wire).unwrap();
+    let granted = Capabilities::negotiate(10, Some(named));
+    let sent = encode_with(granted, Some(named), &response).unwrap();
+    let page: Value = serde_json::from_slice(&sent).unwrap();
+    let events = page["outcome"]["events"].as_array().unwrap();
+    events.iter().map(|e| e["event"][field].clone()).collect()
+}
+
 /// Issue #244: a wait refused for a file that could no longer be read is a
 /// `write_waited` result no frozen version reads, so only a client naming
 /// `unreadable_waits` gets it; the other results go to every client.
 #[test]
 fn an_unreadable_wait_is_sent_only_to_a_client_that_reads_its_result() {
-    let waited = |seq: u64, result: &str| {
-        serde_json::json!({"seq": seq, "event": {"type": "write_waited", "session_id": "s1",
-            "workspace_id": "app", "paths": ["a.rs"], "holder_session_id": "s2",
-            "waited_ms": 300, "result": result, "at_ms": 5, "generation": 1}})
+    let waited = |result: &str| {
+        serde_json::json!({"type": "write_waited", "session_id": "s1", "workspace_id": "app",
+            "paths": ["a.rs"], "holder_session_id": "s2", "waited_ms": 300, "result": result,
+            "at_ms": 5, "generation": 1})
     };
-    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
-        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
-        "events": [waited(1, "refused_stale"), waited(2, "refused_unreadable")]}});
-    let response: Response = serde_json::from_value(wire).unwrap();
-    let results = |extra: &[&str]| -> Vec<Value> {
-        let mut named = Capabilities::negotiate(10, None).names();
-        named.extend(extra.iter().map(|name| name.to_string()));
-        let granted = Capabilities::negotiate(10, Some(&named));
-        let page: Value =
-            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
-                .unwrap();
-        let events = page["outcome"]["events"].as_array().unwrap();
-        events
-            .iter()
-            .map(|e| e["event"]["result"].clone())
-            .collect()
-    };
+    let events = ["refused_stale", "refused_unreadable"].map(waited);
+    let results = |extra: &[&str]| fields_sent(&events, &version_10_and(extra), "result");
     assert_eq!(results(&[]), ["refused_stale"]);
     assert_eq!(
         results(&["unreadable_waits"]),
@@ -125,22 +134,14 @@ fn a_client_without_it_is_still_sent_only_what_it_reads() {
 /// the other kinds go to every client as before.
 #[test]
 fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
-    let refused = |seq: u64, kind: &str| {
-        serde_json::json!({"seq": seq, "event": {"type": "write_refused", "session_id": "s1",
-            "workspace_id": "app", "kind": kind, "paths": ["a.rs"], "at_ms": 5, "generation": 1}})
+    let refused = |kind: &str| {
+        serde_json::json!({"type": "write_refused", "session_id": "s1", "workspace_id": "app",
+            "kind": kind, "paths": ["a.rs"], "at_ms": 5, "generation": 1})
     };
-    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
-        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
-        "events": [refused(1, "commit_held"), refused(2, "landing_held"), refused(3, "rename_held")]}});
-    let response: Response = serde_json::from_value(wire).unwrap();
-    let kinds = |named: &[&str]| -> Vec<Value> {
+    let events = ["commit_held", "landing_held", "rename_held"].map(refused);
+    let kinds = |named: &[&str]| {
         let named: Vec<String> = named.iter().map(|name| name.to_string()).collect();
-        let granted = Capabilities::negotiate(10, Some(&named));
-        let page: Value =
-            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
-                .unwrap();
-        let events = page["outcome"]["events"].as_array().unwrap();
-        events.iter().map(|e| e["event"]["kind"].clone()).collect()
+        fields_sent(&events, &named, "kind")
     };
     assert_eq!(kinds(&[]), ["commit_held"]);
     assert_eq!(kinds(&["landing_held"]), ["commit_held", "landing_held"]);
@@ -151,24 +152,12 @@ fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
 /// version reads, so only a client naming `interface_held` gets it.
 #[test]
 fn a_notice_told_by_a_hold_is_sent_only_to_a_client_that_reads_it() {
-    let told = |seq: u64, via: &str| {
-        serde_json::json!({"seq": seq, "event": {"type": "interface_notices_told",
-            "session_id": "s1", "notice_ids": ["n1"], "via": via}})
+    let told = |via: &str| {
+        serde_json::json!({"type": "interface_notices_told", "session_id": "s1",
+            "notice_ids": ["n1"], "via": via})
     };
-    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
-        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
-        "events": [told(1, "between_steps"), told(2, "admission")]}});
-    let response: Response = serde_json::from_value(wire).unwrap();
-    let vias = |extra: &[&str]| -> Vec<Value> {
-        let mut named = Capabilities::negotiate(10, None).names();
-        named.extend(extra.iter().map(|name| name.to_string()));
-        let granted = Capabilities::negotiate(10, Some(&named));
-        let page: Value =
-            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
-                .unwrap();
-        let events = page["outcome"]["events"].as_array().unwrap();
-        events.iter().map(|e| e["event"]["via"].clone()).collect()
-    };
+    let events = ["between_steps", "admission"].map(told);
+    let vias = |extra: &[&str]| fields_sent(&events, &version_10_and(extra), "via");
     assert_eq!(vias(&[]), ["between_steps"]);
     assert_eq!(vias(&["interface_held"]), ["between_steps", "admission"]);
 }

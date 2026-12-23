@@ -309,7 +309,7 @@
           "commands": ["example"],
           "modules": ["crates/langspan-core/src/examples.rs", "src/hook/example_offer.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/worked_examples_protocol.rs"],
+          "tests": ["tests/protocol.rs"],
           "verify": "langspan example list WORKSPACE"
         },
         {
