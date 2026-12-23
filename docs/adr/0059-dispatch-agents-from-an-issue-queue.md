@@ -168,7 +168,8 @@ sandbox boundary. Revisit if the narrow grant permits direct writes to Git
 metadata. [ADR 0062](0062-codex-worker-commit-permission.md)
 
 - Another host can be started headless with a real-host capture.
-  Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with
+  (Cursor support was removed on 23 December 2026,
+  [ADR 0032](0032-cursor-adapter.md).) Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with
   `--output-format text`, `--model`, and the rendered prompt as one
   argument, because that CLI's print mode does not read standard input.
   `CURSOR_HOME` is the worker's process home, because a separate
