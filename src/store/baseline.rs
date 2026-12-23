@@ -227,6 +227,11 @@ impl VerifiedBaseline {
         Ok(checked)
     }
 
+    /// Whether the scan found all as the last one did.
+    pub(crate) fn found_nothing(&self) -> bool {
+        self.same && !self.respelled
+    }
+
     fn write(&self) -> StoreResult<Rows> {
         let stored = self.previous.as_deref().filter(|_| self.written);
         Rows::of(stored, &self.scan)
