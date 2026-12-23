@@ -16,6 +16,13 @@ const STEP_MS: u64 = 50;
 const SCAN_MS: u64 = 300;
 /// How long after a workspace's last scan a request for it may wait.
 const URGENT_MS: u64 = 5_000;
+/// How long workspaces are worked in without a pause, and how: the
+/// milliseconds a scan takes, and those between prompts.
+const BUSY_FOR_MS: u64 = 60_000;
+const BUSY: [(u64, u64); 4] = [(10, 500), (50, 1_500), (100, 1_000), (300, 200)];
+/// The most of the time that scans may take while workspaces are busy, in
+/// percent: half for the busy ones, and the turns of all the others.
+const BUSY_SHARE: u64 = 75;
 
 struct ManualClock {
     base: Instant,
@@ -54,7 +61,10 @@ proptest! {
         workspaces in 8..24_usize,
         prompts in prop::collection::vec((0..3_usize, 0..120_u64), 1..8),
         scan_ms in 0..=SCAN_MS,
+        busy in prop::option::of(prop::sample::select(BUSY.to_vec())),
+        busy_workspaces in prop::sample::select(vec![1_usize, 6]),
     ) {
+        let scan_ms = busy.map_or(scan_ms, |(scan_ms, _)| scan_ms);
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _entered = runtime.enter();
         let scratch = core_scratch::Scratch::new();
@@ -136,6 +146,13 @@ proptest! {
             at += gap;
             due.push((at * STEP_MS, workspace));
         }
+        if let Some((_, every)) = busy {
+            let prompts = usize::try_from(BUSY_FOR_MS / every).unwrap();
+            due.extend((0..prompts).map(|n| (n as u64 * every, n % busy_workspaces)));
+            due.sort_unstable();
+        }
+        let mut scanned = std::collections::BTreeSet::new();
+        let mut scans = 0;
         let wait_since_own_last_scan = URGENT_MS;
         let bound = wait_since_own_last_scan + 4 * (SCAN_MS + 3 * STEP_MS);
         let mut unserved: Vec<(u64, usize)> = Vec::new();
@@ -145,7 +162,8 @@ proptest! {
             let now = clock.ms.get();
             if let Some((_, of)) = running.take_if(|(ends, _)| *ends <= now) {
                 let snapshot = Err("no snapshot in this schedule".into());
-                scan_result_tx.try_send(ScanResult { of, snapshot }).unwrap();
+                let took = Duration::from_millis(scan_ms);
+                scan_result_tx.try_send(ScanResult { of, snapshot, took }).unwrap();
             }
             let job = asked.next_if(|(at, _)| *at <= now).map(|(_, workspace)| {
                 unserved.push((now, workspace));
@@ -160,6 +178,8 @@ proptest! {
             prop_assert_eq!(owner.step(&clock, job), Flow::Continue);
             if let Ok((of, _)) = scan_jobs.try_recv() {
                 unserved.retain(|(_, workspace)| of.workspace_id != format!("w{workspace}"));
+                scanned.insert(of.workspace_id.clone());
+                scans += 1;
                 running = Some((now + scan_ms, of));
             }
             for (since, workspace) in &unserved {
@@ -171,5 +191,14 @@ proptest! {
             }
             clock.ms.set(now + STEP_MS);
         }
+        prop_assert!(
+            busy.is_none() || scanned.len() == workspaces,
+            "only {:?} of {} workspaces had a scan while w0 was busy", scanned, workspaces
+        );
+        let spent = scans * scan_ms;
+        prop_assert!(
+            busy.is_none() || spent * 100 <= clock.ms.get() * BUSY_SHARE,
+            "scans took {} of {} ms with {} busy workspaces", spent, clock.ms.get(), busy_workspaces
+        );
     }
 }

@@ -739,6 +739,11 @@ fn a_swarm_message_from_an_agents_shell_names_that_agent() {
     ));
     assert!(installed.status.success(), "{installed:?}");
     for words in [
+        &format!(
+            "session attach-pid {} {} --request-id p",
+            id(ALICE),
+            std::process::id()
+        ),
         "session start claude-code.lead work --headless --request-id l",
         "session start claude-code.worker work --headless --request-id w",
         "swarm start --headless --lead claude-code.lead",

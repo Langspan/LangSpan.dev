@@ -67,10 +67,10 @@ pub fn run(
         ["attach", id @ ..] if id.len() <= 1 => {
             let member = options.remove("--member");
             no_unused_options(options)?;
-            check_owner(state, "attach to")?;
             if json {
                 return Err("swarm attach uses your terminal; omit --json".into());
             }
+            check_owner(state, "attach to")?;
             attach(
                 state,
                 &workspace(state)?.workspace_id,

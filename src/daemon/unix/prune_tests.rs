@@ -199,6 +199,7 @@ impl Harness {
             .send(ScanResult {
                 of,
                 snapshot: Ok((snapshot, baseline)),
+                took: Duration::from_millis(5),
             })
             .unwrap();
         self.step(None);

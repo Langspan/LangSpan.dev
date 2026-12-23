@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use tokio::time::sleep_until as wait_for_deadline_async;
+pub(crate) use tokio::time::sleep_until as wait_for_deadline_async;
 
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
@@ -304,8 +304,8 @@ pub(crate) fn run(
     execute(command, deadline, stdout, stderr, false)
 }
 
-/// Dispatch reads one prefix per selected pipe after the host exits. A helper
-/// may still hold the pipe open after the host has answered.
+/// Reads one prefix per selected pipe after the host exits. A helper may
+/// still hold the pipe open after the host has answered.
 pub(crate) fn probe(
     mut command: super::group::GroupCommand,
     deadline: Instant,
@@ -524,6 +524,26 @@ mod parent_watch {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A swarm host's probe has answered once the host exits, even while a
+    /// helper it started still holds its stdout.
+    #[test]
+    fn a_finished_probe_does_not_wait_for_a_helper_holding_stdout() {
+        let command =
+            crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
+                command.args(["-c", "sleep 30 & echo $!"]);
+            });
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let BoundedOutput::Exited { status, stdout, .. } =
+            probe(command, deadline, 512, 0).unwrap()
+        else {
+            panic!("the probe exited and wrote its reply");
+        };
+        assert!(status.success());
+        let pid = String::from_utf8(stdout).unwrap().trim().parse().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+    }
 
     #[test]
     fn captures_bounded_stdout_and_stderr_without_deadlocking() {

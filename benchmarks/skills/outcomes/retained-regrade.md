@@ -1,5 +1,7 @@
 # Regrade the transfer and review submissions
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The two artifact ledgers retain only each trial ID, its final tree digest and the exact submitted `solution.py` and `test.py` text. Read the artifact and result ledgers from the same study. Trial IDs are unique within each ledger. The candidate tree is the SHA-256 of the UTF-8 bytes of Python's `json.dumps(files, ensure_ascii=False, sort_keys=True)` with default separators. The digest binds both names and their contents.
 
 Prepare Docker with the pinned Linux arm64 image. The grading commands run offline and require no model account, private study directory or host transcript.

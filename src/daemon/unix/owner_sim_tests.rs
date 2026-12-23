@@ -137,16 +137,17 @@ impl Sim {
         let now = self.clock.ms.fetch_add(delta, Ordering::SeqCst) + delta;
         if let Some((_, of)) = self.scan_reply_at.take_if(|(at, _)| *at <= now) {
             let failed = Err("sim scan failed".into());
+            let took = Duration::from_millis(now - self.scan_began);
             self.scan_results
                 .try_send(ScanResult {
                     of,
                     snapshot: failed,
+                    took,
                 })
                 .unwrap();
             self.scan_pending = false;
-            let took = Duration::from_millis(now - self.scan_began);
             let rest = rest_after(took, 50, Duration::from_millis(self.scan_every));
-            self.next_scan = now + u64::try_from(rest.as_millis()).unwrap();
+            self.next_scan = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
         }
         let flow = self.owner.step(&self.clock, job);
         let spent = self.clock.ms() - now;

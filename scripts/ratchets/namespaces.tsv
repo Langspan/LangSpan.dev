@@ -104,10 +104,6 @@ role	person::git_trouble	module
 role	person::tokens	module
 role	person::usage_report	module
 namespace	usage	application
-namespace	work_mix	application
-role	work_mix::issue_areas	module
-role	work_mix::policy	module
-allow	work_mix::policy	work_mix::issue_areas
 role	person::report	module
 role	person::diagnostics	module
 role	person::status_line	module
@@ -124,7 +120,6 @@ role	hook::between_steps::watch_turn	module
 role	hook::spool	module
 role	hook::wait	module
 namespace	refactor	application
-namespace	dispatch	application
 namespace	swarm	application
 allow	ownership	ownership::journal
 allow	ownership	ownership::lines
@@ -159,15 +154,9 @@ allow	hook	briefing
 allow	hook	hook::spool
 allow	hook	hook::wait
 allow	hook	usage
-allow	hook	work_mix::issue_areas
 allow	refactor	hook
 allow	refactor	checks::landing
 allow	refactor	checks::rewrite
-allow	dispatch	work_mix::issue_areas
-allow	dispatch	ownership::journal
-allow	dispatch	checks::landing
-allow	dispatch	ownership
-allow	dispatch	work_mix::policy
 
 # interface
 namespace	daemon	interface

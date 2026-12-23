@@ -334,6 +334,9 @@ file supplies no evidence that the worker owns its hunks. Revisit if a diagnosti
 sends a worker outside its grant or prevents an interactive caller from
 recovering. [ADR 0062](0062-codex-worker-commit-permission.md)
 
+**Amended 23 December 2026.** The typed commit operation for enrolled workers
+was removed. The recovery above applies to every caller.
+
 **3. `langspan status --mine` and `langspan_my_changes`** (roadmap B27,
 issue #40, added after launch). Both run `commit::status_mine`: steps 1 and 2
 of `commit --mine` without the merge check, the same `file_owners`

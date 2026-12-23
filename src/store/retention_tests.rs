@@ -167,6 +167,39 @@ fn a_compaction_stopped_part_way_is_whole_and_the_next_one_finishes_it() {
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
 }
 
+/// A reader that comes part way through a compaction reads the events it will
+/// leave, and those only, also where the clock once stood back, which puts
+/// the snapshot after events that stay.
+#[test]
+fn a_reader_part_way_through_a_compaction_reads_what_it_leaves() {
+    let log = Log::new("reader");
+    let path = log.path("store");
+    log.fill("store");
+    let now = log.wall.swap(START_MS, Ordering::Relaxed);
+    let mut store = log.open("store");
+    let command = Command::WorkspaceRegister {
+        workspace_id: "late".into(),
+        root: "/late".into(),
+    };
+    store.execute("late", &command, &command, 90_000).unwrap();
+    log.wall.store(now, Ordering::Relaxed);
+    let read = || -> Vec<u64> {
+        let connection = read_only(&path).unwrap();
+        let (events, _, _) = Store::newest_events(&connection, 10_000).unwrap();
+        let marker =
+            |event: &Event| matches!(event, Event::Booted { .. } | Event::ClockAnchored { .. });
+        let dated = events.into_iter().filter(|read| !marker(&read.event));
+        dated.map(|read| read.seq).collect()
+    };
+    let before = read();
+    begin(&mut store, &path);
+    assert!(store.compaction_step().unwrap().is_none());
+    let part_way = read();
+    finish(&mut store);
+    assert_eq!(part_way, read());
+    assert!(part_way.len() > 200 && part_way.len() < before.len());
+}
+
 /// A plan worked out before another compaction ran describes a log that is
 /// no longer there.
 #[test]

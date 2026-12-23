@@ -125,11 +125,6 @@ fn stale_callers() {
 }
 
 #[test]
-fn told_first() {
-    python_suite("test_told_first.py", None);
-}
-
-#[test]
 fn driver_planning_oracle_and_refusals() {
     python_suite("test_driver.py", Some("DriverUnitTests"));
 }
@@ -315,12 +310,7 @@ fn holder_wait_comparison() {
 
 #[test]
 fn rework_file_equals_its_retained_records() {
-    python_suite("test_rework.py", None);
-}
-
-#[test]
-fn context_split_parts_and_retained_extract() {
-    python_suite("test_context_split.py", None);
+    python_suite("test_matrix.py", Some("ReworkPerOutcome"));
 }
 
 #[test]

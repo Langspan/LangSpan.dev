@@ -433,6 +433,18 @@ class ReworkPerOutcome(unittest.TestCase):
     def groups(self, records):
         return {group["arm"]: group for group in driver.summarize(records)}
 
+    def test_the_retained_calibration_equals_the_summary_of_its_records(self):
+        published = json.loads((HERE / "results" / "rework-v1.json").read_text(encoding="utf-8"))
+        named, missing = matrix.read_trials([HERE.parents[1] / published["evidence"] / "trials"])
+        self.assertEqual(missing, [])
+        records = [found for _, found in named]
+        self.assertEqual({host["host"] for host in published["hosts"]},
+                         {r["agent"] for r in records if r["arm"] in driver.LANGSPAN_ARMS})
+        groups = self.groups(records)
+        for host in published["hosts"]:
+            rework = groups[host["arm"]]["rework"]
+            self.assertEqual({key: host[key] for key in rework}, rework)
+
     def test_rework_avoided_counts_only_adapted_refusals_against_the_paired_worktrees_arm(self):
         groups = self.groups([
             with_rework("worktrees", 1, None, 4000), with_rework("worktrees", 2, None, 4000),

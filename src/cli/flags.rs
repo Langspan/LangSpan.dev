@@ -294,44 +294,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before.starts_with(&["dispatch", "record-failure"]),
-        values: &["--check", "--definition", "--tree", "--cause"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["dispatch", "run"],
-        switches: &["--once", "--dry-run"],
-        values: &[
-            "--queue",
-            "--max",
-            "--parked",
-            "--prompt",
-            "--host",
-            "--host-settings",
-            "--model",
-            "--strong-model",
-            "--refill",
-            "--every-s",
-            "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| {
-            matches!(
-                before,
-                ["dispatch", "worker-commit", "enable" | "disable" | "status"]
-            )
-        },
-        values: &["--root", "--branch"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.starts_with(&["dispatch", "worker-commit", "request"]),
-        values: &["--message", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
@@ -776,7 +738,7 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--concern" | "--path" | "--person" => "\n",
+                        "--keep" | "--avoid" | "--concern" | "--person" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);
@@ -900,22 +862,9 @@ mod option_tests {
     }
 
     #[test]
-    fn worker_commit_request_joins_message_paragraphs_and_preserves_paths() {
-        let options = parsed(&[
-            "dispatch",
-            "worker-commit",
-            "request",
-            "-m",
-            "A",
-            "--path",
-            "one",
-            "--message",
-            "B",
-            "--path",
-            "two",
-        ]);
+    fn a_commit_message_joins_its_paragraphs_in_order() {
+        let options = parsed(&["commit", "--mine", "-m", "A", "--message", "B"]);
         assert_eq!(options["--message"], "A\n\nB");
-        assert_eq!(options["--path"], "one\ntwo");
     }
 
     #[test]
@@ -925,6 +874,20 @@ mod option_tests {
             .err()
             .expect("duplicate --session must fail");
         assert_eq!(error.to_string(), "duplicate option --session");
+    }
+
+    #[test]
+    fn a_repeated_path_is_refused_as_a_duplicate() {
+        for command in [
+            &["graph", "history", "w", "name"][..],
+            &["recall", "w", "x"],
+        ] {
+            let args = command.iter().chain(&["--path", "one", "--path", "two"]);
+            let error = super::parse_options(args.map(|word| (*word).into()).collect())
+                .err()
+                .expect("duplicate --path must fail");
+            assert_eq!(error.to_string(), "duplicate option --path");
+        }
     }
 
     #[test]

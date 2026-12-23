@@ -164,7 +164,8 @@ merge in any arm.
 ## Where the extra context goes (#844)
 
 Measured afterwards from the same records, with no new run.
-`context_split.py` (see the [benchmark README](../../../benchmarks/coordination/README.md#where-the-extra-context-goes-in-one-checkout))
+`context_split.py`, in Git history at commit
+`cc76ecdaf865a8d863ac21afc47f0c5c108ee401`,
 wrote [context-extract.json](context-extract.json), which holds only token
 counts and byte sizes. [context-split.md](context-split.md) is generated
 from it, unedited:

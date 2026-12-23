@@ -46,8 +46,7 @@ opens each agent's own interface in a `tmux` pane. Version
 delegates the work; LangSpan coordinates edits, messages and the task
 ledger. See [starting a swarm](usage/start-a-swarm.md) and the retained
 [Claude Code keyboard recordings](evidence/swarm-claude-code/README.md).
-Keep this separate from issue dispatch and from unshipped additions to
-the launcher.
+Keep this separate from unshipped additions to the launcher.
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean
 Git merge that fails a combined check. Its briefing-assisted recovery is an

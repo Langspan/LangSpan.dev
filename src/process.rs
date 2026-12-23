@@ -12,8 +12,6 @@ pub(crate) mod terminal;
 #[path = "../tests/properties/terminal/scratch.rs"]
 pub(crate) mod terminal_scratch;
 
-pub use bounded::wait_for_deadline_async;
-
 use std::time::Duration;
 
 /// A process listing that has not finished by then is stopped.

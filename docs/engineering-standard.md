@@ -167,7 +167,7 @@ On the website and dashboard (owner, 4 December 2026, [SRC-001](engineering/sour
 | Useful parallelism | Size the crew to ready, independent tasks. | Convention: no tool counts ready work. |
 | Critical path | Clear a shared blocker before fanning out. | Convention: record the blocker. |
 | Role separation | One lead dispatches; workers take bounded pieces. | Convention: a person checks `.claude/agents/lead.md`'s tools when they change. |
-| Externalized shared state | Ownership and progress live in the coordinator, linked by IDs. | `tests/dispatch.rs`. |
+| Externalized shared state | Ownership and progress live in the coordinator, linked by IDs. | `tests/swarm_control.rs`. |
 | Contention-aware coordination | Short, expiring claims; accept results only from the current claim. | `tests/landing.rs`. |
 | Isolation and integration | Always verify the combined tree. | `tests/landing.rs`. |
 | Partitioned diagnosis | Narrow a failure against a trusted reference, then check the whole. | Convention: record the reference. |
@@ -175,7 +175,7 @@ On the website and dashboard (owner, 4 December 2026, [SRC-001](engineering/sour
 | Checker-driven completion | Done means an independent check passed on the exact tree. | Convention: report the check and tree. |
 | Model capability | More workers don't fix a model that can't do the piece. | Convention: pilot before scaling. |
 | Marginal economics | Add a worker only while it pays for itself. | Convention: report cost per accepted task. |
-| Bounded delegation | Limit depth, fan-out, budget and time; a looping session is stalled. | `tests/dispatch.rs`. |
+| Bounded delegation | Limit depth, fan-out, budget and time; a looping session is stalled. | Convention: state the limits in the brief. |
 | Human judgment bottlenecks | Ask a person only for a decision or sign-off. | Convention: record the owner. |
 | Deterministic routing | Code routes events on fixed conditions before any model reads them. | Convention: list each source and its rule. |
 | Cache-stable context | Keep sent context and the tool list unchanged within a session ([rules](../.agents/skills/performance-engineering/references/prompt-cache.md)). | Convention: report cache reads and writes per run. |

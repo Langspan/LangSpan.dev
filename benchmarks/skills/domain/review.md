@@ -1,5 +1,7 @@
 # Blinded checkout timing pilot
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The controller froze [11 Rust cases and three design criteria](oracle.json) before enrollment. The SHA-256 commitment and [identical participant task](task.md) are at `c6273b1b`. Both [response A](A.md) and [response B](B.md) were fixed at `1c72b0b3` before the controller revealed the oracle. The grader evaluated both answers before learning the assignments. The exercise used a single pure function and three design decisions from the delayed checkout report defect in #1113.
 
 | Frozen criterion | A | B |

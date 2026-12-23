@@ -131,7 +131,7 @@ read-write open:
   aside, and restart, noting that this discards coordination history.
 
 **Amended 8 December 2026 (state files outside the store).** Landing,
-dispatch, hook and ownership state lives in files beside the store, and an
+hook and ownership state lives in files beside the store, and an
 earlier build can meet a field, enum variant or version a newer build wrote
 there. Each file either refuses in one line naming that file, or is read
 without the new data where ignoring it is safe. The refusal is:
@@ -153,11 +153,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 
 | File | New field | New variant or version |
 | --- | --- | --- |
-| `dispatch/started.jsonl` | Refused | Refused |
-| `dispatch/failures.json` | Ignored | Refused |
-| `dispatch/worker-commit-jobs/JOB.json` | Refused | Refused |
-| `dispatch/worker-commit-receipts/JOB.json` | Refused | Refused |
-| `worker-commit-policy.json` | Refused | Refused |
 | `promote-repair/repo-HASH.json` | Ignored | Refused |
 | `promote-repair/landings.json` | Ignored | None to meet |
 | `promote-follow/KEY/state.json`, `runs/ID.json`, `pending/lsh1-push-*.json` | Ignored | None to meet |
@@ -179,13 +174,16 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
 | `watchers/SESSION/turn` | None to meet | Refused |
-| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `issue-areas.json`, `setup-connections/…` | Skipped | Skipped |
+| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
 | `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
-| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
-| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and the versions this build reads |
 | A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
+
+On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
+reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
+`.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
+nothing. An earlier build still reads its own.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it
@@ -206,7 +204,7 @@ so the import still says how much it loaded.
 
 The five rows in `src/checks/landing/` were changed by owner decision while
 that code is otherwise frozen, in their refusal text only: the receipt goes
-through `text::newer_record`, as the dispatch files do; the two repository
+through `text::newer_record`, as the dispatch files did; the two repository
 files through `text::or_newer`, as `land.json` does; the proof record names
 a key this build doesn't write before it compares the rest; and the base
 result logs its warning through `text::log_line`.

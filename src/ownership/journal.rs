@@ -72,8 +72,7 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) partial: bool,
     /// Original writer session ID when this entry was credited to `session_id`
-    /// by `langspan adopt`. Unattended worker commits (ADR 0062) exclude
-    /// adopted entries and treat them as foreign.
+    /// by `langspan adopt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) adopted_from: Option<String>,
 }
@@ -681,9 +680,13 @@ pub(crate) fn uncommitted_lines(
     head: Option<&str>,
     deadline: Instant,
 ) -> Option<Lines> {
-    let before = head_content(root, path, head, deadline)?;
+    lines_since(root, path, &head_content(root, path, head, deadline)?)
+}
+
+/// `uncommitted_lines` of a file whose committed content is `before`.
+pub(crate) fn lines_since(root: &Path, path: &str, before: &[u8]) -> Option<Lines> {
     let after = read_file(root, path)?.unwrap_or_default();
-    diff_lines(&before, &after)
+    diff_lines(before, &after)
 }
 
 /// A file's version in `HEAD` (missing when `HEAD` does not have it), `None`
@@ -905,17 +908,7 @@ pub(crate) fn forget(
     sessions: &BTreeSet<String>,
     paths: &BTreeSet<String>,
 ) {
-    forget_filtered(state_dir, root, sessions, paths, false);
-}
-
-/// As `forget`, leaving adopted entries untouched (ADR 0062).
-pub(crate) fn forget_unadopted(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    paths: &BTreeSet<String>,
-) {
-    forget_filtered(state_dir, root, sessions, paths, true);
+    forget_where(state_dir, root, sessions, paths, |_| true);
 }
 
 /// As `forget`, for entries written at or before `until_ms` only: a commit
@@ -929,18 +922,6 @@ pub(crate) fn forget_until(
 ) {
     forget_where(state_dir, root, sessions, paths, |entry| {
         entry.at_ms <= until_ms
-    });
-}
-
-fn forget_filtered(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    paths: &BTreeSet<String>,
-    skip_adopted: bool,
-) {
-    forget_where(state_dir, root, sessions, paths, |entry| {
-        !(skip_adopted && entry.adopted_from.is_some())
     });
 }
 
@@ -976,28 +957,6 @@ pub(crate) fn discount(
     path: &str,
     committed: &Lines,
 ) {
-    discount_filtered(state_dir, root, sessions, path, committed, false);
-}
-
-/// As `discount`, leaving adopted entries untouched (ADR 0062).
-pub(crate) fn discount_unadopted(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    path: &str,
-    committed: &Lines,
-) {
-    discount_filtered(state_dir, root, sessions, path, committed, true);
-}
-
-fn discount_filtered(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    path: &str,
-    committed: &Lines,
-    skip_adopted: bool,
-) {
     let mut added = committed.added.clone();
     let mut removed = committed.removed.clone();
     let directory = path_dir(&workspace_dir(state_dir, root), path);
@@ -1005,10 +964,7 @@ fn discount_filtered(
         let Some(mut entry) = read_entry(&file) else {
             continue;
         };
-        if !sessions.contains(&entry.session_id)
-            || entry.path != path
-            || (skip_adopted && entry.adopted_from.is_some())
-        {
+        if !sessions.contains(&entry.session_id) || entry.path != path {
             continue;
         }
         let Some(lines) = entry.lines.as_mut() else {

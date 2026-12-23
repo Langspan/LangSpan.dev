@@ -9,6 +9,7 @@ mod commit_notice;
 pub mod commit_shared;
 pub(crate) mod formatter;
 mod git_hook;
+mod head_files;
 pub mod journal;
 pub(crate) mod lines;
 mod liveness;

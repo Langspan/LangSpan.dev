@@ -208,7 +208,7 @@ commit builds on an unlanded commit you didn't name, its changes would stay
 out and the gate would test the result without them, so `land` refuses
 before the gate, whoever made that commit, and prints the command that names
 both. The refusal names the session that made each commit, from this
-checkout's reflog of `commit --mine`, `commit --shared` and worker commits.
+checkout's reflog of `commit --mine` and `commit --shared`.
 `--alone` lands only the named commits on purpose.
 
 A lead whose workers hand it their commits with `commit --mine --handoff

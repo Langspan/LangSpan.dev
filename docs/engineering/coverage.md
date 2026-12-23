@@ -90,7 +90,7 @@ behavior case grades what the agent then did.
 | PAR-001 | [Useful parallelism](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T07 | B03 |
 | PAR-002 | [Critical path](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T08 | none |
 | PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | B07 |
-| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | none |
+| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/swarm_control.rs` | none | none |
 | PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | T08, T16 | none |
 | PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | none | none |
 | PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | defect-diagnosis, multi-agent-scaling | review | T22 | none |
@@ -98,7 +98,7 @@ behavior case grades what the agent then did.
 | PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | B07 |
 | PAR-010 | [Model capability](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-011 | [Marginal economics](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T07 | none |
-| PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | B03 |
+| PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | B03 |
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
 | PAR-015 | [Cache-stable context](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
@@ -120,4 +120,4 @@ behavior case grades what the agent then did.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review | none | none |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering | review | none | none |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 30 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.
+Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 29 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.

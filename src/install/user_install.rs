@@ -601,6 +601,11 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
     }
 }
 
+/// The Codex worker-commit grants (ADR 0062) an older LangSpan kept in the
+/// state directory, and their lock. Nothing reads them any more; a whole
+/// `uninstall` removes them, which also revokes them for an older build.
+const WORKER_COMMIT_GRANTS: [&str; 2] = ["worker-commit-policy.json", "worker-commit-policy.lock"];
+
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
 pub(crate) struct Leftover {
@@ -646,7 +651,8 @@ impl Leftover {
         Ok(Some(Self { state_dir, purge }))
     }
 
-    /// With `--purge`, removes the state directory once `apply`. Returns
+    /// With `--purge`, removes the state directory once `apply`; without it,
+    /// only the worker-commit grants in it. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
     pub(crate) fn finish(
@@ -656,7 +662,7 @@ impl Leftover {
     ) -> Result<(usize, Vec<String>), crate::Error> {
         use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
-        let removing = usize::from(self.purge && left.is_some());
+        let mut removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
         if let (1, Some(dir)) = (removing, left) {
             if !apply {
@@ -666,6 +672,20 @@ impl Leftover {
                 .map_err(|error| format!("remove {}: {error}", dir.display()))?;
             lines.push(format!("Removed {}.", dir.display()));
             left = None;
+        }
+        for file in left
+            .iter()
+            .flat_map(|dir| WORKER_COMMIT_GRANTS.map(|name| dir.join(name)))
+            .filter(|file| std::fs::symlink_metadata(file).is_ok())
+        {
+            removing += 1;
+            if apply {
+                std::fs::remove_file(&file)
+                    .map_err(|error| format!("remove {}: {error}", file.display()))?;
+                lines.push(format!("Removed {}.", file.display()));
+            } else {
+                lines.push(format!("{} would be removed.", file.display()));
+            }
         }
         if apply {
             lines.push(match left {

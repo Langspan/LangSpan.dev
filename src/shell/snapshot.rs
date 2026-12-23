@@ -49,13 +49,27 @@ fn git_line(bytes: &[u8]) -> Result<&str, &'static str> {
         .map_err(|_| "Git printed a path that is not UTF-8")
 }
 
-/// Snapshot the workspace at `root`, which must be the top level of a Git
-/// working tree. Only files Git lists are read, so the cost follows the
-/// number of changed files, not the size of the repository. Git's own
-/// racy-clean check compares the content of a file modified too recently to
-/// trust its timestamp. Every failure and every bound is an error: an
-/// incomplete snapshot is never used.
-pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
+/// One listing gives the commit checked out and what differs from it.
+const STATUS: [&str; 8] = [
+    "status",
+    "--porcelain=v2",
+    "--branch",
+    "--no-ahead-behind",
+    "-z",
+    "--untracked-files=all",
+    "--ignore-submodules=all",
+    "--no-renames",
+];
+
+/// The Git directory of the working tree whose top level is `root`.
+fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
+    const NOT_THE_TOP: &str = "the workspace root is not the top level of its Git working tree";
+    #[cfg(unix)]
+    if let Some(checkout) = crate::git::own_checkout::identity(root, deadline) {
+        return (checkout.root == root)
+            .then_some(checkout.common_dir)
+            .ok_or_else(|| NOT_THE_TOP.into());
+    }
     let paths = crate::git::output(
         root,
         &[
@@ -67,16 +81,60 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         deadline,
         16 * 1024,
     )
-    .map_err(|_| "the workspace is not a Git working tree".to_owned())?;
+    .map_err(|_| "the workspace is not a Git working tree")?;
     let lines: Vec<&str> = git_line(&paths)?.lines().collect();
     let [top, git_dir] = lines.as_slice() else {
         return Err("Git did not report the working tree's paths".into());
     };
     let top = fs::canonicalize(top).map_err(|e| format!("cannot resolve the working tree: {e}"))?;
     if top != root {
-        return Err("the workspace root is not the top level of its Git working tree".into());
+        return Err(NOT_THE_TOP.into());
     }
-    let git_dir = PathBuf::from(git_dir);
+    Ok(PathBuf::from(git_dir))
+}
+
+type Listed<'a> = Vec<(String, &'a str)>;
+
+/// The commit checked out, `None` before the first, and each listed path
+/// with its two status letters, a space for an unchanged side.
+fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::Error> {
+    const UNEXPECTED: &str = "an unexpected git status entry";
+    let mut head = None;
+    let mut entries = Vec::new();
+    for entry in listing.split(|b| *b == 0).filter(|entry| !entry.is_empty()) {
+        let entry = std::str::from_utf8(entry).map_err(|_| "a changed path is not UTF-8")?;
+        let (kind, rest) = entry.split_once(' ').ok_or(UNEXPECTED)?;
+        let fields = match kind {
+            "#" => {
+                if let Some(oid) = rest.strip_prefix("branch.oid ") {
+                    head = Some((oid != "(initial)").then(|| oid.to_owned()));
+                }
+                continue;
+            }
+            "?" => {
+                entries.push(("??".to_owned(), rest));
+                continue;
+            }
+            "1" => 8,
+            "u" => 10,
+            _ => return Err(UNEXPECTED.into()),
+        };
+        let mut words = rest.splitn(fields, ' ');
+        let code = words.next().ok_or(UNEXPECTED)?.replace('.', " ");
+        let path = words.nth(fields - 2).ok_or(UNEXPECTED)?;
+        entries.push((code, path));
+    }
+    Ok((head.ok_or("git status named no commit")?, entries))
+}
+
+/// Snapshot the workspace at `root`, which must be the top level of a Git
+/// working tree. Only files Git lists are read, so the cost follows the
+/// number of changed files, not the size of the repository. Git's own
+/// racy-clean check compares the content of a file modified too recently to
+/// trust its timestamp. Every failure and every bound is an error: an
+/// incomplete snapshot is never used.
+pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
+    let git_dir = git_dir_of_top(root, deadline).map_err(|e| e.to_string())?;
     let in_progress = [
         "MERGE_HEAD",
         "rebase-merge",
@@ -86,32 +144,9 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
     ]
     .iter()
     .any(|marker| git_dir.join(marker).symlink_metadata().is_ok());
-    let (status, oid) = crate::git::run_with_env(
-        root,
-        &["rev-parse", "-q", "--verify", "HEAD^{commit}"],
-        &[],
-        deadline,
-        1024,
-    )?;
-    let head = if status.success() {
-        Some(git_line(&oid)?.to_owned())
-    } else {
-        None
-    };
-    let listing = crate::git::output(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--no-renames",
-        ],
-        deadline,
-        MAX_STATUS_BYTES,
-    )
-    .map_err(|e| format!("git status: {e}"))?;
+    let listing = crate::git::output(root, &STATUS, deadline, MAX_STATUS_BYTES)
+        .map_err(|e| format!("git status: {e}"))?;
+    let (head, entries) = parse_status(&listing).map_err(|e| e.to_string())?;
     let mut snapshot = Snapshot {
         head,
         branch: checked_out_branch(&git_dir),
@@ -119,12 +154,8 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         in_progress,
     };
     let mut bytes = 0_u64;
-    for entry in listing.split(|b| *b == 0).filter(|entry| !entry.is_empty()) {
-        let entry = std::str::from_utf8(entry).map_err(|_| "a changed path is not UTF-8")?;
-        let (code, path) = entry
-            .split_at_checked(3)
-            .and_then(|(code, path)| Some((code.strip_suffix(' ')?, path)))
-            .ok_or("an unexpected git status entry")?;
+    for (code, path) in entries {
+        let code = code.as_str();
         if matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU") {
             snapshot.in_progress = true;
         }
@@ -250,4 +281,153 @@ pub fn changed(
         }
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn git(root: &Path, args: &[&str]) -> Vec<u8> {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(root);
+        command.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+        command.args(["-c", "core.hooksPath=/dev/null"]).args(args);
+        command.output().unwrap().stdout
+    }
+
+    /// What two more Git commands said before one listing gave both.
+    fn agrees(root: &Path) -> Snapshot {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let found = snapshot(root, deadline).unwrap();
+        let head = git(root, &["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
+        let head = String::from_utf8(head).unwrap().trim().to_owned();
+        assert_eq!(found.head.clone().unwrap_or_default(), head);
+        let listing = git(
+            root,
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--ignore-submodules=all",
+                "--no-renames",
+            ],
+        );
+        let listing = String::from_utf8(listing).unwrap();
+        let mut files: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for entry in listing.split('\0').filter(|entry| !entry.is_empty()) {
+            if !entry.ends_with('/') {
+                files.entry(&entry[3..]).or_default().push(&entry[..2]);
+            }
+        }
+        let ours: BTreeMap<&str, Vec<&str>> = found
+            .files
+            .iter()
+            .map(|(path, entry)| {
+                let codes = entry.codes.iter().map(String::as_str).collect();
+                (path.as_str(), codes)
+            })
+            .collect();
+        assert_eq!(ours, files);
+        found
+    }
+
+    #[test]
+    fn one_listing_says_what_three_git_commands_said() {
+        let base = std::env::temp_dir().join(format!("ls-snap-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let base = fs::canonicalize(&base).unwrap();
+        let root = base.join("work");
+        git(&base, &["init", "-q", "-b", "main", "work"]);
+        let write = |path: &str, text: &str| fs::write(root.join(path), text).unwrap();
+        write("new.txt", "1");
+        assert_eq!(agrees(&root).head, None);
+        fs::create_dir(root.join("a dir")).unwrap();
+        for name in [
+            "a dir/kept é.txt",
+            "staged",
+            "both",
+            "gone",
+            "unstaged",
+            "back",
+        ] {
+            write(name, "1\n");
+        }
+        git(&root, &["add", "."]);
+        assert_eq!(agrees(&root).head, None);
+        git(&root, &["commit", "-qm", "one"]);
+        assert!(agrees(&root).files.is_empty());
+
+        write("a dir/kept é.txt", "2\n");
+        write("staged", "2\n");
+        write("both", "2\n");
+        git(&root, &["add", "staged", "both"]);
+        write("both", "3\n");
+        git(&root, &["rm", "-q", "gone", "--cached", "back"]);
+        fs::remove_file(root.join("unstaged")).unwrap();
+        write("? odd", "1");
+        write("intended", "1");
+        git(&root, &["add", "-N", "intended"]);
+        git(&root, &["init", "-q", "nested"]);
+        git(&root, &["config", "status.showStash", "true"]);
+        git(&root, &["config", "status.renames", "copies"]);
+        let mixed = agrees(&root);
+        assert_eq!(mixed.files["back"].codes, ["D ", "??"]);
+        assert_eq!(mixed.files["both"].codes, ["MM"]);
+        assert!(mixed.files.contains_key("a dir/kept é.txt"));
+        assert_eq!(mixed.branch.as_deref(), Some("refs/heads/main"));
+
+        git(&root, &["reset", "-q", "--hard"]);
+        git(&root, &["clean", "-qfd"]);
+        write("staged", "3\n");
+        git(&root, &["stash", "-q"]);
+        agrees(&root);
+        git(&root, &["switch", "-qc", "side"]);
+        write("both", "side\n");
+        git(&root, &["commit", "-qam", "side"]);
+        git(&root, &["switch", "-q", "main"]);
+        write("both", "main\n");
+        git(&root, &["commit", "-qam", "main"]);
+        git(&root, &["branch", "-q", "--set-upstream-to=side"]);
+        assert!(!agrees(&root).in_progress);
+        git(&root, &["merge", "-q", "side"]);
+        let conflicted = agrees(&root);
+        assert!(conflicted.in_progress);
+        assert_eq!(conflicted.files["both"].codes, ["UU"]);
+        git(&root, &["merge", "--abort"]);
+
+        let linked = base.join("linked");
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                linked.to_str().unwrap(),
+            ],
+        );
+        fs::write(linked.join("only here"), "1").unwrap();
+        let linked = agrees(&linked);
+        assert_eq!(linked.branch, None);
+        assert_eq!(linked.files.len(), 1);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        assert!(snapshot(&root.join("a dir"), deadline).is_err());
+        assert!(snapshot(&base, deadline).is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_listing_that_is_not_whole_is_refused() {
+        for listing in [
+            "",
+            "? a\0",
+            "# branch.oid abc\x001 M. N... 1 2 3 x y\0",
+            "# branch.oid abc\x002 R. rest\0",
+            "# branch.oid abc\0torn\0",
+        ] {
+            assert!(parse_status(listing.as_bytes()).is_err(), "{listing:?}");
+        }
+    }
 }

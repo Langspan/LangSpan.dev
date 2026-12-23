@@ -1107,14 +1107,15 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
             Duration::from_secs(8),
             || {
                 let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
-                let out = support::in_home(&mut cmd, &f.home())
+                support::in_home(&mut cmd, &f.home())
                     .env("PATH", f.path())
                     .env("LANGSPAN_AUTOSTART", "off")
                     .env("LANGSPAN_STATE_DIR", f.state())
-                    .current_dir(f.root())
-                    .output()
-                    .unwrap();
-                let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+                    .env("TERM", "xterm-256color")
+                    .current_dir(f.root());
+                let mut bare = support::terminal::Session::lead_as("session", &cmd, false, 30, 200);
+                bare.pump(Duration::from_secs(5));
+                let shown = bare.flat();
                 shown.contains(&way).then_some(()).ok_or(shown)
             },
         );

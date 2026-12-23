@@ -1,5 +1,7 @@
 # What the status producer’s source reveals before an edit
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 LangSpan 0.47.2 indexed an isolated archive of fb4a60ac using a fresh private daemon. The queries began with `Status` and `leases`, terms in the task and the original representation. No caller path, previous experiment result or replacement implementation entered the discovery queries. This is a retrospective application of the installed product to the original source. It does not establish which features existed at that commit or what an agent knew at that time.
 
 | Operation | Observation |
