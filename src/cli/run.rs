@@ -381,9 +381,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
-        ["review", rest @ ..] if command.is_empty() => {
-            langspan::cli::review(&state_dir, rest, &mut options, json)
-        }
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }
 }

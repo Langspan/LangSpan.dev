@@ -1,5 +1,7 @@
 # Two reviewers tried the local review comparison
 
+LangSpan removed `langspan review` on 23 December 2026. This page keeps the record of the trial.
+
 On December 3, 2026 two Codex reviewers independently examined the final two changes in [pull request #1066](https://github.com/Langspan/LangSpan.dev/pull/1066). Both knew a rollback had occurred. Neither had reviewed this diff. Each had a three-minute limit, an empty private state directory and the same handoff question about whether the empty-batch assertions established correct delivery through a real hook lifecycle. Each could use Git to inspect the source. They worked separately and sent their findings to the coordinator.
 
 With the candidate objects available locally, run the following command in the repository. Set `review_state` to a new owner-only directory. The comparison reads the two retained revisions directly.

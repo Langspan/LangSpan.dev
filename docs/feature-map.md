@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -474,17 +474,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
-
-### Review handoff
-
-`review`: Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.
-
-- **Status:** released
-- **Where you meet it:** `langspan review`, `langspan review handoff --summary TEXT`, `langspan review resolve ID`
-- **Code:** `src/cli/review.rs`, `src/cli/review`
-- **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/review.rs`
-- **Verify:** langspan review prints the comparison; it writes nothing
 
 ### Combined check
 

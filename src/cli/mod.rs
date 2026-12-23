@@ -19,7 +19,6 @@ pub mod live {
 pub mod options;
 pub mod render;
 pub mod replay;
-mod review;
 pub mod setup;
 pub mod skill;
 mod swarm;
@@ -28,7 +27,6 @@ pub mod task_skills;
 pub(crate) mod terminal;
 mod touches;
 
-pub use review::run as review;
 pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};

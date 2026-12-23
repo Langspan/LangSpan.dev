@@ -132,7 +132,6 @@ const DENY: &[&str] = &[
     "demo",
     "swarm",
     "task",
-    "review",
     "promote",
     "ship",
     "wake",

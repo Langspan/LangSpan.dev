@@ -10,14 +10,6 @@ a session's writes; flaky tests; and worked examples.
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
 
-## Compare revisions during review
-
-Run `langspan review --since REV` to compare a reviewed commit with the current working tree. To compare two commits, add `--to REV`. The output identifies commits and trees separately, lists files changed at each step, and shows which observed checks ran on the candidate tree. A docs-only commit can change the tree. A rewritten commit can retain it. If the history exceeds 64 commits, the comparison shows the net change between the two endpoints.
-
-Use `langspan review handoff --summary TEXT --checking-for TEXT --concern TEXT` to leave a concern for the next reviewer. A later `langspan review` carries that concern forward. Record a disposition with `langspan review resolve C1 --disposition addressed --evidence TEXT`, using the identifier from the review. Concerns and handoffs stay in the local state directory.
-
-Historical check coverage depends on retained coordinator events. The view reads up to 20 pages within the latest 20,000 event sequence numbers and reports missing coverage. A fresh state directory has no local checks for earlier reviews. See the [retained two-reviewer trial](../evidence/review-delta.md).
-
 ## Check a tree
 
 The CLI implements `check run`, `check status`, `integrate check`, and `land`.
@@ -690,24 +682,12 @@ branch stays where it is, and `land` says why.
 
 ### Landings in batches
 
-When you accept a worker's change, submit it in the same review handoff.
-Use the producer's session and the full commit ID you reviewed in the
-registered checkout. For a separate clone, fetch the reviewed commit first.
-
-```sh
-langspan review handoff --rev "$sha" --summary "$review" --submit --session "$producer"
-```
-
-The handoff submits the commits from the fetched integration branch to the
-reviewed tip, oldest first. You identify the tip's producer with `--session`.
-LangSpan checks local `commit --mine` reflogs for the same producer on each
-earlier commit. A merge, another producer or an unattributed ancestor requires
-you to name the reviewed commits explicitly.
-
-If your review system already recorded acceptance, have its completion handler
+When you accept a worker's change, submit it for landing in the same step, or
+have your review system's completion handler do it. In the registered checkout
 run `langspan land COMMIT... --submit --session "$producer" --json` with the
-full reviewed commit IDs, oldest first. Give each logical change its own
-submission. Keep the private JSON receipt path. The producer can exit.
+full reviewed commit IDs, oldest first. For a separate clone, fetch the
+reviewed commits first. Give each logical change its own submission.
+Keep the private JSON receipt path. The producer can exit.
 The supervisor runs the repository gate. It makes up to three attempts when
 a fetch, connection or push-turn failure interrupts a landing. Each failure
 goes in `owner.log` beside the receipt. If the budget runs out before a push,

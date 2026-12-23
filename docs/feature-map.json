@@ -505,18 +505,6 @@
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
         },
         {
-          "id": "review",
-          "name": "Review handoff",
-          "status": "released",
-          "summary": "Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.",
-          "where": ["`langspan review`", "`langspan review handoff --summary TEXT`", "`langspan review resolve ID`"],
-          "commands": ["review"],
-          "modules": ["src/cli/review.rs", "src/cli/review"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/review.rs"],
-          "verify": "langspan review prints the comparison; it writes nothing"
-        },
-        {
           "id": "combined-check",
           "name": "Combined check",
           "status": "released",

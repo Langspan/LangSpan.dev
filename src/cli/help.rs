@@ -136,24 +136,6 @@ Usage: langspan --help
                                  uncommitted lines, in a temporary tree, and leave
                                  this checkout as it is. Its exit code is COMMAND's.
                                  CARGO_TARGET_DIR is the one this process was given
-  review [--since REV] [--to REV] [--root DIR] [--workspace ID]
-                                 Read-only local comparison between a reviewed revision
-                                 (default: the last review handoff) and the current
-                                 candidate (default: the working tree). Shows commit
-                                 and tree identity, per-step deltas, tree-bound checks
-                                 (including failed runs), missing evidence, the last
-                                 reviewer handoff and unresolved concerns
-  review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
-                 [--concern TEXT]... [--rev REV] [--root DIR] [--submit --session ID]
-                                 Record a short local review handoff bound to REV
-                                 (default: current working tree) and append explicit
-                                 unresolved concerns while carrying earlier ones forward.
-                                 On acceptance, --submit starts the named producer's
-                                 landing for the full commit ID in --rev.
-  review resolve CONCERN_ID --disposition addressed|accepted|dismissed
-                 (--evidence TEXT | --note TEXT) [--root DIR]
-                                 Mark a recorded review concern resolved with an
-                                 explicit reviewer disposition and evidence or a note
   check auto WORKSPACE --name NAME [--timeout-s N] -- COMMAND... | --off
                                  Off by default. When on, the daemon runs COMMAND after
                                  a session's batch of writes (Claude Code PostToolBatch,
