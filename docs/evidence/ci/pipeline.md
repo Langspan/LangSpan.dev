@@ -7,7 +7,7 @@ queue and `main`, and leaves the platform-independent checks to Linux
 and `macos-26`.
 
 Each row comes from `gh run view RUN --json jobs` through
-`bash scripts/ci-step-times.sh RUN...`, one row per job, in
+`bash scripts/ci-step-times.sh RUN...` (since removed), one row per job, in
 [rows/steps-before.tsv](rows/steps-before.tsv) and
 [rows/steps-after.tsv](rows/steps-after.tsv). Times are in seconds. *Wait*
 is the run's creation to the job's start; *tools* is the step that installs
