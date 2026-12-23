@@ -1191,7 +1191,7 @@ fn tests_link_programs_instead_of_copying_them() {
     assert_eq!(
         copies,
         ["binary_versions.rs"],
-        "use support::link_program. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
+        "use support::link_program: macOS checks a copy or a clone again at its first run, a link not. binary_versions.rs copies because an upgrade is a new file. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
     );
 }
 

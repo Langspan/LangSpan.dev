@@ -219,7 +219,10 @@ fn disabling_and_enabling_again_during_a_fetch_backoff_still_resets_the_baseline
     let mut w = World::new();
     let hold = w.base.join("bob-waits-out-a-backoff");
     w.bob.stop();
-    w.bob.env.push(("LANGSPAN_TEST_REMOTE_HOLD", hold.clone()));
+    w.bob.env.push((
+        "LANGSPAN_TEST_BACK_OFF_ONLY_WHILE_THIS_FILE_EXISTS",
+        hold.clone(),
+    ));
     w.bob.start();
     join(&w.alice, "Alice", "en-a");
     edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/api.rs");

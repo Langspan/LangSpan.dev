@@ -481,8 +481,8 @@ impl LinkEpochs {
 
 fn attempt_due(backoff: &crate::git::remote::Backoff) -> bool {
     #[cfg(debug_assertions)]
-    if let Some(hold) = std::env::var_os("LANGSPAN_TEST_REMOTE_HOLD") {
-        return !Path::new(&hold).exists();
+    if let Some(file) = std::env::var_os("LANGSPAN_TEST_BACK_OFF_ONLY_WHILE_THIS_FILE_EXISTS") {
+        return !Path::new(&file).exists();
     }
     backoff.due(Instant::now())
 }
