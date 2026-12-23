@@ -2,10 +2,15 @@
 //! LangSpan no longer supports, recognised so that `uninstall` still takes
 //! them out.
 
-use super::{SERVER_NAME, parse_claude_entry};
-use crate::install::{self, Retired, Vendor, parse_project_hook, parse_user_hook};
+use super::{SERVER_NAME, is_langspan_status_line, parse_claude_entry};
+use crate::install::{self, Vendor, parse_project_hook, parse_user_hook};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+pub(crate) const CURSOR_HOOKS: &str = "hooks.json";
+pub(crate) const CURSOR_MCP: &str = "mcp.json";
+pub(crate) const CURSOR_STATUS_LINE: &str = "cli-config.json";
+pub(crate) const HERMES_CONFIG: &str = "config.yaml";
 
 const CURSOR_MARKS: [&str; 2] = [
     "LANGSPAN_MANAGED=cursor:v1 ",
@@ -97,32 +102,54 @@ pub(crate) fn without_hermes_block(text: &str) -> Result<String, crate::Error> {
     Ok(hermes_block(text)?.map_or_else(|| text.to_owned(), |(_, owner)| owner))
 }
 
-/// Whether LangSpan's entries in the host's directory `dir` name another
-/// state directory: another coordinator's install, which an `uninstall` that
-/// does not name the host leaves alone.
-pub(crate) fn elsewhere(host: Retired, dir: &Path, state_dir: &Path) -> Result<bool, crate::Error> {
-    let other = |named: &Path| !install::same_directory(named, state_dir);
-    match host {
-        Retired::Cursor => {
-            let hooks = install::read(&dir.join("hooks.json"))?.unwrap_or_default();
-            let server = install::read(&dir.join("mcp.json"))?
-                .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
-                .and_then(|entry| parse_claude_entry(&entry));
-            Ok(install::managed_hooks(&hooks, |_| true)
-                .iter()
-                .filter_map(cursor_state_dir)
-                .chain(server.map(|server| server.state_dir))
-                .any(|named| other(&named)))
-        }
-        Retired::Hermes => {
-            let text = install::read_text(&dir.join("config.yaml"))?.unwrap_or_default();
-            let words = format!(
-                "--state-dir {}",
-                install::quote(&state_dir.to_string_lossy())
-            );
-            let json = Value::from(words).to_string();
-            Ok(hermes_block(&text)?
-                .is_some_and(|(block, _)| !block.contains(json.trim_matches('"'))))
-        }
+/// Whether LangSpan's entries in the settings file `path` name another state
+/// directory: another coordinator's install, which an `uninstall` that does
+/// not name the host leaves alone.
+pub(crate) fn elsewhere(path: &Path, state_dir: &Path) -> Result<bool, crate::Error> {
+    let name = path.file_name().and_then(|name| name.to_str());
+    if name == Some(HERMES_CONFIG) {
+        let text = install::read_text(path)?.unwrap_or_default();
+        let Some((block, _)) = hermes_block(&text)? else {
+            return Ok(false);
+        };
+        let ours = block
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("command: "))
+            .filter_map(|command| serde_json::from_str::<String>(command).ok())
+            .any(|command| {
+                state_dir_of(&command).is_some_and(|dir| install::same_directory(&dir, state_dir))
+            });
+        return Ok(!ours);
     }
+    let settings = install::read(path)?.unwrap_or_default();
+    let named: Vec<PathBuf> = match name {
+        Some(CURSOR_HOOKS) => install::managed_hooks(&settings, |_| true)
+            .iter()
+            .filter_map(cursor_state_dir)
+            .collect(),
+        Some(CURSOR_MCP) => settings
+            .get("mcpServers")
+            .and_then(|servers| servers.get(SERVER_NAME))
+            .and_then(parse_claude_entry)
+            .map(|server| server.state_dir)
+            .into_iter()
+            .collect(),
+        _ => settings
+            .get("statusLine")
+            .filter(|line| is_langspan_status_line(line))
+            .and_then(|line| line.get("command")?.as_str()?.split_once(" statusline"))
+            .and_then(|(command, _)| state_dir_of(command).or_else(install::unnamed_state_dir))
+            .into_iter()
+            .collect(),
+    };
+    Ok(named
+        .iter()
+        .any(|named| !install::same_directory(named, state_dir)))
+}
+
+/// The state directory an installed command names.
+fn state_dir_of(command: &str) -> Option<PathBuf> {
+    let mut words = install::words(command)?.into_iter();
+    words.find(|word| word == "--state-dir")?;
+    words.next().map(PathBuf::from)
 }

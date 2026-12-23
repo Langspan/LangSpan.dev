@@ -1,5 +1,51 @@
 use super::*;
 
+fn far() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
+#[test]
+fn an_index_is_built_from_its_first_committed_pass() {
+    let (dir, mut db) = setup("semantic-built");
+    let reg = of(&dir.0);
+    let path = dir.0.join("graph.sqlite3");
+    db.connection
+        .execute_batch(
+            "CREATE TEMP TRIGGER fails BEFORE INSERT ON main.symbols
+             BEGIN SELECT RAISE(ABORT, 'on purpose'); END;",
+        )
+        .unwrap();
+    let api = ("src/api.rs", "pub struct Clock;");
+    fs::create_dir_all(dir.0.join("src")).unwrap();
+    fs::write(dir.0.join(api.0), api.1).unwrap();
+    assert!(
+        db.update("w", &dir.0, 0, &scan_of(&[api]), NOW, far())
+            .is_err()
+    );
+    assert!(!db.built_for(&reg).unwrap());
+    db.connection.execute_batch("DROP TRIGGER fails").unwrap();
+    pass(&dir, &mut db, &[api]);
+    assert!(db.built_for(&reg).unwrap());
+    db.connection
+        .execute("DELETE FROM retries WHERE stage = 'built'", [])
+        .unwrap();
+    drop(db);
+    let db = Index::open(&path).unwrap();
+    assert!(db.built_for(&reg).unwrap(), "an index from an older build");
+}
+
+#[test]
+fn a_question_past_its_deadline_is_an_error_not_an_answer() {
+    let (dir, mut db) = setup("semantic-deadline");
+    let api = ("src/api.ts", "export function run() {}");
+    let caller = ("src/use.ts", "import * as api from './api';\napi.run();");
+    pass(&dir, &mut db, &[api, caller]);
+    let reg = of(&dir.0);
+    let ask = |deadline| db.direct_use(&reg, api.0, "run", caller.0, deadline);
+    assert!(ask(far()).unwrap());
+    assert!(ask(Instant::now()).is_err());
+}
+
 #[test]
 fn semantic_top_level_value_use_is_distinct_from_the_import_declaration() {
     let (dir, mut db) = setup("semantic-top-level");
@@ -8,8 +54,8 @@ fn semantic_top_level_value_use_is_distinct_from_the_import_declaration() {
     let unused = ("unused.ts", "import {\n size\n} from './api';\n42;");
     pass(&dir, &mut db, &[api, user, unused]);
     let reg = of(&dir.0);
-    assert!(db.direct_use(&reg, api.0, "size", user.0).unwrap());
-    assert!(!db.direct_use(&reg, api.0, "size", unused.0).unwrap());
+    assert!(db.direct_use(&reg, api.0, "size", user.0, far()).unwrap());
+    assert!(!db.direct_use(&reg, api.0, "size", unused.0, far()).unwrap());
 }
 
 #[test]
@@ -74,7 +120,10 @@ fn semantic_root_item_and_top_level_type_reference_survive_restart() {
     drop(db);
     let db = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
     let reg = of(&dir.0);
-    assert!(db.direct_use(&reg, root.0, "Clock", consumer.0).unwrap());
+    assert!(
+        db.direct_use(&reg, root.0, "Clock", consumer.0, far())
+            .unwrap()
+    );
 }
 
 #[test]
@@ -103,25 +152,26 @@ fn hydrated_semantic_uses_require_the_module_and_symbol_in_this_registration() {
     };
     assert!(!db.built_for(&rebound).unwrap());
     assert!(
-        !db.direct_use(&rebound, "src/api.ts", "save", "src/uses.ts")
+        !db.direct_use(&rebound, "src/api.ts", "save", "src/uses.ts", far())
             .unwrap()
     );
     assert!(
-        db.direct_use(&reg, "src/api.ts", "save", "src/uses.ts")
+        db.direct_use(&reg, "src/api.ts", "save", "src/uses.ts", far())
             .unwrap()
     );
     for path in ["src/indirect.ts", "src/import_only.ts", "src/unresolved.ts"] {
         assert!(
-            !db.direct_use(&reg, "src/api.ts", "save", path).unwrap(),
+            !db.direct_use(&reg, "src/api.ts", "save", path, far())
+                .unwrap(),
             "{path}"
         );
     }
     assert!(
-        !db.direct_use(&reg, "src/other.ts", "save", "src/uses.ts")
+        !db.direct_use(&reg, "src/other.ts", "save", "src/uses.ts", far())
             .unwrap()
     );
     assert!(
-        !db.direct_use(&reg, "src/api.ts", "absent", "src/uses.ts")
+        !db.direct_use(&reg, "src/api.ts", "absent", "src/uses.ts", far())
             .unwrap()
     );
 }
@@ -135,7 +185,7 @@ fn semantic_refresh_replaces_changed_uses_and_resolves_unchanged_importers_again
     let preferred = ("src/api.ts", fallback.1);
     pass(&dir, &mut db, &[caller, fallback]);
     let uses = |db: &Index, module: &str, name: &str| {
-        db.direct_use(&registration, module, name, caller.0)
+        db.direct_use(&registration, module, name, caller.0, far())
             .unwrap()
     };
     assert!(uses(&db, fallback.0, "save"));
@@ -164,19 +214,24 @@ fn semantic_lookup_requires_a_current_version_and_a_resolved_rust_module() {
     let missing = ("src/b.rs", "use crate::missing::Clock;\nfn f(_: Clock) {}");
     let unused = ("src/c.rs", "use crate::api::{\nClock\n};\nfn f() {}");
     pass(&dir, &mut db, &[api, root, file, missing, unused]);
-    assert!(db.direct_use(&reg, api.0, "Clock", file.0).unwrap());
-    assert!(!db.direct_use(&reg, root.0, "Clock", missing.0).unwrap());
-    assert!(!db.direct_use(&reg, api.0, "Clock", unused.0).unwrap());
+    assert!(db.direct_use(&reg, api.0, "Clock", file.0, far()).unwrap());
+    assert!(
+        !db.direct_use(&reg, root.0, "Clock", missing.0, far())
+            .unwrap()
+    );
+    assert!(
+        !db.direct_use(&reg, api.0, "Clock", unused.0, far())
+            .unwrap()
+    );
     let late = (file.0, "fn unrelated() {}");
     db.set_files_per_pass(0);
     pass(&dir, &mut db, &[api, root, late]);
-    assert!(db.direct_use(&reg, api.0, "Clock", file.0).unwrap());
+    assert!(db.direct_use(&reg, api.0, "Clock", file.0, far()).unwrap());
     db.set_files_per_pass(FILES_PER_PASS);
     fs::write(dir.0.join(file.0), "changed after the scan").unwrap();
-    let far = Instant::now() + Duration::from_secs(10);
-    db.update("w", &dir.0, 0, &scan_of(&[api, root, late]), NOW, far)
+    db.update("w", &dir.0, 0, &scan_of(&[api, root, late]), NOW, far())
         .unwrap();
-    assert!(!db.direct_use(&reg, api.0, "Clock", file.0).unwrap());
+    assert!(!db.direct_use(&reg, api.0, "Clock", file.0, far()).unwrap());
 }
 
 #[test]
@@ -186,7 +241,7 @@ fn an_unresolved_crate_item_is_not_evidence_for_an_unrelated_root_symbol() {
     let file = ("src/a.rs", "use crate::Missing;\nfn f(_: Clock) {}");
     pass(&dir, &mut db, &[root, file]);
     let reg = of(&dir.0);
-    assert!(!db.direct_use(&reg, root.0, "Clock", file.0).unwrap());
+    assert!(!db.direct_use(&reg, root.0, "Clock", file.0, far()).unwrap());
 }
 
 #[test]
@@ -203,13 +258,14 @@ fn semantic_lookup_latency() {
         .collect();
     pass(&dir, &mut db, &files);
     let reg = of(&dir.0);
+    let deadline = far();
     let mut samples = Vec::with_capacity(32768);
     for i in 0..32768 {
         let symbol = if i % 2 == 0 { "save" } else { "absent" };
         let path = &paths[(i / 2) % paths.len()];
         let start = Instant::now();
         let found = std::hint::black_box(&db)
-            .direct_use(&reg, api, symbol, path)
+            .direct_use(&reg, api, symbol, path, deadline)
             .unwrap();
         samples.push(start.elapsed());
         assert_eq!(found, i % 2 == 0);

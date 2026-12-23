@@ -709,19 +709,16 @@ impl Store {
         }
         let outcome = match original.route() {
             Route::Read => {
-                match self
-                    .decide_admission(prepared, request_id, now_ms)
-                    .0
-                    .outcome
-                {
+                match self.decide_admission(prepared, request_id, now_ms).outcome {
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),
                     } => {
+                        let deadline = Instant::now() + Duration::from_millis(50);
                         for id in state.workspaces().keys() {
                             summary.semantic_status.insert(
                                 id.as_str().to_owned(),
-                                if self.built_index(id.as_str()).is_some() {
+                                if self.built_index(id.as_str(), deadline).is_some() {
                                     langspan_core::SemanticStatus::Warm
                                 } else {
                                     langspan_core::SemanticStatus::Cold
@@ -787,7 +784,7 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let (decision, built) = self.decide_admission(prepared, request_id, now_ms);
+                let decision = self.decide_admission(prepared, request_id, now_ms);
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -812,16 +809,7 @@ impl Store {
                     return Err(error);
                 }
                 if self.semantic_blocking {
-                    let facts = self.semantic_facts.as_deref();
-                    self.semantic_claims.record_grant(
-                        prepared,
-                        &decision.outcome,
-                        |path, name, digest| {
-                            facts.zip(built.as_ref()).is_some_and(|(facts, of)| {
-                                facts.public_symbol(of, path, name, Some(digest))
-                            })
-                        },
-                    );
+                    self.record_grant(prepared, &decision.outcome);
                 }
                 decision.outcome
             }

@@ -242,7 +242,6 @@ fn submit_selected(
         local::replace_private(&series, "current", &serde_json::to_vec(&number)?)?;
     }
     let receipt = read(&dir)?;
-    super::deferred::forget(state, Some(session), &receipt.commits);
     let pending = receipt.result.is_none() || receipt.needs_confirmation();
     drop(guard);
     if pending {
