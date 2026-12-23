@@ -21,6 +21,8 @@ mod seen;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
+#[cfg(unix)]
+mod upkeep;
 mod wake_worker;
 mod wcp;
 mod websocket;
@@ -320,6 +322,14 @@ mod unix {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
+    /// How long to rest after a scan that took `took`: fifty times as long, so
+    /// that scanning unchanged checkouts takes about 2% of one core however
+    /// many there are, and never longer than `most`. A scan that reads only
+    /// what moved takes milliseconds, and the next checkout then follows at once.
+    fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
+        (took * times).clamp(most / 40, most)
+    }
+
     /// When a client last connected or finished, for the idle limit.
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
@@ -458,27 +468,6 @@ mod unix {
     #[cfg(not(debug_assertions))]
     fn panic_for_test(_: &str) {}
 
-    /// The daily compaction. Its outcome is a log line; a failure leaves the
-    /// log as it was and is tried again the next day.
-    fn compact_daily(store: &mut Store, days: u32) {
-        let line = match store.compact(days, true) {
-            Ok(Outcome::Compaction { report }) => {
-                if report.events == 0 && report.receipts == 0 {
-                    return;
-                }
-                serde_json::json!({"level":"info","event":"compacted","report":report})
-            }
-            Ok(Outcome::Error { code, message }) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","code":code,"detail":message})
-            }
-            Ok(_) => return,
-            Err(error) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","detail":error.to_string()})
-            }
-        };
-        crate::text::log_line::log_json(&line);
-    }
-
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -543,8 +532,9 @@ mod unix {
             local::check_existing_file(&directory.join(format!("{db}-wal")))?;
             local::check_existing_file(&directory.join(format!("{db}-shm")))?;
         }
-        let mut store = Store::open(&directory.join("state.sqlite3"))
-            .map_err(|e| format!("open coordination store: {e}"))?;
+        let database = directory.join("state.sqlite3");
+        let mut store =
+            Store::open(&database).map_err(|e| format!("open coordination store: {e}"))?;
         phase("store_opened");
         let retention_days = config.retention_days;
         let generation = store.state().generation();
@@ -665,6 +655,7 @@ mod unix {
         let semantic_blocking = store.semantic_blocking;
         let parts = owner::Parts {
             store,
+            database: database.clone(),
             graph_path,
             directory: owner_directory,
             transfer_sender,
@@ -745,6 +736,7 @@ mod unix {
         if let Some(websocket) = websocket {
             websocket.serve(&context);
         }
+        super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );

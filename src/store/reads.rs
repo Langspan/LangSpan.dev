@@ -726,6 +726,7 @@ impl Store {
             )
             .optional()?;
         let scan = summary
+            .map(|json| self.rescans.get(workspace_id).cloned().unwrap_or(json))
             .map(|json| serde_json::from_str(&json))
             .transpose()?;
         let mut statement = self.connection.prepare(

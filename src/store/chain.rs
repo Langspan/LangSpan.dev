@@ -416,6 +416,20 @@ pub(super) fn record_gaps(
     end_run(&kept, &mut run, next.map_or(Ok(u64::MAX), u64::try_from)?)
 }
 
+/// Forget each gap from `from` on that a later one, up to `last`, follows with
+/// no row left between them: only the later one is ever read.
+pub(super) fn merge_gaps(transaction: &Transaction<'_>, from: i64, last: i64) -> StoreResult<()> {
+    transaction.execute(
+        "DELETE FROM chain_gaps WHERE seq >= ?1 AND seq < ?2
+           AND EXISTS (SELECT 1 FROM chain_gaps AS later
+             WHERE later.seq > chain_gaps.seq AND later.seq <= ?2
+               AND NOT EXISTS (SELECT 1 FROM events
+                 WHERE events.seq > chain_gaps.seq AND events.seq < later.seq))",
+        [from, last],
+    )?;
+    Ok(())
+}
+
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {

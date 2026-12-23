@@ -197,14 +197,15 @@ impl Store {
             coverage: (snapshot.coverage != ScanCoverage::default())
                 .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
+        let summary = serde_json::to_string(&summary)?;
+        if events.is_empty() && previous.is_some_and(|previous| same_scan(&previous, snapshot)) {
+            self.rescans.insert(workspace_id.into(), summary);
+            return Ok(observed);
+        }
         self.commit_with_snapshot(
             &events,
             None,
-            Some((
-                workspace_id,
-                &snapshot_json,
-                &serde_json::to_string(&summary)?,
-            )),
+            Some((workspace_id, &snapshot_json, &summary)),
         )?;
         Ok(observed)
     }
@@ -274,6 +275,15 @@ impl Store {
                     .any(|v| v.path == path && v.state == *after)
         })
     }
+}
+
+/// Whether two scans found the same, whenever each began.
+fn same_scan(left: &Snapshot, right: &Snapshot) -> bool {
+    let began = |scan: &Snapshot| Snapshot {
+        scanned_from_ms: None,
+        ..scan.clone()
+    };
+    left.files == right.files && began(left) == began(right)
 }
 
 fn branch_ref(name: &Option<String>) -> Option<String> {
@@ -442,6 +452,67 @@ mod tests {
             .execute("reg-codex", &reg_codex, &reg_codex, 0)
             .expect("register codex");
         (dir, store)
+    }
+
+    /// Scanning a checkout that nothing touched must not make the store grow,
+    /// yet when it was last scanned stays known.
+    #[test]
+    fn a_scan_that_found_nothing_new_writes_nothing() {
+        let (dir, mut store) = test_store("unchanged");
+        let mut scan = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some("1".repeat(40)),
+            head_tree: Some("2".repeat(40)),
+            branch: Some("main".into()),
+            scanned_from_ms: Some(1),
+            ..Snapshot::default()
+        };
+        store.record_scan("w1", &scan, 1).expect("first scan");
+        let observe = |store: &mut Store, at: u64, failure: Option<&str>| {
+            let command = Command::ObserveScan {
+                workspace_id: "w1".into(),
+                failure: failure.map(str::to_owned),
+                coverage: None,
+            };
+            let done = store.execute(&format!("scan-{at}"), &command, &command, at);
+            assert!(!matches!(
+                done.expect("observe").outcome,
+                Outcome::Error { .. }
+            ));
+        };
+        observe(&mut store, 2, None);
+        let written = |store: &Store| -> i64 {
+            store
+                .connection
+                .query_row("SELECT total_changes()", [], |row| row.get(0))
+                .expect("count writes")
+        };
+        let before = written(&store);
+        scan.scanned_from_ms = Some(3);
+        store.record_scan("w1", &scan, 4).expect("same scan");
+        observe(&mut store, 5, None);
+        assert_eq!(written(&store), before);
+        let scanned_at = |store: &Store| match store.changes("w1", 0, 1).expect("changes") {
+            Outcome::Changes {
+                scan: Some(scan), ..
+            } => scan.observed_at_ms,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(scanned_at(&store), 4);
+
+        observe(&mut store, 6, Some("unreadable"));
+        let failed = written(&store);
+        assert!(failed > before, "a new failure is recorded");
+        observe(&mut store, 7, Some("unreadable"));
+        assert_eq!(written(&store), failed);
+
+        scan.head = Some("3".repeat(40));
+        store.record_scan("w1", &scan, 8).expect("moved scan");
+        assert!(written(&store) > failed);
+        assert_eq!(scanned_at(&store), 8);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

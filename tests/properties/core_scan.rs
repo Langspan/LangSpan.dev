@@ -104,6 +104,7 @@ proptest! {
             )
             .unwrap(),
             store,
+            database: directory.join("state.sqlite3"),
             graph_path: directory.join("graph.sqlite3"),
             directory: directory.clone(),
             transfer_sender,
