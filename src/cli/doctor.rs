@@ -34,7 +34,10 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    Ok(report(&findings(state_dir, root, home)?, json))
+    let mut findings = findings(state_dir, root, home)?;
+    let held = crate::checks::landing::held_notice(state_dir);
+    findings.extend(held.map(|notice| (true, notice)));
+    Ok(report(&findings, json))
 }
 
 pub(crate) fn codex_trust_problem(

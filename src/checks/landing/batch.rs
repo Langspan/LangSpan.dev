@@ -542,7 +542,7 @@ pub(super) fn report(
                     result.failed.as_deref().unwrap_or("")
                 ),
             };
-            let _ = tell(state_dir, workspace_id, session, text, &entry.key);
+            tell(state_dir, workspace_id, session, text, &entry.key);
         }
     }
 }
@@ -740,15 +740,8 @@ mod tests {
     }
 }
 
-/// Send `session` a message; false when the coordinator refused it, an error
-/// when it didn't answer.
-pub(super) fn tell(
-    state_dir: &Path,
-    workspace_id: &str,
-    session: &str,
-    text: String,
-    id: &str,
-) -> Result<bool, crate::ipc::client::ClientError> {
+/// Send `session` a message; one that can't be sent is logged.
+fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("queued-landing-told", &[id]),
         langspan_core::Command::SendMessage {
@@ -766,10 +759,8 @@ pub(super) fn tell(
     );
     let deadline = Instant::now() + TELL_BUDGET;
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
-    let told = matches!(answer, Ok(langspan_core::Outcome::MessageSent { .. }));
-    if !told {
+    if !matches!(answer, Ok(langspan_core::Outcome::MessageSent { .. })) {
         crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
                 format!("could not tell session {session} about its landing: {answer:?}")}));
     }
-    answer.map(|_| told)
 }

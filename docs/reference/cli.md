@@ -49,7 +49,7 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 | 4 | Stale source: a file changed since the session read it. |
 | 5 | An inconclusive check. |
 | 6 | Not ready to land: no current passing check. |
-| 7 | The landing didn't get the push turn; nothing was done. Also a held landing while the line is stopped. |
+| 7 | The landing didn't get the push turn; nothing was done. |
 | 8 | Pushed, but the landing wasn't recorded. |
 | 9 | Whether a push happened isn't known; read the output. |
 
