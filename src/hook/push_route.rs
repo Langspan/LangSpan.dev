@@ -1063,6 +1063,24 @@ mod tests {
         assert_eq!(passed(&repo, "git push origin feat"), NOT_DEFAULT);
     }
 
+    /// The rows of ADR 0007's table where Git itself would reject the update
+    /// of the default branch, which its `pre-push` hook is not always told of.
+    #[test]
+    fn a_push_git_would_reject_is_routed_with_the_landing_command() {
+        let repo = repo("rejected");
+        let both = routed(&repo, "git push origin feat:main feat");
+        assert!(both.contains(&lands("feat")), "{both}");
+        assert!(both.contains("other refs too"), "{both}");
+        assert!(!both.contains("forces"), "{both}");
+        git_ok(&repo.base, &["clone", "-q", "origin.git", "peer"]);
+        let peer = repo.base.join("peer");
+        commit(&peer, "unfetched");
+        git_ok(&peer, &["push", "-q", "origin", "main"]);
+        let unfetched = routed(&repo, "git push origin feat:main");
+        assert!(unfetched.contains(&lands("feat")), "{unfetched}");
+        assert!(!unfetched.contains("forces"), "{unfetched}");
+    }
+
     /// Issue #610: `git log --format="$(git push origin main)"` ran the push
     /// before the hook read it, and advanced the remote's `main`. Each form
     /// goes through the real hook, which runs Git for its opt-out and must
