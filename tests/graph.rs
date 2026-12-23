@@ -941,46 +941,86 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
     }
 }
 
-/// Roadmap D6, Java: a Maven-layout repository is indexed, looked up and
-/// counted, and the issue's example notice reaches the session whose file
-/// calls the changed method.
-#[test]
-fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "package shop;\n\npublic class Orders {\n    @Override\n    public Order place(Cart cart) {\n        return new Order(cart);\n    }\n\n    private void audit() {}\n}\n";
-    let checkout = "package shop;\n\nimport shop.Orders;\n\npublic class Checkout {\n    public Order submit(Orders orders, Cart cart) {\n        return orders.place(cart);\n    }\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("src/main/java/shop/Orders.java", orders),
-            ("src/main/java/shop/Checkout.java", checkout),
-            (
-                "src/main/java/shop/Report.java",
-                "package shop;\n\nclass Report {\n    int total() { return 0; }\n}\n",
-            ),
-            ("pom.xml", "<project/>\n"),
-        ],
-    );
-    let found = w.wait_for("the definition of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+/// A repository in one language: `public` is defined in one file and called
+/// in `caller`; `private` is no one's interface.
+struct Shop {
+    files: &'static [(&'static str, &'static str)],
+    /// How many of the files are source the index reads.
+    indexed: u64,
+    public: Change,
+    private: Change,
+    /// The kind and line of `public`, and every file that defines its name.
+    kind: &'static str,
+    line: u64,
+    defined_in: &'static [&'static str],
+    caller: &'static str,
+    call_line: u64,
+    /// A comment in this language: an edit that changes no interface.
+    comment: &'static str,
+    /// The source file that never mentions `public`.
+    not_told: &'static str,
+}
+
+/// A definition and what one edit makes of it, each before and after.
+struct Change {
+    path: &'static str,
+    name: &'static str,
+    text: (&'static str, &'static str),
+    signature: (&'static str, &'static str),
+}
+
+impl Shop {
+    fn text(&self, path: &str) -> &'static str {
+        self.files.iter().find(|file| file.0 == path).unwrap().1
+    }
+    fn alice_makes(&self, w: &World, call: &str, change: &Change) {
+        let (before, after) = change.text;
+        let text = self.text(change.path);
+        assert!(text.contains(before), "{before} is not in {}", change.path);
+        w.edits("alice", call, change.path, &text.replace(before, after));
+    }
+}
+
+/// Roadmap D6, for one language: the repository is indexed, looked up and
+/// counted; a changed private definition is told to no one; and a changed
+/// public one is told to the session whose file calls it. A real coordinator
+/// and Git repository: the scan, the index pass and the notice at a prompt
+/// are what is verified.
+fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
+    let Shop {
+        public, private, ..
+    } = shop;
+    let w = World::with_files(Vec::new(), shop.files);
+    let found = w.wait_for("the public definition", "symbol", public.name, |outcome| {
+        outcome["coverage"]["current_files"] == shop.indexed
     });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let symbol = &found["symbols"][0];
-    assert_eq!(symbol["path"], "src/main/java/shop/Orders.java");
     assert_eq!(
-        (symbol["line"].as_u64(), symbol["kind"].as_str()),
-        (Some(5), Some("method"))
+        found["coverage"]["indexable_files"], shop.indexed,
+        "{found:#}"
     );
-    assert_eq!(symbol["signature"], "public Order place(Cart cart)");
+    let symbols = found["symbols"].as_array().unwrap();
+    let defined_in: Vec<_> = symbols
+        .iter()
+        .map(|s| s["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(defined_in, shop.defined_in, "{found:#}");
+    let symbol = symbols.iter().find(|s| s["path"] == public.path).unwrap();
+    assert_eq!(symbol["line"], shop.line, "{found:#}");
+    assert_eq!(symbol["kind"], shop.kind, "{found:#}");
+    assert_eq!(symbol["signature"], public.signature.0);
     assert_eq!(symbol["exported"], true);
+    let found = w.graph("symbol", private.name);
+    assert_eq!(found["symbols"][0]["signature"], private.signature.0);
+    assert_eq!(found["symbols"][0]["exported"], false, "{found:#}");
     assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["src/main/java/shop/Checkout.java:7"]
+        paths(&w.graph("references", public.name)["references"]),
+        [format!("{}:{}", shop.caller, shop.call_line)]
     );
-    let impact = w.graph("impact", "src/main/java/shop/Orders.java");
+    let impact = w.graph("impact", public.path);
     assert!(
         paths(&impact["references"])
             .iter()
-            .any(|path| path.starts_with("src/main/java/shop/Checkout.java")),
+            .any(|path| path.starts_with(shop.caller)),
         "{impact:#}"
     );
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
@@ -991,76 +1031,106 @@ fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
         "{spots:#}"
     );
 
-    w.edits(
-        "bob",
-        "b1",
-        "src/main/java/shop/Checkout.java",
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+    let touched = format!("{}{}", shop.text(shop.caller), shop.comment);
+    w.edits("bob", "b1", shop.caller, &touched);
+    w.wait_for("bob's edit indexed", "references", public.name, |outcome| {
+        outcome["coverage"]["current_files"] == shop.indexed
     });
-    w.edits(
-        "alice",
-        "a1",
-        "src/main/java/shop/Orders.java",
-        &orders.replace("audit()", "audit(int level)"),
+    shop.alice_makes(&w, "a1", private);
+    w.wait_for(
+        "the private change indexed",
+        "symbol",
+        private.name,
+        |outcome| outcome["symbols"][0]["signature"] == private.signature.1,
     );
-    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
-        outcome["symbols"][0]["signature"] == "private void audit(int level)"
-    });
     assert!(
         w.prompt("bob")
             .is_none_or(|context| !context.contains("Interface change")),
-        "a private method is no one's interface"
+        "{} is no one's interface",
+        private.signature.0
     );
-    w.edits(
-        "alice",
-        "a2",
-        "src/main/java/shop/Orders.java",
-        &orders
-            .replace("audit()", "audit(int level)")
-            .replace("place(Cart cart)", "place(Cart cart, Coupon coupon)"),
-    );
-    let deadline = Instant::now() + WAIT;
-    let context = loop {
-        if let Some(context) = w
-            .prompt("bob")
+    shop.alice_makes(&w, "a2", public);
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
             .filter(|context| context.contains("Interface change"))
-        {
-            break context;
-        }
-        assert!(Instant::now() < deadline, "bob was never told");
-        std::thread::sleep(Duration::from_millis(100));
-    };
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    let (before, after) = public.signature;
+    for part in [
+        format!(r#"Interface change in "{}""#, public.path),
+        "claude-code.alice".to_string(),
+        format!(
+            r#"{} "{}" changed from "{before}" to "{after}""#,
+            shop.kind, public.name
+        ),
+        format!(r#""{}""#, shop.caller),
+    ] {
+        assert!(context.contains(&part), "no {part} in {context}");
+    }
     assert!(
-        context.contains(r#"Interface change in "src/main/java/shop/Orders.java""#),
-        "{context}"
+        !context.contains(shop.not_told),
+        "a file that never mentions the name is not told: {context}"
     );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(r#"method "place" changed from "public Order place(Cart cart)" to "public Order place(Cart cart, Coupon coupon)""#),
-        "{context}"
-    );
-    assert!(
-        context.contains(r#""src/main/java/shop/Checkout.java""#),
-        "{context}"
-    );
-    assert!(!context.contains("Report.java"), "{context}");
 }
 
-/// Roadmap D6, C#: an SDK-style project is indexed, looked up and counted,
-/// and the issue's example notice, in C#, reaches the session whose file
-/// calls the changed method.
+/// Java (roadmap D6), in a Maven layout.
+#[test]
+fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/main/java/shop/Orders.java",
+                "package shop;\n\npublic class Orders {\n    @Override\n    public Order place(Cart cart) {\n        return new Order(cart);\n    }\n\n    private void audit() {}\n}\n",
+            ),
+            (
+                "src/main/java/shop/Checkout.java",
+                "package shop;\n\nimport shop.Orders;\n\npublic class Checkout {\n    public Order submit(Orders orders, Cart cart) {\n        return orders.place(cart);\n    }\n}\n",
+            ),
+            (
+                "src/main/java/shop/Report.java",
+                "package shop;\n\nclass Report {\n    int total() { return 0; }\n}\n",
+            ),
+            ("pom.xml", "<project/>\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "src/main/java/shop/Orders.java",
+            name: "place",
+            text: ("place(Cart cart)", "place(Cart cart, Coupon coupon)"),
+            signature: (
+                "public Order place(Cart cart)",
+                "public Order place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/main/java/shop/Orders.java",
+            name: "audit",
+            text: ("audit()", "audit(int level)"),
+            signature: ("private void audit()", "private void audit(int level)"),
+        },
+        kind: "method",
+        line: 5,
+        defined_in: &["src/main/java/shop/Orders.java"],
+        caller: "src/main/java/shop/Checkout.java",
+        call_line: 7,
+        comment: "// touched\n",
+        not_told: "Report.java",
+    });
+}
+
+/// C# (roadmap D6), in an SDK-style project.
 #[test]
 fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "namespace Shop;\n\npublic class Orders\n{\n    [Obsolete]\n    public Order Place(Cart cart)\n    {\n        return new Order(cart);\n    }\n\n    private void Audit() { }\n}\n";
-    let checkout = "using System;\n\nnamespace Shop;\n\npublic class Checkout\n{\n    public Order Submit(Orders orders, Cart cart)\n    {\n        return orders.Place(cart);\n    }\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("src/Shop/Orders.cs", orders),
-            ("src/Shop/Checkout.cs", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/Shop/Orders.cs",
+                "namespace Shop;\n\npublic class Orders\n{\n    [Obsolete]\n    public Order Place(Cart cart)\n    {\n        return new Order(cart);\n    }\n\n    private void Audit() { }\n}\n",
+            ),
+            (
+                "src/Shop/Checkout.cs",
+                "using System;\n\nnamespace Shop;\n\npublic class Checkout\n{\n    public Order Submit(Orders orders, Cart cart)\n    {\n        return orders.Place(cart);\n    }\n}\n",
+            ),
             (
                 "src/Shop/Report.cs",
                 "namespace Shop;\n\ninternal class Report\n{\n    int Total() => 0;\n}\n",
@@ -1070,770 +1140,308 @@ fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
                 "<Project Sdk=\"Microsoft.NET.Sdk\" />\n",
             ),
         ],
-    );
-    let found = w.wait_for("the definition of Place", "symbol", "Place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+        indexed: 3,
+        public: Change {
+            path: "src/Shop/Orders.cs",
+            name: "Place",
+            text: ("Place(Cart cart)", "Place(Cart cart, Coupon coupon)"),
+            signature: (
+                "public Order Place(Cart cart)",
+                "public Order Place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/Shop/Orders.cs",
+            name: "Audit",
+            text: ("Audit()", "Audit(int level)"),
+            signature: ("private void Audit()", "private void Audit(int level)"),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["src/Shop/Orders.cs"],
+        caller: "src/Shop/Checkout.cs",
+        call_line: 9,
+        comment: "// touched\n",
+        not_told: "Report.cs",
     });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let symbol = &found["symbols"][0];
-    assert_eq!(symbol["path"], "src/Shop/Orders.cs");
-    assert_eq!(
-        (symbol["line"].as_u64(), symbol["kind"].as_str()),
-        (Some(6), Some("method"))
-    );
-    assert_eq!(symbol["signature"], "public Order Place(Cart cart)");
-    assert_eq!(symbol["exported"], true);
-    assert_eq!(
-        paths(&w.graph("references", "Place")["references"]),
-        ["src/Shop/Checkout.cs:9"]
-    );
-    let impact = w.graph("impact", "src/Shop/Orders.cs");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("src/Shop/Checkout.cs")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        "src/Shop/Checkout.cs",
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "Place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        "src/Shop/Orders.cs",
-        &orders.replace("Audit()", "Audit(int level)"),
-    );
-    w.wait_for("the private change indexed", "symbol", "Audit", |outcome| {
-        outcome["symbols"][0]["signature"] == "private void Audit(int level)"
-    });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a private method is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        "src/Shop/Orders.cs",
-        &orders
-            .replace("Audit()", "Audit(int level)")
-            .replace("Place(Cart cart)", "Place(Cart cart, Coupon coupon)"),
-    );
-    let deadline = Instant::now() + WAIT;
-    let context = loop {
-        if let Some(context) = w
-            .prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-        {
-            break context;
-        }
-        assert!(Instant::now() < deadline, "bob was never told");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert!(
-        context.contains(r#"Interface change in "src/Shop/Orders.cs""#),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(r#"method "Place" changed from "public Order Place(Cart cart)" to "public Order Place(Cart cart, Coupon coupon)""#),
-        "{context}"
-    );
-    assert!(context.contains(r#""src/Shop/Checkout.cs""#), "{context}");
-    assert!(
-        !context.contains("Report.cs"),
-        "a file that shares only the namespace is not told: {context}"
-    );
 }
 
-/// Roadmap D6, C: a library with its header apart from its sources is
-/// indexed, looked up and counted, and the issue's example notice, in C,
-/// reaches the session whose file calls the function the header declares.
-/// A real coordinator and Git repository: the scan, the index pass and the
-/// notice at a prompt are what is verified.
+/// C (roadmap D6): the header declares what `src/orders.c` defines, and a
+/// static function is the private one.
 #[test]
 fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session() {
-    let header = "#ifndef SHOP_ORDERS_H\n#define SHOP_ORDERS_H\n\nstruct order *place(struct cart *cart);\n\n#endif\n";
-    let orders = "#include \"../include/orders.h\"\n\nstatic int audit(void) { return 0; }\n\nstruct order *place(struct cart *cart)\n{\n    audit();\n    return 0;\n}\n";
-    let checkout = "#include \"../include/orders.h\"\n\nint submit(struct cart *cart)\n{\n    return place(cart) != 0;\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("include/orders.h", header),
-            ("src/orders.c", orders),
-            ("src/checkout.c", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "include/orders.h",
+                "#ifndef SHOP_ORDERS_H\n#define SHOP_ORDERS_H\n\nstruct order *place(struct cart *cart);\n\n#endif\n",
+            ),
+            (
+                "src/orders.c",
+                "#include \"../include/orders.h\"\n\nstatic int audit(void) { return 0; }\n\nstruct order *place(struct cart *cart)\n{\n    audit();\n    return 0;\n}\n",
+            ),
+            (
+                "src/checkout.c",
+                "#include \"../include/orders.h\"\n\nint submit(struct cart *cart)\n{\n    return place(cart) != 0;\n}\n",
+            ),
             ("src/report.c", "static int total(void) { return 0; }\n"),
             ("Makefile", "all:\n\tcc -Iinclude src/*.c\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 4
+        indexed: 4,
+        public: Change {
+            path: "include/orders.h",
+            name: "place",
+            text: (
+                "(struct cart *cart)",
+                "(struct cart *cart, struct coupon *coupon)",
+            ),
+            signature: (
+                "struct order *place(struct cart *cart)",
+                "struct order *place(struct cart *cart, struct coupon *coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/orders.c",
+            name: "audit",
+            text: ("audit(void)", "audit(int level)"),
+            signature: ("static int audit(void)", "static int audit(int level)"),
+        },
+        kind: "function",
+        line: 4,
+        defined_in: &["include/orders.h", "src/orders.c"],
+        caller: "src/checkout.c",
+        call_line: 5,
+        comment: "/* touched */\n",
+        not_told: "report.c",
     });
-    assert_eq!(found["coverage"]["indexable_files"], 4, "{found:#}");
-    let symbols = found["symbols"].as_array().unwrap();
-    let in_header = symbols
-        .iter()
-        .find(|symbol| symbol["path"] == "include/orders.h")
-        .unwrap_or_else(|| panic!("{found:#}"));
-    assert_eq!(
-        (in_header["line"].as_u64(), in_header["kind"].as_str()),
-        (Some(4), Some("function"))
-    );
-    assert_eq!(
-        in_header["signature"],
-        "struct order *place(struct cart *cart)"
-    );
-    assert_eq!(in_header["exported"], true);
-    assert!(
-        symbols
-            .iter()
-            .any(|symbol| symbol["path"] == "src/orders.c")
-    );
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["src/checkout.c:5"]
-    );
-    let impact = w.graph("impact", "include/orders.h");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("src/checkout.c")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        "src/checkout.c",
-        &format!("{checkout}/* touched */\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 4
-    });
-    w.edits(
-        "alice",
-        "a1",
-        "src/orders.c",
-        &orders.replace("audit(void)", "audit(int level)"),
-    );
-    w.wait_for("the static change indexed", "symbol", "audit", |outcome| {
-        outcome["symbols"][0]["signature"] == "static int audit(int level)"
-    });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a static function is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        "include/orders.h",
-        &header.replace(
-            "(struct cart *cart)",
-            "(struct cart *cart, struct coupon *coupon)",
-        ),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
-    });
-    assert!(
-        context.contains(r#"Interface change in "include/orders.h""#),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(r#"function "place" changed from "struct order *place(struct cart *cart)" to "struct order *place(struct cart *cart, struct coupon *coupon)""#),
-        "{context}"
-    );
-    assert!(context.contains(r#""src/checkout.c""#), "{context}");
-    assert!(
-        !context.contains("report.c"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
-/// Roadmap D6, Ruby: a Rails-style layout is indexed, looked up and counted,
-/// a private method is no one's interface, and the issue's example notice, in
-/// Ruby, reaches the session whose file calls the changed method. A real
-/// coordinator and Git repository: the scan, the index pass and the notice at
-/// a prompt are what is verified.
+/// Ruby (roadmap D6), in a Rails-style layout.
 #[test]
 fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "require_relative \"cart\"\n\nmodule Shop\n  class Orders\n    def place(cart)\n      audit(cart)\n      cart\n    end\n\n    private\n\n    def audit(cart)\n      cart\n    end\n  end\nend\n";
-    let checkout = "require_relative \"orders\"\n\nmodule Shop\n  class Checkout\n    def submit(cart)\n      Orders.new.place(cart)\n    end\n  end\nend\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("lib/shop/orders.rb", orders),
-            ("lib/shop/checkout.rb", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "lib/shop/orders.rb",
+                "require_relative \"cart\"\n\nmodule Shop\n  class Orders\n    def place(cart)\n      audit(cart)\n      cart\n    end\n\n    private\n\n    def audit(cart)\n      cart\n    end\n  end\nend\n",
+            ),
+            (
+                "lib/shop/checkout.rb",
+                "require_relative \"orders\"\n\nmodule Shop\n  class Checkout\n    def submit(cart)\n      Orders.new.place(cart)\n    end\n  end\nend\n",
+            ),
             (
                 "lib/shop/report.rb",
                 "module Shop\n  def self.total = 0\nend\n",
             ),
             ("Gemfile", "source 'https://rubygems.org'\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+        indexed: 3,
+        public: Change {
+            path: "lib/shop/orders.rb",
+            name: "place",
+            text: ("def place(cart)", "def place(cart, coupon)"),
+            signature: ("def place(cart)", "def place(cart, coupon)"),
+        },
+        private: Change {
+            path: "lib/shop/orders.rb",
+            name: "audit",
+            text: ("def audit(cart)", "def audit(cart, level)"),
+            signature: ("def audit(cart)", "def audit(cart, level)"),
+        },
+        kind: "method",
+        line: 5,
+        defined_in: &["lib/shop/orders.rb"],
+        caller: "lib/shop/checkout.rb",
+        call_line: 6,
+        comment: "# touched\n",
+        not_told: "report.rb",
     });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let place = &found["symbols"][0];
-    assert_eq!(place["path"], "lib/shop/orders.rb");
-    assert_eq!(
-        (place["line"].as_u64(), place["kind"].as_str()),
-        (Some(5), Some("method"))
-    );
-    assert_eq!(place["signature"], "def place(cart)");
-    assert_eq!(place["exported"], true);
-    let audit = w.graph("symbol", "audit");
-    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["lib/shop/checkout.rb:6"]
-    );
-    let impact = w.graph("impact", "lib/shop/orders.rb");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("lib/shop/checkout.rb")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        "lib/shop/checkout.rb",
-        &format!("{checkout}# touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        "lib/shop/orders.rb",
-        &orders.replace("def audit(cart)", "def audit(cart, level)"),
-    );
-    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
-        outcome["symbols"][0]["signature"] == "def audit(cart, level)"
-    });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a private method is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        "lib/shop/orders.rb",
-        &orders.replace("def place(cart)", "def place(cart, coupon)"),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
-    });
-    assert!(
-        context.contains(r#"Interface change in "lib/shop/orders.rb""#),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(
-            r#"method "place" changed from "def place(cart)" to "def place(cart, coupon)""#
-        ),
-        "{context}"
-    );
-    assert!(context.contains(r#""lib/shop/checkout.rb""#), "{context}");
-    assert!(
-        !context.contains("report.rb"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
-/// Roadmap D6, PHP: a Composer-style layout is indexed, looked up and counted,
-/// a private method is no one's interface, and the issue's example notice, in
-/// PHP, reaches the session whose file calls the changed method. A real
-/// coordinator and Git repository: the scan, the index pass and the notice at
-/// a prompt are what is verified.
+/// PHP (roadmap D6), in a Composer-style layout.
 #[test]
 fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/cart.php';\n\nclass Orders\n{\n    public function place(Cart $cart): Order\n    {\n        return $this->audit($cart);\n    }\n\n    private function audit(Cart $cart): Order\n    {\n        return new Order($cart);\n    }\n}\n";
-    let checkout = "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/orders.php';\n\nclass Checkout\n{\n    public function submit(Cart $cart): Order\n    {\n        return (new Orders())->place($cart);\n    }\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("src/Shop/Orders.php", orders),
-            ("src/Shop/Checkout.php", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/Shop/Orders.php",
+                "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/cart.php';\n\nclass Orders\n{\n    public function place(Cart $cart): Order\n    {\n        return $this->audit($cart);\n    }\n\n    private function audit(Cart $cart): Order\n    {\n        return new Order($cart);\n    }\n}\n",
+            ),
+            (
+                "src/Shop/Checkout.php",
+                "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/orders.php';\n\nclass Checkout\n{\n    public function submit(Cart $cart): Order\n    {\n        return (new Orders())->place($cart);\n    }\n}\n",
+            ),
             (
                 "src/Shop/report.php",
                 "<?php\nfunction total(): int { return 0; }\n",
             ),
             ("composer.json", "{\"name\": \"shop/shop\"}\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+        indexed: 3,
+        public: Change {
+            path: "src/Shop/Orders.php",
+            name: "place",
+            text: ("place(Cart $cart)", "place(Cart $cart, Coupon $coupon)"),
+            signature: (
+                "public function place(Cart $cart): Order",
+                "public function place(Cart $cart, Coupon $coupon): Order",
+            ),
+        },
+        private: Change {
+            path: "src/Shop/Orders.php",
+            name: "audit",
+            text: (
+                "function audit(Cart $cart)",
+                "function audit(Cart $cart, int $level)",
+            ),
+            signature: (
+                "private function audit(Cart $cart): Order",
+                "private function audit(Cart $cart, int $level): Order",
+            ),
+        },
+        kind: "method",
+        line: 8,
+        defined_in: &["src/Shop/Orders.php"],
+        caller: "src/Shop/Checkout.php",
+        call_line: 10,
+        comment: "// touched\n",
+        not_told: "report.php",
     });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let place = &found["symbols"][0];
-    assert_eq!(place["path"], "src/Shop/Orders.php");
-    assert_eq!(
-        (place["line"].as_u64(), place["kind"].as_str()),
-        (Some(8), Some("method"))
-    );
-    assert_eq!(
-        place["signature"],
-        "public function place(Cart $cart): Order"
-    );
-    assert_eq!(place["exported"], true);
-    let audit = w.graph("symbol", "audit");
-    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["src/Shop/Checkout.php:10"]
-    );
-    let impact = w.graph("impact", "src/Shop/Orders.php");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("src/Shop/Checkout.php")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        "src/Shop/Checkout.php",
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        "src/Shop/Orders.php",
-        &orders.replace(
-            "private function audit(Cart $cart)",
-            "private function audit(Cart $cart, int $level)",
-        ),
-    );
-    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
-        outcome["symbols"][0]["signature"]
-            == "private function audit(Cart $cart, int $level): Order"
-    });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a private method is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        "src/Shop/Orders.php",
-        &orders.replace(
-            "public function place(Cart $cart)",
-            "public function place(Cart $cart, Coupon $coupon)",
-        ),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
-    });
-    assert!(
-        context.contains(r#"Interface change in "src/Shop/Orders.php""#),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(
-            r#"method "place" changed from "public function place(Cart $cart): Order" to "public function place(Cart $cart, Coupon $coupon): Order""#
-        ),
-        "{context}"
-    );
-    assert!(context.contains(r#""src/Shop/Checkout.php""#), "{context}");
-    assert!(
-        !context.contains("report.php"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
-/// Roadmap D6, C++ (#782): a header and its sources are indexed, looked up
-/// and counted, a private member is no one's interface, and the issue's
-/// example notice, in C++, reaches the session whose file calls the changed
-/// method. A real coordinator and Git repository: the scan, the index pass
-/// and the notice at a prompt are what is verified.
+/// C++ (roadmap D6, #782): the class and its private member are in a header.
 #[test]
 fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "#pragma once\n#include \"cart.hpp\"\nnamespace shop {\nclass Orders {\npublic:\n  Order place(Cart cart);\nprivate:\n  int audit(Cart cart);\n};\n}\n";
-    let checkout = "#include \"../include/shop/orders.hpp\"\nshop::Order submit(shop::Orders& orders, shop::Cart cart) {\n  return orders.place(cart);\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("include/shop/orders.hpp", orders),
-            ("src/checkout.cpp", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "include/shop/orders.hpp",
+                "#pragma once\n#include \"cart.hpp\"\nnamespace shop {\nclass Orders {\npublic:\n  Order place(Cart cart);\nprivate:\n  int audit(Cart cart);\n};\n}\n",
+            ),
+            (
+                "src/checkout.cpp",
+                "#include \"../include/shop/orders.hpp\"\nshop::Order submit(shop::Orders& orders, shop::Cart cart) {\n  return orders.place(cart);\n}\n",
+            ),
             ("src/report.cc", "int total() { return 0; }\n"),
             ("CMakeLists.txt", "project(shop CXX)\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
+        indexed: 3,
+        public: Change {
+            path: "include/shop/orders.hpp",
+            name: "place",
+            text: ("place(Cart cart)", "place(Cart cart, Coupon coupon)"),
+            signature: (
+                "Order place(Cart cart)",
+                "Order place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "include/shop/orders.hpp",
+            name: "audit",
+            text: ("audit(Cart cart)", "audit(Cart cart, int level)"),
+            signature: ("int audit(Cart cart)", "int audit(Cart cart, int level)"),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["include/shop/orders.hpp"],
+        caller: "src/checkout.cpp",
+        call_line: 3,
+        comment: "// touched\n",
+        not_told: "report.cc",
     });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let place = &found["symbols"][0];
-    assert_eq!(place["path"], "include/shop/orders.hpp");
-    assert_eq!(
-        (place["line"].as_u64(), place["kind"].as_str()),
-        (Some(6), Some("method"))
-    );
-    assert_eq!(place["signature"], "Order place(Cart cart)");
-    assert_eq!(place["exported"], true);
-    let audit = w.graph("symbol", "audit");
-    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["src/checkout.cpp:3"]
-    );
-    let impact = w.graph("impact", "include/shop/orders.hpp");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("src/checkout.cpp")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        "src/checkout.cpp",
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        "include/shop/orders.hpp",
-        &orders.replace("int audit(Cart cart)", "int audit(Cart cart, int level)"),
-    );
-    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
-        outcome["symbols"][0]["signature"] == "int audit(Cart cart, int level)"
-    });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a private member is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        "include/shop/orders.hpp",
-        &orders.replace(
-            "Order place(Cart cart)",
-            "Order place(Cart cart, Coupon coupon)",
-        ),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
-    });
-    assert!(
-        context.contains(r#"Interface change in "include/shop/orders.hpp""#),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(
-            r#"method "place" changed from "Order place(Cart cart)" to "Order place(Cart cart, Coupon coupon)""#
-        ),
-        "{context}"
-    );
-    assert!(context.contains(r#""src/checkout.cpp""#), "{context}");
-    assert!(
-        !context.contains("report.cc"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
-/// Roadmap D6, Kotlin (#783): Kotlin files are indexed, looked up and
-/// counted, an `internal` method is no one's interface, and the issue's
-/// example notice, in Kotlin, reaches the session whose file calls the
-/// changed method. A real coordinator and Git repository: the scan, the
-/// index pass and the notice at a prompt are what is verified.
+/// Kotlin (roadmap D6, #783): an `internal` method is the private one.
 #[test]
 fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "package shop.orders\n\nimport shop.cart.Cart\n\nclass Orders {\n    fun place(cart: Cart): Order {\n        return audit(cart)\n    }\n\n    internal fun audit(cart: Cart): Order = Order(cart)\n}\n";
-    let checkout = "package shop.checkout\n\nimport shop.orders.Orders\n\nfun submit(orders: Orders, cart: Cart): Order {\n    return orders.place(cart)\n}\n";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("src/main/kotlin/shop/orders/Orders.kt", orders),
-            ("src/main/kotlin/shop/checkout/Checkout.kt", checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/main/kotlin/shop/orders/Orders.kt",
+                "package shop.orders\n\nimport shop.cart.Cart\n\nclass Orders {\n    fun place(cart: Cart): Order {\n        return audit(cart)\n    }\n\n    internal fun audit(cart: Cart): Order = Order(cart)\n}\n",
+            ),
+            (
+                "src/main/kotlin/shop/checkout/Checkout.kt",
+                "package shop.checkout\n\nimport shop.orders.Orders\n\nfun submit(orders: Orders, cart: Cart): Order {\n    return orders.place(cart)\n}\n",
+            ),
             ("src/main/kotlin/shop/report.kts", "fun total(): Int = 0\n"),
             ("settings.gradle", "rootProject.name = 'shop'\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let place = &found["symbols"][0];
-    assert_eq!(place["path"], "src/main/kotlin/shop/orders/Orders.kt");
-    assert_eq!(
-        (place["line"].as_u64(), place["kind"].as_str()),
-        (Some(6), Some("method"))
-    );
-    assert_eq!(place["signature"], "fun place(cart: Cart): Order");
-    assert_eq!(place["exported"], true);
-    let audit = w.graph("symbol", "audit");
-    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        ["src/main/kotlin/shop/checkout/Checkout.kt:6"]
-    );
-    let impact = w.graph("impact", "src/main/kotlin/shop/orders/Orders.kt");
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with("src/main/kotlin/shop/checkout/Checkout.kt")),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    let checkout_path = "src/main/kotlin/shop/checkout/Checkout.kt";
-    let orders_path = "src/main/kotlin/shop/orders/Orders.kt";
-    w.edits(
-        "bob",
-        "b1",
-        checkout_path,
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        orders_path,
-        &orders.replace(
-            "internal fun audit(cart: Cart)",
-            "internal fun audit(cart: Cart, level: Int)",
-        ),
-    );
-    w.wait_for(
-        "the internal change indexed",
-        "symbol",
-        "audit",
-        |outcome| {
-            outcome["symbols"][0]["signature"]
-                == "internal fun audit(cart: Cart, level: Int): Order"
+        indexed: 3,
+        public: Change {
+            path: "src/main/kotlin/shop/orders/Orders.kt",
+            name: "place",
+            text: ("place(cart: Cart)", "place(cart: Cart, coupon: Coupon)"),
+            signature: (
+                "fun place(cart: Cart): Order",
+                "fun place(cart: Cart, coupon: Coupon): Order",
+            ),
         },
-    );
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "an internal method is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        orders_path,
-        &orders.replace(
-            "fun place(cart: Cart)",
-            "fun place(cart: Cart, coupon: Coupon)",
-        ),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
+        private: Change {
+            path: "src/main/kotlin/shop/orders/Orders.kt",
+            name: "audit",
+            text: ("audit(cart: Cart)", "audit(cart: Cart, level: Int)"),
+            signature: (
+                "internal fun audit(cart: Cart): Order",
+                "internal fun audit(cart: Cart, level: Int): Order",
+            ),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["src/main/kotlin/shop/orders/Orders.kt"],
+        caller: "src/main/kotlin/shop/checkout/Checkout.kt",
+        call_line: 6,
+        comment: "// touched\n",
+        not_told: "report.kts",
     });
-    assert!(
-        context.contains(&format!(r#"Interface change in "{orders_path}""#)),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(
-            r#"method "place" changed from "fun place(cart: Cart): Order" to "fun place(cart: Cart, coupon: Coupon): Order""#
-        ),
-        "{context}"
-    );
-    assert!(
-        context.contains(&format!(r#""{checkout_path}""#)),
-        "{context}"
-    );
-    assert!(
-        !context.contains("report.kts"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
-/// Roadmap D6, Swift (#784): Swift files are indexed, looked up and
-/// counted, a `fileprivate` method is no one's interface, and a changed
-/// method's notice reaches the session whose file calls it. A real
-/// coordinator and Git repository: the scan, the index pass and the notice
-/// at a prompt are what is verified.
+/// Swift (roadmap D6, #784): a `fileprivate` method is the private one.
 #[test]
 fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
-    let orders = "import Foundation\n\nstruct Orders {\n    func place(_ cart: Cart) -> Order {\n        return audit(cart)\n    }\n\n    fileprivate func audit(_ cart: Cart) -> Order { Order(cart) }\n}\n";
-    let checkout = "import Shop\n\nfunc submit(orders: Orders, cart: Cart) -> Order {\n    return orders.place(cart)\n}\n";
-    let orders_path = "Sources/Shop/Orders.swift";
-    let checkout_path = "Sources/Shop/Checkout.swift";
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            (orders_path, orders),
-            (checkout_path, checkout),
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "Sources/Shop/Orders.swift",
+                "import Foundation\n\nstruct Orders {\n    func place(_ cart: Cart) -> Order {\n        return audit(cart)\n    }\n\n    fileprivate func audit(_ cart: Cart) -> Order { Order(cart) }\n}\n",
+            ),
+            (
+                "Sources/Shop/Checkout.swift",
+                "import Shop\n\nfunc submit(orders: Orders, cart: Cart) -> Order {\n    return orders.place(cart)\n}\n",
+            ),
             ("Sources/Shop/Report.swift", "func total() -> Int { 0 }\n"),
             ("Package.resolved", "{}\n"),
         ],
-    );
-    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
-    let place = &found["symbols"][0];
-    assert_eq!(place["path"], orders_path);
-    assert_eq!(
-        (place["line"].as_u64(), place["kind"].as_str()),
-        (Some(4), Some("method"))
-    );
-    assert_eq!(place["signature"], "func place(_ cart: Cart) -> Order");
-    assert_eq!(place["exported"], true);
-    let audit = w.graph("symbol", "audit");
-    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
-    assert_eq!(
-        paths(&w.graph("references", "place")["references"]),
-        [format!("{checkout_path}:4")]
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
-    );
-
-    w.edits(
-        "bob",
-        "b1",
-        checkout_path,
-        &format!("{checkout}// touched\n"),
-    );
-    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "alice",
-        "a1",
-        orders_path,
-        &orders.replace(
-            "fileprivate func audit(_ cart: Cart)",
-            "fileprivate func audit(_ cart: Cart, level: Int)",
-        ),
-    );
-    w.wait_for(
-        "the fileprivate change indexed",
-        "symbol",
-        "audit",
-        |outcome| {
-            outcome["symbols"][0]["signature"]
-                == "fileprivate func audit(_ cart: Cart, level: Int) -> Order"
+        indexed: 3,
+        public: Change {
+            path: "Sources/Shop/Orders.swift",
+            name: "place",
+            text: (
+                "place(_ cart: Cart)",
+                "place(_ cart: Cart, with coupon: Coupon)",
+            ),
+            signature: (
+                "func place(_ cart: Cart) -> Order",
+                "func place(_ cart: Cart, with coupon: Coupon) -> Order",
+            ),
         },
-    );
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("Interface change")),
-        "a fileprivate method is no one's interface"
-    );
-    w.edits(
-        "alice",
-        "a2",
-        orders_path,
-        &orders.replace(
-            "func place(_ cart: Cart)",
-            "func place(_ cart: Cart, with coupon: Coupon)",
-        ),
-    );
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
+        private: Change {
+            path: "Sources/Shop/Orders.swift",
+            name: "audit",
+            text: ("audit(_ cart: Cart)", "audit(_ cart: Cart, level: Int)"),
+            signature: (
+                "fileprivate func audit(_ cart: Cart) -> Order",
+                "fileprivate func audit(_ cart: Cart, level: Int) -> Order",
+            ),
+        },
+        kind: "method",
+        line: 4,
+        defined_in: &["Sources/Shop/Orders.swift"],
+        caller: "Sources/Shop/Checkout.swift",
+        call_line: 4,
+        comment: "// touched\n",
+        not_told: "Report.swift",
     });
-    assert!(
-        context.contains(&format!(r#"Interface change in "{orders_path}""#)),
-        "{context}"
-    );
-    assert!(context.contains("claude-code.alice"), "{context}");
-    assert!(
-        context.contains(
-            r#"method "place" changed from "func place(_ cart: Cart) -> Order" to "func place(_ cart: Cart, with coupon: Coupon) -> Order""#
-        ),
-        "{context}"
-    );
-    assert!(
-        context.contains(&format!(r#""{checkout_path}""#)),
-        "{context}"
-    );
-    assert!(
-        !context.contains("Report.swift"),
-        "a file that never mentions the name is not told: {context}"
-    );
 }
 
 /// A workspace removed, changed while unregistered, and registered again
@@ -3268,48 +2876,60 @@ fn inflight_reports_truncation_when_worktrees_are_left_out_by_the_total_candidat
     );
 }
 
+/// One definition written three ways on a linked worktree: as committed,
+/// `respaced`, which is not in flight, and `changed`, which is.
+struct Respelled {
+    name: &'static str,
+    /// The definition's file as committed, and a file that uses it.
+    committed: (&'static str, &'static str),
+    user: (&'static str, &'static str),
+    /// How many source files the index then holds.
+    indexed: u64,
+    respaced: &'static str,
+    changed: &'static str,
+    in_flight: &'static str,
+}
+
+fn only_a_changed_signature_is_in_flight(case: &Respelled) {
+    let w = World::new();
+    let work = w.work();
+    let path = case.committed.0;
+    for (path, text) in [case.committed, case.user] {
+        fs::write(work.join(path), text).unwrap();
+        git(&work, &["add", path]);
+    }
+    git(&work, &["commit", "--quiet", "-m", case.name]);
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "symbol", case.name, |outcome| {
+        outcome["coverage"]["current_files"] == case.indexed
+    });
+    w.edits_in("tree", &tree, "alice", "a1", path, case.respaced);
+    nothing_in_flight_over_several_passes(&w);
+    w.edits_in("tree", &tree, "alice", "a2", path, case.changed);
+    w.wait_for_inflight("the changed signature", "app", |outcome| {
+        inflight_names(outcome) == [case.in_flight]
+    });
+}
+
 /// Whitespace inside a string literal is part of a signature: a Python
 /// default that changes from "a b" to "ab" is a changed signature, while
 /// spacing between tokens still is not (review comment 4703451943).
 #[test]
 fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
-    let w = World::new();
-    let work = w.work();
-    fs::write(
-        work.join("src/greet.py"),
-        "def greet(prefix=\"a b\", name=\"x\"):\n    return prefix + name\n",
-    )
-    .unwrap();
-    fs::write(
-        work.join("src/hello.py"),
-        "from greet import greet\n\ndef hello():\n    return greet()\n",
-    )
-    .unwrap();
-    git(&work, &["add", "src/greet.py", "src/hello.py"]);
-    git(&work, &["commit", "--quiet", "-m", "greet"]);
-    let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "greet", |outcome| {
-        outcome["coverage"]["current_files"] == 5
-    });
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a1",
-        "src/greet.py",
-        "def greet( prefix = \"a b\" , name=\"x\" ):\n    return prefix + name\n",
-    );
-    nothing_in_flight_over_several_passes(&w);
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a2",
-        "src/greet.py",
-        "def greet(prefix=\"ab\", name=\"x\"):\n    return prefix + name\n",
-    );
-    w.wait_for_inflight("the changed default", "app", |outcome| {
-        inflight_names(outcome) == ["greet: def greet(prefix=\"ab\", name=\"x\")"]
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "greet",
+        committed: (
+            "src/greet.py",
+            "def greet(prefix=\"a b\", name=\"x\"):\n    return prefix + name\n",
+        ),
+        user: (
+            "src/hello.py",
+            "from greet import greet\n\ndef hello():\n    return greet()\n",
+        ),
+        indexed: 5,
+        respaced: "def greet( prefix = \"a b\" , name=\"x\" ):\n    return prefix + name\n",
+        changed: "def greet(prefix=\"ab\", name=\"x\"):\n    return prefix + name\n",
+        in_flight: "greet: def greet(prefix=\"ab\", name=\"x\")",
     });
 }
 
@@ -3318,43 +2938,20 @@ fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
 /// trailing comma and spacing still are not (review comment 4704372475).
 #[test]
 fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
-    let w = World::new();
-    let work = w.work();
-    fs::write(
-        work.join("src/upload.rs"),
-        "pub fn upload(path: (&str,)) -> bool {\n    !path.0.is_empty()\n}\n",
-    )
-    .unwrap();
-    fs::write(
-        work.join("src/main.rs"),
-        "mod upload;\nfn main() {\n    upload::upload((\"a.txt\",));\n}\n",
-    )
-    .unwrap();
-    git(&work, &["add", "src/upload.rs", "src/main.rs"]);
-    git(&work, &["commit", "--quiet", "-m", "tuple"]);
-    let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a1",
-        "src/upload.rs",
-        "pub fn upload(\n    path: ( &str, ),\n) -> bool {\n    !path.0.is_empty()\n}\n",
-    );
-    nothing_in_flight_over_several_passes(&w);
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a2",
-        "src/upload.rs",
-        "pub fn upload(path: (&str)) -> bool {\n    !path.is_empty()\n}\n",
-    );
-    w.wait_for_inflight("the tuple became a scalar", "app", |outcome| {
-        inflight_names(outcome) == ["upload: pub fn upload(path: (&str)) -> bool"]
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "upload",
+        committed: (
+            "src/upload.rs",
+            "pub fn upload(path: (&str,)) -> bool {\n    !path.0.is_empty()\n}\n",
+        ),
+        user: (
+            "src/main.rs",
+            "mod upload;\nfn main() {\n    upload::upload((\"a.txt\",));\n}\n",
+        ),
+        indexed: 3,
+        respaced: "pub fn upload(\n    path: ( &str, ),\n) -> bool {\n    !path.0.is_empty()\n}\n",
+        changed: "pub fn upload(path: (&str)) -> bool {\n    !path.is_empty()\n}\n",
+        in_flight: "upload: pub fn upload(path: (&str)) -> bool",
     });
 }
 
@@ -3363,43 +2960,17 @@ fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
 /// between Go tokens still is not.
 #[test]
 fn a_go_channel_type_joined_into_one_name_is_in_flight() {
-    let w = World::new();
-    let work = w.work();
-    fs::write(
-        work.join("src/feed.go"),
-        "package app\n\nfunc Feed(x chan int) {\n}\n",
-    )
-    .unwrap();
-    fs::write(
-        work.join("src/use.go"),
-        "package app\n\nfunc Use() {\n\tFeed(nil)\n}\n",
-    )
-    .unwrap();
-    git(&work, &["add", "src/feed.go", "src/use.go"]);
-    git(&work, &["commit", "--quiet", "-m", "feed"]);
-    let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "Feed", |outcome| {
-        outcome["coverage"]["current_files"] == 5
-    });
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a1",
-        "src/feed.go",
-        "package app\n\nfunc Feed( x   chan  int ) {\n}\n",
-    );
-    nothing_in_flight_over_several_passes(&w);
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a2",
-        "src/feed.go",
-        "package app\n\ntype chanint int\n\nfunc Feed(x chanint) {\n}\n",
-    );
-    w.wait_for_inflight("the joined channel type", "app", |outcome| {
-        inflight_names(outcome) == ["Feed: func Feed(x chanint)"]
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "Feed",
+        committed: ("src/feed.go", "package app\n\nfunc Feed(x chan int) {\n}\n"),
+        user: (
+            "src/use.go",
+            "package app\n\nfunc Use() {\n\tFeed(nil)\n}\n",
+        ),
+        indexed: 5,
+        respaced: "package app\n\nfunc Feed( x   chan  int ) {\n}\n",
+        changed: "package app\n\ntype chanint int\n\nfunc Feed(x chanint) {\n}\n",
+        in_flight: "Feed: func Feed(x chanint)",
     });
 }
 
@@ -3848,56 +3419,36 @@ fn an_export_with_an_over_long_arrow_function_name_imports_its_other_symbols() {
 }
 
 #[test]
-fn a_renamed_definitions_history_says_it_was_renamed_with_both_signatures() {
+fn a_rename_is_in_the_history_of_both_names_with_both_signatures() {
     let w = World::new();
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "alice",
-        "a1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    let found = history(&w, "upload", 1);
-    let entry = &found["entries"][0];
-    assert_eq!(entry["change"], "renamed", "{found:#}");
-    assert_eq!(entry["before"], "pub fn upload(path: &str) -> bool");
-    assert_eq!(entry["after"], "pub fn send(path: &str) -> bool");
+    let renamed = original.replace("pub fn upload(", "pub fn send(");
+    w.edits("alice", "a1", "src/upload.rs", &renamed);
+    for name in ["upload", "send"] {
+        let found = history(&w, name, 1);
+        let entries = found["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{name}: {found:#}");
+        let entry = &entries[0];
+        assert_eq!(entry["change"], "renamed", "{name}: {found:#}");
+        assert_eq!(
+            entry["before"], "pub fn upload(path: &str) -> bool",
+            "{name}"
+        );
+        assert_eq!(entry["after"], "pub fn send(path: &str) -> bool", "{name}");
+        let by = entry["by_session"].as_str();
+        assert!(
+            by.is_some_and(|by| by.ends_with("alice")),
+            "{name}: {found:#}"
+        );
+    }
     let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
     assert_eq!(code, 0, "{text}");
     assert!(
         text.contains(r#""src/upload.rs" function renamed from "pub fn upload(path: &str) -> bool" to "pub fn send(path: &str) -> bool""#),
         "{text}"
-    );
-}
-
-#[test]
-fn a_renamed_definition_is_in_its_new_names_history_too() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "alice",
-        "a1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    history(&w, "upload", 1);
-    let found = history(&w, "send", 1);
-    let entries = found["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 1, "{found:#}");
-    assert_eq!(entries[0]["change"], "renamed", "{found:#}");
-    assert_eq!(entries[0]["before"], "pub fn upload(path: &str) -> bool");
-    assert_eq!(entries[0]["after"], "pub fn send(path: &str) -> bool");
-    assert!(
-        entries[0]["by_session"]
-            .as_str()
-            .is_some_and(|session| session.ends_with("alice")),
-        "{found:#}"
     );
 }
 
