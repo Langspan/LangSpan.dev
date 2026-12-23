@@ -78,12 +78,11 @@ pub(crate) fn sessions_of_host(
 ) -> Vec<String> {
     let base = derived_from(host_session).unwrap_or(host_session);
     let plain = format!("{source}.{base}");
-    let prefix = format!("{plain}.w");
     state
         .sessions()
         .keys()
         .map(|id| id.as_str())
-        .filter(|id| *id == plain || (id.starts_with(&prefix) && derived_from(id).is_some()))
+        .filter(|id| *id == plain || derived_from(id) == Some(plain.as_str()))
         .map(str::to_owned)
         .collect()
 }
@@ -219,6 +218,51 @@ mod leading_cd_tests {
             "cargo fmt && cd /w",
         ] {
             assert_eq!(leading_cd(command), None, "{command}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sessions_of_host;
+    use langspan_core::{Command, Event, Outcome, State};
+
+    /// A subagent's own ID can start with `w`, so in another repository its
+    /// session's ID starts and ends as a derived session of its parent does.
+    #[test]
+    fn a_subagents_session_in_another_repository_is_not_its_parents() {
+        let mut state = State::default();
+        langspan_core::apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        let derived = |host: &str| crate::ids::workspace_session(host, "repo").unwrap();
+        let own = ["agent".to_owned(), derived("agent")];
+        let subagent = ["agent.w1".to_owned(), derived("agent.w1")];
+        let mut commands = vec![Command::WorkspaceRegister {
+            workspace_id: "repo".into(),
+            root: "/repo".into(),
+        }];
+        commands.extend(
+            own.iter()
+                .chain(&subagent)
+                .map(|name| Command::SessionRegister {
+                    session_id: format!("claude-code.{name}"),
+                    workspace_id: "repo".into(),
+                    parent: None,
+                    headless: false,
+                }),
+        );
+        for (n, command) in (1..).zip(&commands) {
+            let decision = langspan_core::decide(&state, command, &format!("r{n}"), n);
+            assert!(!matches!(decision.outcome, Outcome::Error { .. }));
+            for event in &decision.events {
+                langspan_core::apply(&mut state, event).unwrap();
+            }
+        }
+        for (asked, expected) in [("agent", own), ("agent.w1", subagent)] {
+            let mut expected = expected.map(|name| format!("claude-code.{name}"));
+            let mut found = sessions_of_host(&state, "claude-code", asked);
+            expected.sort();
+            found.sort();
+            assert_eq!(found, expected);
         }
     }
 }
