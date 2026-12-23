@@ -586,11 +586,10 @@ pub(crate) fn land_commits(
         );
     }
     print_gated(&result, realigned.as_deref(), wait_s);
-    if session.is_none() {
-        let _ = landing::held(state_dir, &root);
-        if let Some(notice) = landing::held_notice(state_dir) {
-            println!("{notice}");
-        }
+    if session.is_none()
+        && let Some(notice) = landing::held_notice(state_dir)
+    {
+        println!("{notice}");
     }
     Ok(code)
 }
@@ -991,18 +990,23 @@ pub(crate) fn ship(
 }
 
 fn print_held(held: &langspan::checks::landing::Held, target: &str) {
-    let (id, commits) = (&held.id, held.commits.join(" "));
+    let clear = format!("langspan land-cancel {target} --request-id {}", held.id);
+    let Some(session) = &held.session else {
+        println!(
+            "Held landing from an earlier version: its file {} can't be read. Look at it, then clear it: {clear}",
+            held.file.display()
+        );
+        return;
+    };
+    let commits = held.commits.join(" ");
     println!(
-        "Held landing {id}, from an earlier version (session {}).",
-        held.session
+        "Held landing from an earlier version (session {session}). Land it with: langspan land {commits}   Then clear it with: {clear}"
     );
-    println!("  Land it, oldest first: langspan land {commits}");
     if held.commits.iter().any(|commit| commit.len() < 40) {
         println!(
-            "  A name that is not a full ID is as typed then, and is not found here: check which commit it was, in the workspace it came from."
+            "  It names a commit as it was typed then: check with `git show` that it is still the one meant."
         );
     }
-    println!("  Or clear it: langspan land-cancel {target} --request-id {id}");
 }
 
 /// `land-queue`: who holds the push turn and who waits for it.
@@ -1022,8 +1026,12 @@ pub(crate) fn landing_queue(
             .remove("--request-id")
             .ok_or("--request-id ID is required: the request ID of the waiting landing")?;
         no_unused_options(options)?;
-        let cleared = langspan::checks::landing::clear_held(state_dir, &ticket)?;
-        let left = cleared
+        let mut held = langspan::checks::landing::held(state_dir, workspace, &onto)?.into_iter();
+        let held = held.find(|held| held.id == ticket);
+        if let Some(held) = &held {
+            std::fs::remove_file(&held.file)?;
+        }
+        let left = held.is_some()
             || langspan::checks::landing::cancel(
                 state_dir,
                 workspace,
@@ -1033,7 +1041,7 @@ pub(crate) fn landing_queue(
             )?;
         if json {
             println!("{}", serde_json::json!({ "ticket": ticket, "left": left }));
-        } else if cleared {
+        } else if held.is_some() {
             println!("Held landing {ticket} cleared; its commits are still in Git.");
         } else if left {
             println!(
@@ -1047,7 +1055,8 @@ pub(crate) fn landing_queue(
         return Ok(0);
     }
     no_unused_options(options)?;
-    let view = langspan::checks::landing::queue(state_dir, workspace, &onto)?;
+    let mut view = langspan::checks::landing::queue(state_dir, workspace, &onto)?;
+    view.held = langspan::checks::landing::held(state_dir, workspace, &onto)?;
     if json {
         println!("{}", serde_json::to_string(&view)?);
         return Ok(0);
@@ -1087,11 +1096,8 @@ pub(crate) fn landing_queue(
             waiter.wait_left_ms / 1000
         );
     }
-    if langspan::checks::landing::held_notice(state_dir).is_some() {
-        let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
-        for held in langspan::checks::landing::held(state_dir, &root)? {
-            print_held(&held, &format!("{workspace} --onto {onto}"));
-        }
+    for held in &view.held {
+        print_held(held, &format!("{workspace} --onto {onto}"));
     }
     Ok(0)
 }

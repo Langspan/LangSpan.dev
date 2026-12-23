@@ -505,8 +505,8 @@ It was one of the largest parts of the landing code.
   and must bring that branch to the default one itself.
 - A `promotion` check record an earlier version kept stays readable and holds
   nothing. A queued landing's file in `land-queue/` is its record: nothing
-  runs it, no session is messaged, and it goes only when its commits are on
-  the branch or a person clears it with `land-cancel`. `doctor` and a landing
+  runs it, no session is messaged, and it goes only when a person clears it
+  with `land-cancel`, landed or not. `doctor` and a landing
   by hand say how many are left; `land-queue` lists them. `promote-follow/` and `promote-repair/` are left alone.
 - `ship BRANCH --sync` still counts from the commit a squash merge carried.
   The full verifier in `.langspan/promotion.json` still explains a landing's

@@ -915,14 +915,14 @@ pull request's checks failed. LangSpan now lands on the branch
 
 | You have | What happens | What to do |
 | --- | --- | --- |
-| `"promote": true` | `land` refuses and pushes nothing, also when the commits you land would turn it on. | Set it to `false`, set `onto` to the branch to land on, commit the file and land that commit; it is let through. If that branch takes only pull requests, use [`ship --pr`](#ship-commits-and-open-a-pull-request). |
+| `"promote": true` | `land` refuses and pushes nothing, also when what you land would turn it on. A push outside `land`, such as `ship`, isn't checked; the next `land` refuses. | Set it to `false`, set `onto` to the branch to land on, commit the file and land that commit; it is let through. If that branch takes only pull requests, use [`ship --pr`](#ship-commits-and-open-a-pull-request). |
 | `"promote": false`, or `snapshot`, `commit_override`, `max_batch` or `repair_checks` | Landings go on as before. LangSpan ignores these keys. | Remove them when you like. |
 | `langspan promote` in a script | It exits 1 and says the command was removed. | Remove it. |
 | Commits on the old integration branch that were never promoted | They stay there. LangSpan doesn't move them, and landing on another branch doesn't include them. | Before you change `onto`, list them with `git log origin/main..origin/trunk`, and open a pull request from that branch, or merge it, yourself. |
 | An open promotion pull request | It stays open and nothing updates it. If auto-merge is on, GitHub still merges it once its checks pass. | Merge it, or turn auto-merge off with `gh pr merge NUMBER --disable-auto` and close it. |
 | A follower still running (`langspan promote --follow`) | It keeps running the old program for up to four hours, and can still open and merge pull requests. | Stop it when you upgrade: `pgrep -fl 'promote --follow'`, then `kill` that process. |
 | A line stopped by a failed `promotion` check | It holds nothing. The failed check stays in the history. | Nothing. `Fixes-promotion:` has no effect. |
-| Landings queued behind a stopped line | Nothing lands them and nothing drops them. `langspan doctor`, and a landing you run yourself, say how many are left. | `langspan land-queue WORKSPACE --onto BRANCH` lists each with its session, its commits and the command that lands it. One goes from the list when its commits are on the branch, or when you clear it with `langspan land-cancel WORKSPACE --onto BRANCH --request-id ID`. |
+| Landings queued behind a stopped line | Nothing lands them and nothing drops them. `langspan doctor`, and a landing you run yourself, say how many are left. | `langspan land-queue WORKSPACE --onto BRANCH` lists each with its session, its commits as they were named then, the command that lands it and the command that clears it. Clear it once you landed it: LangSpan never clears one itself. With `--json` they are in `held`, which is absent when there are none. |
 
 LangSpan doesn't hold landings when the branch's own CI fails after a push. A
 repository can do that in its gate, as this one's

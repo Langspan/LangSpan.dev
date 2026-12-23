@@ -532,6 +532,17 @@ pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
     Ok(())
 }
 
+/// Refuse a landing of `merged` onto `tip` that would turn promotion on.
+pub(super) fn refuse_turning_on(root: &Path, tip: &str, merged: &str) -> Result<(), crate::Error> {
+    let deadline = Instant::now() + super::GIT_BUDGET;
+    match read(root, merged, deadline) {
+        Ok(after) if after.promote && !read(root, tip, deadline).is_ok_and(|c| c.promote) => {
+            refuse_promotion(&after)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Refuse a submission of `commits` whose result would ask for promotion.
 /// Only a checkout or a named commit that asks for it needs the look at the
 /// branch: it may be stale, or the fix may be among `commits`. A conflict is

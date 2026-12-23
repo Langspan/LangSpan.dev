@@ -158,8 +158,23 @@ fn by_hand(w: &World, args: &[&str]) -> String {
 const QUEUE: [&str; 4] = ["land-queue", "app", "--onto", "trunk"];
 
 #[test]
-fn a_held_landing_stays_until_it_landed_or_a_person_clears_it() {
+fn a_held_landing_stays_until_a_person_clears_it() {
     let w = World::new();
+    let without = by_hand(&w, &[&QUEUE[..], &["--json"]].concat());
+    assert!(!without.contains(r#""held":"#), "{without}");
+    let other = w.base.join("other");
+    git(&w.base, &["clone", "-q", "hub.git", "other"]);
+    by_hand(
+        &w,
+        &[
+            "workspace",
+            "add",
+            "other",
+            other.to_str().unwrap(),
+            "--request-id",
+            "add",
+        ],
+    );
     for (id, body) in [
         (
             "start",
@@ -176,7 +191,7 @@ fn a_held_landing_stays_until_it_landed_or_a_person_clears_it() {
     let short = w.commit("Alice", "short.txt", "held\n");
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     let ended = hold(&w, "ended", "ended", &many);
-    let unknown = hold(&w, "unknown", "gone", &[&short[..9]]);
+    let unknown = hold(&w, "unknown", "gone", &[&short]);
     let typed = hold(&w, "typed", "gone", &["HEAD"]);
     fs::write(typed.with_file_name("broken.json"), "{").unwrap();
 
@@ -193,33 +208,76 @@ fn a_held_landing_stays_until_it_landed_or_a_person_clears_it() {
     assert!(said.contains("left 4 held landing(s)"), "{said}");
     let doctor = w.command(&["doctor"], &[]).output().unwrap();
     assert!(text(&doctor).contains("left 4 held landing(s)"));
+    let said = by_hand(&w, &[&["land"], &many[..], &["--alone"]].concat());
+    assert!(said.contains("left 4 held landing(s)"), "{said}");
     let listed = by_hand(&w, &QUEUE);
+    let clear = "langspan land-cancel app --onto trunk --request-id";
     for line in [
-        &format!("langspan land {}\n", many.join(" ")),
-        &format!("langspan land {short}\n"),
-        "langspan land HEAD\n",
+        &format!(
+            "(session ended). Land it with: langspan land {}   Then clear it with: {clear} ended\n",
+            many.join(" ")
+        ),
+        &format!(
+            "(session gone). Land it with: langspan land {short}   Then clear it with: {clear} unknown\n"
+        ),
+        "langspan land HEAD ",
+        "check with `git show`",
         "broken.json can't be read",
-        "(session ended)",
-        "(session gone)",
-        "langspan land-cancel app --onto trunk --request-id unknown\n",
     ] {
         assert!(listed.contains(line), "{line}: {listed}");
     }
+    let damaged = listed.lines().find(|line| line.contains("broken.json"));
+    assert!(!damaged.unwrap().contains("langspan land "), "{listed}");
+    let json = by_hand(&w, &[&QUEUE[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(json.trim()).unwrap();
+    assert_eq!(json["held"].as_array().unwrap().len(), 4, "{json}");
 
-    let said = by_hand(&w, &[&["land"], &many[..], &["--alone"]].concat());
-    assert!(said.contains("left 3 held landing(s)"), "{said}");
-    assert!(!ended.exists() && unknown.exists() && typed.exists());
-    let receipt = submission::submit(&w, &short, &[]);
-    assert_eq!(submission::terminal(&receipt)["result"], "landed");
-    let listed = by_hand(&w, &QUEUE);
-    assert!(!listed.contains(&short) && !unknown.exists(), "{listed}");
-
-    let cancel = ["land-cancel", "app", "--onto", "trunk", "--request-id"];
-    for id in ["typed", "broken"] {
-        let said = by_hand(&w, &[&cancel[..], &[id]].concat());
+    let cancel = |workspace: &str, onto: &str, id: &str| {
+        by_hand(
+            &w,
+            &["land-cancel", workspace, "--onto", onto, "--request-id", id],
+        )
+    };
+    for (workspace, onto) in [("other", "trunk"), ("app", "elsewhere")] {
+        let said = cancel(workspace, onto, "ended");
+        assert!(said.contains("was not waiting"), "{said}");
+    }
+    for path in [&ended, &unknown, &typed] {
+        assert!(path.exists(), "{}", path.display());
+    }
+    for id in ["ended", "unknown", "typed", "broken"] {
+        let said = cancel("app", "trunk", id);
         assert!(said.contains("cleared"), "{said}");
     }
-    assert!(!by_hand(&w, &QUEUE).contains("Held landing"));
+    assert_eq!(by_hand(&w, &[&QUEUE[..], &["--json"]].concat()), without);
+}
+
+/// Every landing, the MCP tool's too, takes this route.
+#[test]
+fn a_named_branch_that_would_turn_promotion_on_is_refused() {
+    let w = World::new();
+    let base = publish(&w, &PROMOTING.replace("true", "false"));
+    git(&w.work(), &["checkout", "-q", "-b", "on"]);
+    w.commit("Alice", ".langspan/land.json", PROMOTING);
+    git(&w.work(), &["checkout", "-q", "trunk"]);
+    let land = [
+        "land",
+        "app",
+        "--onto",
+        "trunk",
+        "on",
+        "--name",
+        "ok",
+        "--apply",
+        "--check-again",
+        "--",
+        "true",
+    ];
+    let refused = w.command(&land, &[]).output().unwrap();
+    let said = text(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(said.contains("no longer promotes"), "{said}");
+    assert_eq!(w.hub_trunk(), base, "nothing was pushed");
 }
 
 /// The checkout's own `land.json` still says `"promote": true` in both.
