@@ -71,8 +71,10 @@ mod collisions;
 mod conflict_receipts;
 mod event_reader;
 pub(crate) mod faults;
+mod fit;
 #[cfg(unix)]
 pub(crate) mod fixture_gate;
+use fit::fits;
 #[cfg(unix)]
 use fixture_gate::configured as configured_gate;
 mod git_trouble;
@@ -727,8 +729,7 @@ impl Store {
                             );
                         }
                         shrink_status(&mut state, &mut summary, |state, summary| {
-                            serde_json::to_vec(&(state, summary))
-                                .is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
+                            fits(&(state, summary), PAGE_BUDGET_BYTES)
                         });
                         Outcome::Status {
                             state,
@@ -755,9 +756,7 @@ impl Store {
                         mut trails,
                         mut omitted,
                     } => {
-                        while trails.len() > 1
-                            && serde_json::to_vec(&trails).is_ok_and(|b| b.len() > 48 * 1024)
-                        {
+                        while trails.len() > 1 && !fits(&trails, PAGE_BUDGET_BYTES) {
                             trails.pop();
                             omitted += 1;
                         }
@@ -773,18 +772,14 @@ impl Store {
                             .collision_list(&recap.workspace_id, true)?
                             .unwrap_or_default();
                         recap.attach_usage(&self.read_usage(Some(&recap.workspace_id), None)?);
-                        recap.shrink_until(|recap| {
-                            serde_json::to_vec(recap).is_ok_and(|bytes| bytes.len() <= 48 * 1024)
-                        });
+                        recap.shrink_until(|recap| fits(recap, PAGE_BUDGET_BYTES));
                         Outcome::Recap { recap }
                     }
                     // Within the daemon's frame. The MCP result carries the
                     // answer twice, once escaped again as text, so the MCP
                     // adapter trims it once more against its encoded result.
                     Outcome::Recall { mut recall } => {
-                        recall.shrink_until(|recall| {
-                            serde_json::to_vec(recall).is_ok_and(|bytes| bytes.len() <= 28 * 1024)
-                        });
+                        recall.shrink_until(|recall| fits(recall, HISTORY_BUDGET_BYTES));
                         Outcome::Recall { recall }
                     }
                     outcome => outcome,
@@ -1271,12 +1266,18 @@ mod tests {
         let refusals = plan(REFUSAL_ROWS, &[&10i64]);
         let earlier = plan(REFUSAL_EARLIER, &[&10i64]);
         let grants = plan(GRANTS_AFTER, &[&"session", &1i64, &16i64]);
+        let grant = plan(GRANT_OF_LEASE, &[&"session", &"lease"]);
+        let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
+        let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         for (steps, index) in [
             (&refusals, "events_write_refused"),
             (&earlier, "events_write_refused"),
             (&grants, "events_grant_session"),
+            (&grant, "events_grant_session"),
+            (&sent, "events_history"),
+            (&retracted, "events_retracted"),
         ] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }

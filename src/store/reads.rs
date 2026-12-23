@@ -2,6 +2,7 @@
 //! account, a recap's catch-up, the report, the refusal count, a
 //! definition's history and a workspace's changes.
 
+use super::fit::fits;
 use super::sql::{
     ANCHOR_LOOKUP, ANCHORS, FORGETTING_LOOKUP, GRANTS_AFTER, HISTORY_BEFORE, HISTORY_FOLLOWING,
     INTENT_EVENTS_BEFORE, MOVES_LOOKUP, REFUSAL_EARLIER, REFUSAL_ROWS, RETRACTION_LOOKUP,
@@ -51,11 +52,11 @@ impl Store {
         let conflicts = self.refused_receipts("conflict", window, page)?;
         let semantic = self.refused_receipts("semantic_conflict", window, -1)?;
         let mut statement = self.connection.prepare(
-            "SELECT event_json FROM events
+            r#"SELECT event_json FROM events
              WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - ?1
-               AND json_extract(event_json, '$.type') = 'source_observed'
+               AND event_json LIKE '{"type":"source_observed",%'
                AND json_extract(event_json, '$.origin') = 'refused'
-             ORDER BY seq DESC LIMIT ?2",
+             ORDER BY seq DESC LIMIT ?2"#,
         )?;
         let mut rows = statement.query(params![window, page])?;
         let mut refusals = Vec::new();
@@ -157,10 +158,11 @@ impl Store {
         page: i64,
     ) -> StoreResult<Vec<DenialRecord>> {
         let mut statement = self.connection.prepare(
-            "SELECT command_json, outcome_json, request_id, rowid FROM receipts
+            r#"SELECT command_json, outcome_json, request_id, rowid FROM receipts
              WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM receipts) - ?1
+               AND outcome_json LIKE '{"type":"' || ?3 || '"%'
                AND json_extract(outcome_json, '$.type') = ?3
-             ORDER BY rowid DESC LIMIT ?2",
+             ORDER BY rowid DESC LIMIT ?2"#,
         )?;
         let mut rows = statement.query(params![window, page, kind])?;
         let mut conflicts = Vec::new();
@@ -250,9 +252,7 @@ impl Store {
     ) -> StoreResult<Outcome> {
         self.daily(workspace_id, from_ms, wall_ms, now_ms, |query| {
             let mut today = langspan_core::today(&self.state, query);
-            today.shrink_until(|today| {
-                serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
-            });
+            today.shrink_until(|today| fits(today, PAGE_BUDGET_BYTES));
             Ok(Outcome::Today { today })
         })
     }
@@ -354,10 +354,10 @@ impl Store {
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
-            let json: String = row.get(1)?;
+            let json = row.get_ref(1)?.as_str()?;
             events.push(RecordedEvent {
                 seq: u64::try_from(seq)?,
-                event: serde_json::from_str(&json)?,
+                event: serde_json::from_str(json)?,
             });
         }
         events.reverse();
@@ -508,9 +508,7 @@ impl Store {
             known: known.as_ref(),
             refusal_window_ms: refusal_window_ms(),
         });
-        report.shrink_until(|report| {
-            serde_json::to_vec(report).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
-        });
+        report.shrink_until(|report| fits(report, PAGE_BUDGET_BYTES));
         Ok(Outcome::Report { report })
     }
 
@@ -701,9 +699,7 @@ impl Store {
             history.truncated = true;
             history.next_seq = Some(oldest);
         }
-        history.shrink_until(|history| {
-            serde_json::to_vec(history).is_ok_and(|bytes| bytes.len() <= HISTORY_BUDGET_BYTES)
-        });
+        history.shrink_until(|history| fits(history, HISTORY_BUDGET_BYTES));
         Ok(Outcome::History { history })
     }
 
