@@ -112,23 +112,6 @@ pub(super) fn diff(
     parse_diff(&bytes)
 }
 
-/// As `diff`, prepending `prefix` Git `-c` flags (such as disabling hooks,
-/// fsmonitor, and filter drivers) for the unattended worker-commit publisher.
-pub(crate) fn diff_safe(
-    dir: &Path,
-    prefix: &[String],
-    extra: &[&str],
-    pathspecs: &[String],
-    deadline: Instant,
-) -> Result<Vec<FileDiff>, crate::Error> {
-    let mut args: Vec<&str> = DIFF.to_vec();
-    args.extend_from_slice(extra);
-    args.push("--");
-    args.extend(pathspecs.iter().map(String::as_str));
-    let bytes = super::commit_mine::git_safe(dir, prefix, &args, None, deadline, MAX_DIFF_BYTES)?;
-    parse_diff(&bytes).map_err(Into::into)
-}
-
 /// Untracked, unignored files under `pathspecs`, each as a new file whose
 /// every line is added.
 pub(super) fn untracked(
@@ -137,27 +120,6 @@ pub(super) fn untracked(
     pathspecs: &[String],
     deadline: Instant,
 ) -> Result<Vec<FileDiff>, String> {
-    untracked_with_prefix(root, dir, &[], pathspecs, deadline).map_err(|e| e.to_string())
-}
-
-/// As `untracked`, prepending `prefix` Git `-c` flags.
-pub(crate) fn untracked_safe(
-    root: &Path,
-    dir: &Path,
-    prefix: &[String],
-    pathspecs: &[String],
-    deadline: Instant,
-) -> Result<Vec<FileDiff>, crate::Error> {
-    untracked_with_prefix(root, dir, prefix, pathspecs, deadline)
-}
-
-fn untracked_with_prefix(
-    root: &Path,
-    dir: &Path,
-    prefix: &[String],
-    pathspecs: &[String],
-    deadline: Instant,
-) -> Result<Vec<FileDiff>, crate::Error> {
     let mut args = vec![
         "ls-files",
         "-z",
@@ -170,11 +132,11 @@ fn untracked_with_prefix(
         args.push(":/");
     }
     args.extend(pathspecs.iter().map(String::as_str));
-    let listed = super::commit_mine::git_safe(dir, prefix, &args, None, deadline, 1024 * 1024)?;
+    let listed = super::commit_mine::git_bounded(dir, &args, None, deadline, 1024 * 1024)?;
     let mut files = Vec::new();
     for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         if files.len() >= MAX_UNTRACKED {
-            return Err(format!("more than {MAX_UNTRACKED} untracked files").into());
+            return Err(format!("more than {MAX_UNTRACKED} untracked files"));
         }
         let path = std::str::from_utf8(path).map_err(|_| "an untracked path that is not UTF-8")?;
         let full = root.join(path);
