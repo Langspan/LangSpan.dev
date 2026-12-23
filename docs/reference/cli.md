@@ -154,10 +154,9 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | --- | --- | --- |
 | `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
 | `langspan check --mine -- COMMAND...` | Runs a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leaves the checkout untouched. | [Check only this session's lines](../usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines) |
-| `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land and promote](../concepts/land-and-promote.md) |
+| `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan promote` | Opens or updates the one pull request from the integration branch to the default branch. | [Land and promote](../concepts/land-and-promote.md) |
 | `langspan ship BRANCH COMMIT...` | Puts your `commit --mine` commits on a pull-request branch, never forced; with `--pr --title TEXT --body-file FILE [--base BRANCH]`, also opens or updates the pull request through `gh` without merging. | [Ship your commits](../usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
 | `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |

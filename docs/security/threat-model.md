@@ -883,13 +883,6 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
-**Promoting after a landing.** With `"promote": true`, the landing that
-pushed a batch runs the same `promote --merge` a person would, with the same
-`gh` sign-in, pins and checks, so it opens or merges nothing that a manual
-run would not. Whoever can change `.langspan/land.json` on the integration
-branch can turn it on, as they can change the gate. Its failure is reported
-and leaves the landing as it is.
-
 **The session's unlanded commits.** With no commits named, `land` reads
 `HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
 (at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
@@ -927,73 +920,15 @@ input is that file, written by the gate, and a second gate run on the base.
 | Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
 | Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
 
-### Promoting the integration branch
-
-`langspan promote` (issue #727,
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion))
-opens, edits and with `--merge` asks GitHub to merge one pull request from
-the integration branch to the default branch. **The new boundary is writing
-to GitHub through the owner's `gh`**, run from the CLI when a person or
-their loop runs the command; the dashboard's `gh` stays read-only.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | `gh` is found on `PATH` and run by its path with fixed argument lists and no shell, as for the [Value view](#value-view-data-and-github-through-gh). The repository is `OWNER/NAME` from the configured remote's `github.com` URL, never the URL itself. A same-user process can put another `gh` first on `PATH`. |
-| Tampering | Commit messages are repository text. In the body, each subject is one line of at most 150 characters with control characters replaced, indented as a code block so it renders as no markdown and mentions no one; only the digits after a closing keyword become a `Fixes #N` line, at most 100. The pull request's title, body, head and checks are parsed into typed fields. The merge is asked only when GitHub's head for it is the integration branch's commit just fetched and every check on it completed with success, skipped or neutral (none at all is not a pass), with `--match-head-commit`, so a commit that landed later is not merged unchecked. While a required check runs, the merge is asked with `--auto` and the same pin, so GitHub merges only once its rules' required checks pass on that head; with the rules unread, nothing is asked. |
-| Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
-| Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
-| Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
-| Elevation of privilege | Without `snapshot`, nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
-
-**Snapshot branches** (issue #877). With `"snapshot": true` in `land.json`,
-`promote` pushes one branch, `promote/` and the first 12 digits of the
-integration branch's head, with the owner's Git credentials, and opens the
-pull request from it; it closes a failed one with its branch through `gh`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The branch name is built from a commit ID Git gave, never from repository text. Any open pull request into the default branch from a `promote/` branch counts as the snapshot; a person or tool that opens one there is trusted as the owner's. |
-| Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
-| Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
-| Information disclosure | The branch carries only commits already on the pushed integration branch. |
-| Denial of service | A new snapshot can replace a failed one. It can also replace a conflicting snapshot whose name matches its commit once the new integration head contains the fetched default branch. Closing or merging deletes the spent branch. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
-
-**Merging the default branch back** (issue #877). When the integration
-branch lacks the default branch's head, `promote` merges it in, in the
-object database under the push turn, and pushes the merge to the integration
-branch with the owner's Git credentials.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
-| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. A merge whose tree differs from the integration branch's is pushed only after the gate in `land.json` on the integration branch passed on exactly that merge, in a temporary checkout. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
-| Repudiation | The merge commit names both parents; Git and the remote record the push. |
-| Information disclosure | The merge carries only commits both branches already hold on the remote. Each merge-back gate writes an owner-only run log under the workspace's gate-log retention limits. |
-| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
-
-**Routing promotion failures and focused repair verification** (issue #1044). When a required check fails, `promote` reads the failing job's failed step logs through `gh run view --job ID --log-failed`, attributes the commits to a live session or falls back to the landing owner, keeps bounded repair state under `STATE_DIR/promote-repair/`, and runs any matching `repair_checks` command from `.langspan/land.json` in a temporary checkout of the repaired candidate without holding the push turn.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Job IDs are parsed strictly as ASCII digits from validated HTTP(S) Actions job URLs. Commit-to-session attribution is written locally by `land` in owner-only files (`0600`) and checked against live registered sessions in the coordinator; ended or ambiguous sessions fall back to the owner. |
-| Tampering | CI job logs are untrusted data. `promote` scans at most 512 KiB, strips ANSI escapes and control characters, redacts secrets, checks every extracted source path against the candidate commit's Git tree (`git cat-file -e`), labels the bounded excerpt as `log data`, and fits every coordinator notice within 400 bytes. `repair_checks` commands are parsed with the same word, byte, and NUL bounds as `gate` and run without a shell. |
-| Repudiation | Each repair notice uses a deterministic request ID keyed by workspace, candidate commit, and failing job, so coordinator receipts and local state deduplicate retries and follower restarts. Elapsed times start at the CI job's reported completion and end at the local delivery or verification timestamp. A missing completion time leaves the duration unknown. |
-| Information disclosure | State files and verification logs live under `STATE_DIR/promote-repair/` with owner-only modes (`0700`/`0600`). An owner fallback writes the notice to the owner-only file for that repository and integration branch. Redaction runs before truncation. |
-| Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
-| Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
-
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. Two
-readers compare the listed paths, `.langspan/promotion.json` itself and the
+on `main` stops automatic delivery until the owner has reviewed it. One
+reader compares the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
 | Reader | What a changed path does |
 | --- | --- |
-| `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
 Nothing in the list stops a landing on `main`: the landing gate does that,
@@ -1066,7 +1001,7 @@ promoted, and what could switch that off:
   every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification `langspan promote` requires, run from the tree of `main`, and
+  verification, run from the tree of `main`, and
   the gate it runs, which runs `check.sh`.
 
 The rest of CI is not listed and lands like any other change. A change there
@@ -1093,7 +1028,7 @@ client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary, and `promote` does not accept it as proof. A change that made it pass without its tests would drop the
+holds a Windows binary. A change that made it pass without its tests would drop the
 Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
@@ -2015,7 +1950,7 @@ has any other branch policy, and a `policy_reviewed_through` run while
 dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
 branch; only npm's binding to the environment and that environment's branch
 policy stop the copy from publishing. A writer who can push to `main` can
-change those workflows there. A landing passes Tier 1, not the merge queue,
+change those workflows there. A landing passes Tier 1, not the pull request checks,
 so the owner's review of
 [hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gates them:
 `next.yml`, `release.yml`, `npm-publish.yml` and `release-build.yml` are
@@ -2064,17 +1999,17 @@ It reads a repository's merged pull requests and `needs-owner` issues through
 
 ## CI build cache
 
-The Rust checks (`check.yml`) restore three build caches, each in its own `actions/cache` entry: the Cargo build cache (the crates registry, compiled dependencies in `target/` and the cargo-nextest binary), the `cargo-audit` binary and, on Linux, the `gate-checks` binary that `scripts/gate-checks.sh` builds (keyed on exactly the inputs of that script's own key: `tools/gate-checks`' sources and lockfile and the toolchain, with no prefix fallback, so a hit is the binary of the commit's own `tools/gate-checks`). There is no compiler cache (sccache was removed). What a job restores is code it then runs, so each cache is a boundary between runs. The `cargo-nextest` binary is never trusted from cache: `scripts/install-ci-tools.sh` downloads its upstream release every run and verifies it against a pinned SHA-256 before unpacking. `bench.yml`, which runs the benchmark dry runs, restores `check.yml`'s Cargo build cache entry for its platform the same way and saves nothing, as `dst-nightly.yml` does for the Linux entry. The threat to rule out is a pull request or merge group writing an entry that a later run on `trunk`, `main`, or a release restores. The release workflow uses no cache.
+The Rust checks (`check.yml`) restore three build caches, each in its own `actions/cache` entry: the Cargo build cache (the crates registry, compiled dependencies in `target/` and the cargo-nextest binary), the `cargo-audit` binary and, on Linux, the `gate-checks` binary that `scripts/gate-checks.sh` builds (keyed on exactly the inputs of that script's own key: `tools/gate-checks`' sources and lockfile and the toolchain, with no prefix fallback, so a hit is the binary of the commit's own `tools/gate-checks`). There is no compiler cache (sccache was removed). What a job restores is code it then runs, so each cache is a boundary between runs. The `cargo-nextest` binary is never trusted from cache: `scripts/install-ci-tools.sh` downloads its upstream release every run and verifies it against a pinned SHA-256 before unpacking. `dst-nightly.yml` restores `check.yml`'s Cargo build cache entry for Linux the same way and saves nothing. The threat to rule out is a pull request writing an entry that a later run on `trunk`, `main`, or a release restores. The release workflow uses no cache.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Tampering** (cache poisoning): a pull request plants compiled code that `trunk` or `main` runs | Only a `push` run on `refs/heads/main` or `refs/heads/trunk` saves (`actions/cache/save`, after its checks pass or fail, never after a canceled or timed-out run; the Cargo build cache also never after a run that built no tests (`scripts/ci-cache-prune.sh`)); pull requests, merge groups, nightly runs and manual runs only restore, and `cold` manual runs restore nothing. A failed check doesn't change who wrote the entry: it holds what the trusted branch's own committed code built, as a passing run's does. GitHub also scopes an entry to the branch that saved it, so `main` cannot restore entries saved by `trunk` or a pull request, and `trunk` cannot restore entries saved by a pull request. Every action is pinned by commit. | Code pushed to `trunk` or merged to `main` runs with the job's token and saves what it builds; `main` requires a reviewed merge through the merge queue, and `trunk` requires push access to the repository. A compromised runner image or cache service is outside this control. |
+| **Tampering** (cache poisoning): a pull request plants compiled code that `trunk` or `main` runs | Only a `push` run on `refs/heads/main` or `refs/heads/trunk` saves (`actions/cache/save`, after its checks pass or fail, never after a canceled or timed-out run; the Cargo build cache also never after a run that built no tests (`scripts/ci-cache-prune.sh`)); pull requests, nightly runs and manual runs only restore, and `cold` manual runs restore nothing. A failed check doesn't change who wrote the entry: it holds what the trusted branch's own committed code built, as a passing run's does. GitHub also scopes an entry to the branch that saved it, so `main` cannot restore entries saved by `trunk` or a pull request, and `trunk` cannot restore entries saved by a pull request. Every action is pinned by commit. | Code pushed to `trunk` or merged to `main` runs with the job's token and saves what it builds; `main` requires a pull request whose required checks pass, and `trunk` requires push access to the repository. A compromised runner image or cache service is outside this control. |
 | **Tampering**: a release built from cached artifacts | `release.yml` restores no cache and builds with `--locked` from the tag (see the release pipeline). | None known. |
 | **Spoofing**: a stale entry taken for a current one | The Cargo build cache key names the runner's OS and architecture, the job, the toolchain and the lockfile; cargo's fingerprints rebuild anything whose inputs differ. Every run falls back by prefix to the latest trusted entry for the same platform, job and toolchain (`rust-v1-…-`, `cargo-audit-v1-…-`); the fallback is still a trusted branch entry, so the boundary doesn't move. | A run can restore an entry from an older commit or lockfile; cargo rebuilds what changed. An entry saved after a fallback can keep older compiled artifacts; the size limit bounds disk use, and bumping `v1` in a key drops older entries. |
 | **Repudiation** | The run log names each key restored and saved. | Log retention is GitHub's. |
 | **Information disclosure**: a secret in a cached path | The paths hold build outputs, the public crates registry and public tools; no step that writes them receives a secret, and checkouts don't persist credentials. | Anyone who can read the repository's Actions caches can read the entries, which hold only what a public build produces. |
 | **Denial of service**: an entry that grows until it evicts the others | Trusted pushes prune the workspace's own crates, the release build and test reports from `target/`, then save the Cargo cache only when the total is at most `CACHE_LIMIT_MB` (2,048 MB), warning otherwise (`scripts/ci-cache-size.sh`). An entry is saved once per key. | A cold cache slows a run: it builds every dependency, which the job timeouts allow. |
-| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code; so does `bench.yml`'s nightly report, its only writer, with `issues: write` alone. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `gate-checks ci-main-red`, built from that checkout or restored from the `gate-checks` entry a push to `main` saved for the same sources, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The command is code from `main`, which only the merge queue changes. |
+| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `gate-checks ci-main-red`, built from that checkout or restored from the `gate-checks` entry a push to `main` saved for the same sources, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The command is code from `main`, which only a landing or a merged pull request changes. |
 
 The full lane's test shards run code another job built: the build job
 uploads its nextest archive and the cargo-nextest that made it as an
@@ -2089,20 +2024,8 @@ reports, bounded at 64 MiB each by the scripts that parse them, and fail
 unless the build and every shard passed. A canceled or timed-out part
 fails them; it doesn't leave them skipped.
 
-The Linux benchmark dry runs run on the owner's self-hosted runner, which
-keeps its disk between jobs
-([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)); no
-`check.yml` job does, so no required check runs there. The threat is a
-fork's code leaving something on the machine that a later run on `main`
-executes. The job picks the runner only for an event other than
-`pull_request`, or for a pull request whose branch is in this repository.
-A fork's pull request gets `ubuntu-24.04`, and `tests/ci_workflows.rs`
-holds that rule. The residual risk is that someone who can push a branch to
-this repository can leave state on the machine, and that state could change
-the result of a later run there. They can already open a pull request whose
-code CI runs. The job saves no build cache and publishes no release, so
-the most such state can change is the result of a check that isn't
-required.
+No workflow uses a self-hosted runner, which would keep its disk between jobs
+([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)).
 
 The fuzz workflow (`fuzz.yml`) restores and saves no cache, and runs only
 nightly on `main` or when started by hand, never for a pull request. Its fuzz

@@ -26,6 +26,11 @@ append text to someone else's work.
 [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
 [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
 
+**Amended 23 December 2026.** `promote` was removed
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
+The only pull request text LangSpan sends is the title and body given to
+`ship --pr`.
+
 ## Consequences
 
 Row F9 stays unbuilt in the [roadmap](../roadmap.md), with this record as the reason.

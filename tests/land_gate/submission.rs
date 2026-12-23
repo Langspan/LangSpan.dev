@@ -5,7 +5,7 @@ mod refused;
 mod retry;
 mod review;
 
-fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
+pub(super) fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
     let output = w.land_cli(&["land", "--submit", oid, "--json"], env);
     assert!(output.status.success(), "{}", text(&output));
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -16,7 +16,7 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
-fn terminal(path: &Path) -> Value {
+pub(super) fn terminal(path: &Path) -> Value {
     support::wait_until(
         "terminal submission receipt",
         Duration::from_secs(35),
@@ -99,7 +99,7 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     }
 }
 
-fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u64) {
+fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value) {
     let hook = w.hub().join("hooks/post-receive");
     support::write_executable(
         &hook,
@@ -114,7 +114,6 @@ fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u6
     let pending = read(&receipt);
     assert_eq!(pending["commit_oid"], w.hub_trunk());
     assert!(pending["confirmed_push_ms"].is_null());
-    let pushed_by = langspan::shell::now_ms();
     let pid = pending["owner_pid"].as_u64().unwrap().to_string();
     assert!(
         Process::new("kill")
@@ -124,13 +123,13 @@ fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u6
             .success()
     );
     fs::write(w.hub().join("release"), "").unwrap();
-    (receipt, pending, pushed_by)
+    (receipt, pending)
 }
 
 #[test]
 fn lost_push_reply_recovers_the_record_once_from_the_remote() {
     let w = World::new();
-    let (receipt, _, _) = interrupt_after_push(&w, &[(TURN_TTL, Path::new("600"))]);
+    let (receipt, _) = interrupt_after_push(&w, &[(TURN_TTL, Path::new("600"))]);
     let r = terminal(&receipt);
     assert_eq!(r["result"], "landed", "{r}");
     assert_eq!(r["commit_oid"], w.hub_trunk());
@@ -139,58 +138,15 @@ fn lost_push_reply_recovers_the_record_once_from_the_remote() {
 }
 
 #[test]
-fn recovered_push_advances_one_promotion_with_its_original_bounds() {
+fn an_unknown_push_reconciles_without_a_second_push_when_submitted_again() {
     let w = World::new();
-    w.commit(
-        "Policy",
-        ".langspan/land.json",
-        &CONFIG.replace('}', r#", "promote":true}"#),
-    );
-    git(&w.work(), &["push", "origin", "trunk"]);
-    let budget = r#"{"remaining_hosted_runs":7,"costs":{"enqueue":3}}"#;
-    let (receipt, mut pending, pushed_by) = interrupt_after_push(
-        &w,
-        &[
-            (TURN_TTL, Path::new("600")),
-            ("LANGSPAN_PROMOTION_BUDGET", Path::new(budget)),
-        ],
-    );
+    let (receipt, mut pending) = interrupt_after_push(&w, &[(TURN_TTL, Path::new("600"))]);
     let landed = terminal(&receipt);
     assert_eq!(landed["detail"]["reconciled"], true, "{landed}");
-    let followers = w.base.join("state/promote-follow");
-    assert!(
-        followers.is_dir(),
-        "recovery confirmed the push without recording a promotion obligation"
-    );
-    let dir = fs::read_dir(&followers)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = dir.join("state.json");
-    support::wait_until(
-        "follower to probe the local remote",
-        Duration::from_secs(15),
-        || journal.is_file() && read(&journal)["terminal"] == true,
-    );
-    let end = read(&journal);
-    let recovery = &end["recovery"];
-    assert_eq!(recovery["candidate"], pending["commit_oid"]);
-    let start = recovery["deadline_ms"].as_u64().unwrap() - 4 * 3600 * 1000;
-    assert!((pending["gate_end_ms"].as_u64().unwrap()..=pushed_by).contains(&start));
-    assert_eq!(recovery["remaining_hosted_runs"], 7);
-    assert_eq!(recovery["costs"]["enqueue"], 3);
-    assert_eq!(recovery["attempts"], 1);
-    let runs = || {
-        fs::read_dir(dir.join("runs"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .count()
-    };
-    let first = runs();
+    let tip = w.hub_trunk();
     pending["result"] = "push_unknown".into();
+    pending["push"]["promotion"] = serde_json::json!({"key": "from an earlier version",
+        "remaining_hosted_runs": 7});
     fs::write(&receipt, serde_json::to_vec(&pending).unwrap()).unwrap();
     assert_eq!(
         submit(&w, pending["commits"][0].as_str().unwrap(), &[]),
@@ -201,8 +157,8 @@ fn recovered_push_advances_one_promotion_with_its_original_bounds() {
         Duration::from_secs(15),
         || read(&receipt)["detail"]["reconciled"] == true,
     );
-    assert_eq!(read(&journal), end);
-    assert_eq!(runs(), first);
+    assert_eq!(read(&receipt)["result"], "landed");
+    assert_eq!(w.hub_trunk(), tip);
 }
 
 #[test]
@@ -237,6 +193,30 @@ fn recording_review_submits_only_the_explicitly_accepted_revision() {
     assert_eq!(r["result"], "landed");
     assert_eq!(w.hub_file("reviewed").as_deref(), Some("accepted"));
     assert!(w.hub_file("unreviewed").is_none(), "{later}");
+}
+
+/// It used to ask for the turn until its wait of an hour ran out.
+#[test]
+fn a_waiting_submission_ends_when_the_coordinator_stays_away() {
+    let mut w = World::new();
+    let (hold, started) = (w.base.join("release"), w.base.join("started"));
+    let env = [
+        ("LAND_HOLD", hold.as_path()),
+        ("LANGSPAN_TEST_GATE_PATH", started.as_path()),
+    ];
+    let holder = submit(&w, &w.commit("First", "first", "first"), &env);
+    support::wait_until("the gate starts", Duration::from_secs(15), || {
+        started.exists()
+    });
+    let waiter = submit(&w, &w.commit("Second", "second", "second"), &[]);
+    support::wait_until("the second waits", Duration::from_secs(15), || {
+        read(&waiter)["queued_ms"].is_number()
+    });
+    w.daemon.stop();
+    let ended = terminal(&waiter);
+    fs::write(hold, "").unwrap();
+    assert_eq!(ended["result"], "failed", "{ended}");
+    terminal(&holder);
 }
 
 #[test]

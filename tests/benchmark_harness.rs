@@ -11,11 +11,8 @@
 //! The dry runs (`dry_run_…`) are the slow part: 92 to 132 s each on macOS
 //! (issue #286). check.yml, which the merge queue waits on, always sets
 //! `LANGSPAN_BENCH_DRY_RUNS=skip`, so there the other tests here are the
-//! harness's smoke test. `.github/workflows/bench.yml` runs the dry runs
-//! when a change touches benchmark, briefing, hook or daemon code
-//! (`scripts/ci-changes.sh` owns the list of paths) and every night on
-//! `main`. Any other value, or none, runs them, so a local check always
-//! does.
+//! harness's smoke test, and no workflow runs the dry runs. Any other
+//! value, or none, runs them, so a local check always does.
 
 use std::ffi::OsStr;
 use std::io::Write;

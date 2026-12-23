@@ -123,7 +123,7 @@ take over an ended session's work.
 | [How LangSpan works](concepts/how-langspan-works.md) | The parts, and what happens when an agent writes |
 | [The shared checkout](concepts/shared-checkout.md) | Many agents in one working tree, and the checks a write passes |
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
-| [Land and promote](concepts/land-and-promote.md) | How commits reach the default branch, the push turn, and what stops the line |
+| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, the gate and the push turn |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session, and the proposed wake |
 | [The Value view](concepts/value-view.md) | What the dashboard shows about delivered work, and its sources |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |

@@ -790,12 +790,12 @@ fn the_socket_limit_in_support_is_the_coordinators() {
 #[test]
 fn the_socket_check_flags_a_name_too_long_for_macos() {
     let state = std::env::temp_dir()
-        .join("ls-promote-repair-12345-10")
+        .join("ls-some-long-name-12345-10")
         .join("state");
     assert_eq!(support::socket_length_on_macos(&state), 101);
     assert!(std::panic::catch_unwind(|| support::socket_fits(&state)).is_err());
     let state = std::env::temp_dir()
-        .join("ls-promote-repair-1234-10")
+        .join("ls-some-long-name-1234-10")
         .join("state");
     assert_eq!(support::socket_length_on_macos(&state), 100);
     support::socket_fits(&state);

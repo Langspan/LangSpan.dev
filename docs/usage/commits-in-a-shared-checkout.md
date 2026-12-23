@@ -337,9 +337,9 @@ pushes the merge as a fast-forward, or says the branch already contains it. On
 a conflict it pushes nothing and lists the paths; fix them in the checkout and
 ship a commit instead.
 
-On the integration branch `.langspan/land.json` names, after a squash
-promotion the branch doesn't have yet, it counts the merge from the branch's
-commit that promotion carried, read from GitHub through `gh`, and says so.
+On the integration branch `.langspan/land.json` names, after a pull
+request squash-merged that branch into the default branch, it counts the merge
+from the branch's commit that pull request carried, read from GitHub through `gh`, and says so.
 Files the branch changed again since then don't conflict, and what it
 removed stays removed. Without `gh`, or when that commit can't be found, it
 merges as Git would.
@@ -365,8 +365,8 @@ session's own `commit --mine` commits since its last ship.
 
 ## Keep the checkout current with the integration branch
 
-When the integration branch moves (another session landed, or a promotion was
-merged back), bring the shared checkout's branch up to date without
+When the integration branch moves (another session landed, or the default
+branch was merged into it), bring the shared checkout's branch up to date without
 disturbing the edits sessions have in progress:
 
 ```sh
