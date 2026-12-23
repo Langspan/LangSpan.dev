@@ -328,8 +328,10 @@ pub(super) struct Deleting {
 
 /// How many events one slice deletes at most.
 const SLICE_EVENTS: i64 = 256;
-/// How long one slice deletes receipts before it commits.
-const SLICE_TIME: Duration = Duration::from_millis(10);
+/// How long one slice deletes receipts before it commits. The commit takes
+/// longer than the deleting: on a 4.5-million-receipt store, slices of 2 ms
+/// took 27 ms at the 99th percentile and slices of 10 ms took 131 ms.
+const SLICE_TIME: Duration = Duration::from_millis(2);
 
 impl Deleting {
     /// Delete the next slice in `transaction`; whether nothing is left.

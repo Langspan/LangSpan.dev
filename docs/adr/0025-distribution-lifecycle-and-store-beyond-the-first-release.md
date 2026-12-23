@@ -505,7 +505,7 @@ which no request was answered. It now has two parts.
   meanwhile.
 - **Applied in slices.** The owner commits the snapshot first, which is from then
   on what the log is compacted through, and then deletes at most 256 events, or
-  receipts for 10 ms, in each transaction, answering requests in between. Each
+  receipts for 2 ms, in each transaction, answering requests in between. Each
   slice records its own `chain_gaps`, so the log checks after every one, and gaps
   that a later slice continues are merged. A coordinator stopped part way leaves
   rows below the snapshot, which nothing replays; the next compaction deletes
