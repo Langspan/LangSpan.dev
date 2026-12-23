@@ -232,6 +232,21 @@ fn new_shell_record(
     }
 }
 
+/// The outcome after a command that has no run record.
+fn without_record(call: Option<&ShellCall>) -> Reply {
+    if call.is_some_and(|call| crate::shell::only_reads(&call.command)) {
+        Reply::none(
+            "shell_unchanged",
+            "the command changed no file; nothing recorded",
+        )
+    } else {
+        Reply::none(
+            "shell_unobserved",
+            "no workspace snapshot from before this command; nothing recorded",
+        )
+    }
+}
+
 impl Session<'_> {
     /// The admission of a shell command's literal targets `keys`. A quoted
     /// heredoc states its file's whole new content, so a standing decision
@@ -290,6 +305,12 @@ impl Session<'_> {
                 worktree::Guarded::Passed(detail) => guarded = Some(detail),
                 worktree::Guarded::NotACommit => {}
             }
+        }
+        if call.is_some_and(|call| crate::shell::only_reads(&call.command)) {
+            return Reply::none(
+                "shell_observing",
+                "writes no file by its parse; changes compared after",
+            );
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
@@ -418,14 +439,12 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
+        call: Option<&ShellCall>,
         context: bool,
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
-            return Reply::none(
-                "shell_unobserved",
-                "no workspace snapshot from before this command; nothing recorded",
-            );
+            return without_record(call);
         };
         let mut replaced = None;
         let (run, kept) = match record.finished_ms {

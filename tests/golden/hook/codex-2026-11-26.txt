@@ -21,7 +21,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; 1 path(s) looked at"}
+{"level":"info","event":"langspan_hook","coverage":"shell_unchanged","detail":"the command changed no file; nothing recorded; 1 path(s) looked at"}
 === events-05
 exit: Some(0)
 --- stdout
@@ -63,7 +63,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; 1 path(s) looked at"}
+{"level":"info","event":"langspan_hook","coverage":"shell_unchanged","detail":"the command changed no file; nothing recorded; 1 path(s) looked at"}
 === events-12
 exit: Some(0)
 --- stdout
@@ -81,7 +81,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; 1 path(s) looked at"}
+{"level":"info","event":"langspan_hook","coverage":"shell_unchanged","detail":"the command changed no file; nothing recorded; 1 path(s) looked at"}
 === events-15
 exit: Some(0)
 --- stdout
@@ -105,7 +105,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; 1 path(s) looked at"}
+{"level":"info","event":"langspan_hook","coverage":"shell_unchanged","detail":"the command changed no file; nothing recorded; 1 path(s) looked at"}
 === events-19
 exit: Some(0)
 --- stdout
@@ -141,7 +141,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; 1 path(s) looked at"}
+{"level":"info","event":"langspan_hook","coverage":"shell_unchanged","detail":"the command changed no file; nothing recorded; 1 path(s) looked at"}
 === events-25
 exit: Some(0)
 --- stdout
