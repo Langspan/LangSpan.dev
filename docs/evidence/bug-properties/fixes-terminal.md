@@ -3,7 +3,8 @@
 Bugs in the swarm, tmux, terminal, process and dispatch code, read at
 `28a929e3`. The columns and statuses are those of
 [the main table](README.md#what-the-status-column-means). Nine bugs have a
-property test, two need a process and ten have no property.
+property test (one, for #956, since removed), two need a process and ten have
+no property.
 
 Run the tests, with the other property modules, by
 `cargo nextest run -p langspan --lib --test properties -E 'test(/properties::/) | binary(properties)'`:
@@ -23,7 +24,7 @@ restored. Each test failed in all 10 runs, for the reason its property states.
 | #239 | a65ba50c | A coordinator serves exactly while the private directory it started with is at its path. | Property test | `daemon::unix::properties::a_coordinator_serves_exactly_the_private_directory_it_started_with`, 64 cases. Fails without the fix (mutations: a replaced directory not noticed, seed `4136b388`; a removed one not noticed, seed `fc302cc8`). That the process then exits is `tests/coordinator_lifetime.rs`. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | The panic hook ends the process it runs in, so each case needs its own coordinator. `coordinator_lifetime::a_coordinator_thread_that_panics_stops_the_coordinator` and one test for each worker thread. |
 | #943 | — | — | None | Closed as a duplicate of #883, itself closed as not planned. No fix landed; [the problem remains](#not-fixed). |
-| #956 | 0afc2b44 | A parked issue never starts, from the pass that reads the parked file on. | Property test | `dispatch::properties::a_parked_issue_never_starts_from_the_pass_that_reads_it_on`, 256 cases. Fails without the fix (mutation: parked issues not skipped, seed `c714b48d`). |
+| #956 | 0afc2b44 | A parked issue never starts, from the pass that reads the parked file on. | Property test | `dispatch::properties::a_parked_issue_never_starts_from_the_pass_that_reads_it_on`, 256 cases. Fails without the fix (mutation: parked issues not skipped, seed `c714b48d`). Both went on 23 December 2026, with `langspan dispatch`; no test covers this now, and nothing parks an issue. |
 | #1288 | 2ef0a2f1 | — | None | A test's own timing: the stub could be cut off before it wrote. |
 | #1295 | de5df88d, 809dc780 | — | None | A test's own timing: it read the stub's file before it was complete. |
 | #1311 | f8bcafc6 | A between-steps watcher ends at its first poll after its turn's stop or the next prompt, and a session has one watcher at most. | Property test | `hook::between_steps::watch_turn::properties::a_watcher_lives_exactly_as_long_as_its_turn`, 32 cases. Fails without the fix (mutations: a changed turn mark ignored, seed `e33a1a64`; a watcher started after its turn's stop, seed `8e21d341`). |

@@ -44,7 +44,7 @@ read again at use. A value out of range stops the start.*
 | `notify_kind_interval_ms`, `notify_handoff_after_ms` | 1000–86400000 | For [desktop notices](desktop-notices.md#desktop-notices). `notify_handoff_after_ms` is read when the coordinator starts. |
 | `notify_hourly_limit` | 1–60 | For desktop notices. |
 | `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
-| `dispatch` | on or off | Accepted and ignored: `langspan dispatch` was removed. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
+| `dispatch` | on or off | `langspan dispatch` was removed and this build ignores the key. A loop still running from an older version reads it before each pass, so `false` still stops new starts. After upgrading, end such a loop: find it with `pgrep -fl "langspan.*dispatch run"` and `kill` its process ID. Agents it already started go on until they finish or you stop them. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
 
 An older build refuses to start with a `config.json` that has keys it does not
 know:
