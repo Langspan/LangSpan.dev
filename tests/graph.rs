@@ -73,7 +73,6 @@ fn doctor_answers_while_the_coordinator_indexes() {
     support::in_home(&mut doctor, &world.base)
         .current_dir(world.work())
         .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_TEST_DOCTOR_CHAIN_SPENT", "1")
         .arg("--state-dir")
         .arg(world.base.join("state"))
         .args(["doctor", "--json"]);
@@ -101,7 +100,8 @@ fn doctor_answers_while_the_coordinator_indexes() {
     let detail = chain["detail"].as_str().unwrap();
     assert_eq!(chain["ok"], true, "{detail}");
     assert!(
-        detail.contains("source indexing is incomplete")
+        (detail.contains("events chained, head")
+            || detail.contains("source indexing is incomplete"))
             && detail.contains("langspan events verify"),
         "{detail}"
     );

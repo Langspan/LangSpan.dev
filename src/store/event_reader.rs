@@ -30,6 +30,8 @@ impl EventReader {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        #[cfg(test)]
+        let connection = super::work::counted(connection, path);
         connection.busy_timeout(Duration::from_millis(250))?;
         Ok(Self { connection })
     }

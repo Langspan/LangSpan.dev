@@ -34,7 +34,7 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let mut findings = findings(state_dir, root, home)?;
+    let mut findings = all_findings(state_dir, root, home)?;
     let held = crate::checks::landing::held_notice(state_dir);
     findings.extend(held.map(|notice| (true, notice)));
     Ok(report(&findings, json))
@@ -87,10 +87,19 @@ fn status_failure(
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
-pub fn findings(
+pub fn all_findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+) -> Result<Vec<(bool, String)>, crate::Error> {
+    findings(state_dir, root, home, std::time::Duration::from_secs(1))
+}
+
+pub(crate) fn findings(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    home: &UserHome,
+    chain_time: std::time::Duration,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
@@ -188,7 +197,7 @@ pub fn findings(
             Some(state)
         }
     };
-    let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time());
+    let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time);
     if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
         note(ok, text);
     }
@@ -684,14 +693,6 @@ fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> 
             Some((false, format!("Store writers: {reason}")))
         }
     }
-}
-
-fn chain_time() -> std::time::Duration {
-    #[cfg(debug_assertions)]
-    if std::env::var_os("LANGSPAN_TEST_DOCTOR_CHAIN_SPENT").is_some() {
-        return std::time::Duration::ZERO;
-    }
-    std::time::Duration::from_secs(1)
 }
 
 /// What `doctor` says about the event log's hash chain (roadmap J9): its
