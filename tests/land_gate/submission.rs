@@ -5,7 +5,7 @@ mod refused;
 mod retry;
 mod review;
 
-fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
+pub(super) fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
     let output = w.land_cli(&["land", "--submit", oid, "--json"], env);
     assert!(output.status.success(), "{}", text(&output));
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -16,7 +16,7 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
-fn terminal(path: &Path) -> Value {
+pub(super) fn terminal(path: &Path) -> Value {
     support::wait_until(
         "terminal submission receipt",
         Duration::from_secs(35),

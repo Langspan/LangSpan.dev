@@ -188,8 +188,8 @@ fn submit_selected(
     let (snapshot, _) = crate::ipc::client::status_from(state, &["workspaces"])?;
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
     let config = gate::read(&root, "HEAD", deadline)?;
-    gate::refuse_promotion(&config)?;
     let commits = select(&root, &config, deadline)?;
+    gate::refuse_submission(&root, &config, &commits, deadline)?;
     let first = super::batch::key(Some(session), &commits);
     let series = directory(state, &workspace, &first);
     local::private_directory(&series)?;
@@ -242,6 +242,7 @@ fn submit_selected(
         local::replace_private(&series, "current", &serde_json::to_vec(&number)?)?;
     }
     let receipt = read(&dir)?;
+    super::deferred::forget(state, Some(session), &receipt.commits);
     let pending = receipt.result.is_none() || receipt.needs_confirmation();
     drop(guard);
     if pending {
