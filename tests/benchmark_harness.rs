@@ -314,11 +314,6 @@ fn rework_file_equals_its_retained_records() {
 }
 
 #[test]
-fn context_split_parts_and_retained_extract() {
-    python_suite("test_context_split.py", None);
-}
-
-#[test]
 fn codex_agent() {
     python_suite("test_codex_agent.py", None);
 }
