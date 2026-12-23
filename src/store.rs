@@ -970,9 +970,9 @@ impl Store {
         snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
-        let mut next_state = (*self.state).clone();
+        let mut next_state = Arc::clone(&self.state);
         for event in events {
-            apply(&mut next_state, event)?;
+            apply(Arc::make_mut(&mut next_state), event)?;
         }
         let recorded_at = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
         let transaction = self
@@ -1034,7 +1034,7 @@ impl Store {
             )?;
         }
         transaction.commit()?;
-        self.state = Arc::new(next_state);
+        self.state = next_state;
         if self.semantic_blocking {
             self.semantic_claims.extend(events);
         }
@@ -2649,6 +2649,31 @@ mod tests {
             .unwrap();
         store.today_events = usize::try_from(after_new - after_retry).unwrap();
         assert_eq!(conflicts(&mut store, "summary-new"), 1);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A refusal is kept as a receipt alone: there is no state to copy.
+    #[test]
+    fn a_commit_without_events_keeps_the_same_state() {
+        let directory =
+            std::env::temp_dir().join(format!("langspan-eventless-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let before = Arc::clone(&store.state);
+        let command = Command::SessionEnd {
+            session_id: "nobody".into(),
+            trail: None,
+        };
+        let refused = store.execute("end", &command, &command, 1).unwrap();
+        assert!(matches!(refused.outcome, Outcome::Error { .. }));
+        assert!(
+            store
+                .execute("end", &command, &command, 1)
+                .unwrap()
+                .replayed
+        );
+        assert!(Arc::ptr_eq(&before, &store.state));
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }
