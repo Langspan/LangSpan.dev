@@ -1,0 +1,269 @@
+//! `identity_if_repository` against what Git itself answers for each layout.
+
+use super::{Identity, identity, identity_if_repository};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
+
+const CHILD_CWD: &str = "LS_IDENTITY_TEST_CWD";
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "protocol.file.allow=always"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let base = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-identity-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        Self(base)
+    }
+
+    fn repo(&self, name: &str) -> PathBuf {
+        let root = self.0.join(name);
+        fs::create_dir_all(root.join("src/deep")).unwrap();
+        fs::write(root.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "init"]);
+        root
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Git's own answer, one path at a time; `None` when it refuses either.
+fn asked(cwd: &Path) -> Option<Identity> {
+    let ask = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(cwd)
+            .arg("rev-parse")
+            .args(args)
+            .output()
+            .unwrap();
+        out.status.success().then(|| {
+            let text = String::from_utf8(out.stdout).unwrap();
+            fs::canonicalize(text.strip_suffix('\n').unwrap()).unwrap()
+        })
+    };
+    Some(Identity {
+        root: ask(&["--show-toplevel"])?,
+        common_dir: ask(&["--path-format=absolute", "--git-common-dir"])?,
+    })
+}
+
+/// Whether the answer needs no Git process.
+fn without_git(cwd: &Path) -> bool {
+    #[cfg(unix)]
+    let found = super::own_checkout::identity(cwd, Instant::now() + Duration::from_secs(20));
+    #[cfg(windows)]
+    let found: Option<Identity> = None;
+    found.is_some()
+}
+
+/// A suite run from a Git hook inherits its variables.
+fn redirected() -> bool {
+    std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(b"GIT_"))
+}
+
+fn agrees(cwd: &Path) -> Option<Identity> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let expected = asked(cwd);
+    let found = identity_if_repository(cwd, deadline).ok().flatten();
+    assert_eq!(found, expected, "{}", cwd.display());
+    assert_eq!(identity(cwd, deadline).ok(), expected, "{}", cwd.display());
+    expected
+}
+
+#[test]
+fn every_checkout_layout_is_placed_as_git_places_it() {
+    let scratch = Scratch::new("layouts");
+    let main = scratch.repo("main");
+    for dir in [&main, &main.join("src"), &main.join("src/deep")] {
+        assert_eq!(agrees(dir).unwrap().root, main);
+        assert_eq!(without_git(dir), cfg!(unix) && !redirected());
+    }
+
+    let linked = scratch.0.join("linked");
+    git(&main, &["worktree", "add", "-q", linked.to_str().unwrap()]);
+    let placed = agrees(&linked.join("src")).unwrap();
+    assert_eq!(placed.root, linked);
+    assert_eq!(placed.common_dir, main.join(".git"));
+
+    let outer = scratch.repo("outer");
+    git(
+        &outer,
+        &["submodule", "--quiet", "add", main.to_str().unwrap(), "sub"],
+    );
+    assert_eq!(
+        agrees(&outer.join("sub/src")).unwrap().root,
+        outer.join("sub")
+    );
+
+    let nested = outer.join("src/nested");
+    fs::create_dir(&nested).unwrap();
+    git(&nested, &["init", "-q"]);
+    assert_eq!(agrees(&nested).unwrap().root, nested);
+
+    let moved = scratch.repo("moved");
+    let elsewhere = scratch.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    git(
+        &moved,
+        &["config", "core.worktree", elsewhere.to_str().unwrap()],
+    );
+    agrees(&moved);
+    agrees(&elsewhere);
+    for dir in [&linked, &outer.join("sub"), &moved, &elsewhere] {
+        assert!(!without_git(dir), "{}", dir.display());
+    }
+}
+
+#[test]
+fn a_directory_git_gives_no_checkout_for_gets_none() {
+    let scratch = Scratch::new("none");
+    let main = scratch.repo("main");
+    let bare = scratch.0.join("bare.git");
+    fs::create_dir(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    let plain = scratch.0.join("plain");
+    fs::create_dir(&plain).unwrap();
+    for dir in [&bare, &bare.join("refs"), &main.join(".git/refs"), &plain] {
+        assert_eq!(agrees(dir), None);
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    assert_eq!(identity_if_repository(&plain, deadline), Ok(None));
+    assert!(identity_if_repository(&bare, deadline).is_err());
+
+    git(&main, &["config", "core.bare", "true"]);
+    assert_eq!(agrees(&main.join("src")), None);
+}
+
+#[test]
+fn a_repository_git_cannot_read_gets_no_answer() {
+    let scratch = Scratch::new("broken");
+    let break_config =
+        |text: &'static str| move |root: &Path| fs::write(root.join(".git/config"), text).unwrap();
+    type Damage = Box<dyn Fn(&Path)>;
+    let broken: [(&str, Damage); 6] = [
+        ("syntax", Box::new(break_config("[core\nbare = false\n"))),
+        (
+            "version",
+            Box::new(break_config("[core]\n\trepositoryformatversion = 99\n")),
+        ),
+        (
+            "value",
+            Box::new(break_config("[core]\n\tfilemode = perhaps\n")),
+        ),
+        (
+            "head",
+            Box::new(|root| fs::write(root.join(".git/HEAD"), "nothing\n").unwrap()),
+        ),
+        (
+            "objects",
+            Box::new(|root| fs::remove_dir_all(root.join(".git/objects")).unwrap()),
+        ),
+        (
+            "refs",
+            Box::new(|root| fs::remove_dir_all(root.join(".git/refs")).unwrap()),
+        ),
+    ];
+    for (name, damage) in broken {
+        let root = scratch.repo(name);
+        damage(&root);
+        agrees(&root);
+        assert!(!without_git(&root), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
+    let scratch = Scratch::new("links");
+    let main = scratch.repo("main");
+    let link = scratch.0.join("link");
+    std::os::unix::fs::symlink(&main, &link).unwrap();
+    assert_eq!(agrees(&link.join("src")).unwrap().root, main);
+
+    let inner = main.join("inner");
+    std::os::unix::fs::symlink(scratch.repo("target").join("src"), &inner).unwrap();
+    assert_eq!(agrees(&inner).unwrap().root, scratch.0.join("target"));
+
+    let separate = scratch.0.join("separate");
+    fs::create_dir(&separate).unwrap();
+    std::os::unix::fs::symlink(main.join(".git"), separate.join(".git")).unwrap();
+    agrees(&separate);
+
+    let odd = scratch.repo("two\nlines");
+    assert_eq!(agrees(&odd.join("src")).unwrap().root, odd);
+}
+
+/// Run by `git_variables_in_the_environment_are_followed` in a process of
+/// its own, since a test cannot set this process's environment.
+#[test]
+fn answers_as_git_does_in_this_environment() {
+    if let Some(cwd) = std::env::var_os(CHILD_CWD) {
+        agrees(Path::new(&cwd));
+        assert!(!without_git(Path::new(&cwd)));
+    }
+}
+
+#[test]
+fn git_variables_in_the_environment_are_followed() {
+    let scratch = Scratch::new("environment");
+    let main = scratch.repo("main");
+    let other = scratch.repo("other");
+    let base = scratch.0.to_str().unwrap();
+    let main_git = main.join(".git");
+    let main_git = main_git.to_str().unwrap();
+    let tree = main.to_str().unwrap();
+    let cases: [(&Path, &[(&str, &str)]); 5] = [
+        (&other, &[("GIT_DIR", main_git)]),
+        (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
+        (&other, &[("GIT_WORK_TREE", tree)]),
+        (&main.join("src"), &[("GIT_CEILING_DIRECTORIES", tree)]),
+        (&main, &[("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")]),
+    ];
+    for (cwd, variables) in cases {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "git::identity_tests::answers_as_git_does_in_this_environment",
+            ])
+            .env(CHILD_CWD, cwd)
+            .env("HOME", base)
+            .envs(variables.iter().copied())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.contains("1 passed"),
+            "{variables:?}: {said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

@@ -34,7 +34,6 @@ pub(super) struct Parts {
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
-    pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
     pub(super) wakes: Wakes,
     pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
     pub(super) asked_to_stop: AskedToStop,
@@ -117,7 +116,7 @@ pub(super) struct Owner {
     usual: BTreeMap<String, Duration>,
     /// The scans the indexer had no room for, the last of each checkout.
     unindexed: BTreeMap<String, IndexJob>,
-    next_liveness: Instant,
+    pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
     previous_session: Option<String>,
     scan_errors: BTreeMap<String, String>,
@@ -249,7 +248,6 @@ impl Owner {
             parts
                 .liveness_worker
                 .poll_periodic(parts.store.state(), &mut self.previous_session);
-            let _ = parts.promotion_tick.send(());
             parts.wakes.tick(parts.store.state());
             for notice in
                 self.handoffs
@@ -628,9 +626,6 @@ impl Owner {
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
-        if let Some(cache) = &self.parts.store.semantic_cache {
-            cache.forget(workspace_id);
-        }
         self.urgent.retain(|id| id != workspace_id);
         self.eager.remove(workspace_id);
         self.usual.remove(workspace_id);

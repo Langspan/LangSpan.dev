@@ -1,6 +1,11 @@
 # ADR 0059: Dispatch agents from an issue queue
 
-**Status:** Implementation decision, 30 November 2026
+**Status:** Superseded by: [ADR 0063](0063-start-a-crew-from-langspan.md),
+23 December 2026. `langspan dispatch` and everything below was removed; the
+command names `langspan swarm start` instead. `"dispatch"` in `config.json` is
+accepted and ignored, and the files under `dispatch/` in the state directory
+stay where they are, unread.
+Implementation decision, 30 November 2026
 ([issue #883](https://github.com/Langspan/LangSpan.dev/issues/883), part of
 [issue #877](https://github.com/Langspan/LangSpan.dev/issues/877)). Builds on
 [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md) (starting Claude

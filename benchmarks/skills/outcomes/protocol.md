@@ -1,5 +1,7 @@
 # Engineering outcomes pilot protocol
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 Freeze this protocol, task fixtures, prompts, action interface, model identifiers and scorer before the first measured call. This pilot asks whether progressively stronger verification changes accepted work, rework, and cost on six engineering tasks. The earlier trigger and behavior study supplies hypotheses. Its rows have different tasks and outcomes and stay in their original dataset.
 
 ## Assignment and treatments

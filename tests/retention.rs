@@ -979,11 +979,10 @@ mod daemon {
         daemon.configure(r#"{"retention_days":30}"#);
         daemon.start(&[]);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while count(&daemon.database(), "snapshots") == 0 {
+        while count(&daemon.database(), "snapshots") == 0 || daemon.events() >= before {
             assert!(Instant::now() < deadline, "the daemon did not compact");
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(daemon.events() < before);
         daemon.stop();
 
         daemon.configure(r#"{"retention_days":6}"#);

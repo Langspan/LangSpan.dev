@@ -2,8 +2,6 @@
   "version": 1,
   "onto": "main",
   "remote": "origin",
-  "snapshot": true,
-  "promote": false,
   "quarantine": ".langspan/quarantine.json",
   "gate": ["sh", "scripts/land-gate.sh", "tier1"],
   "policy": ["tools/gate-checks", "rust-toolchain.toml", ".config"],

@@ -34,26 +34,4 @@ proptest! {
             Some(head)
         );
     }
-
-    #[test]
-    fn reachable_squash_places_an_unreachable_promotion(
-        contents in "[a-z]{1,20}",
-    ) {
-        let repo = Repo::new();
-        let base = repo.commit(None, "base");
-        std::fs::write(repo.0.join("file"), contents).unwrap();
-        repo.run(&["add", "file"]);
-        let head = repo.commit(Some(&base), "promotion");
-        std::fs::write(repo.0.join("main"), "later change").unwrap();
-        repo.run(&["add", "main"]);
-        let squash = repo.commit(Some(&base), "squashed");
-        let merged: Merged = serde_json::from_value(serde_json::json!({
-            "headRefName": "trunk", "headRefOid": head,
-            "isCrossRepository": false, "mergeCommit": {"oid": squash}
-        })).unwrap();
-        let deadline = Instant::now() + std::time::Duration::from_secs(30);
-        let place = |tip| super::super::promoted(&repo.0, tip, "trunk", vec![merged.clone()], deadline);
-        prop_assert_eq!(place(&base), (vec![], true));
-        prop_assert_eq!(place(&squash), (vec![head.clone()], false));
-    }
 }

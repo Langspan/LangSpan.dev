@@ -18,15 +18,6 @@ impl GroupCommand {
         Self(command)
     }
 
-    pub(crate) fn prepare(
-        program: &Path,
-        configure: impl FnOnce(&mut Command) -> Result<(), crate::Error>,
-    ) -> Result<Self, crate::Error> {
-        let mut command = Command::new(program);
-        configure(&mut command)?;
-        Ok(Self(command))
-    }
-
     pub(crate) fn spawn(mut self) -> io::Result<(Child, ProcessGroup)> {
         spawn(&mut self.0)
     }

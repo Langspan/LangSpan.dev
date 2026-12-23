@@ -80,8 +80,7 @@ impl UserHome {
         let variable = match vendor {
             Vendor::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
             Vendor::Codex => Some("CODEX_HOME"),
-            Vendor::Cursor | Vendor::Antigravity => None,
-            Vendor::Hermes => Some("HERMES_HOME"),
+            Vendor::Antigravity => None,
         };
         user_install::host_files(
             vendor,
@@ -137,11 +136,6 @@ impl HostReport {
     }
 }
 
-/// Hermes uses a separately selected profile.
-fn proposed(vendor: Vendor) -> bool {
-    Vendor::ALL.contains(&vendor)
-}
-
 /// Looks for host-owned directories or an executable without running the host.
 /// A missing marker is normal. If none is found, preserve the first error so
 /// an unreadable directory does not become a claim that the host is absent.
@@ -176,13 +170,11 @@ pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, cr
         return Ok(true);
     }
     let binary = match vendor {
-        Vendor::ClaudeCode => Some("claude"),
-        Vendor::Codex => Some("codex"),
-        Vendor::Cursor => Some("cursor-agent"),
-        Vendor::Antigravity => Some("agy"),
-        _ => None,
+        Vendor::ClaudeCode => "claude",
+        Vendor::Codex => "codex",
+        Vendor::Antigravity => "agy",
     };
-    if binary.is_some_and(|binary| home.binary_present(binary, |path| matches(path, true))) {
+    if home.binary_present(binary, |path| matches(path, true)) {
         return Ok(true);
     }
     error.map_or(Ok(false), |reason| Err(reason.into()))
@@ -209,20 +201,18 @@ fn user_install_of(
         }
     };
     let server = match vendor {
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => {
-            install::read_mcp(vendor, &files.mcp)?.and_then(|config| {
+        Vendor::ClaudeCode | Vendor::Antigravity => install::read_mcp(vendor, &files.mcp)?
+            .and_then(|config| {
                 config
                     .get("mcpServers")?
                     .get(user_install::SERVER_NAME)
                     .and_then(user_install::parse_claude_entry)
-            })
-        }
+            }),
         Vendor::Codex => install::read_text(&files.mcp)?
             .as_deref()
             .map(user_install::parse_codex)
             .transpose()?
             .flatten(),
-        Vendor::Hermes => None,
     };
     let same = install::same_directory;
     if hooks.iter().any(|hook| !same(&hook.state_dir, state_dir))
@@ -307,8 +297,7 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
         },
     };
     let next_step = (present == Some(true)
-        && matches!(user_install, UserInstall::None | UserInstall::Outdated)
-        && proposed(vendor))
+        && matches!(user_install, UserInstall::None | UserInstall::Outdated))
     .then(|| install_command(vendor, home, state_dir));
     HostReport {
         name: vendor.name(),
@@ -345,10 +334,9 @@ pub(crate) fn not_installed(
 }
 
 pub(crate) fn lacks_project_install(vendor: Vendor, roots: &[PathBuf], state: &Path) -> bool {
-    proposed(vendor)
-        && !roots
-            .iter()
-            .any(|root| install::install_at(vendor, state, root).is_some())
+    !roots
+        .iter()
+        .any(|root| install::install_at(vendor, state, root).is_some())
 }
 
 /// One daemon check: the hosts to hold as not installed, and why any host

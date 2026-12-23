@@ -80,11 +80,13 @@ impl Index {
 
     fn checkpoint(&mut self) -> Result<(), Failure> {
         self.checkpoint_pending = true;
+        self.log_held = false;
         let (busy, log, checkpointed): (bool, i64, i64) =
             self.connection
                 .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
+        self.log_held = busy;
         self.checkpoint_pending = busy || log != checkpointed;
         Ok(())
     }
@@ -95,6 +97,12 @@ impl Index {
                 &serde_json::json!({"level":"warn","event":"index_checkpoint_failed","detail":error.to_string()}),
             );
         }
+    }
+
+    /// Whether a reader still held the log. Another try at once waits for it,
+    /// but one after a failed checkpoint, as on a full disk, would spin.
+    pub(crate) fn deferred(&self) -> bool {
+        self.log_held
     }
 
     pub(super) fn retry_checkpoint(&mut self) -> Result<(), Failure> {
@@ -198,6 +206,34 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 1);
         assert_eq!(index.retain(&[]).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_checkpoint_that_fails_waits_for_the_next_scan() {
+        let dir = std::env::temp_dir().join(format!("ls-graph-failed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("graph.sqlite3");
+        let mut index = Index::open(&path).unwrap();
+        let scan = ScanView::default();
+        let far = Instant::now() + Duration::from_secs(30);
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM files;")
+            .unwrap();
+        index.update("one", &dir, 0, &scan, 1, far).unwrap();
+        assert!(index.update("one", &dir, 0, &scan, 1, far).is_err());
+        assert!(index.deferred(), "a reader holds the log");
+        reader.execute_batch("COMMIT").unwrap();
+
+        index.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let failed = index.update("one", &dir, 0, &scan, 1, far).unwrap_err();
+        assert!(!failed.to_string().contains("deferred"), "{failed}");
+        assert!(!index.deferred(), "no reader holds the log: {failed}");
+        index.connection.execute_batch("COMMIT").unwrap();
+        index.update("one", &dir, 0, &scan, 1, far).unwrap();
+        assert!(!index.checkpoint_pending);
         let _ = fs::remove_dir_all(&dir);
     }
 

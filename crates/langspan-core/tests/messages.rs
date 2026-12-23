@@ -1227,3 +1227,21 @@ fn a_message_sent_now_names_one_session_and_is_not_pushed_until_the_daemon_says(
         (None, None)
     );
 }
+
+/// So the store need not search the log for acknowledgements of a message
+/// it neither holds nor finds sent.
+#[test]
+fn acknowledgements_alone_do_not_make_a_message_known() {
+    let (state, _) = ready();
+    let ack = langspan_core::AckRecord {
+        session_id: "alice".into(),
+        via: None,
+        at_ms: Some(1),
+        generation: Some(1),
+    };
+    for (acks, retracted) in [(vec![], false), (vec![ack], true)] {
+        let status =
+            langspan_core::message_status(&state, "work", "gone", None, &acks, retracted, 2);
+        assert_eq!(status, None);
+    }
+}

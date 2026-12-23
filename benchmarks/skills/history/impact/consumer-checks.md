@@ -1,5 +1,7 @@
 # Protected native consumer checks
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The controller exercises the actual CLI hook and daemon over a private Unix socket. It reads the subject's lease-status consumer through a neutral Rust adapter. It retains the assertions from the historical expiry, concurrent-holder, restart and duplicate-delivery scenarios in the external Python process. Participants cannot change the expected values by editing a test assertion. The protected checker, inputs and expected results stay outside the archived participant checkout. The Rust adapter mounted after submission prints an observation and contains no expected result.
 
 Run either calibration source using `python3 -IB benchmarks/skills/history/impact/accept.py original --scope final` or replace `original` with `fixed`. For a reconstructed submission, add `--patch <published.patch> --sha256 <published-digest>` to the original command. A fresh macOS checkout, the same offline Rust toolchain and the installed public dependency registry are required. Each run builds its own CLI and hook test executable. Prepared checkout source is read-only at runtime. The two executables may communicate over the Unix sockets under their own private runtime directory.

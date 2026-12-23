@@ -105,7 +105,7 @@ pub fn fixture_with_summary(
         name,
         landed_earlier: summary.shipped_today.saturating_sub(summary.settled) as usize,
         past_collisions: summary.collisions_avoided_today.saturating_sub(conflicts) as usize,
-        detected: [true; 5],
+        detected: [true; 4],
         history: HISTORY_PCT.map(|p| p * tokens_per_min as u64 / 100),
         broken_builds: summary.broken_builds_today as usize,
         cap_percent: summary.usage_pct.unwrap_or(0).min(100),

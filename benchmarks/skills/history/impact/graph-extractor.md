@@ -1,5 +1,7 @@
 # Historical Rust status queries
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The extractor at `988dd7a4` recovers three Rust enum variants and six written receiver calls in the unchanged fb4a60ac archive. The baseline at `64de3833` returned no definitions for `Status` and no callers for the hook fixture's `lease_status` method. Both indexes covered 107 of 107 recognized files. [Captured CLI results](graph-extractor.json)
 
 | Query | Before | After |

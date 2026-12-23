@@ -1,6 +1,5 @@
 pub mod advisory_ignores;
 pub mod claims;
-pub mod coverage_report;
 pub mod doc_read_set;
 pub mod experiment_ledger;
 pub mod fixed_sleeps;
@@ -18,7 +17,7 @@ pub mod wire_fields;
 
 type Run = fn(&[String]) -> i32;
 
-const COMMANDS: [(&str, Run); 18] = [
+const COMMANDS: [(&str, Run); 17] = [
     ("tier1", tier1::main),
     ("land-target", tier1::land_target_main),
     ("gen-docs", gen_docs::main),
@@ -35,7 +34,6 @@ const COMMANDS: [(&str, Run); 18] = [
     ("doc-read-set", doc_read_set::main),
     ("experiment-ledger", experiment_ledger::main),
     ("github-drift", github_drift::main),
-    ("coverage-report", coverage_report::main),
     ("pr-title", pr_title::main),
 ];
 

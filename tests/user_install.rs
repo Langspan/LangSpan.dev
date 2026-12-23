@@ -1460,7 +1460,7 @@ fn doctor_warns_when_codex_would_not_read_the_whole_section() {
 }
 
 #[test]
-fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
+fn antigravity_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
     use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     let root = home.repo("project");
@@ -1475,11 +1475,11 @@ fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
             .output()
             .unwrap()
     };
-    let rule = root.join(".cursor/rules/langspan.mdc");
+    let rule = root.join(".agents/rules/langspan.md");
     let dry = hooks(&[
         "hooks",
         "install",
-        "cursor",
+        "antigravity",
         "--workspace",
         "demo",
         "--skill",
@@ -1495,7 +1495,7 @@ fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
     let applied = hooks(&[
         "hooks",
         "install",
-        "cursor",
+        "antigravity",
         "--workspace",
         "demo",
         "--skill",
@@ -1504,7 +1504,7 @@ fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
     assert!(applied.status.success(), "{applied:?}");
     assert_eq!(
         fs::read_to_string(&rule).unwrap(),
-        skill::render(Vendor::Cursor)
+        skill::render(Vendor::Antigravity)
     );
     let doctor = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -1518,7 +1518,7 @@ fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
         .unwrap();
     let text = String::from_utf8(doctor.stdout).unwrap();
     assert!(
-        text.contains("ok cursor: the LangSpan skill is installed and up to date"),
+        text.contains("ok antigravity: the LangSpan skill is installed and up to date"),
         "{text}"
     );
 
@@ -1533,20 +1533,20 @@ fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("langspan install --skill"));
 
-    let removed = hooks(&["hooks", "remove", "cursor", "--apply"]);
+    let removed = hooks(&["hooks", "remove", "antigravity", "--apply"]);
     assert!(removed.status.success(), "{removed:?}");
     assert!(!rule.exists());
     assert!(
-        !root.join(".cursor/hooks.json").exists() || {
+        !root.join(".agents/hooks.json").exists() || {
             let settings: Value =
-                serde_json::from_str(&fs::read_to_string(root.join(".cursor/hooks.json")).unwrap())
+                serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
                     .unwrap();
-            settings.get("hooks").is_none()
+            settings == json!({})
         }
     );
 }
 
-const HOSTS: [&str; 4] = ["claude-code", "codex", "cursor", "antigravity"];
+const HOSTS: [&str; 3] = ["claude-code", "codex", "antigravity"];
 
 #[test]
 fn uninstall_removes_the_files_install_created_in_an_empty_home_for_every_host() {
@@ -1582,18 +1582,7 @@ fn uninstall_removes_the_files_install_created_in_an_empty_home_for_every_host()
     }
 }
 
-const CURSOR_HOOKS: &str = r#"{
-  "version": 1,
-  "hooks": {
-    "stop": [
-      {
-        "command": "say done"
-      }
-    ]
-  }
-}
-"#;
-const CURSOR_MCP: &str = r#"{
+const OWN_MCP: &str = r#"{
   "mcpServers": {
     "docs": {
       "command": "npx",
@@ -1638,13 +1627,9 @@ fn uninstall_keeps_files_that_held_the_owners_entries_byte_for_byte_for_every_ho
                 home.write(".codex/config.toml", CODEX_CONFIG);
                 home.write(".codex/langspan.config.toml", "model = \"custom\"\n");
             }
-            "cursor" => {
-                home.write(".cursor/hooks.json", CURSOR_HOOKS);
-                home.write(".cursor/mcp.json", CURSOR_MCP);
-            }
             _ => {
                 home.write(".gemini/config/hooks.json", ANTIGRAVITY_HOOKS);
-                home.write(".gemini/config/mcp_config.json", CURSOR_MCP);
+                home.write(".gemini/config/mcp_config.json", OWN_MCP);
             }
         }
         let before = contents(&home.home());
@@ -1684,10 +1669,10 @@ fn uninstall_removes_files_an_earlier_uninstall_left_empty_and_skips_absent_ones
             &[(".codex/hooks.json", "{}\n"), (".codex/config.toml", "")],
         ),
         (
-            "cursor",
+            "antigravity",
             &[
-                (".cursor/hooks.json", "{\n  \"version\": 1\n}\n"),
-                (".cursor/mcp.json", "{}\n"),
+                (".gemini/config/hooks.json", "{}\n"),
+                (".gemini/config/mcp_config.json", "{}\n"),
             ],
         ),
     ];
@@ -1762,24 +1747,11 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     let home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--hosts", "claude-code", "--apply"]);
-    fs::create_dir(home.home().join(".cursor")).unwrap();
     home.write(".gemini/settings.json", "{}\n");
     home.write(".gemini/config/hooks.json", "{}\n");
     let before = contents(&home.home());
 
     let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
-    let cursor = host(&report, "cursor");
-    assert_eq!(cursor["present"], true, "{report}");
-    assert_eq!(cursor["user_install"], "none", "{report}");
-    assert_eq!(
-        cursor["config_dir"],
-        home.home().join(".cursor").to_string_lossy().as_ref()
-    );
-    let next = cursor["next_step"].as_str().unwrap();
-    assert!(
-        next.starts_with("langspan install --hosts cursor --apply"),
-        "{next}"
-    );
     assert_eq!(host(&report, "claude-code")["user_install"], "current");
     assert_eq!(host(&report, "claude-code")["next_step"], Value::Null);
     assert_eq!(host(&report, "codex")["present"], true);
@@ -1804,6 +1776,17 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     );
     assert_eq!(antigravity["next_step"], Value::Null, "{report}");
 
+    fs::create_dir(home.home().join(".gemini/antigravity")).unwrap();
+    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    let added = host(&report, "antigravity");
+    assert_eq!(added["present"], true, "{report}");
+    assert_eq!(added["user_install"], "none", "{report}");
+    let next = added["next_step"].as_str().unwrap();
+    assert!(
+        next.starts_with("langspan install --hosts antigravity --apply"),
+        "{next}"
+    );
+
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["hosts", "--json", "--home"])
@@ -1820,8 +1803,11 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     );
 
     let text = home.ok(&["hosts"]);
-    assert!(text.contains("cursor"), "{text}");
-    assert!(text.contains("langspan install --hosts cursor"), "{text}");
+    assert!(text.contains("antigravity"), "{text}");
+    assert!(
+        text.contains("langspan install --hosts antigravity"),
+        "{text}"
+    );
     assert_eq!(contents(&home.home()), before, "detection writes nothing");
 }
 
@@ -1884,11 +1870,11 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    // Use a host with no global macOS application bundle for PATH-only checks.
-    fs::copy(&target, bin.join("cursor-agent")).unwrap();
-    assert_eq!(host(&inventory(false, &bin), "cursor")["present"], true);
+    // Codex has no global macOS application bundle, so only PATH is checked.
+    fs::copy(&target, bin.join("codex")).unwrap();
+    assert_eq!(host(&inventory(false, &bin), "codex")["present"], true);
     assert_eq!(
-        host(&inventory(false, Path::new("test-bin")), "cursor")["present"],
+        host(&inventory(false, Path::new("test-bin")), "codex")["present"],
         false
     );
     assert_eq!(
@@ -1963,7 +1949,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     let mut home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--hosts", "claude-code,codex", "--apply"]);
-    fs::create_dir(home.home().join(".cursor")).unwrap();
+    fs::create_dir_all(home.home().join(".gemini/antigravity")).unwrap();
     home.write(".gemini/settings.json", "{}\n");
     home.write(".gemini/config/hooks.json", "{}\n");
     support::private_dir(&home.state_dir());
@@ -1987,18 +1973,21 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
         loop {
             if let Ok(response) = client::call(&state_dir, &status())
                 && let Outcome::Status { state, .. } = response.outcome
-                && state.uninstalled_hosts().contains_key("cursor") == want
+                && state.uninstalled_hosts().contains_key("antigravity") == want
             {
                 return state;
             }
-            assert!(Instant::now() < deadline, "cursor never held as {want}");
+            assert!(
+                Instant::now() < deadline,
+                "antigravity never held as {want}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     };
     let state = held(true);
     assert_eq!(
         state.uninstalled_hosts().keys().collect::<Vec<_>>(),
-        ["cursor"]
+        ["antigravity"]
     );
     let events = |kind: &str| {
         let Outcome::Events { events } = client::call(
@@ -2040,16 +2029,16 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     let text = status_text();
     let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("hosts:")).collect();
     assert_eq!(lines.len(), 1, "{text}");
-    assert!(lines[0].contains("cursor"), "{text}");
+    assert!(lines[0].contains("antigravity"), "{text}");
     assert!(
-        lines[0].contains("langspan install --hosts cursor"),
+        lines[0].contains("langspan install --hosts antigravity"),
         "{text}"
     );
 
     let doctor = || String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
     let report = doctor();
     assert!(
-        report.contains("ok cursor: no user-level install"),
+        report.contains("ok antigravity: no user-level install"),
         "{report}"
     );
     let repo = home.repo("project");
@@ -2075,16 +2064,16 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     }
     let report = doctor();
     assert!(
-        report.contains("FIX cursor: no user-level install"),
+        report.contains("FIX antigravity: no user-level install"),
         "{report}"
     );
     assert!(
-        report.contains("langspan install --hosts cursor"),
+        report.contains("langspan install --hosts antigravity"),
         "{report}"
     );
     assert_eq!(contents(&home.home()), before, "detection writes nothing");
 
-    home.ok(&["install", "--hosts", "cursor", "--apply"]);
+    home.ok(&["install", "--hosts", "antigravity", "--apply"]);
     held(false);
     assert!(
         !status_text().lines().any(|l| l.starts_with("hosts:")),
@@ -2155,11 +2144,11 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
     let mut home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--hosts", "claude-code,codex", "--apply"]);
-    fs::create_dir(home.home().join(".cursor")).unwrap();
+    fs::create_dir_all(home.home().join(".gemini/antigravity")).unwrap();
     home.start_host_check();
-    home.held("cursor", true);
+    home.held("antigravity", true);
 
-    let hooks = home.write(".cursor/hooks.json", "{ not json");
+    let hooks = home.write(".gemini/config/hooks.json", "{ not json");
     let failures = || {
         fs::read_to_string(home.base.join("daemon.log"))
             .unwrap()
@@ -2177,8 +2166,8 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
         Duration::from_millis(1000),
         || failures() == 1 && home.count("host_cleared") == 0,
     );
-    let state = home.held("cursor", true);
-    assert!(state.uninstalled_hosts().contains_key("cursor"));
+    let state = home.held("antigravity", true);
+    assert!(state.uninstalled_hosts().contains_key("antigravity"));
     assert_eq!(home.count("host_cleared"), 0);
     let log = fs::read_to_string(home.base.join("daemon.log")).unwrap();
     let failed: Vec<&str> = log
@@ -2187,7 +2176,7 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
         .collect();
     assert_eq!(failed.len(), 1, "logged once: {log}");
     assert!(
-        failed[0].contains("cursor") && failed[0].contains("hooks.json"),
+        failed[0].contains("antigravity") && failed[0].contains("hooks.json"),
         "{log}"
     );
 
@@ -2197,7 +2186,7 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
         Duration::from_millis(1000),
         || home.count("host_cleared") == 0 && home.count("host_not_installed") == 1,
     );
-    home.held("cursor", true);
+    home.held("antigravity", true);
     assert_eq!(home.count("host_cleared"), 0);
     assert_eq!(home.count("host_not_installed"), 1);
 }
@@ -2207,9 +2196,9 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let mut home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--hosts", "claude-code,codex", "--apply"]);
-    fs::create_dir(home.home().join(".cursor")).unwrap();
+    fs::create_dir_all(home.home().join(".gemini/antigravity")).unwrap();
     home.start_host_check();
-    home.held("cursor", true);
+    home.held("antigravity", true);
 
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -2221,7 +2210,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = text
         .lines()
-        .find(|line| line.starts_with("hosts: detected cursor"))
+        .find(|line| line.starts_with("hosts: detected antigravity"))
         .unwrap_or_else(|| panic!("{text}"));
     let advice = line.split('`').nth(1).unwrap_or_else(|| panic!("{line}"));
 
@@ -2244,11 +2233,11 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
 
     let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
     assert_eq!(
-        host(&report, "cursor")["user_install"],
+        host(&report, "antigravity")["user_install"],
         "current",
         "{advice}: {report}"
     );
-    home.held("cursor", false);
+    home.held("antigravity", false);
 }
 
 /// Issue #130: a user-level install whose state directory was named through
@@ -2363,6 +2352,51 @@ fn uninstall_stops_the_coordinator_and_names_everything_it_leaves() {
         "{purged}"
     );
     assert!(!purged.contains("rm -r"), "{purged}");
+}
+
+/// Worker-commit grants an older LangSpan wrote (ADR 0062) go with a whole
+/// uninstall, whatever they hold; the rest of the state directory stays, and
+/// one host's uninstall leaves them.
+#[test]
+fn uninstall_removes_the_worker_commit_grants_an_older_build_left() {
+    let home = Home::new();
+    fs::create_dir(home.home().join(".claude")).unwrap();
+    let state = home.state_dir();
+    support::private_dir(&state);
+    let grants = state.join("worker-commit-policy.json");
+    let lock = state.join("worker-commit-policy.lock");
+    fs::write(
+        &grants,
+        r#"{"version":1,"grants":[{"worktree_root":"/w","branch":"refs/heads/b"}]}"#,
+    )
+    .unwrap();
+    fs::write(&lock, "").unwrap();
+    fs::write(state.join("config.json"), r#"{"dispatch":true}"#).unwrap();
+    fs::create_dir(state.join("dispatch")).unwrap();
+    fs::write(state.join("dispatch/started.jsonl"), "{}\n").unwrap();
+
+    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
+    assert!(grants.is_file() && lock.is_file());
+    let dry = home.ok(&["uninstall"]);
+    assert!(
+        dry.contains(&format!("{} would be removed.", grants.display())),
+        "{dry}"
+    );
+    assert!(
+        grants.is_file() && lock.is_file(),
+        "a dry run removes nothing"
+    );
+
+    let removed = home.ok(&["uninstall", "--apply"]);
+    assert!(
+        removed.contains(&format!("Removed {}.", grants.display())),
+        "{removed}"
+    );
+    assert!(!grants.exists() && !lock.exists());
+    assert!(state.join("config.json").is_file());
+    assert!(state.join("dispatch/started.jsonl").is_file());
+    let again = home.ok(&["uninstall", "--apply"]);
+    assert!(!again.contains("worker-commit"), "{again}");
 }
 
 /// `--purge` removes only a LangSpan state directory, and only on a whole
@@ -2610,83 +2644,6 @@ fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_sessi
             "{id} still live"
         );
     }
-}
-
-fn cursor_event(conversation: &str, cwd: &Path, name: &str, tool: &str, input: Value) -> Value {
-    json!({
-        "conversation_id": conversation,
-        "hook_event_name": name,
-        "cwd": cwd,
-        "workspace_roots": [cwd],
-        "tool_name": tool,
-        "tool_use_id": format!("{conversation}-{}", input),
-        "tool_input": input,
-    })
-}
-
-#[test]
-fn a_cursor_session_reaching_a_second_repository_is_its_own_session_there() {
-    const CURSOR: &str = "11111111-1111-4111-8111-111111111111";
-    let mut home = Home::new();
-    home.write(".cursor/hooks.json", CURSOR_HOOKS);
-    home.write(".cursor/mcp.json", CURSOR_MCP);
-    home.ok(&["install", "--hosts", "cursor", "--apply"]);
-    home.start();
-    let hooks: Value =
-        serde_json::from_str(&fs::read_to_string(home.home().join(".cursor/hooks.json")).unwrap())
-            .unwrap();
-    let command = |event: &str| {
-        hooks["hooks"][event]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|hook| hook["command"].as_str().unwrap().to_owned())
-            .find(|command| command.contains(":user:v1"))
-            .unwrap()
-    };
-    let (pre, post) = (command("preToolUse"), command("postToolUse"));
-    let a = home.repo("service-a");
-    let b = home.repo("service-b");
-    let file = b.join("src/a.rs");
-
-    let (_, coverage) = home.run_hook(
-        &post,
-        &a,
-        &cursor_event(
-            CURSOR,
-            &a,
-            "postToolUse",
-            "Read",
-            json!({"file_path": a.join("src/a.rs")}),
-        ),
-    );
-    assert_eq!(coverage, "read_recorded");
-    let (_, coverage) = home.run_hook(
-        &pre,
-        &a,
-        &cursor_event(
-            CURSOR,
-            &a,
-            "preToolUse",
-            "Write",
-            json!({"file_path": file, "content": "fn b() {}\n"}),
-        ),
-    );
-    assert_ne!(coverage, "unsupported");
-
-    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
-    else {
-        panic!("status expected");
-    };
-    let plain = format!("cursor.{CURSOR}");
-    let second: Vec<_> = state
-        .sessions()
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with(&format!("{plain}.w")))
-        .collect();
-    assert_eq!(second.len(), 1, "{:?}", state.sessions().keys());
-    assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
-    assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
 }
 
 #[test]

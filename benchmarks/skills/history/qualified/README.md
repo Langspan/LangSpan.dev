@@ -1,5 +1,7 @@
 # Native qualification and matched status repair pilot
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 ## Results
 
 On the historical status repair, eight randomized native Claude Code sessions across two blocks consumed **1,974,123 reported tokens** (including cache reads) and **USD 1.2883** in host-reported cost. Every turn had a terminal usage report. Seven had a clean submission. Six patches passed the independent status oracle. **Zero met the frozen engineering acceptance rule.** With a zero-success baseline the gain ratio is undefined. These are repeated attempts on one task and model, not eight distinct integrations.
@@ -29,7 +31,7 @@ Count accepted work only when a new reconstructible patch passes the independent
 
 The [historical pairs](controls/corpus.jsonl) were freshly replayed for all six families using the commands in [the corpus](../corpus.md) and [the two additional controls](../calendar-and-renames.md). Each script exited zero after observing its expected original and fixed behavior. The previous study's four family control pairs include two released binaries rather than source attribution to an isolated commit. The native agent assignment here uses a source archive.
 
-Recreate [the Cargo receipt](controls/cargo.json) with `python3 -IB benchmarks/skills/history/native_cargo_control.py` on macOS. For the [passing status](controls/status.json) and [failing terminal](controls/terminal.json) receipts run [the public replay](../participant_replay.py) against the published performance-codex-baseline-1 and terminal-claude-baseline-2 patches, respectively, using their recorded SHA-256. Pass `--probe-repetitions 3` for the latter. Each build starts in a separate clean directory. The first Cargo run in isolated Python mode failed to import its sibling module. The repaired entry point explicitly adds its source directory.
+Recreate [the Cargo receipt](controls/cargo.json) with `python3 -IB benchmarks/skills/history/native_cargo_control.py` on macOS. For the [passing status](controls/status.json) and [failing terminal](controls/terminal.json) receipts run the public replay (`participant_replay.py`) against the published performance-codex-baseline-1 and terminal-claude-baseline-2 patches, respectively, using their recorded SHA-256. Pass `--probe-repetitions 3` for the latter. Each build starts in a separate clean directory. The first Cargo run in isolated Python mode failed to import its sibling module. The repaired entry point explicitly adds its source directory.
 
 The first assigned-host preflight ran an actual Rust case and all seven confinement checks successfully. Preparing the private source index then stopped before any model call because Git rejected an explicitly excluded, already ignored build directory. Use Git's ordinary ignore handling and reject a staged target tree. A separate recheck produced an empty patch for the prewarmed, unchanged checkout.
 

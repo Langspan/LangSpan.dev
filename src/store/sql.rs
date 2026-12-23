@@ -112,6 +112,15 @@ pub(super) const GRANTS_AFTER: &str = concat!(
     " ORDER BY seq LIMIT ?3"
 );
 
+/// The newest grant of session ?1's lease ?2, among that session's grants.
+pub(super) const GRANT_OF_LEASE: &str = concat!(
+    "SELECT seq FROM events WHERE ",
+    json_field!("$.lease.session_id"),
+    " = ?1 AND ",
+    pred!(grant),
+    " AND json_extract(event_json, '$.lease.lease_id') = ?2 ORDER BY seq DESC LIMIT 1"
+);
+
 pub(super) const HISTORY_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_history ON events(seq) WHERE ",
     pred!(history)
@@ -149,6 +158,24 @@ pub(super) const FORGETTING_LOOKUP: &str = concat!(
     "SELECT seq, event_json FROM events WHERE ",
     pred!(forgotten),
     " AND json_extract(event_json, '$.note_id') = ?1"
+);
+
+/// The newest sending of message ?2 in workspace ?1. The `history` index holds every
+/// message sent, among a few thousand rows.
+pub(super) const SENT_MESSAGE: &str = concat!(
+    "SELECT seq, event_json FROM events WHERE ",
+    pred!(history),
+    r#" AND event_json LIKE '{"type":"message_sent",%'
+        AND json_extract(event_json, '$.message.workspace_id') = ?1
+        AND json_extract(event_json, '$.message.message_id') = ?2
+        ORDER BY seq DESC LIMIT 1"#
+);
+
+pub(super) const RETRACTED_AFTER: &str = concat!(
+    "SELECT EXISTS (SELECT 1 FROM events WHERE ",
+    pred!(retracted),
+    " AND json_extract(event_json, '$.message_id') = ?3
+      AND seq > ?1 AND json_extract(event_json, '$.workspace_id') = ?2)"
 );
 
 pub(super) const RETRACTED_INDEX: &str = concat!(

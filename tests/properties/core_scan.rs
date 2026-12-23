@@ -130,7 +130,6 @@ fn prompted(
     let (owner_tx, _owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (promotion_tick, _promotion) = tokio::sync::watch::channel(());
     let (transfer_sender, _transfers) = mpsc::sync_channel(1);
     let (report_sender, _reports) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
@@ -157,7 +156,6 @@ fn prompted(
         scan_sender,
         scan_results,
         index_sender,
-        promotion_tick,
         notice_sender,
         asked_to_stop: AskedToStop::default(),
         anchor: StateAnchor::of(&anchor).unwrap(),

@@ -2402,7 +2402,6 @@ fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused
 }
 
 const CODEX: &str = "00000000-0000-4000-8000-000000000001";
-const CURSOR: &str = "00000000-0000-4000-8000-0000000000c1";
 
 /// A host's run of the hook: its coverage, its detail and, for a deny, the
 /// reason in the host's own field.
@@ -2599,70 +2598,11 @@ fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
     assert!(stdout.contains("langspan status --mine"), "{stdout}");
 }
 
-impl Fixture {
-    /// A Cursor event of `tool` with `input`.
-    fn cursor_event(&self, phase: &str, tool: &str, call: &str, input: Value) -> Value {
-        json!({
-            "conversation_id": CURSOR, "generation_id": "00000000-0000-4000-8000-0000000000e1",
-            "model": "default", "session_id": CURSOR, "hook_event_name": phase,
-            "cursor_version": "1.7.2", "workspace_roots": [self.work()],
-            "user_email": null, "transcript_path": null, "tool_name": tool,
-            "tool_input": input, "tool_use_id": call, "cwd": self.work(),
-        })
-    }
-
-    /// A Cursor `Write` of `file` with `content`.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn cursor_write(&self, call: &str, file: &str, content: &str) {
-        let path = self.work().join(file);
-        let input = json!({"file_path": path, "content": content});
-        if path.is_file() {
-            let read = self.host(
-                "cursor",
-                &self.cursor_event(
-                    "postToolUse",
-                    "Read",
-                    &format!("{call}-read"),
-                    json!({"file_path": path}),
-                ),
-            );
-            assert_eq!(read.coverage, "read_recorded", "{read:?}");
-        }
-        let pre = self.host(
-            "cursor",
-            &self.cursor_event("preToolUse", "Write", call, input.clone()),
-        );
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        fs::write(&path, content).unwrap();
-        let post = self.host(
-            "cursor",
-            &self.cursor_event("postToolUse", "Write", call, input),
-        );
-        assert_eq!(post.coverage, "observed", "{post:?}");
-    }
-
-    /// A Cursor `Shell` call of `command`.
-    fn cursor_shell(&self, call: &str, command: &str) -> Output {
-        let event = |pre: bool| {
-            let input = json!({"command": command, "cwd": self.work()});
-            if pre {
-                return self.cursor_event("preToolUse", "Shell", call, input);
-            }
-            let mut event = self.cursor_event("postToolUse", "Shell", call, input);
-            event["tool_output"] = json!("{\"output\":\"\",\"exitCode\":0}");
-            event["duration"] = json!(20);
-            event
-        };
-        self.host_shell("cursor", event, command)
-    }
-}
-
-/// Acceptance: a Cursor MCP call to `langspan_commit_mine` returns the same
-/// result fields as the CLI `--json`, here the CLI from a Cursor `Shell`
+/// Acceptance: a Codex MCP call to `langspan_commit_mine` returns the same
+/// result fields as the CLI `--json`, here the CLI from a Codex shell
 /// call that names no session.
 #[tokio::test]
-async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
+async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let f = Fixture::new();
     f.edit(
@@ -2672,27 +2612,20 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
         "line 2\n",
         "line 2, by Alice\n",
     );
-    let (only_cursor, both) = line_2_and_18("Alice", "Cursor");
-    let mut read = f.cursor_event(
-        "postToolUse",
-        "Read",
-        "cursor-0",
-        json!({"file_path": f.work().join("shared.txt")}),
-    );
-    read["tool_output"] = json!("{}");
-    assert_eq!(f.host("cursor", &read).coverage, "read_recorded");
-    f.cursor_write("cursor-1", "shared.txt", &both);
-    f.cursor_write("cursor-2", "cursor-1.txt", "Cursor's first\n");
+    let (only_codex, both) = line_2_and_18("Alice", "Codex");
+    f.codex_patch("codex-1", "line 18", "line 18, by Codex");
+    assert_eq!(f.read("shared.txt"), both);
+    f.codex_shell("codex-2", "echo first > codex-1.txt");
 
-    let ran = f.cursor_shell("cursor-3", &f.commit_mine_json("Cursor: first"));
+    let ran = f.codex_shell("codex-3", &f.commit_mine_json("Codex: first"));
     assert!(ran.status.success(), "{}", said(&ran));
     let cli: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
     assert_eq!(cli["result"], "committed", "{cli}");
-    assert_eq!(cli["session_id"], format!("cursor.{CURSOR}"), "{cli}");
-    assert_eq!(cli["paths"], json!(["shared.txt", "cursor-1.txt"]), "{cli}");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_cursor);
+    assert_eq!(cli["session_id"], format!("codex.{CODEX}"), "{cli}");
+    assert_eq!(cli["paths"], json!(["shared.txt", "codex-1.txt"]), "{cli}");
+    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_codex);
 
-    f.cursor_write("cursor-4", "cursor-2.txt", "Cursor's second\n");
+    f.codex_shell("codex-4", "echo second > codex-2.txt");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
         .env("LANGSPAN_AUTOSTART", "off")
@@ -2704,8 +2637,8 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
     let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
         json!({
-            "request_id": "cursor-commit-1", "workspace_id": "work",
-            "session_id": format!("cursor.{CURSOR}"), "message": "Cursor: second",
+            "request_id": "codex-commit-1", "workspace_id": "work",
+            "session_id": format!("codex.{CODEX}"), "message": "Codex: second",
         })
         .as_object()
         .unwrap()
@@ -2719,7 +2652,7 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     assert_eq!(result.is_error, Some(false), "{result:?}");
     let mcp = result.structured_content.unwrap();
     assert_eq!(mcp["result"], "committed", "{mcp}");
-    assert_eq!(mcp["paths"], json!(["cursor-2.txt"]), "{mcp}");
+    assert_eq!(mcp["paths"], json!(["codex-2.txt"]), "{mcp}");
 
     let cli = cli.as_object().unwrap();
     let mcp = mcp.as_object().unwrap();
@@ -3136,29 +3069,6 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
         1,
         "a commit let through records nothing"
     );
-}
-
-/// Acceptance: a Cursor `Shell` event running `git add -A` is held the same
-/// way.
-#[test]
-fn a_cursor_shell_add_all_is_held_naming_the_claude_sessions_lines() {
-    let f = Fixture::new();
-    f.commit_files(&["src/a.rs"]);
-    f.edit(
-        ALICE,
-        "alice-1",
-        "src/a.rs",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
-    f.cursor_write("cursor-1", "cursor.txt", "Cursor's file\n");
-    let input = json!({"command": "git add -A", "cwd": f.work()});
-    let held = f.host(
-        "cursor",
-        &f.cursor_event("preToolUse", "Shell", "cursor-2", input),
-    );
-    assert_names_alices_lines(&held);
-    assert_eq!(git(&f.work(), &["diff", "--cached", "--name-only"]), "");
 }
 
 /// Acceptance: `git add src/b.rs`, where `src/b.rs` holds only the

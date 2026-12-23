@@ -642,16 +642,12 @@ fn push_local_agents(
     rows: &mut Vec<AgentRow>,
     touches: &mut Vec<Touch>,
 ) {
+    let mut held = crate::shared::held_paths(state, now_ms);
     for session in state.sessions.values() {
         let id = &session.session_id;
         let activity = state.activity.get(id);
         let liveness = state.session_liveness.get(id).map(|l| l.status);
-        let editing: BTreeSet<&str> = state
-            .leases
-            .values()
-            .filter(|lease| &lease.session_id == id && live_lease(state, lease, now_ms))
-            .flat_map(|lease| lease.paths.iter().map(String::as_str))
-            .collect();
+        let editing = held.remove(id.as_str()).unwrap_or_default();
         let recent: Vec<(&str, Option<u64>)> = activity
             .into_iter()
             .flat_map(|a| {

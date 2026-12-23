@@ -379,7 +379,7 @@ fn a_goal_asks_before_running_and_unknown_commands_still_explain_usage() {
     let (calls, shown) = ran("what is codex doing");
     assert!(calls.is_empty());
     assert!(shown.is_empty());
-    let session = Session::goal_dialog([false, true, false, false, false]);
+    let session = Session::goal_dialog([false, true, false, false]);
     assert!(
         live(&session, 80)
             .iter()
@@ -613,7 +613,7 @@ fn an_agent_that_needs_you_prints_once() {
 
 #[test]
 fn an_inline_setup_asks_once_and_connects_with_its_output() {
-    let mut session = Session::goal_dialog([true, true, false, false, false]);
+    let mut session = Session::goal_dialog([true, true, false, false]);
     let shown = live(&session, 80);
     for row in [
         "Found Claude Code and Codex on this machine.",
@@ -676,7 +676,7 @@ fn an_inline_setup_asks_once_and_connects_with_its_output() {
 
 #[test]
 fn a_short_viewport_keeps_every_approve_option() {
-    let session = Session::goal_dialog([true; 5]);
+    let session = Session::goal_dialog([true; 4]);
     let rows = text(&session.visible_lines(80, 7), 80);
     for option in [
         "1. Yes, all four",
@@ -689,7 +689,7 @@ fn a_short_viewport_keeps_every_approve_option() {
 
 #[test]
 fn approve_arrows_move_the_cursor_and_a_number_toggles() {
-    let mut session = Session::goal_dialog([true, false, true, false, false]);
+    let mut session = Session::goal_dialog([true, false, true, false]);
     let selected = |session: &Session, label: &str| {
         live(session, 80)
             .iter()
@@ -717,7 +717,7 @@ fn approve_arrows_move_the_cursor_and_a_number_toggles() {
 
 #[test]
 fn escape_closes_the_goal_question() {
-    let mut session = Session::goal_dialog([true; 5]);
+    let mut session = Session::goal_dialog([true; 4]);
     assert!(matches!(press(&mut session, KeyCode::Esc), Effect::Stay));
     assert!(
         !live(&session, 80)
@@ -1323,7 +1323,7 @@ fn twenty_agents_batch_the_feed_and_scroll_the_full_roster() {
             })
             .collect::<Vec<_>>()
     };
-    let mut session = Session::open(Some((Default::default(), workers.clone())), [false; 5]);
+    let mut session = Session::open(Some((Default::default(), workers.clone())), [false; 4]);
     session.feed(&events("session_registered"));
     session.feed(&events("lease_granted"));
     session.feed(&events("write_refused")[..3]);
@@ -1698,7 +1698,6 @@ fn a_picked_agent_with_a_long_path_keeps_its_highlighted_name_at_sixty_columns()
         ("Codex", "codex.two", State::Moving),
         ("Grok Build", "grok.three", State::Moving),
         ("Antigravity", "antigravity.four", State::Moving),
-        ("Cursor", "cursor.five", State::Moving),
     ]);
     app.fixtures[0].workers[2].live.file = Some(format!("src/{}/edit.rs", "deep".repeat(13)));
     let (mut session, calls) = recording_with(app);
@@ -1879,7 +1878,7 @@ fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<St
 
 #[test]
 fn a_long_install_still_prints_the_failure_reason() {
-    let mut session = Session::goal_dialog([false, true, false, false, false]);
+    let mut session = Session::goal_dialog([false, true, false, false]);
     let output = (0..14)
         .map(|index| format!("Wrote ~/file{index}."))
         .collect::<Vec<_>>()
@@ -1898,7 +1897,7 @@ fn a_long_install_still_prints_the_failure_reason() {
 
 #[test]
 fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
-    let mut session = Session::goal_dialog([false, true, false, false, false]);
+    let mut session = Session::goal_dialog([false, true, false, false]);
     let failed = connect_attempt(
         &mut session,
         "first attempt wrote nothing",

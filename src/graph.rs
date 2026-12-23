@@ -20,12 +20,13 @@ use write::{write_file, write_scan_blind};
 
 const SCHEMA: i64 = 5;
 /// Files parsed in one pass. The rest wait for the next.
-pub const FILES_PER_PASS: usize = 200;
+pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
     connection: Connection,
     checkpoint_pending: bool,
+    log_held: bool,
     /// `FILES_PER_PASS`, except where a test sets another.
     files_per_pass: usize,
     /// The scan each workspace's index already matches in full: nothing was
@@ -35,6 +36,9 @@ pub struct Index {
     /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
 }
+
+type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
+type Scanned = HashMap<String, (String, Option<bool>)>;
 
 struct Settled {
     root: PathBuf,
@@ -77,7 +81,7 @@ pub struct Notice {
     pub dependents: Vec<String>,
 }
 
-type Failure = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 mod compact;
 mod head;
@@ -85,7 +89,6 @@ pub mod index_file;
 mod parse;
 mod query;
 pub(crate) mod semantic;
-pub(crate) mod semantic_cache;
 mod write;
 
 pub use head::InflightRow;
@@ -113,18 +116,32 @@ impl Index {
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
+        self.unfinished = false;
         if self.is_settled(workspace_id, root, revision, scan) {
-            self.unfinished = false;
             self.next_pass(workspace_id)?;
             return Ok(Vec::new());
         }
         self.settled.remove(workspace_id);
-        self.unfinished = false;
+        let done = self.pass(workspace_id, root, revision, scan, now_ms, deadline);
+        let restored = self.cache_for(0);
+        let notices = done?;
+        restored?;
+        Ok(notices)
+    }
+
+    fn pass(
+        &mut self,
+        workspace_id: &str,
+        root: &Path,
+        revision: u32,
+        scan: &ScanView,
+        now_ms: u64,
+        deadline: Instant,
+    ) -> Result<Vec<Notice>, Failure> {
         self.start_again_at(workspace_id, root, revision)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
-        type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
         let mut indexed = Indexed::new();
-        let mut scanned: HashMap<String, (String, Option<bool>)> = HashMap::new();
+        let mut scanned = Scanned::new();
         {
             let mut statement = self.connection.prepare_cached(
                 "SELECT path, digest, oversize_digest, scan_digest, dirty
@@ -172,51 +189,7 @@ impl Index {
                 )?,
             });
         }
-        let transaction = self.connection.transaction()?;
-        for path in &removed {
-            for table in ["files", "symbols", "refs", "imports", "baselines", "calls"] {
-                match moved.get(path) {
-                    Some(to) => transaction.execute(
-                        &format!(
-                            "UPDATE {table} SET path = ?3 WHERE workspace_id = ?1 AND path = ?2"
-                        ),
-                        params![workspace_id, path, to],
-                    )?,
-                    None => transaction.execute(
-                        &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                        params![workspace_id, path],
-                    )?,
-                };
-            }
-            for table in ["inflight_files", "inflight", "retries"] {
-                transaction.execute(
-                    &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                    params![workspace_id, path],
-                )?;
-            }
-        }
-        for (from, to) in &moved {
-            if let Some(version) = indexed.remove(from) {
-                indexed.insert(to.clone(), version);
-            }
-        }
-        for (path, digest) in files {
-            let dirty = scan.vs_head.then(|| scan.dirty.contains_key(path));
-            if scanned
-                .get(path)
-                .is_some_and(|(version, was)| version == digest && *was == dirty)
-            {
-                continue;
-            }
-            transaction.execute(
-                "INSERT INTO files(workspace_id, path, scan_digest, dirty) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
-                    dirty = excluded.dirty",
-                params![workspace_id, path, digest, dirty],
-            )?;
-        }
-        write_scan_blind(&transaction, workspace_id, &scan.blind)?;
-        transaction.commit()?;
+        self.record_scan(workspace_id, scan, &removed, &moved, &mut indexed, &scanned)?;
 
         let pass = self.next_pass(workspace_id)?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::INDEX, pass)?;
@@ -234,58 +207,58 @@ impl Index {
             .iter()
             .filter(|(failures, _)| *failures == 0)
             .count();
+        let mut reached = pending.is_empty();
         let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
         let mut tried = 0;
+        self.cache_for(due.len())?;
         let batch = self.connection.unchecked_transaction()?;
-        'pass: for chunk in due.chunks(parse::CHUNK) {
-            let paths: Vec<(&str, &str)> = chunk
-                .iter()
-                .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
-                .collect();
-            let parsed = parse::parse_all(root, &paths, deadline);
-            for ((failures, (path, digest)), parsed) in chunk.iter().zip(parsed) {
-                let Some(parsed) = parsed else {
-                    break 'pass;
-                };
-                if *failures == 0 {
-                    tried += 1;
-                }
-                let file = match parsed {
-                    Parsed::File(file) => file,
-                    Parsed::Never => {
-                        retries.give_up(&batch, path, digest)?;
-                        continue;
-                    }
-                    Parsed::Moved => {
-                        retries.failed(&batch, path, digest, *failures)?;
-                        continue;
-                    }
-                    Parsed::TooLarge => {
-                        batch.execute(
-                            "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
-                            params![workspace_id, path, digest],
-                        )?;
-                        retries.clear(&batch, path)?;
-                        continue;
-                    }
-                };
-                retries.clear(&batch, path)?;
-                let before = self.baseline(workspace_id, path)?;
-                write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
-                if file.graph.partial {
-                    continue;
-                }
-                if let Some(before) = before
-                    && !(by_head.contains(*path) && !scan.dirty.contains_key(*path))
-                {
-                    notices.extend(self.notice(
-                        workspace_id,
-                        path,
-                        before,
-                        ((*digest).clone(), &file.graph),
-                    )?);
-                }
+        let paths: Vec<(&str, &str)> = due
+            .iter()
+            .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
+            .collect();
+        parse::parse_each(root, &paths, deadline, |at, parsed| {
+            let Some((failures, (path, digest))) = due.get(at) else {
+                return Ok(());
+            };
+            reached = true;
+            if *failures == 0 {
+                tried += 1;
             }
+            let file = match parsed {
+                Parsed::File(file) => file,
+                Parsed::Never => return retries.give_up(&batch, path, digest),
+                Parsed::Moved => {
+                    retries.failed(&batch, path, digest, *failures)?;
+                    return Ok(());
+                }
+                Parsed::TooLarge => {
+                    batch.execute(
+                        "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
+                        params![workspace_id, path, digest],
+                    )?;
+                    return retries.clear(&batch, path);
+                }
+            };
+            retries.clear(&batch, path)?;
+            let before = self.baseline(workspace_id, path)?;
+            write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
+            if file.graph.partial {
+                return Ok(());
+            }
+            if let Some(before) = before
+                && !(by_head.contains(*path) && !scan.dirty.contains_key(*path))
+            {
+                notices.extend(self.notice(
+                    workspace_id,
+                    path,
+                    before,
+                    ((*digest).clone(), &file.graph),
+                )?);
+            }
+            Ok::<_, Failure>(())
+        })?;
+        if reached {
+            write::mark_built(&batch, workspace_id)?;
         }
         batch.commit()?;
         self.unfinished = tried > 0 && tried < untried;
@@ -307,21 +280,70 @@ impl Index {
         Ok(notices)
     }
 
+    fn record_scan(
+        &mut self,
+        workspace_id: &str,
+        scan: &ScanView,
+        removed: &[String],
+        moved: &BTreeMap<String, String>,
+        indexed: &mut Indexed,
+        scanned: &Scanned,
+    ) -> Result<(), Failure> {
+        let transaction = self.connection.transaction()?;
+        for path in removed {
+            for table in ["files", "symbols", "refs", "imports", "baselines", "calls"] {
+                match moved.get(path) {
+                    Some(to) => transaction.execute(
+                        &format!(
+                            "UPDATE {table} SET path = ?3 WHERE workspace_id = ?1 AND path = ?2"
+                        ),
+                        params![workspace_id, path, to],
+                    )?,
+                    None => transaction.execute(
+                        &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
+                        params![workspace_id, path],
+                    )?,
+                };
+            }
+            for table in ["inflight_files", "inflight", "retries"] {
+                transaction.execute(
+                    &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
+                    params![workspace_id, path],
+                )?;
+            }
+        }
+        for (from, to) in moved {
+            if let Some(version) = indexed.remove(from) {
+                indexed.insert(to.clone(), version);
+            }
+        }
+        for (path, digest) in &scan.files {
+            let dirty = scan.vs_head.then(|| scan.dirty.contains_key(path));
+            if scanned
+                .get(path)
+                .is_some_and(|(version, was)| version == digest && *was == dirty)
+            {
+                continue;
+            }
+            transaction.execute(
+                "INSERT INTO files(workspace_id, path, scan_digest, dirty) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
+                    dirty = excluded.dirty",
+                params![workspace_id, path, digest, dirty],
+            )?;
+        }
+        write_scan_blind(&transaction, workspace_id, &scan.blind)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Whether the last `update` stopped with files it had not tried yet, so
     /// that another with the same scan would go on at once.
     pub(crate) fn unfinished(&self) -> bool {
         self.unfinished && self.files_per_pass == FILES_PER_PASS
     }
 
-    /// Whether the index already holds everything `scan` says, so that an
-    /// `update` with it would change nothing.
-    pub(crate) fn is_settled(
-        &self,
-        workspace_id: &str,
-        root: &Path,
-        revision: u32,
-        scan: &ScanView,
-    ) -> bool {
+    fn is_settled(&self, workspace_id: &str, root: &Path, revision: u32, scan: &ScanView) -> bool {
         self.settled.get(workspace_id).is_some_and(|settled| {
             settled.root == root && settled.revision == revision && settled.scan == *scan
         })
@@ -384,6 +406,57 @@ mod review_regressions {
         index
             .update("w", &dir.0, 0, &scan, now_ms, Instant::now() + budget)
             .unwrap()
+    }
+
+    /// Holds rest on the marker: a pass that ran out of its budget before it
+    /// looked at a file has not indexed anything yet.
+    #[test]
+    fn a_worktree_counts_as_built_only_once_a_file_was_looked_at() {
+        let (dir, mut index) = setup("built-marker");
+        index.set_files_per_pass(0);
+        pass(&dir, &mut index, &[CALLER]);
+        assert!(!index.is_marked_built("w").unwrap(), "no file was read");
+        index.set_files_per_pass(1);
+        pass(&dir, &mut index, &[CALLER]);
+        assert!(index.is_marked_built("w").unwrap());
+
+        let (empty, mut index) = setup("built-marker-empty");
+        pass(&empty, &mut index, &[]);
+        assert!(index.is_marked_built("w").unwrap(), "no file was waiting");
+    }
+
+    #[test]
+    fn a_large_pass_that_fails_gives_its_cache_back() {
+        let (dir, mut index) = setup("cache-back");
+        let cache = |index: &Index| -> i64 {
+            index
+                .connection
+                .pragma_query_value(None, "cache_size", |r| r.get(0))
+                .unwrap()
+        };
+        let before = cache(&index);
+        index
+            .connection
+            .execute_batch(
+                "CREATE TEMP TRIGGER fails BEFORE INSERT ON main.symbols
+                 BEGIN SELECT RAISE(ABORT, 'on purpose'); END;",
+            )
+            .unwrap();
+        let text = "pub fn one() {}\n";
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
+        let mut scan = ScanView::default();
+        for n in 0..200 {
+            let path = format!("f{n}.rs");
+            fs::write(dir.0.join(&path), text).unwrap();
+            scan.files.insert(path, digest.clone());
+        }
+        let far = Instant::now() + Duration::from_secs(30);
+        let failed = index
+            .update("w", &dir.0, 0, &scan, NOW, far)
+            .map(|notices| notices.len())
+            .unwrap_err();
+        assert!(failed.to_string().contains("on purpose"), "{failed}");
+        assert_eq!(cache(&index), before);
     }
 
     #[test]

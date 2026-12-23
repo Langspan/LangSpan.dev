@@ -17,7 +17,7 @@ pub(super) fn hook_file<'a>(
     let existing = hooks::parse_json(&path, original.as_deref())?;
     let (planned, note) = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
     let target = path.clone();
-    let uninstall = matches!(remove, super::RemovePolicy::VendorHooks(_));
+    let uninstall = remove == super::RemovePolicy::EmptyJsonObject;
     let replan = move |now: Option<&[u8]>| {
         let existing = hooks::parse_json(&target, now)?;
         if existing.is_none() && uninstall {

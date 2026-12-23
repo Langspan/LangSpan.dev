@@ -1,9 +1,6 @@
 name: Rust checks
 on:
   pull_request:
-  # The merge queue's commits: each pull request on top of main and of
-  # every pull request queued ahead of it, under the same job names.
-  merge_group:
   push:
     branches: [main, "land/**"]
   # `cold` restores no cache, to measure a build from nothing
@@ -35,7 +32,7 @@ on:
         default: false
   # Every night on main (schedules run on the default branch). A failure
   # opens or updates one issue (job nightly-report). The benchmark
-  # harness's dry runs run in bench.yml, never in this workflow.
+  # harness's dry runs never run in this workflow.
   schedule:
     - cron: "23 3 * * *"
 # No token permission unless a job asks for it; each job reads only, except
@@ -50,29 +47,28 @@ env:
   # the build cache doesn't keep it. The cache action used before set this
   # itself.
   CARGO_INCREMENTAL: 0
-  # scripts/check.sh: the merge queue, a push to main and a manual run run
+  # scripts/check.sh: a push to main and a manual run run
   # the demonstration on the
   # debug binary the tests built; a pull request's fast lane leaves it to
-  # the queue. Nothing reads a release binary there, and the release
+  # them. Nothing reads a release binary there, and the release
   # workflow builds its own, so only the nightly run also builds the release
   # binary and runs the demonstration on it, once a day.
   LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}
   # The lanes (docs/development-process.md#which-tests-run-when). A pull
   # request runs the fast lane on Linux: format, dependency policy, lint
   # and the tests nextest's `ci-fast` profile selects; the macOS check
-  # passes at once there. A merge-queue commit and a main push run the full lane
+  # passes at once there. A main push runs the full lane
   # on Linux; macOS runs after merge on main in macos-postmerge.yml.
   # Promotion pull requests, the nightly run and a manual run take the full
   # lane on both: every test (`ci` profile) and the demonstration. Landings
-  # reach main through `langspan land`'s Tier 1 gate, and pull requests
-  # through the merge queue's Linux full lane. The full lane builds once per platform
+  # reach main through `langspan land`'s Tier 1 gate. The full lane builds once per platform
   # (the `build` lane: every check but the tests, which it archives) and runs
   # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
   # and macos-tests); the checks Linux and macOS pass only when the build and
   # every shard passed (scripts/ci-shard-results.sh).
   # A pull request from this repository's `promote/` snapshot branch
   # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
-  # takes a snapshot to main: it runs the full lane, as a merge-queue commit does,
+  # takes a snapshot to main: it runs the full lane,
   # so main's required checks are the full lane's. A fork's branch of that
   # name is an ordinary pull request.
   FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
@@ -82,8 +78,8 @@ env:
   LANGSPAN_REQUIRE_TOOLS: "1"
   # cargo-nextest (.config/nextest.toml) writes
   # target/nextest/<profile>/junit.xml. No retry on a pull request, so a
-  # flaky test shows there; two in the merge queue and on main, so one
-  # flaky test doesn't eject a healthy pull request. A test that passed
+  # flaky test shows there; two on main, so one
+  # flaky test doesn't turn main red. A test that passed
   # only on retry is named in the job summary, and on main in an issue
   # (flaky-report).
   NEXTEST_PROFILE: ci
@@ -109,7 +105,7 @@ env:
     ~/.cache/langspan-ci-tools/cargo-nextest
   CACHE_LIMIT_MB: 2048
 # One group per event and commit (per pull request for a pull request), so
-# the push to main never waits for, or replaces, the merge-queue run of the
+# the push to main never waits for, or replaces, another event's run of the
 # same commit, nor the nightly run a push's. A newer push to a pull request
 # cancels its older run. Pushes share one group: one runs, and only the
 # newest waits, so a burst of landings costs two full runs, not one each.
@@ -126,8 +122,8 @@ concurrency:
 # so the owner can move a job to a larger (billed) runner without a code
 # change; unset, each job takes GitHub's standard runner.
 #
-# Time limits by lane: a Linux build job gets 15 minutes on a pull request
-# and in the merge queue, a shard 15, and a build job 30 on main and nightly
+# Time limits by lane: a Linux build job gets 15 minutes on a pull request,
+# a shard 15, and a build job 30 on main and nightly
 # (the nightly run also builds the release binary, and main's run saves the
 # cache the others restore). The macOS build job passes a pull request at
 # once and keeps 6. With the cache restored, the Linux build took up to 9.4
@@ -200,7 +196,7 @@ jobs:
       NEXTEST_RETRIES: ${{ needs.lane.outputs.fast == 'true' && '0' || '2' }}
     name: Linux build
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
     permissions:
       contents: read
     outputs:
@@ -210,12 +206,12 @@ jobs:
       # Two commits deep: a pull request's run checks out the merge commit,
       # whose first parent is the base, so the change is HEAD^1..HEAD with
       # no further fetch (none could authenticate without kept credentials).
-      # A merge-queue commit can sit several commits above its group's base,
-      # one per pull request queued ahead, so that run fetches all history.
+      # A push to land/** is judged from its merge base with main, so that
+      # run fetches all history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && env.FAST_LANE == 'true')) && '0' || '2' }}
+          fetch-depth: ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && '0' || '2' }}
       # rustup 1.28 and later no longer install the toolchain on first use;
       # with no argument this installs the one rust-toolchain.toml names.
       - name: Install the toolchain from rust-toolchain.toml
@@ -243,8 +239,6 @@ jobs:
         env:
           EVENT: &check-event ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && 'land' || (github.event_name == 'pull_request' && env.FAST_LANE != 'true') && 'promotion' || github.event_name }}
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       # The cache keys, named apart from the restores: a cold manual run
       # skips those, and a skipped step has no outputs, so the saves below
@@ -305,8 +299,8 @@ jobs:
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
-          # The benchmark dry runs (92 to 132 s each on macOS) run in
-          # bench.yml, never here, so they are off the merge queue's path.
+          # The benchmark dry runs (92 to 132 s each on macOS) never run
+          # here; a local check runs them.
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
@@ -393,14 +387,14 @@ jobs:
     env: *lane-env
     name: Linux lint
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && env.FAST_LANE == 'true')) && '0' || '2' }}
+          fetch-depth: ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && '0' || '2' }}
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
@@ -418,8 +412,6 @@ jobs:
         env:
           EVENT: *check-event
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       - name: Name the cache keys
         id: keys
@@ -522,7 +514,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+          fetch-depth: 2
       # The tests run real cargo and rustfmt (tests/auto_checks.rs,
       # tests/shell_concurrent_edits.rs), and nextest runs through cargo.
       - name: Install the toolchain from rust-toolchain.toml
@@ -669,7 +661,7 @@ jobs:
   # On a pull request the job passes at once on a standard Linux runner and
   # says why: the check reports in seconds, no macOS runner is started, and
   # the full macOS run happens after merge on main (macos-postmerge.yml) and
-  # on promotion pull requests (skipped in the merge queue and on pushes
+  # on promotion pull requests (skipped on pushes
   # here). It passes rather than skips on ordinary pull requests,
   # so it reports a result either way, and so does macos-result after it. In
   # the full lane it builds and archives the tests as Linux does, and
@@ -677,7 +669,7 @@ jobs:
   macos:
     needs: lane
     env: *lane-env
-    if: github.event_name != 'merge_group' && github.event_name != 'push'
+    if: github.event_name != 'push'
     name: macOS build
     runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}
@@ -697,7 +689,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         if: ${{ env.FAST_LANE != 'true' }}
         run: |
@@ -710,8 +702,6 @@ jobs:
         env:
           EVENT: *check-event
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       # As on Linux, apart from the restore, which a cold run skips.
       - name: Name the cache keys
@@ -801,7 +791,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
@@ -864,7 +854,7 @@ jobs:
     env:
       FAST_LANE: ${{ needs.macos.outputs.fast }}
     needs: [macos, macos-tests]
-    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -903,7 +893,7 @@ jobs:
   # build of langspan, on Linux and macOS: an intact package installs and
   # runs, a broken one fails where it should, the golden store upgrades and
   # the perf ceilings hold. A release build takes minutes, so they run on
-  # main, nightly and on a manual run, not in the merge queue; next.yml runs
+  # main, nightly and on a manual run; next.yml runs
   # the same commands on every @next cut before it publishes. Not a required
   # check, and nightly-report does not wait for it: a failure shows in the
   # run, and next.yml's own smoke job blocks the cut.
@@ -1078,12 +1068,12 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/gate-checks.sh ci-main-red
   trunk-decisions:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/decision-oracle.yml # zizmor: ignore[self-repository] - run this commit's workflow
   trunk-typescript:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow

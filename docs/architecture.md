@@ -55,12 +55,10 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
 | | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
-| | `dispatch` | issue selection, worker launch and publication |
-| | `work_mix` | issue-area cache and repository work-mix policy |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `usage` | transcript reading and per-turn offsets |
 | | `dashboard` | the HTTP server and embedded browser assets |
-| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `hermes`, `between_steps`, `spool`, `wait` |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |
 | | `refactor` | coordinated refactoring |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |

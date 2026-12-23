@@ -3,11 +3,22 @@
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
-use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
-use langspan::install::Vendor;
+use langspan::hook::{antigravity, claude_code, codex};
+use langspan::install::{Retired, Vendor};
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
+
+/// A hook an earlier version installed for a host since removed: it reads
+/// its event, decides nothing, as every hook that has nothing to say, and
+/// exits 0 with one line, so the host's tool call goes on.
+fn old_hook(host: Retired, input: &[String]) -> ExitCode {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    let _ = langspan::hook::read_stdin_until(deadline);
+    let root = input.iter().skip_while(|word| *word != "--root").nth(1);
+    crate::log_line(&host.old_hook(root.map(String::as_str)));
+    ExitCode::SUCCESS
+}
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     if input
@@ -18,6 +29,9 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         let _ = langspan::hook::read_stdin_until(deadline);
         crate::log_line(&langspan::install::GEMINI_REMOVED);
         return ExitCode::FAILURE;
+    }
+    if let Some(retired) = input.get(1).and_then(|name| Retired::from_name(name)) {
+        return old_hook(retired, &input);
     }
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
@@ -184,7 +198,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         let reply = match input {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
-                Vendor::Cursor => cursor::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Antigravity => antigravity::run_until(
                     bytes.as_slice(),
                     &config,
@@ -192,7 +205,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                     deadline,
                 ),
                 Vendor::ClaudeCode => claude_code::run_until(bytes.as_slice(), &config, deadline),
-                Vendor::Hermes => hermes::run_until(bytes.as_slice(), &config, deadline),
             },
             Err(error) => langspan::hook::Reply {
                 stdout: fallback.unwrap_or_default().into(),

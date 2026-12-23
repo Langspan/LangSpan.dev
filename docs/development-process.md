@@ -15,7 +15,7 @@ Use Opus at high effort for a large feature one agent owns, security work, a des
 Agent sessions open bot pull requests against `main`. The lead caps how many lanes run at once and gives each at most six build jobs. LangSpan's intent and collision checks, not a pull request count, keep two sessions off the same hot component of the [module map](architecture.md#module-map). No check counts open pull requests.
 
 - Attend to a pull request older than an hour before you start new work.
-- Allow at most one session per roadmap area at a time (the `wip` limit in `.langspan/work-mix.json`). A change that moves the work-mix shares says why.
+- Allow at most one session per roadmap area at a time.
 
 [Deliver value first](usage/value-first-delivery.md) explains the value-first delivery rules.
 

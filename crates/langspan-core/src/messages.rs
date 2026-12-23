@@ -752,6 +752,7 @@ pub(crate) fn message_cost(message: &Message) -> usize {
 
 /// A bounded account of one workspace, from projected state only.
 fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> Recap {
+    let held = crate::shared::held_paths(state, now_ms);
     let mut sessions: Vec<(u64, RecapSession)> = state
         .sessions
         .values()
@@ -759,16 +760,12 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
         .map(|session| {
             let activity = state.activity.get(&session.session_id);
             let in_generation = activity.filter(|activity| activity.generation == state.generation);
-            let editing: Vec<String> = state
-                .leases
-                .values()
-                .filter(|lease| {
-                    lease.session_id == session.session_id && live_lease(state, lease, now_ms)
-                })
-                .flat_map(|lease| lease.paths.iter().cloned())
-                .collect::<BTreeSet<_>>()
+            let editing: Vec<String> = held
+                .get(session.session_id.as_str())
                 .into_iter()
+                .flatten()
                 .take(RECAP_ITEMS)
+                .map(|path| (*path).to_owned())
                 .collect();
             (
                 in_generation

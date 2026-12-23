@@ -27,6 +27,9 @@ python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output re
 python3 -I -B benchmarks/coordination/told_first.py OUT/pd-n2 OUT/pd-n5
 ```
 
+`told_first.py` is in Git history at commit
+`cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 [results.md](results.md) is the matrix report, unedited.
 [told-first.jsonl](told-first.jsonl) is the scorer's output: one line per
 trial with each session's timeline (the change's event number, the told
@@ -34,7 +37,7 @@ record and its `via`, and the write's), then the totals.
 
 ## How it is counted
 
-[`told_first.py`](../../../benchmarks/coordination/told_first.py) reads each
+`told_first.py` reads each
 trial's coordinator event log in order. A change lists the files of its
 worktree that mention a changed name, and the files each other worktree's scan
 finds. A file listed at any time counts, so a write made before its worktree's

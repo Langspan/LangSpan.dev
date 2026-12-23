@@ -17,14 +17,12 @@ mod baseline;
 pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
-pub mod cursor;
 mod decision_hold;
 mod deny;
 mod ended_workers;
 mod example_offer;
 mod git_trouble;
 mod held_once;
-pub mod hermes;
 mod lifecycle;
 mod main_moved;
 mod message_output;
@@ -42,7 +40,6 @@ pub(crate) mod swarm;
 mod tool_call;
 mod usage;
 mod wait;
-mod wip_limit;
 mod workspace;
 use crate::briefing::context;
 use crate::briefing::context::fits_whole;
@@ -91,7 +88,7 @@ pub use prompt::{
 pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
 use shell_hooks::shell_looked_at;
-pub use shell_hooks::{SHELL_TOOL, shell_operation};
+pub use shell_hooks::{SHELL_TOOL, ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
 
@@ -317,24 +314,57 @@ impl<'a> Session<'a> {
         Ok(count)
     }
 
+    /// The coordinator has this session bound to a process it sees running,
+    /// and probes that process itself: a hook has nothing to add. Asked for
+    /// as a status page that starts at this session's own record.
+    fn host_is_watched(&self, ids: &Identities) -> bool {
+        let page = Command::StatusRecords {
+            after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
+            page_bytes: Some(1024),
+        };
+        let id = wire_id("host", &[self.source, &ids.operation_id]);
+        let Ok(Response {
+            generation,
+            outcome: Outcome::StatusRecords { records, .. },
+            ..
+        }) = self.call(id, page)
+        else {
+            return false;
+        };
+        records.iter().any(|record| {
+            matches!(record, langspan_core::StatusRecord::SessionLiveness { key, liveness }
+                if *key == ids.session_id
+                    && liveness.generation == generation
+                    && liveness.status == langspan_core::LivenessStatus::Alive)
+        })
+    }
+
+    /// Bind the session to its host's process: at a resume, and whenever the
+    /// coordinator has no running process for it. The process table is read
+    /// only then.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
         }
-        let reported = match crate::process::host_parent(self.source) {
-            Some(process)
-                if Vendor::from_name(self.source)
-                    .is_some_and(|host| host.reports_resume(start_source)) =>
-            {
-                self.call(
-                    wire_id("resume", &[self.source, &ids.operation_id]),
-                    Command::SessionResume {
-                        session_id: ids.session_id.clone(),
-                        process,
-                        exited: None,
-                    },
-                )
-            }
+        let resumed =
+            Vendor::from_name(self.source).is_some_and(|host| host.reports_resume(start_source));
+        let reached = self.reached.get();
+        let watched = !resumed && self.host_is_watched(ids);
+        if watched && reached {
+            return;
+        }
+        let host = (!watched)
+            .then(|| crate::process::host_parent(self.source))
+            .flatten();
+        let reported = match host {
+            Some(process) if resumed => self.call(
+                wire_id("resume", &[self.source, &ids.operation_id]),
+                Command::SessionResume {
+                    session_id: ids.session_id.clone(),
+                    process,
+                    exited: None,
+                },
+            ),
             Some(process) => self.call(
                 wire_id("liveness", &[self.source, &ids.operation_id]),
                 Command::ObserveSessionLiveness {
@@ -343,7 +373,7 @@ impl<'a> Session<'a> {
                     status: langspan_core::LivenessStatus::Alive,
                 },
             ),
-            None if !self.reached.get() => self.call(
+            None if !reached => self.call(
                 wire_id("seen", &[self.source, &ids.operation_id]),
                 Command::SessionSeen {
                     session_id: ids.session_id.clone(),
@@ -352,7 +382,7 @@ impl<'a> Session<'a> {
             None => return,
         };
         if let Err(failure) = reported {
-            if !self.reached.get()
+            if !reached
                 && let Failure::Rejected(message) = &failure
                 && (message.starts_with(ErrorCode::SessionNotFound.as_str())
                     || message.starts_with(ErrorCode::StaleSession.as_str()))

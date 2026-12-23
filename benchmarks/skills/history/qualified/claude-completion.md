@@ -1,5 +1,7 @@
 # Orderly completion of native Claude sessions
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The frozen `status-claude-skill-2` phase recorded a successful terminal receipt, complete reported usage and one background start without a terminal notification. The controller reached its deadline. The original capture cannot distinguish a still-running host leader from a descendant holding its stdout pipe open. The phase retains its original completion and acceptance labels. [Frozen phases](phases.jsonl)
 
 ## Native Bash controls

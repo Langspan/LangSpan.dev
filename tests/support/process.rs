@@ -43,41 +43,6 @@ impl Drop for Owned {
 }
 
 #[cfg(unix)]
-pub struct Followers(pub std::path::PathBuf);
-
-#[cfg(unix)]
-impl Followers {
-    fn running(&self) -> bool {
-        std::process::Command::new("pgrep")
-            .args(["-f", "--", &self.pattern()])
-            .output()
-            .is_ok_and(|out| out.status.success())
-    }
-
-    fn pattern(&self) -> String {
-        format!("--state-dir {} promote --follow", self.0.display())
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Followers {
-    fn drop(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while self.running() && std::time::Instant::now() < deadline {
-            let _ = std::process::Command::new("pkill")
-                .args(["-KILL", "-f", "--", &self.pattern()])
-                .status();
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        assert!(
-            std::thread::panicking() || !self.running(),
-            "a promotion follower for {} outlived its test",
-            self.0.display()
-        );
-    }
-}
-
-#[cfg(unix)]
 pub fn alive(pid: i32) -> bool {
     rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_ok()
 }

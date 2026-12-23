@@ -16,9 +16,6 @@ on:
   # hold the sign line start the job.
   issue_comment:
     types: [created]
-  # A queued commit passed this check on its pull request; the queue needs
-  # the status on the merge group's commit too.
-  merge_group:
 permissions: {}
 concurrency:
   # One run per pull request at a time, so two of its comments never race
@@ -42,29 +39,17 @@ jobs:
       statuses: write
       pull-requests: read
     steps:
-      - name: Mark a merge group's commit
-        if: github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: >-
-          gh api --method POST "repos/$REPO/statuses/$SHA" -f state=success -f context=CLA
-          -f description="Checked on the pull request before it was queued."
       # Checkout's default ref here is the base branch (pull_request_target)
       # or the default branch (issue_comment), never the pull request's head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'merge_group'
         with:
           persist-credentials: false
       - name: Install the toolchain and build gate-checks from the base
-        if: github.event_name != 'merge_group'
         run: |
           rustup toolchain install
           rustc --version
           bash scripts/gate-checks.sh --binary
       - name: Record signatures and set the CLA status
-        if: github.event_name != 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

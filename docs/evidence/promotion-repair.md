@@ -1,5 +1,8 @@
 # Promotion repair replay
 
+Promotion and its repair were removed on 23 December 2026. This page records what the last
+version with them did.
+
 On December 3, 2026 UTC, Rust 1.100.0 for `aarch64-unknown-linux-gnu`
 compiled the two-crate fixture from `tests/promote_repair.rs` in the local
 `rust:1.100.0` image, with networking disabled. The image ID was

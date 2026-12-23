@@ -34,16 +34,9 @@ use std::{
 };
 
 const DEFAULT_TIMEOUT_S: u64 = 1800;
-/// The landings one promotion may carry before `promote` warns (issue #740),
-/// and the most a repository may allow.
-const DEFAULT_MAX_BATCH: usize = 20;
-const MAX_MAX_BATCH: usize = 10_000;
 /// Bounds on the gate command: words, and bytes in each.
 const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 4096;
-/// Focused repair checks declared in `land.json`, at most.
-const MAX_REPAIR_CHECKS: usize = 32;
-const MAX_REPAIR_CHECK_KEY_BYTES: usize = 128;
 /// Reading the configuration, fetching and replaying, before the turn.
 const BUDGET: Duration = Duration::from_secs(120);
 /// GitHub's closing keywords: the word before `#N` that says a commit
@@ -72,25 +65,9 @@ pub struct Config {
     pub close_issue: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_ci: Option<Vec<String>>,
-    /// `promote` warns when a promotion carries more landings than this.
-    pub max_batch: usize,
-    /// `promote` opens its pull request from a snapshot branch of the
-    /// integration branch's head, `promote/<commit>`, instead of from the
-    /// branch itself, so landings that arrive meanwhile don't restart its
-    /// checks (issue #877).
-    pub snapshot: bool,
-    /// `promote` ends the pull request's body with a commit override that
-    /// lists each landed conventional commit, for release tools that read
-    /// the squash commit's message (release-please).
-    pub commit_override: bool,
-    /// After a batch lands, its holder runs `promote --merge`, so nobody
-    /// has to before the default branch gets the change.
+    /// Asks for promotion, which LangSpan no longer does: a landing refuses.
+    #[serde(skip)]
     pub promote: bool,
-    /// Optional focused verification commands keyed by check or platform name
-    /// (for example `"Linux"` or `"Linux build"`), run on a repaired candidate
-    /// before retrying full promotion (issue #1044).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub repair_checks: BTreeMap<String, Vec<String>>,
     /// The repository file, read from the integration branch, that lists
     /// the flaky tests a landing may fail (`quarantine`, issue #1134).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -176,34 +153,6 @@ fn config(file: File) -> Result<Config, crate::Error> {
         ))
         .into());
     }
-    let max_batch = file.max_batch.unwrap_or(DEFAULT_MAX_BATCH);
-    if !(1..=MAX_MAX_BATCH).contains(&max_batch) {
-        return Err(bad(format!(
-            "has max_batch {max_batch}; give 1 to {MAX_MAX_BATCH} landings"
-        ))
-        .into());
-    }
-    let repair_checks = file.repair_checks.unwrap_or_default();
-    if repair_checks.len() > MAX_REPAIR_CHECKS {
-        return Err(bad(format!(
-            "has more than {MAX_REPAIR_CHECKS} repair_checks entries"
-        ))
-        .into());
-    }
-    for (name, words) in &repair_checks {
-        if name.trim().is_empty()
-            || name.len() > MAX_REPAIR_CHECK_KEY_BYTES
-            || name.chars().any(char::is_control)
-        {
-            return Err(bad(format!("has an invalid repair_checks key {name:?}")).into());
-        }
-        if !bounded(words) {
-            return Err(bad(format!(
-                "has a repair_checks command for {name:?} that is empty or has {too_large}"
-            ))
-            .into());
-        }
-    }
     if let Some(path) = &file.quarantine
         && (path.is_empty()
             || path.len() > MAX_WORD_BYTES
@@ -225,11 +174,7 @@ fn config(file: File) -> Result<Config, crate::Error> {
         timeout_s,
         close_issue: file.close_issue,
         issue_ci: file.issue_ci,
-        max_batch,
-        snapshot: file.snapshot.unwrap_or(false),
-        commit_override: file.commit_override.unwrap_or(false),
         promote: file.promote.unwrap_or(false),
-        repair_checks,
         quarantine: file.quarantine,
         ignored,
         ignored_warning,
@@ -406,11 +351,15 @@ pub(super) fn recorded_command(
     ))
 }
 
+/// The check that lands `merged` onto `tip`, unless that would turn
+/// promotion on.
 pub(super) fn for_attempt(
     root: &Path,
     tip: &str,
+    merged: &str,
     check: Option<&Check>,
 ) -> Result<Option<Check>, crate::Error> {
+    refuse_turning_on(root, tip, merged)?;
     check
         .filter(|c| c.baseline)
         .map(|c| at_base(root, tip, c))
@@ -466,24 +415,6 @@ pub struct GatedLanding {
     pub closed: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_closed: Vec<u64>,
-    /// With `promote` in the configuration, what the batch's holder's
-    /// `promote --merge` did after it landed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub promotion: Option<AfterLand>,
-}
-
-/// Promotion after a landing. A failure leaves the landing pushed.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AfterLand {
-    /// A follower carries it to the default branch in the background
-    /// (`follow`); its output is in `log`.
-    Following {
-        log: PathBuf,
-    },
-    NotPromoted {
-        error: String,
-    },
 }
 
 /// The top of the checkout at `root` and the ID of the workspace `state`
@@ -582,19 +513,60 @@ pub fn unnamed_parents(
 }
 
 /// The commits landings of the workspace at `root` wait to land: in the
-/// batch queue for the push turn, or held while the branch is red. A
-/// commit there is not left out (issue #1884).
+/// batch queue for the push turn. A commit there is not left out (issue
+/// #1884).
 pub(super) fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -> Vec<String> {
-    let mut queued: Vec<String> = crate::store::land_queue::waiting(state_dir)
-        .into_iter()
-        .flat_map(|(_, waiting)| waiting.commits)
-        .collect();
     if let Ok((state, _)) = crate::ipc::client::status_from(state_dir, &["workspaces"])
         && let Ok((_, workspace)) = registered(&state, root, deadline)
     {
-        queued.extend(super::batch::queued_commits(state_dir, &workspace));
+        return super::batch::queued_commits(state_dir, &workspace);
     }
-    queued
+    Vec::new()
+}
+
+/// Refuse when `config` still asks for promotion: the branch it names was a
+/// step on the way to another, so a push there alone is not what it says.
+pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
+    if config.promote {
+        return Err(format!(
+            "{CONFIG_PATH} sets \"promote\": true, but LangSpan no longer promotes an integration branch: set \"promote\" to false, name the branch to land on in \"onto\", commit it and land again; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`; nothing was landed"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Refuse a landing of `merged` onto `tip` that would turn promotion on.
+fn refuse_turning_on(root: &Path, tip: &str, merged: &str) -> Result<(), crate::Error> {
+    let deadline = Instant::now() + super::GIT_BUDGET;
+    match read(root, merged, deadline) {
+        Ok(after) if after.promote && !read(root, tip, deadline).is_ok_and(|c| c.promote) => {
+            refuse_promotion(&after)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Refuse a submission of `commits` whose result would ask for promotion.
+/// Only a checkout or a named commit that asks for it needs the look at the
+/// branch: it may be stale, or the fix may be among `commits`. A conflict is
+/// left for the landing to report.
+pub(super) fn refuse_submission(
+    root: &Path,
+    local: &Config,
+    commits: &[String],
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let asks = |commit: &String| read(root, commit, deadline).is_ok_and(|c| c.promote);
+    if !local.promote && !commits.iter().any(asks) {
+        return Ok(());
+    }
+    let base = integrate::remote_tip(root, &local.remote, &local.onto, deadline)?;
+    let picks = pick::picks(root, commits, deadline)?;
+    match pick::pick_onto(root, &base, &picks, deadline)? {
+        Picked::Tip { tip, .. } => refuse_promotion(&read(root, &tip, deadline)?),
+        Picked::Conflict { .. } => Ok(()),
+    }
 }
 
 /// Land `commits`, oldest first, from the checkout at `root`.
@@ -617,12 +589,11 @@ pub fn land_commits(
         (true, session) => session,
         (false, _) => None,
     };
-    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces", "checks"])
-        .map_err(|e| {
-            super::submission::Transient(format!(
-                "no landing without the coordinator, which holds the push turn: {e}"
-            ))
-        })?;
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
+        super::submission::Transient(format!(
+            "no landing without the coordinator, which holds the push turn: {e}"
+        ))
+    })?;
     let (root, workspace_id) = registered(&state, root, deadline)?;
     let named = match unlanded_of {
         None => pick::picks(&root, commits, deadline)?,
@@ -664,20 +635,7 @@ pub fn land_commits(
         landing,
         closed: Vec::new(),
         not_closed: Vec::new(),
-        promotion: None,
     };
-    if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
-        let held = defer(
-            state_dir,
-            &root,
-            &workspace_id,
-            session_id,
-            held,
-            commits,
-            None,
-        );
-        return Ok(done(0, held));
-    }
     let count = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
             return Ok(done(
@@ -688,7 +646,13 @@ pub fn land_commits(
                 },
             ));
         }
-        Picked::Tip { count, .. } => count,
+        Picked::Tip { tip, count, .. } => {
+            let after = read(&root, &tip, deadline);
+            if config.promote || after.as_ref().is_ok_and(|after| after.promote) {
+                refuse_promotion(&after?)?;
+            }
+            count
+        }
         Picked::Conflict {
             commit,
             paths,
@@ -707,7 +671,7 @@ pub fn land_commits(
             ));
         }
     };
-    let (landing, closed, not_closed, promotion) = land_in_batch(
+    let (landing, closed, not_closed) = land_in_batch(
         state_dir,
         &root,
         &workspace_id,
@@ -739,38 +703,7 @@ pub fn land_commits(
         result.first_errors = super::gate_log::failure_lines(&result.log)?;
     }
     (result.closed, result.not_closed) = (closed, not_closed);
-    result.promotion = promotion;
     Ok(result)
-}
-
-/// Show `held`, a landing of `commits` the stopped line holds, in its
-/// session's lane, and queue it for the promotion that passes, in its place
-/// since `queued_ms` when it already waited for the push turn.
-fn defer(
-    state_dir: &Path,
-    root: &Path,
-    workspace: &str,
-    session_id: Option<&str>,
-    mut held: Landed,
-    commits: &[String],
-    queued_ms: Option<u64>,
-) -> Landed {
-    if let (
-        Some(session),
-        Landed::LineStopped {
-            undeclared, queued, ..
-        },
-    ) = (session_id, &mut held)
-    {
-        super::line::report(state_dir, root, session, undeclared);
-        match super::deferred::enqueue(state_dir, workspace, session, commits, queued_ms) {
-            Ok(()) => *queued = true,
-            Err(e) => crate::text::log_line::log_json(
-                &serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")}),
-            ),
-        }
-    }
-    held
 }
 
 /// The landing's own inputs to [`land_in_batch`].
@@ -781,9 +714,9 @@ struct Batch<'a> {
     log: &'a Path,
 }
 
-/// A batch's result for one landing: it, the issues closed and not closed
-/// for it, and the holder's promotion.
-type BatchEnd = (Landed, Vec<u64>, Vec<u64>, Option<AfterLand>);
+/// A batch's result for one landing: it, and the issues closed and not
+/// closed for it.
+type BatchEnd = (Landed, Vec<u64>, Vec<u64>);
 
 /// Land this landing's commits in a batch (issue #886): recorded first,
 /// then landed by whoever holds the turn next, with every other landing
@@ -830,14 +763,8 @@ fn land_in_batch(
         super::batch::read_back(&state, workspace_id, done)
     };
     if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
-        return Ok((read_back(&earlier)?, Vec::new(), Vec::new(), None));
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
     }
-    let held_now = |commits: &[String]| {
-        super::line::held_now(state_dir, root, &local.remote, &local.onto, base, commits)
-    };
-    let held_out = || held_now(commits);
-    let keep = |entry: &super::batch::Entry| matches!(held_now(&entry.commits), Ok(None));
-    let mut promotion = None;
     let batched = super::land_batched(
         state_dir,
         request_id,
@@ -849,67 +776,36 @@ fn land_in_batch(
         session_id,
         wait_s,
         super::batch::RUNS,
-        Some(&super::turn::Waiting {
-            held: &held_out,
-            overflow: super::submission::directory(state_dir, workspace_id, &key)
-                .join("receipt.json")
-                .try_exists()?,
-        }),
+        if super::submission::directory(state_dir, workspace_id, &key)
+            .join("receipt.json")
+            .try_exists()?
+        {
+            super::Waiter::Submitted
+        } else {
+            super::Waiter::Batched
+        },
         |run| {
-            let mut confirm = |target: &Target, id: &str, batch: &super::submission::BatchRun| {
-                let result = run(target, id, batch)?;
-                if let Some(after) = batch.promotion.take() {
-                    promotion = Some(after);
-                }
-                Ok(result)
-            };
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
-                return Ok((None, Some(earlier), None));
+                return Ok((None, Some(earlier)));
             }
-            let mut held = held_out()?;
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
-                let more = super::batch::settle(
-                    state_dir,
-                    root,
-                    &template,
-                    request_id,
-                    &mut confirm,
-                    &keep,
-                )?;
+                let more = super::batch::settle(state_dir, root, &template, request_id, run)?;
                 super::batch::report(state_dir, workspace_id, &more, &key, log);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
                 settled.extend(more);
                 if found {
-                    held = None;
-                    break;
-                }
-                held = held_out()?.or(held);
-                if held.is_some() {
                     break;
                 }
             }
-            Ok((Some(settled), None, held))
+            Ok((Some(settled), None))
         },
     );
     let (settled, earlier) = match batched {
-        Ok(Ok((settled, earlier, None))) => (settled, earlier),
-        Ok(Ok((_, _, Some(busy)))) | Ok(Err(busy)) => {
-            let queued_ms = super::batch::queued_ms(state_dir, workspace_id, &key);
+        Ok(Ok(settled)) => settled,
+        Ok(Err(busy)) => {
             super::batch::leave(state_dir, workspace_id, &key);
-            let busy = match busy {
-                held @ Landed::LineStopped { .. } => defer(
-                    state_dir,
-                    root,
-                    workspace_id,
-                    session_id,
-                    held,
-                    commits,
-                    queued_ms,
-                ),
-                busy => busy,
-            };
-            return Ok((busy, Vec::new(), Vec::new(), None));
+            return Ok((busy, Vec::new(), Vec::new()));
         }
         Err(e) => {
             super::batch::leave(state_dir, workspace_id, &key);
@@ -917,7 +813,7 @@ fn land_in_batch(
         }
     };
     if let Some(earlier) = earlier {
-        return Ok((read_back(&earlier)?, Vec::new(), Vec::new(), None));
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
     }
     let settled = settled.unwrap_or_default();
     let own = settled
@@ -928,7 +824,7 @@ fn land_in_batch(
         "this landing's record left the batch queue before a batch ran it; nothing of it was pushed by this run: land again",
     )?;
     let (closed, not_closed) = close_batch(root, config, &settled, &key, issues, log, base);
-    Ok((landing, closed, not_closed, promotion))
+    Ok((landing, closed, not_closed))
 }
 
 fn issue_repository(root: &Path, remote: &str) -> Option<String> {
@@ -1050,35 +946,20 @@ mod tests {
                 timeout_s: DEFAULT_TIMEOUT_S,
                 close_issue: None,
                 issue_ci: None,
-                max_batch: DEFAULT_MAX_BATCH,
-                snapshot: false,
-                commit_override: false,
                 promote: false,
-                repair_checks: BTreeMap::new(),
                 quarantine: None,
                 ignored: Vec::new(),
                 ignored_warning: None,
             }
         );
         let config = parse(
-            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "max_batch": 5, "promote": true}"#,
+            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "promote": true}"#,
         )
         .unwrap();
         assert_eq!(
-            (
-                config.remote.as_str(),
-                config.timeout_s,
-                config.max_batch,
-                config.promote
-            ),
-            ("up", 60, 5, true)
+            (config.remote.as_str(), config.timeout_s, config.promote),
+            ("up", 60, true)
         );
-        for max_batch in [0, MAX_MAX_BATCH + 1] {
-            let text = format!(
-                r#"{{"version": 1, "onto": "trunk", "gate": ["make"], "max_batch": {max_batch}}}"#
-            );
-            assert!(error(&text).contains("has max_batch"), "{max_batch}");
-        }
     }
 
     #[test]
@@ -1171,25 +1052,6 @@ mod tests {
                 r#"{{"version": 1, "onto": "t", "gate": ["make"], "timeout_s": {timeout}}}"#
             );
             assert!(error(&text).contains("timeout_s"), "{timeout}");
-        }
-    }
-
-    #[test]
-    fn repair_checks_are_parsed_and_bounded() {
-        let config = parse(
-            br#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux": ["sh", "check-linux.sh"]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            config.repair_checks.get("Linux"),
-            Some(&vec!["sh".into(), "check-linux.sh".into()])
-        );
-        for bad in [
-            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"": ["make"]}}"#,
-            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux": []}}"#,
-            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux\n": ["make"]}}"#,
-        ] {
-            assert!(error(bad).contains("repair_checks"), "{bad}");
         }
     }
 

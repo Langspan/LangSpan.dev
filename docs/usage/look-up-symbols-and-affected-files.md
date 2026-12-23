@@ -587,7 +587,6 @@ the write's result.
 | A call to a function another session renamed | a line naming the new name and its file |
 | A call to one it removed, with no definition of that name left in the workspace | a line saying it was removed |
 | A type or order change that keeps the count | left to the prompt notice |
-| A Cursor write | not checked until a real Cursor's `Write` input has been captured into the repository |
 | No complete scan of the workspace | nothing is checked, and the hook's diagnostic says so |
 
 A rename or removal is told only while the index reads every supported file in

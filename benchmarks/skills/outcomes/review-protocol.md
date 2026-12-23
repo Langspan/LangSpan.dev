@@ -1,5 +1,7 @@
 # Review of green submissions
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 Freeze the controller, diagnostic examples and starting submissions before launch. Run six contracts on two confined native hosts with two matched conditions per host/task. Each host receives three clean and three defective candidates, and each task is clean on one host and defective on the other. Each pair receives identical starting bytes and tests. Both arms receive repository instructions, contract, and the same actions including an optional observe, and neither receives a skill. Observe returns one reference comparison plus public test counts. The automatic arm executes the same comparison before the first decision and supplies the example, expected and observed values. Both arms can submit without additional checks. The held-out final sidecar and mutant checks use separate input cases and provide no repair feedback.
 
 Use the original caps of six calls, five actions per call, 75 seconds per call and 420 seconds per trial. Randomize task and arm order with the deterministic seeds in review_trial.py, two concurrent pairs per host. No restarts, replacement trials or subsequent native experiments. Include every intent-to-run cell, recording missing or unusable evidence separately. The offline controls must show a green public suite on all 12 host/task inputs. Differential observations and independent grade must each accept six clean and expose six defective inputs. Exclude benchmark designers from participant sessions.

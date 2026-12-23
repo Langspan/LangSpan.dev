@@ -224,26 +224,14 @@ fn check_host(vendor: &str, work: &Path) {
         &["langspan", "install", "--hosts", vendor, "--apply"],
         None,
     );
-    let cursor = vendor == "cursor";
-    let (project, user, fixture, table, user_table, event) = if cursor {
-        (
-            ".cursor/hooks.json",
-            ".cursor/hooks.json",
-            "cursor-cli-2026.12.01-2cce722",
-            "hooks",
-            "hooks",
-            "sessionStart",
-        )
-    } else {
-        (
-            ".agents/hooks.json",
-            ".gemini/config/hooks.json",
-            "antigravity-1.5.14",
-            "langspan-project",
-            "langspan",
-            "SessionStart",
-        )
-    };
+    let (project, user, fixture, table, user_table, event) = (
+        ".agents/hooks.json",
+        ".gemini/config/hooks.json",
+        "antigravity-1.5.14",
+        "langspan-project",
+        "langspan",
+        "SessionStart",
+    );
     let mut data = json_file(
         &Path::new(ROOT)
             .join("fixtures")
@@ -251,15 +239,9 @@ fn check_host(vendor: &str, work: &Path) {
             .join("session-start.json"),
     );
     let fields = data.as_object_mut().unwrap();
-    let session = if cursor {
-        fields.insert("workspace_roots".into(), json!([text(&repo)]));
-        fields.insert("user_email".into(), json!("private@example.invalid"));
-        fields["conversation_id"].as_str().unwrap().to_owned()
-    } else {
-        fields.insert("cwd".into(), json!(text(&repo)));
-        fields.insert("workspacePaths".into(), json!([text(&repo)]));
-        fields["conversationId"].as_str().unwrap().to_owned()
-    };
+    fields.insert("cwd".into(), json!(text(&repo)));
+    fields.insert("workspacePaths".into(), json!([text(&repo)]));
+    let session = fields["conversationId"].as_str().unwrap().to_owned();
     let _owner = coordinator(&owner, &repo);
     let _capture = coordinator(&env, &repo);
     run(
@@ -298,9 +280,7 @@ fn check_host(vendor: &str, work: &Path) {
         ],
         None,
     );
-    if cursor {
-        recorder_contention(work, &env);
-    }
+    recorder_contention(work, &env);
     let before = outcome(&owner, &repo, "events")["events"]
         .as_array()
         .unwrap()
@@ -358,9 +338,6 @@ fn check_host(vendor: &str, work: &Path) {
         recorder["command"] = real["command"].clone();
         assert_eq!(&recorder, real, "{name}");
     }
-    if let Some(email) = data.get_mut("user_email") {
-        *email = Value::Null;
-    }
     assert_eq!(json_file(&out.join("hooks.jsonl")), data);
     let names: Vec<String> =
         serde_json::from_value(json_file(&out.join("hook-env-names.jsonl"))).unwrap();
@@ -375,11 +352,9 @@ fn check_host(vendor: &str, work: &Path) {
 }
 
 pub fn deferral() {
-    for vendor in ["cursor", "antigravity"] {
-        let work = scratch();
-        check_host(vendor, &work);
-        let _ = fs::remove_dir_all(work);
-    }
+    let work = scratch();
+    check_host("antigravity", &work);
+    let _ = fs::remove_dir_all(work);
 }
 
 fn interrupted() -> &'static Arc<AtomicBool> {

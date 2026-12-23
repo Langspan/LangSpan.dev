@@ -72,8 +72,10 @@ mod collisions;
 mod conflict_receipts;
 mod event_reader;
 pub(crate) mod faults;
+mod fit;
 #[cfg(unix)]
 pub(crate) mod fixture_gate;
+use fit::fits;
 #[cfg(unix)]
 use fixture_gate::configured as configured_gate;
 mod git_trouble;
@@ -87,7 +89,7 @@ mod report_reader;
 pub(crate) mod retention;
 mod scan;
 mod semantic;
-pub(crate) use semantic::{SemanticFacts, SemanticSource};
+pub(crate) use semantic::SemanticFacts;
 #[cfg(test)]
 mod sim_tests;
 mod usage;
@@ -402,7 +404,7 @@ pub struct Execution {
 }
 
 pub struct Store {
-    pub(crate) semantic_cache: Option<Box<dyn SemanticSource>>,
+    pub(crate) semantic_facts: Option<Box<dyn SemanticFacts>>,
     pub(crate) semantic_blocking: bool,
     semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
@@ -572,7 +574,7 @@ impl Store {
             .checked_add(1)
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
-            semantic_cache: Default::default(),
+            semantic_facts: Default::default(),
             semantic_blocking: false,
             semantic_claims: Default::default(),
             connection,
@@ -717,19 +719,16 @@ impl Store {
         }
         let outcome = match original.route() {
             Route::Read => {
-                match self
-                    .decide_admission(prepared, request_id, now_ms)
-                    .0
-                    .outcome
-                {
+                match self.decide_admission(prepared, request_id, now_ms).outcome {
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),
                     } => {
+                        let deadline = Instant::now() + Duration::from_millis(50);
                         for id in state.workspaces().keys() {
                             summary.semantic_status.insert(
                                 id.as_str().to_owned(),
-                                if self.semantic_snapshot(id.as_str()).is_some() {
+                                if self.built_index(id.as_str(), deadline).is_some() {
                                     langspan_core::SemanticStatus::Warm
                                 } else {
                                     langspan_core::SemanticStatus::Cold
@@ -737,8 +736,7 @@ impl Store {
                             );
                         }
                         shrink_status(&mut state, &mut summary, |state, summary| {
-                            serde_json::to_vec(&(state, summary))
-                                .is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
+                            fits(&(state, summary), PAGE_BUDGET_BYTES)
                         });
                         Outcome::Status {
                             state,
@@ -765,9 +763,7 @@ impl Store {
                         mut trails,
                         mut omitted,
                     } => {
-                        while trails.len() > 1
-                            && serde_json::to_vec(&trails).is_ok_and(|b| b.len() > 48 * 1024)
-                        {
+                        while trails.len() > 1 && !fits(&trails, PAGE_BUDGET_BYTES) {
                             trails.pop();
                             omitted += 1;
                         }
@@ -783,18 +779,14 @@ impl Store {
                             .collision_list(&recap.workspace_id, true)?
                             .unwrap_or_default();
                         recap.attach_usage(&self.read_usage(Some(&recap.workspace_id), None)?);
-                        recap.shrink_until(|recap| {
-                            serde_json::to_vec(recap).is_ok_and(|bytes| bytes.len() <= 48 * 1024)
-                        });
+                        recap.shrink_until(|recap| fits(recap, PAGE_BUDGET_BYTES));
                         Outcome::Recap { recap }
                     }
                     // Within the daemon's frame. The MCP result carries the
                     // answer twice, once escaped again as text, so the MCP
                     // adapter trims it once more against its encoded result.
                     Outcome::Recall { mut recall } => {
-                        recall.shrink_until(|recall| {
-                            serde_json::to_vec(recall).is_ok_and(|bytes| bytes.len() <= 28 * 1024)
-                        });
+                        recall.shrink_until(|recall| fits(recall, HISTORY_BUDGET_BYTES));
                         Outcome::Recall { recall }
                     }
                     outcome => outcome,
@@ -802,7 +794,7 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let (decision, snapshot) = self.decide_admission(prepared, request_id, now_ms);
+                let decision = self.decide_admission(prepared, request_id, now_ms);
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -827,15 +819,7 @@ impl Store {
                     return Err(error);
                 }
                 if self.semantic_blocking {
-                    self.semantic_claims.record_grant(
-                        prepared,
-                        &decision.outcome,
-                        |path, name, digest| {
-                            snapshot
-                                .as_ref()
-                                .is_some_and(|index| index.public_symbol(path, name, Some(digest)))
-                        },
-                    );
+                    self.record_grant(prepared, &decision.outcome);
                 }
                 decision.outcome
             }
@@ -985,9 +969,9 @@ impl Store {
         snapshot: Option<(&str, &baseline::Rows, &str)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
-        let mut next_state = (*self.state).clone();
+        let mut next_state = Arc::clone(&self.state);
         for event in events {
-            apply(&mut next_state, event)?;
+            apply(Arc::make_mut(&mut next_state), event)?;
         }
         let recorded_at = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
         let transaction = self
@@ -1057,7 +1041,7 @@ impl Store {
             }
         }
         transaction.commit()?;
-        self.state = Arc::new(next_state);
+        self.state = next_state;
         if self.semantic_blocking {
             self.semantic_claims.extend(events);
         }
@@ -1289,12 +1273,18 @@ mod tests {
         let refusals = plan(REFUSAL_ROWS, &[&10i64]);
         let earlier = plan(REFUSAL_EARLIER, &[&10i64]);
         let grants = plan(GRANTS_AFTER, &[&"session", &1i64, &16i64]);
+        let grant = plan(GRANT_OF_LEASE, &[&"session", &"lease"]);
+        let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
+        let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         for (steps, index) in [
             (&refusals, "events_write_refused"),
             (&earlier, "events_write_refused"),
             (&grants, "events_grant_session"),
+            (&grant, "events_grant_session"),
+            (&sent, "events_history"),
+            (&retracted, "events_retracted"),
         ] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
@@ -2666,6 +2656,128 @@ mod tests {
             .unwrap();
         store.today_events = usize::try_from(after_new - after_retry).unwrap();
         assert_eq!(conflicts(&mut store, "summary-new"), 1);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A refusal is kept as a receipt alone: there is no state to copy.
+    #[test]
+    fn a_commit_without_events_keeps_the_same_state() {
+        let directory =
+            std::env::temp_dir().join(format!("langspan-eventless-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let before = Arc::clone(&store.state);
+        let command = Command::SessionEnd {
+            session_id: "nobody".into(),
+            trail: None,
+        };
+        let refused = store.execute("end", &command, &command, 1).unwrap();
+        assert!(matches!(refused.outcome, Outcome::Error { .. }));
+        assert!(
+            store
+                .execute("end", &command, &command, 1)
+                .unwrap()
+                .replayed
+        );
+        assert!(Arc::ptr_eq(&before, &store.state));
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn the_events_no_account_reads_change_no_account() {
+        let directory =
+            std::env::temp_dir().join(format!("langspan-unread-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let scanned = |omitted| Command::ObserveScan {
+            workspace_id: "work".into(),
+            failure: None,
+            coverage: Some(langspan_core::ScanCoverage {
+                omitted,
+                ..Default::default()
+            }),
+        };
+        let commands = [
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+            scanned(1),
+            Command::SessionRegister {
+                session_id: "claude-code.a".into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+            scanned(2),
+            Command::ObserveSessionLiveness {
+                session_id: "claude-code.a".into(),
+                process: langspan_core::ProcessIdentity {
+                    pid: 7,
+                    start_token: "1".into(),
+                },
+                status: langspan_core::LivenessStatus::Alive,
+            },
+        ];
+        for (id, command) in commands.iter().enumerate() {
+            let outcome = store.execute(&id.to_string(), command, command, 1);
+            let outcome = outcome.unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+        let (events, anchor, earlier) = Store::newest_events(&store.connection, 100).unwrap();
+        let stored: Vec<langspan_core::RecordedEvent> = store
+            .connection
+            .prepare("SELECT seq, event_json FROM events ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| {
+                Ok(langspan_core::RecordedEvent {
+                    seq: row.get::<_, i64>(0)?.unsigned_abs(),
+                    event: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
+                })
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let unread = |event: &langspan_core::RecordedEvent| {
+            matches!(
+                event.event,
+                Event::ScanCoverageObserved { .. } | Event::SessionLivenessObserved { .. }
+            )
+        };
+        assert_eq!(stored.iter().filter(|event| unread(event)).count(), 3);
+        assert_ne!(events, stored);
+        let window = langspan_core::TodayWindow {
+            from_ms: 0,
+            to_ms: wall_now_ms(),
+        };
+        let accounts = |events: &[langspan_core::RecordedEvent]| {
+            let query = langspan_core::TodayQuery {
+                workspace_id: Some("work"),
+                window,
+                events,
+                anchor,
+                earlier,
+                retained_from_ms: None,
+                now_ms: 2,
+            };
+            let since = langspan_core::SinceQuery {
+                workspace_id: "work",
+                from: langspan_core::SinceFrom::Seq { seq: 1 },
+                events,
+                anchor,
+                earlier,
+                retained_from_ms: None,
+                wall_now_ms: window.to_ms,
+            };
+            serde_json::to_string(&(
+                langspan_core::today(&store.state, &query),
+                langspan_core::since(&store.state, &since),
+            ))
+            .unwrap()
+        };
+        assert_eq!(accounts(&events), accounts(&stored));
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }

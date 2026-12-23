@@ -3,13 +3,13 @@
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
 //! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, and Cursor's and
-//! Antigravity's MCP files) and by marker comments
-//! around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
+//! tolerance of unknown keys is not documented, and Antigravity's MCP file)
+//! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
+pub(crate) mod retired;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -53,17 +53,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // <https://cursor.com/docs/agent/hooks> ("User") and
-        // <https://cursor.com/docs/context/mcp> ("Global"). Cursor documents
-        // no variable that relocates them.
-        Vendor::Cursor => {
-            let config_dir = home.join(".cursor");
-            HostFiles {
-                hooks: config_dir.join("hooks.json"),
-                mcp: config_dir.join("mcp.json"),
-                config_dir,
-            }
-        }
         // <https://antigravity.google/docs/hooks/> and
         // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
         // documents no variable that relocates them.
@@ -72,14 +61,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
             HostFiles {
                 hooks: config_dir.join("hooks.json"),
                 mcp: config_dir.join("mcp_config.json"),
-                config_dir,
-            }
-        }
-        Vendor::Hermes => {
-            let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
-            HostFiles {
-                hooks: config_dir.join("config.yaml"),
-                mcp: config_dir.join("config.yaml"),
                 config_dir,
             }
         }
@@ -246,10 +227,8 @@ pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
 }
 
 /// Return an `mcpServers` configuration with LangSpan's server set
-/// (install) or removed: Claude Code's `~/.claude.json`, or Cursor's
-/// `mcp.json`, which documents the same stdio entry shape
-/// (<https://cursor.com/docs/context/mcp>). Other servers and every other
-/// key keep their place.
+/// (install) or removed: Claude Code's `~/.claude.json`. Other servers and
+/// every other key keep their place.
 pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     plan_json(Vendor::ClaudeCode, existing, server)
 }
@@ -601,6 +580,11 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
     }
 }
 
+/// The Codex worker-commit grants (ADR 0062) an older LangSpan kept in the
+/// state directory, and their lock. Nothing reads them any more; a whole
+/// `uninstall` removes them, which also revokes them for an older build.
+const WORKER_COMMIT_GRANTS: [&str; 2] = ["worker-commit-policy.json", "worker-commit-policy.lock"];
+
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
 pub struct Leftover {
@@ -646,7 +630,8 @@ impl Leftover {
         Ok(Some(Self { state_dir, purge }))
     }
 
-    /// With `--purge`, removes the state directory once `apply`. Returns
+    /// With `--purge`, removes the state directory once `apply`; without it,
+    /// only the worker-commit grants in it. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
     pub fn finish(
@@ -656,7 +641,7 @@ impl Leftover {
     ) -> Result<(usize, Vec<String>), crate::Error> {
         use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
-        let removing = usize::from(self.purge && left.is_some());
+        let mut removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
         if let (1, Some(dir)) = (removing, left) {
             if !apply {
@@ -666,6 +651,20 @@ impl Leftover {
                 .map_err(|error| format!("remove {}: {error}", dir.display()))?;
             lines.push(format!("Removed {}.", dir.display()));
             left = None;
+        }
+        for file in left
+            .iter()
+            .flat_map(|dir| WORKER_COMMIT_GRANTS.map(|name| dir.join(name)))
+            .filter(|file| std::fs::symlink_metadata(file).is_ok())
+        {
+            removing += 1;
+            if apply {
+                std::fs::remove_file(&file)
+                    .map_err(|error| format!("remove {}: {error}", file.display()))?;
+                lines.push(format!("Removed {}.", file.display()));
+            } else {
+                lines.push(format!("{} would be removed.", file.display()));
+            }
         }
         if apply {
             lines.push(match left {
@@ -719,7 +718,7 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
     match vendor {
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+        Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
             .ok()
             .flatten()
             .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
@@ -730,7 +729,6 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
                 server.names_default(true) && text.contains(&server.toml_args(true))
             })
         }),
-        Vendor::Hermes => false,
     }
 }
 
