@@ -382,8 +382,6 @@ lists its tools fails too.
 - `cost_report.py`: cost per accepted change, throughput per fixed budget and
   paired first-pass and post-repair outcomes from run records
   ([Cost per accepted change](#cost-per-accepted-change)).
-- `context_split.py`: what the skill and each part of the briefings cost in
-  one shared checkout ([the split](#where-the-extra-context-goes-in-one-checkout)).
 - `tasks.py`: the three task families, their prompts and what the oracle checks.
 - `fixture/`: the fixture repository, a small Python package with its own tests.
 - `oracle.py`: the combined-integration oracle, run on the merged result.
@@ -637,45 +635,9 @@ It does not measure any one refusal's effect, and rework that the repair
 round does not capture, such as a session's own corrective edits, is not in
 it. Every field is `null` when a trial lacks it, never zero.
 
-`rework.py` writes these figures to a benchmark file for
-`langspan today` to read (issue #80):
-
-```sh
-python3 benchmarks/coordination/rework.py OUT --hardware "Apple M6, 16 GB" \
-  --evidence docs/evidence/k1-rework --output benchmarks/coordination/results/rework-v1.json
-```
-
-It reads every trial record under the matrix directories, refuses records
-of more than one family, session count and stagger, or of more than one
-LangSpan commit, and checks its output against `rework.schema.json`. Per
-host whose records include an arm with LangSpan beside `worktrees`, it
-keeps that arm's `rework`: `adapted`, `avoided_per_adapted`, the repair
-tokens per arm and `by_outcome`, with the host's CLI version, models and
-`n`, the lesser of the two arms' compared trials. A host the records did
-not run is not in the file. `test_rework.py` checks that the retained file
-equals what `rework.py` builds from the records it names.
-
-### Where the extra context goes in one checkout
-
-`context_split.py` splits `langspan_shared`'s extra input-side tokens over
-`shared` into the skill, each part of the briefings, the hold notices and a
-remainder (issue #844):
-
-```sh
-python3 benchmarks/coordination/context_split.py extract OUT/n2 OUT/n5 --output EXTRACT.json
-python3 benchmarks/coordination/context_split.py report EXTRACT.json --output SPLIT.md
-```
-
-`extract` keeps only numbers from each `shared` and `langspan_shared`
-trial: every model call's input-side tokens (input, cache read and cache
-write) and, for each text a LangSpan hook added, the first call that reads
-it, its part and its bytes. It refuses a trial whose transcripts' tokens
-differ from its record's. `report` measures the skill's tokens per call and
-the tokens per byte of hook text by fitting each session pair's first-call
-difference against the hook bytes that call held. Each text then costs its
-tokens on every later call of its session. What is left is the remainder,
-mostly the calls one arm made and the other didn't. The module docstring
-gives the details.
+The [rework calibration](results/rework-v1.json) holds these figures for the
+retained [k1-rework](../../docs/evidence/k1-rework/README.md) run.
+`test_matrix.py` checks it against that run's records.
 
 ### Staggered start
 

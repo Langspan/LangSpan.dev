@@ -1,5 +1,7 @@
 # Historical engineering task corpus
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 These are real LangSpan defects and historical constraints chosen because earlier behavior and a later change can be inspected separately. The cases are a purposive sample. Two families were available for native agent trials. The remaining controls establish task discrimination without supplying additional agent outcomes.
 
 | Family | Defective parent → known change | Product behavior exercised |

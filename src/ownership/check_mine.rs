@@ -1,7 +1,7 @@
 use super::attribution::Reading;
 use super::commit::MAX_DIFF_BYTES;
 use super::commit_mine::{
-    changed_files, checkout_paths, git_in, git_safe, no_operation_under_way, plan, stage,
+    changed_files, checkout_paths, git_bounded, git_in, no_operation_under_way, plan, stage,
 };
 use super::journal::entries_and_unread;
 use super::status_mine::{current_head, private_name};
@@ -144,11 +144,15 @@ fn materialize(
     create_private(tree)?;
     scratch.tree = Some(tree.to_path_buf());
     let prefix = checkout_prefix(tree)?;
-    let flags = [String::from("-c"), String::from("core.safecrlf=false")];
-    git_safe(
+    git_bounded(
         root,
-        &flags,
-        &["checkout-index", "--all", prefix.as_str()],
+        &[
+            "-c",
+            "core.safecrlf=false",
+            "checkout-index",
+            "--all",
+            prefix.as_str(),
+        ],
         Some(&scratch.index),
         deadline,
         MAX_DIFF_BYTES,

@@ -701,6 +701,15 @@ fn advisory_liveness_process_fixture() {
         let response = client::call(&f.state_dir(), &request(id, command)).unwrap();
         assert!(!matches!(response.outcome, Outcome::Error { .. }));
     }
+    other.kill().unwrap();
+    other.wait().unwrap();
+    support::wait_for("observed exit", Duration::from_secs(20), || {
+        let state = client::full_state(&f.state_dir()).map_err(|error| error.to_string())?;
+        let status = state.session_liveness()[&format!("codex.{CODEX_SESSION}")].status;
+        (status == langspan_core::LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{status:?}"))
+    });
     let pre = f
         .hook(
             "codex",
@@ -713,8 +722,6 @@ fn advisory_liveness_process_fixture() {
             &f.codex("PostToolUse", "liveness-mismatch", &patch("a.txt")),
         )
         .0;
-    other.kill().unwrap();
-    other.wait().unwrap();
     assert_eq!(pre["coverage"], "admitted");
     assert_eq!(post["coverage"], "observed");
     let request_id = langspan::hook::wire_id(

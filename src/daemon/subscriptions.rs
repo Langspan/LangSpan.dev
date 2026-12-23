@@ -241,12 +241,8 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
     let Some(from) = streams.values().map(|s| s.cursor).min() else {
         return Ok(false);
     };
-    let events = reader.after(from, PASS_EVENTS)?;
     let chained = streams.values().any(|s| s.granted.has("chained_events"));
-    let links = match (chained, events.first(), events.last()) {
-        (true, Some(first), Some(last)) => reader.links(first.seq, last.seq)?,
-        _ => BTreeMap::new(),
-    };
+    let (events, links) = reader.page(from, PASS_EVENTS, chained)?;
     let mut ended = Vec::new();
     for Committed { seq, digest, event } in &events {
         for (connection, stream) in streams.iter_mut() {

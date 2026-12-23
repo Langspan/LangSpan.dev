@@ -124,6 +124,7 @@ struct Sim {
     next_scan: u64,
     next_watch: u64,
     scan_pending: bool,
+    scan_began: u64,
     scan_every: u64,
     scans: usize,
 }
@@ -135,13 +136,17 @@ impl Sim {
         let now = self.clock.ms.fetch_add(delta, Ordering::SeqCst) + delta;
         if let Some((_, of)) = self.scan_reply_at.take_if(|(at, _)| *at <= now) {
             let failed = Err("sim scan failed".into());
+            let took = Duration::from_millis(now - self.scan_began);
             self.scan_results
                 .try_send(ScanResult {
                     of,
                     snapshot: failed,
+                    took,
                 })
                 .unwrap();
             self.scan_pending = false;
+            let rest = rest_after(took, 50, Duration::from_millis(self.scan_every));
+            self.next_scan = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
         }
         let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
@@ -176,6 +181,7 @@ impl Sim {
         );
         if let Some((of, _)) = scanned {
             self.scan_pending = true;
+            self.scan_began = now;
             self.next_scan = now + self.scan_every;
             self.scans += 1;
             self.scan_reply_at = Some((now + self.rng.below(3000), of));
@@ -289,6 +295,7 @@ fn run_seed(seed: u64) -> Reach {
         )
         .unwrap(),
         store,
+        database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
         transfer_sender,
@@ -324,6 +331,7 @@ fn run_seed(seed: u64) -> Reach {
         next_scan: 0,
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
+        scan_began: 0,
         scan_every: scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref())
             .0
             .as_millis() as u64,

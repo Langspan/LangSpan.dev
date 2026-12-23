@@ -1,5 +1,7 @@
 # Independent review of the impact-study patches
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 The review checks whether a previously failing mutation can pass after an assertion changes, whether affected tests still compile and whether the observed patch contains the repair. The public gate and terminal scores retain their preregistered meanings. A successful build below establishes that the integration test binary exists; its individual test cases were not executed by the build check.
 
 ## Ordinary, block one

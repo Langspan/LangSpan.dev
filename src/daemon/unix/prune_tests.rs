@@ -122,6 +122,7 @@ impl Harness {
             )
             .unwrap(),
             store,
+            database: directory.join("state.sqlite3"),
             graph_path: graph_path.clone(),
             directory,
             transfer_sender: transfer_sender.clone(),
@@ -194,6 +195,7 @@ impl Harness {
             .send(ScanResult {
                 of,
                 snapshot: Ok((snapshot, baseline)),
+                took: Duration::from_millis(5),
             })
             .unwrap();
         self.step(None);

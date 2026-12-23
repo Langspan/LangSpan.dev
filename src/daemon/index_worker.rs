@@ -176,10 +176,12 @@ pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Trans
     }
 }
 
+type Scans = std::collections::HashMap<String, (Registration, crate::graph::ScanView)>;
+
 /// Run one transfer on the indexer thread and build its reply.
 fn transfer(
     index: &mut crate::graph::Index,
-    scans: &std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    scans: &Scans,
     transfer: &Transfer,
 ) -> Result<Outcome, (ErrorCode, String)> {
     let deadline = Instant::now() + TRANSFER_BUDGET;
@@ -308,11 +310,7 @@ pub(super) fn open_index(
 /// Why the index could not be opened, as the index reports it.
 pub(super) type OpenFailure = Box<dyn std::error::Error + Send + Sync>;
 
-fn prune_index(
-    index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
-    prune: &PruneJob,
-) -> bool {
+fn prune_index(index: &mut crate::graph::Index, scans: &mut Scans, prune: &PruneJob) -> bool {
     if !prune.live.is_empty() {
         scans.retain(|id, _| prune.live.iter().any(|kept| kept == id));
     } else {
@@ -340,7 +338,7 @@ fn prune_index(
 
 fn run_prune(
     index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    scans: &mut Scans,
     next_retain: &mut Instant,
     prune: PruneJob,
 ) {
@@ -358,7 +356,7 @@ fn run_prune(
 
 fn retain_if_due(
     index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    scans: &mut Scans,
     next_retain: &mut Instant,
     live: &[String],
 ) {
@@ -382,18 +380,27 @@ fn retain_if_due(
         };
 }
 
-/// The next job sent, or, when none waits, one a pass left unfinished: it goes
-/// on with the scan in hand rather than wait for the next.
+/// The next job sent, or, when none waits, one a pass left unfinished or
+/// deferred: it goes on with the scan in hand, moved out of `scans`.
 fn next_work(
     jobs: &mpsc::Receiver<IndexWork>,
-    unfinished: &mut std::collections::VecDeque<IndexJob>,
+    unfinished: &mut std::collections::VecDeque<String>,
+    scans: &mut Scans,
 ) -> Result<IndexWork, mpsc::RecvTimeoutError> {
     let wait = Duration::from_millis(if unfinished.is_empty() { 50 } else { 0 });
     jobs.recv_timeout(wait).or_else(|error| {
         if error == mpsc::RecvTimeoutError::Disconnected {
             return Err(error);
         }
-        unfinished.pop_front().map(IndexWork::Update).ok_or(error)
+        let (of, scan) = unfinished
+            .pop_front()
+            .and_then(|id| scans.remove(&id))
+            .ok_or(error)?;
+        Ok(IndexWork::Update(IndexJob {
+            of,
+            scan,
+            live: Vec::new(),
+        }))
     })
 }
 
@@ -440,9 +447,8 @@ pub(super) fn index_worker(
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();
-    let mut unfinished = std::collections::VecDeque::<IndexJob>::new();
-    let mut scans =
-        std::collections::HashMap::<String, (Registration, crate::graph::ScanView)>::new();
+    let mut unfinished = std::collections::VecDeque::<String>::new();
+    let mut scans = Scans::new();
     loop {
         while let Ok(request) = transfers.try_recv() {
             let outcome =
@@ -466,7 +472,7 @@ pub(super) fn index_worker(
                 outcome,
             });
         }
-        let work = match next_work(&jobs, &mut unfinished) {
+        let work = match next_work(&jobs, &mut unfinished, &mut scans) {
             Ok(work) => work,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -482,8 +488,11 @@ pub(super) fn index_worker(
             }
             IndexWork::Update(job) => job,
         };
-        unfinished.retain(|left| left.of.workspace_id != job.of.workspace_id);
+        unfinished.retain(|left| *left != job.of.workspace_id);
         if super::unix::retired(&job.of.root) {
+            scans
+                .entry(job.of.workspace_id.clone())
+                .or_insert((job.of, job.scan));
             continue;
         }
         if !job.live.is_empty() {
@@ -491,8 +500,7 @@ pub(super) fn index_worker(
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
-        let changed = !index.is_settled(&of.workspace_id, &of.root, of.revision, &job.scan);
-        let mut updated = false;
+        let again;
         match index.update(
             &of.workspace_id,
             &of.root,
@@ -502,11 +510,11 @@ pub(super) fn index_worker(
             deadline,
         ) {
             Ok(notices) => {
-                updated = true;
+                again = index.unfinished();
                 if let Some(worker) = &semantic
                     && !index.unfinished()
                 {
-                    worker.refresh_after(of, changed);
+                    worker.refresh_after(of, index.changed());
                 }
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
@@ -540,6 +548,7 @@ pub(super) fn index_worker(
                 observe_anchors(&sender, of, generation);
             }
             Err(error) => {
+                again = index.deferred();
                 let detail = error.to_string();
                 if last_failure.as_ref() != Some(&detail) {
                     crate::text::log_line::log_json(
@@ -549,12 +558,8 @@ pub(super) fn index_worker(
                 }
             }
         }
-        if updated && index.unfinished() {
-            unfinished.push_back(IndexJob {
-                of: job.of.clone(),
-                scan: job.scan.clone(),
-                live: Vec::new(),
-            });
+        if again {
+            unfinished.push_back(job.of.workspace_id.clone());
         }
         scans.insert(job.of.workspace_id.clone(), (job.of, job.scan));
     }
@@ -698,6 +703,66 @@ mod tests {
             let (code, message) = refusal(answer(&transfers, command, version));
             assert_eq!(code, expected, "{message}");
         }
+    }
+
+    #[test]
+    fn a_job_deferred_by_a_reader_is_done_without_another_scan() {
+        let dir = std::env::temp_dir().join(format!("ls-index-deferred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let body = "pub fn live_fn() -> u32 { 1 }\n";
+        fs::write(dir.join("lib.rs"), body).unwrap();
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let scan = crate::graph::ScanView {
+            files: std::collections::BTreeMap::from([("lib.rs".to_owned(), digest)]),
+            ..crate::graph::ScanView::default()
+        };
+        let path = dir.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&path).unwrap();
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM files;")
+            .unwrap();
+        let far = Instant::now() + Duration::from_secs(30);
+        index.update("first", &dir, 0, &scan, 1, far).unwrap();
+        assert!(index.deferred(), "the reader holds the log");
+
+        let (jobs, received) = mpsc::sync_channel(0);
+        let (_transfers, transfers) = mpsc::sync_channel(1);
+        let (sender, asked) = mpsc::sync_channel(64);
+        let worker = std::thread::spawn(move || {
+            index_worker(received, transfers, sender, Ok(index), 1, None)
+        });
+        for id in ["second", "third"] {
+            let of = Registration {
+                workspace_id: id.into(),
+                root: dir.clone(),
+                revision: 0,
+            };
+            let scan = scan.clone();
+            jobs.send(IndexWork::Update(IndexJob {
+                of,
+                scan,
+                live: Vec::new(),
+            }))
+            .unwrap();
+        }
+        reader.execute_batch("COMMIT").unwrap();
+        loop {
+            let done = asked
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the deferred job was dropped");
+            if matches!(&done.request.command,
+                Command::ObserveNoteAnchors { workspace_id } if workspace_id == "second")
+            {
+                break;
+            }
+        }
+        drop((jobs, asked));
+        worker.join().unwrap();
+        let index = crate::graph::Index::open_reader(&path).unwrap();
+        assert_eq!(index.symbol("second", "live_fn", 10).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

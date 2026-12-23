@@ -97,8 +97,6 @@ LangSpan removed Gemini CLI support. This section removes what an earlier instal
 
 ## [Wake an agent for a message nobody took](usage/wake-an-agent.md)
 
-## [Dispatch agents from an issue queue](usage/dispatch-agents.md)
-
 ## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)

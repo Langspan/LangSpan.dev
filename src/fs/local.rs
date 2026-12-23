@@ -244,32 +244,6 @@ impl PreparedFile {
             Err(error) => Err(error),
         }
     }
-
-    pub(crate) fn publish(mut self, by: Option<Instant>) -> io::Result<()> {
-        let parent = replacement_parent(&self.target)?;
-        if let Some(temporary) = self.temporary.take() {
-            rename_or_cleanup(&temporary, &self.target)?;
-        }
-        let Some(by) = by else {
-            return sync_parent_dir(parent);
-        };
-        let parent = parent.to_owned();
-        let (send, receive) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new().spawn(move || {
-            let _ = send.send(sync_parent_dir(&parent));
-        })?;
-        receive
-            .recv_timeout(by.saturating_duration_since(Instant::now()))
-            .map_err(|error| match error {
-                std::sync::mpsc::RecvTimeoutError::Timeout => io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "file published; directory sync unconfirmed at the hook deadline",
-                ),
-                std::sync::mpsc::RecvTimeoutError::Disconnected => {
-                    io::Error::other("file published; directory sync worker stopped")
-                }
-            })?
-    }
 }
 
 fn replacement_parent(path: &Path) -> io::Result<&Path> {

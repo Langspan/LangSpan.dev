@@ -13,6 +13,8 @@ pub(super) type ScanJob = (Registration, StoreResult<Option<Snapshot>>);
 pub(super) struct ScanResult {
     pub(super) of: Registration,
     pub(super) snapshot: StoreResult<(Snapshot, VerifiedBaseline)>,
+    /// How long the scan itself took, without its wait for the state owner.
+    pub(super) took: Duration,
 }
 
 /// What the last scan of each checkout read. A checkout not scanned for
@@ -57,6 +59,7 @@ impl Memos {
 pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanResult>) {
     let mut memos = Memos::default();
     for (of, previous) in jobs {
+        let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
             let mut snapshot = memos.scan(&of.root, Instant::now() + Duration::from_secs(2))?;
@@ -64,7 +67,8 @@ pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanR
             let baseline = VerifiedBaseline::check(&of.root, previous, &snapshot)?;
             Ok((snapshot, baseline))
         });
-        if results.send(ScanResult { of, snapshot }).is_err() {
+        let took = began.elapsed();
+        if results.send(ScanResult { of, snapshot, took }).is_err() {
             break;
         }
     }

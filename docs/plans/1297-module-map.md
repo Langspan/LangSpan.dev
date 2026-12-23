@@ -44,6 +44,8 @@ On 7 December 2026 the layout ratchet began failing a top-level module that the 
 
 The dependency checker's role parser accepts two or three components (`MAX_DEPTH = 3`). It distinguishes `hook::between_steps::watch_turn` from `hook::between_steps`. The trusted size check reads `src/cli/task_skills.rs` and resolves its embeds from that directory. The watcher move and the installed-registry move are complete. [Dependency checker](../../tools/gate-checks/src/rules/common.rs) · [Installed skill size check](../../tools/gate-checks/src/cmd/skill_size.rs)
 
+Dispatch, `work_mix` and `hook::wip_limit` were removed on 23 December 2026; their rows here are history.
+
 ### What moved in this branch
 
 Six commits relocate setup receipts, the reusable GitHub operations, automatic checks, work mix, Value and the core operations. Dispatch, workspace resolution and the transcript reader already occupy their adopted homes. The public core names and replay vectors still have their original independent tests. The 24 functions moved into `messages/reach.rs`, `sessions/activity.rs` and `notices/delivery.rs` have the same bodies.

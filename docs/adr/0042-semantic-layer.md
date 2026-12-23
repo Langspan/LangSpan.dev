@@ -110,7 +110,8 @@ assign, sequence or run agent work, and it does not host an agent runtime.
 
 **Amended 4 December 2026.** The restriction on assigning and running work applies
 to the semantic layer. That layer reports overlaps and interface changes. With the
-owner's grant, dispatch starts a worker from the issue queue. Wake and swarm
+owner's grant, dispatch starts a worker from the issue queue (removed on
+23 December 2026). Wake and swarm
 launch each have their own grants and limits. The selected host runs the agent.
 Revisit if an index result or model judgment can start work or change a refusal.
 [ADR 0047](0047-coordinating-planned-work.md)

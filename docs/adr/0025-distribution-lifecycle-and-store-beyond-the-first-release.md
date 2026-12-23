@@ -494,3 +494,31 @@ replays the log once and writes the first one.
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
 LangSpan itself; the release does not wait for them. What would change it: Windows followed demand and a named-pipe transport design, now planned (ADR 0055); G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043), and J9 is built, as recorded above. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.
+
+## J7 amendment (23 December 2026): the daily compaction runs beside the coordinator
+
+The daily compaction, which also runs at each start, held the state owner while
+it replayed the log to check its snapshot: 31 s and 34 s on one store, during
+which no request was answered. It now has two parts.
+
+- **Worked out on its own thread.** A read-only connection finds what goes and
+  checks the snapshot against the state at the newest event of that moment. The
+  check is the one above. A plan is refused when another compaction ran
+  meanwhile.
+- **Applied in slices.** The owner commits the snapshot first, which is from then
+  on what the log is compacted through, and then deletes at most 256 events, or
+  receipts for 10 ms, in each transaction, answering requests in between. Each
+  slice records its own `chain_gaps`, so the log checks after every one, and gaps
+  that a later slice continues are merged. A coordinator stopped part way leaves
+  rows below the snapshot, which nothing replays; the next compaction deletes
+  them.
+
+`langspan compact --apply` still deletes in one transaction with its snapshot.
+Tables, formats and what is kept do not change.
+
+## J12 amendment (23 December 2026): an unchanged scan writes nothing
+
+A scan that found a checkout as the stored one has it rewrote that snapshot (up to
+434 KB) and kept a receipt. It now writes neither. When a checkout was last
+found unchanged is kept in the coordinator's memory, and is lost on restart. A
+scan that fails as the last one did keeps no receipt either.

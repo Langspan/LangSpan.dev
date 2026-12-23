@@ -123,11 +123,11 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 ### A state file was written by a newer build
 
 ```text
-~/.local/state/langspan/dispatch/started.jsonl was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/dispatch/started.jsonl aside
+~/.local/state/langspan/websocket-clients.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/websocket-clients.json aside
 ```
 
 **Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing, dispatch, review, swarm, WebSocket client or
+know into a state file: landing, review, swarm, WebSocket client or
 hook state.
 
 **Fix:** start the newer build again, or move only the named file aside. The
@@ -149,7 +149,7 @@ a newer LangSpan wrote".
 A file you edit by hand, such as `prices.json`, keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
 repository file LangSpan reads from Git, such as `.langspan/land.json`,
-`.langspan/wsjf.json`, `.langspan/work-mix.json`, `.langspan/promotion.json` or
+`.langspan/promotion.json` or
 `.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.

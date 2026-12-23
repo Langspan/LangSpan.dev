@@ -2275,7 +2275,22 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         events_before_rescan,
         "rescan must not re-emit already-recorded changes"
     );
-    let (_, rescan_summary) = read_git_snapshot(&path);
+    let changes = Command::Changes {
+        workspace_id: "w1".into(),
+        after: 0,
+        limit: 1,
+    };
+    let rescanned = store
+        .execute("changes-after-rescan", &changes, &changes, 3)
+        .expect("changes")
+        .outcome;
+    let Outcome::Changes {
+        scan: Some(rescan_summary),
+        ..
+    } = rescanned
+    else {
+        panic!("expected Changes with a scan, got {rescanned:?}");
+    };
     assert_eq!(rescan_summary.observed_at_ms, 3);
     let cov_rescan = store
         .execute("scan-cov-2", &observe_cov, &observe_cov, 3)

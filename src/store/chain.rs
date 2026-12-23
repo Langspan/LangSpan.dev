@@ -368,18 +368,26 @@ fn report(backfill: &mut Backfill, done: bool) {
 /// which followed the run's last row, now follows the run's kept row
 /// instead, so the two become one gap. `removed` selects no row above its
 /// `?1`, the snapshot's sequence, so only rows up to it are read, one at a
-/// time.
+/// time, and only those above `after`, up to which nothing is left to remove.
 pub(super) fn record_gaps(
     transaction: &Transaction<'_>,
+    after: i64,
     removed: &str,
     arguments: impl rusqlite::Params,
 ) -> StoreResult<()> {
     let existing = gaps(transaction)?;
+    let mut kept: Option<String> = transaction
+        .query_row(
+            "SELECT digest FROM events WHERE seq <= ?1 ORDER BY seq DESC LIMIT 1",
+            [after],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| Some(GENESIS.to_string()));
     let mut statement = transaction.prepare(&format!(
-        "SELECT seq, digest, ({removed}) FROM events WHERE seq <= ?1 ORDER BY seq"
+        "SELECT seq, digest, ({removed}) FROM events WHERE seq > {after} AND seq <= ?1 ORDER BY seq"
     ))?;
     let mut rows = statement.query(arguments)?;
-    let mut kept: Option<String> = Some(GENESIS.to_string());
     let mut run: Option<(i64, Option<String>)> = None;
     let end_run = |kept: &Option<String>, run: &mut Option<(i64, Option<String>)>, next: u64| {
         if let (Some(from), Some((seq, Some(digest)))) = (kept, run.take()) {
@@ -396,7 +404,7 @@ pub(super) fn record_gaps(
         }
         StoreResult::Ok(())
     };
-    let mut last = 0;
+    let mut last = after;
     while let Some(row) = rows.next()? {
         let (seq, digest): (i64, Option<String>) = (row.get(0)?, row.get(1)?);
         last = seq;
@@ -414,6 +422,20 @@ pub(super) fn record_gaps(
         |row| row.get(0),
     )?;
     end_run(&kept, &mut run, next.map_or(Ok(u64::MAX), u64::try_from)?)
+}
+
+/// Forget each gap from `from` on that a later one, up to `last`, follows with
+/// no row left between them: only the later one is ever read.
+pub(super) fn merge_gaps(transaction: &Transaction<'_>, from: i64, last: i64) -> StoreResult<()> {
+    transaction.execute(
+        "DELETE FROM chain_gaps WHERE seq >= ?1 AND seq < ?2
+           AND EXISTS (SELECT 1 FROM chain_gaps AS later
+             WHERE later.seq > chain_gaps.seq AND later.seq <= ?2
+               AND NOT EXISTS (SELECT 1 FROM events
+                 WHERE events.seq > chain_gaps.seq AND events.seq < later.seq))",
+        [from, last],
+    )?;
+    Ok(())
 }
 
 /// Recompute the chain of the store at `path`, read-only, and report the
@@ -638,7 +660,7 @@ mod tests {
     /// retention does.
     fn compact(connection: &mut Connection, removed: &str) {
         let transaction = connection.transaction().unwrap();
-        record_gaps(&transaction, removed, params![5]).unwrap();
+        record_gaps(&transaction, 0, removed, params![5]).unwrap();
         transaction
             .execute(&format!("DELETE FROM events WHERE {removed}"), params![5])
             .unwrap();

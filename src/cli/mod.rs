@@ -5,7 +5,6 @@
 
 pub mod conformance;
 pub(crate) mod demo;
-mod dispatch_attempts;
 pub mod doctor;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
@@ -29,7 +28,6 @@ pub mod task_skills;
 pub(crate) mod terminal;
 mod touches;
 
-pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
 pub use swarm::{run as swarm, wait_for_assignment};
 

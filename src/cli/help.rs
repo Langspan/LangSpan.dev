@@ -263,41 +263,6 @@ Usage: langspan --help
                                  with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
-       [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
-       [--every-s N] [--once | --dry-run] [--root DIR]
-                                 Keep up to N agents (1) working through the queue's
-                                 GitHub issues in this checkout: a pass every N s
-                                 (120). Each pick uses the selected host on the
-                                 agents' own sign-in. Codex needs CODEX_HOME and --model.
-                                 Claude Code uses CLAUDE_CONFIG_DIR. Each host reads the
-                                 prompt from the template (.langspan/dispatch.md).
-                                 Off by default: "dispatch": true in config.json.
-                                 --dry-run says what one pass would start
-  dispatch status                Show the loop, running agents, parked issues and transient retries
-  dispatch record-failure ISSUE ATTEMPT deterministic|transient
-       --check FILE --definition BLOB --tree TREE --cause TEXT
-                                 Record the cause and inputs of a failed attempt
-  dispatch retry ISSUE           Release a parked attempt in this checkout
-  dispatch worker-commit enable --branch BRANCH [--root DIR]
-                                 Turn on the owner-only worker-commit policy for one
-                                 canonical worktree root and exact local branch
-                                 (refs/heads/<branch>), after verifying that the state
-                                 directory and its ancestors lie outside the worker's
-                                 writable sandbox. Off by default; stored in
-                                 worker-commit-policy.json (0600)
-  dispatch worker-commit disable --branch BRANCH [--root DIR]
-                                 Revoke the worker-commit policy grant for that worktree
-                                 and local branch at once
-  dispatch worker-commit status [--root DIR] [--branch BRANCH]
-                                 Show active worker-commit policy grants, or whether one
-                                 canonical worktree and local branch is on or off
-  dispatch worker-commit request --request-id ID -m MESSAGE [-m MESSAGE]... [--path PATH]...
-                                 Send one typed commit request from an enrolled Codex
-                                 worker over its confined per-job socket
-                                 (LANGSPAN_WORKER_COMMIT_SOCKET and
-                                 LANGSPAN_WORKER_COMMIT_TOKEN). Repeat -m or --message
-                                 for each paragraph, in order
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
