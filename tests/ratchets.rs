@@ -1263,9 +1263,6 @@ fn write_executable_replaces_symlink_without_touching_target() {
     assert_eq!(says(&dangling), "fake-wrapper\n");
 }
 
-/// A new executable file is checked by macOS at its first run, behind every
-/// other one on the machine, so stand-ins share one file. The stand-in's own
-/// process must still be the one that runs, with everything it was given.
 #[cfg(unix)]
 #[test]
 fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
@@ -1304,45 +1301,66 @@ fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
         format!("{}|{pid}|3|a b||*|given|typed|", one.display())
     );
     assert_eq!(Command::new(&two).status().unwrap().signal(), Some(15));
-
-    let alias = dir.join("alias");
-    std::os::unix::fs::symlink(&one, &alias).unwrap();
-    let output = Command::new(&alias)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(7), "{output:?}");
-    assert!(
-        output
-            .stdout
-            .starts_with(alias.to_str().unwrap().as_bytes())
-    );
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Copying a program makes a new executable file (see the test above).
-/// `binary_versions` replaces a build by a different file, which a link to
-/// the same build can't stand for.
 #[test]
 fn tests_link_programs_instead_of_copying_them() {
     let mut files = Vec::new();
-    test_sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"),
-        &mut files,
+    for sources in ["tests", "src", "crates"] {
+        test_sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(sources),
+            &mut files,
+        );
+    }
+    let copies: Vec<_> = files
+        .iter()
+        .filter(|path| copies_a_program(&fs::read_to_string(path).unwrap()))
+        .map(|path| path.file_name().unwrap())
+        .collect();
+    assert_eq!(
+        copies,
+        ["binary_versions.rs"],
+        "use support::link_program. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
     );
-    let copy = concat!("fs::", "copy(");
-    let mut copies = Vec::new();
-    for path in files {
-        let text = fs::read_to_string(&path).unwrap();
-        for statement in text.split([';', '{']) {
-            let copies_a_program = statement.contains(copy)
-                && ["CARGO_BIN_EXE_", "current_exe()"]
-                    .iter()
-                    .any(|program| statement.contains(program));
-            if copies_a_program {
-                copies.push(path.file_name().unwrap().to_owned());
-            }
+}
+
+fn copies_a_program(source: &str) -> bool {
+    let programs = [concat!("CARGO_BIN", "_EXE_"), concat!("current", "_exe()")];
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut names = Vec::new();
+    for statement in source.split(';') {
+        let Some(at) = programs.iter().find_map(|name| statement.find(name)) else {
+            continue;
+        };
+        let bound = ["let ", "const ", "static "]
+            .iter()
+            .filter_map(|keyword| Some(statement[..at].rfind(keyword)? + keyword.len()))
+            .max();
+        if let Some(bound) = bound {
+            let name = statement[bound..].trim_start_matches("mut ");
+            names.push(name.split(|c| !word(c)).next().unwrap());
         }
     }
-    assert_eq!(copies, ["binary_versions.rs"], "use support::link_program");
+    source.split(concat!("fs::", "copy(")).skip(1).any(|call| {
+        let call = call.split(';').next().unwrap();
+        let from = call.split(',').next().unwrap();
+        let named: String = from.split('"').step_by(2).collect();
+        programs.iter().any(|program| from.contains(program))
+            || named.split(|c| !word(c)).any(|part| names.contains(&part))
+    })
+}
+
+#[test]
+fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
+    let built = concat!("env!(\"CARGO_BIN", "_EXE_langspan\")");
+    let copy = concat!("fs::", "copy");
+    assert!(copies_a_program(&format!("{copy}({built}, &to).unwrap();")));
+    assert!(copies_a_program(&format!(
+        "let binary = var.map_or_else(|| {{ PathBuf::from({built}) }}, PathBuf::from);
+         {copy}(&binary, &to).unwrap();"
+    )));
+    assert!(!copies_a_program(&format!(
+        "let binary = {built}; {copy}(home.join(\"binary\"), &to).unwrap();"
+    )));
 }

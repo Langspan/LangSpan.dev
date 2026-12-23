@@ -648,7 +648,7 @@ fn a_start_is_refused_before_anything_opens() {
 
     let mut env = fixture.env();
     let empty = fixture.base.join("empty");
-    std::os::unix::fs::symlink(fixture.base.join("bin/claude"), empty.join("claude")).unwrap();
+    support::write_executable(empty.join("claude"), "#!/bin/sh\nexit 0\n");
     env.tmux.path = Some(empty.into_os_string());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(
