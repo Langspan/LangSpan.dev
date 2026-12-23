@@ -417,7 +417,8 @@ impl Owner {
     }
 
     /// Decide when a checkout is scanned again out of turn: soon after a scan
-    /// that found something, and at once while a first one gets further.
+    /// that found something, and at once while a first one gets further. One
+    /// that changes all the time is scanned no more often than others.
     /// `found` is whether the scan found nothing, and what it left unread.
     fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<(bool, u64)>) {
         let last = self.eager.remove(workspace_id);
@@ -428,8 +429,11 @@ impl Owner {
         let times = if goes_on { 2 } else { 5 };
         self.next_eager = began + took * times;
         let longest = (took * 10).max(self.scan_every / 2);
+        let restless = |last: &Eager| began.duration_since(last.changed) < self.scan_every * 2;
         let (rest, changed) = match last {
-            _ if goes_on || !nothing => (took * times, began),
+            _ if goes_on => (took * times, began),
+            Some(last) if !nothing && restless(&last) => (self.scan_every, began),
+            _ if !nothing => (took * times, began),
             Some(last) => ((last.rest * 2).min(longest), last.changed),
             None => return,
         };
@@ -596,11 +600,14 @@ impl Owner {
         let (lane, workspace) = match chosen {
             Some((lane, of)) => (lane, Some(of)),
             None => {
-                let next = next_workspace(state, self.previous_workspace.as_deref());
-                let next = next.and_then(|(id, _)| Registration::of(state, &id));
-                if let Some(next) = &next {
-                    self.previous_workspace = Some(next.workspace_id.clone());
-                }
+                let mut cursor = self.previous_workspace.clone();
+                let next = state.workspaces().iter().find_map(|_| {
+                    let (id, _) = next_workspace(state, cursor.as_deref())?;
+                    cursor = Some(id.clone());
+                    let rests = self.eager.get(&id).is_some_and(|one| one.due > now);
+                    (!rests).then(|| Registration::of(state, &id)).flatten()
+                });
+                self.previous_workspace = cursor;
                 (Lane::Turn, next)
             }
         };
