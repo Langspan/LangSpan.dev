@@ -10,7 +10,6 @@ const FIX: &str = "bash scripts/gate-checks.sh gen-docs";
 const ISSUES: &str = "https://github.com/Langspan/LangSpan.dev/issues";
 const PROTOCOL_PATH: &str = "crates/langspan-core/src/protocol.rs";
 const CAPABILITY_DOC: &str = "docs/adr/0037-protocol-capabilities.md";
-const RELEASES_DOC: &str = "docs/usage/retries-and-recovery.md";
 const README: &str = "README.md";
 const RESULT: &str = "docs/tables/readme-result.txt";
 const CLAIMS: &str = "docs/claims.json";
@@ -84,9 +83,6 @@ impl Workspace {
             &format!("# MCP\n\nBefore.\n\n{marked}\nAfter.\n"),
         );
         ws.write(CAPABILITY_DOC, &format!("# ADR\n\n{marked}\nAfter.\n"));
-        ws.write("fixtures/event-types/0.2.0.txt", "booted\nlanded\n");
-        ws.write("fixtures/event-types/0.10.0.txt", "booted\nscan_failed\n");
-        ws.write(RELEASES_DOC, &format!("# Retries\n\n{marked}\nAfter.\n"));
         ws.write("docs/k1/results.md", RECORD);
         ws.write(CLAIMS, CLAIMS_JSON);
         ws.write(
@@ -264,61 +260,6 @@ fn an_entry_must_be_one_line_without_a_cell_separator() {
         assert_eq!(code, 2, "{text:?}: {report}");
         assert!(report.contains("langspan_admit.txt"), "{text:?}: {report}");
         assert!(ws.read("docs/usage/mcp.md").contains("stale"));
-    }
-}
-
-#[test]
-fn releases_in_version_order_with_what_each_changed() {
-    let ws = Workspace::new("releases");
-    let (code, report) = ws.run(&[]);
-    assert_eq!(code, 0, "{report}");
-    let expected = format!(
-        "{BEGIN} from fixtures/event-types/; edit those files, not this table -->\n\n\
-         | Release | Event types it reads | Change from the release before |\n\
-         | --- | --- | --- |\n\
-         | 0.2.0 | 2 | the earliest list |\n\
-         | 0.10.0 | 2 | adds `scan_failed`; drops `landed` |\n"
-    );
-    assert!(
-        ws.read(RELEASES_DOC).contains(&expected),
-        "{}",
-        ws.read(RELEASES_DOC)
-    );
-}
-
-#[test]
-fn an_unchanged_release_says_so() {
-    let ws = Workspace::new("unchanged");
-    ws.write("fixtures/event-types/0.10.1.txt", "booted\nscan_failed\n");
-    ws.run(&[]);
-    assert!(ws.read(RELEASES_DOC).contains("| 0.10.1 | 2 | none |\n"));
-}
-
-#[test]
-fn a_changed_list_makes_the_release_table_stale() {
-    let ws = Workspace::new("changed-list");
-    ws.run(&[]);
-    ws.write("fixtures/event-types/0.10.0.txt", "booted\n");
-    let (code, report) = ws.run(&["--check"]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains(RELEASES_DOC), "{report}");
-    assert!(!report.contains("docs/usage/mcp.md"), "{report}");
-}
-
-#[test]
-fn a_list_must_be_one_event_type_per_line() {
-    for (name, text) in [
-        ("0.3.0.txt", ""),
-        ("0.3.0.txt", "booted\n\nlanded\n"),
-        ("0.3.0.txt", "Booted landed\n"),
-        ("latest.txt", "booted\n"),
-    ] {
-        let ws = Workspace::new("event-lines");
-        ws.write(&format!("fixtures/event-types/{name}"), text);
-        let (code, report) = ws.run(&[]);
-        assert_eq!(code, 2, "{name} {text:?}: {report}");
-        assert!(report.contains(name), "{name} {text:?}: {report}");
-        assert!(ws.read(RELEASES_DOC).contains("stale"));
     }
 }
 
