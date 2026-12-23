@@ -207,6 +207,7 @@ impl Index {
             .iter()
             .filter(|(failures, _)| *failures == 0)
             .count();
+        let mut reached = pending.is_empty();
         let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
         let mut tried = 0;
         self.cache_for(due.len())?;
@@ -219,6 +220,7 @@ impl Index {
             let Some((failures, (path, digest))) = due.get(at) else {
                 return Ok(());
             };
+            reached = true;
             if *failures == 0 {
                 tried += 1;
             }
@@ -255,7 +257,9 @@ impl Index {
             }
             Ok::<_, Failure>(())
         })?;
-        write::mark_built(&batch, workspace_id)?;
+        if reached {
+            write::mark_built(&batch, workspace_id)?;
+        }
         batch.commit()?;
         self.unfinished = tried > 0 && tried < untried;
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
@@ -402,6 +406,23 @@ mod review_regressions {
         index
             .update("w", &dir.0, 0, &scan, now_ms, Instant::now() + budget)
             .unwrap()
+    }
+
+    /// Holds rest on the marker: a pass that ran out of its budget before it
+    /// looked at a file has not indexed anything yet.
+    #[test]
+    fn a_worktree_counts_as_built_only_once_a_file_was_looked_at() {
+        let (dir, mut index) = setup("built-marker");
+        index.set_files_per_pass(0);
+        pass(&dir, &mut index, &[CALLER]);
+        assert!(!index.is_marked_built("w").unwrap(), "no file was read");
+        index.set_files_per_pass(1);
+        pass(&dir, &mut index, &[CALLER]);
+        assert!(index.is_marked_built("w").unwrap());
+
+        let (empty, mut index) = setup("built-marker-empty");
+        pass(&empty, &mut index, &[]);
+        assert!(index.is_marked_built("w").unwrap(), "no file was waiting");
     }
 
     #[test]

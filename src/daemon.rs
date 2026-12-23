@@ -1380,6 +1380,8 @@ mod unix {
     #[cfg(all(test, unix))]
     #[path = "../../../tests/properties/core_scan.rs"]
     mod core_properties;
+    #[cfg(all(test, unix))]
+    mod doctor_work_tests;
     #[cfg(test)]
     mod event_paging_tests;
     #[cfg(test)]

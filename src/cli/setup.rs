@@ -34,6 +34,7 @@ pub fn hooks(
         .remove("--settings")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
+    crate::fs::settings_file::refuse_link(&settings)?;
     let registration = match install {
         true => Some(project_registration(options, &state_dir, &root)?),
         false => None,

@@ -93,7 +93,8 @@ file can get one refusal even without a recorded base.
 [ADR 0022](0022-a-conflicted-file-is-refused-once.md)
 
 Use Ship and catch up for a pull request branch. Use a worktree when the required
-host path lacks verified coverage. Cursor CLI has evidence for specific events.
+host path lacks verified coverage. Cursor CLI has evidence for specific events
+(support removed 23 December 2026, [ADR 0032](0032-cursor-adapter.md)).
 Revisit if a warned command loses peer work, a host gains coverage, or measured
 repair cost changes the checkout choice.
 [Ship and catch up](../feature-map.md#ship-and-catch-up)

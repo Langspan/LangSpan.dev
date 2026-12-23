@@ -207,7 +207,6 @@ linux	langspan::mcp	stdio_check_write_reports_a_peers_signature_body_lines_and_h
 linux	langspan::mcp_frame	*	2.7	5
 linux	langspan::mcp_hooked	*	4.0	5
 linux	langspan::mcp_hooked	the_list_returns_to_every_tool_when_hooks_go_quiet	4.1	1
-linux	langspan::measure_ci	*	1.1	10
 linux	langspan::messages	*	4.3	27
 linux	langspan::network_git	*	0.1	3
 linux	langspan::network_git	a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline	3.0	1
@@ -560,7 +559,6 @@ macos	langspan::mcp	stdio_check_write_reports_a_peers_signature_body_lines_and_h
 macos	langspan::mcp_frame	*	4.7	5
 macos	langspan::mcp_hooked	*	4.1	5
 macos	langspan::mcp_hooked	the_list_returns_to_every_tool_when_hooks_go_quiet	4.2	1
-macos	langspan::measure_ci	*	3.0	10
 macos	langspan::messages	*	11.4	27
 macos	langspan::network_git	*	0.4	3
 macos	langspan::network_git	a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline	3.1	1

@@ -319,20 +319,19 @@ fn the_hook_wrapper_denies_with_exit_0_when_the_gate_checks_binary_is_missing_or
     let project = support::scratch_dir("ls-issue-close-no-binary");
     let source = Path::new(env!("CARGO_MANIFEST_DIR"));
     fs::create_dir_all(project.join("scripts")).unwrap();
-    fs::create_dir_all(project.join("tools/gate-checks/src")).unwrap();
+    let tool = project.join("tools/gate-checks");
+    fs::create_dir_all(tool.join("src")).unwrap();
     fs::copy(
         source.join("scripts/gate-checks.sh"),
         project.join("scripts/gate-checks.sh"),
     )
     .unwrap();
-    support::write_executable(
-        project.join("tools/gate-checks/Cargo.toml"),
+    fs::write(
+        tool.join("Cargo.toml"),
         "[package]\nname = \"gate-checks\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
-    );
-    support::write_executable(
-        project.join("tools/gate-checks/src/main.rs"),
-        "fn main() {}\n",
-    );
+    )
+    .unwrap();
+    fs::write(tool.join("src/main.rs"), "fn main() {}\n").unwrap();
     let cache = project.join("cache");
     let cache_env = cache.to_str().unwrap();
     let bin = project.join("bin");

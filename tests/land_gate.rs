@@ -1114,7 +1114,7 @@ fn a_gate_script_that_changes_into_its_own_tree_fails_instead_of_testing_the_bas
     let work = w.work();
     fs::create_dir(work.join("tools")).unwrap();
     let own_tree = "cd \"$(dirname \"$0\")/..\"\nsh gate.sh\n";
-    support::write_executable(work.join("tools/check.sh"), own_tree);
+    support::write_new_executable(work.join("tools/check.sh"), own_tree);
     fs::write(
         work.join(".langspan/land.json"),
         r#"{"version": 1, "onto": "trunk", "gate": ["sh", "tools/check.sh"]}"#,
