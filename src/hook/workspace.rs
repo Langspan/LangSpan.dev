@@ -23,7 +23,7 @@ pub(crate) fn enter_session(
     if !config.user_level || derived_from(&host_session).is_some() {
         return (host_session, parent);
     }
-    let nonce = crate::time::clock::run_nonce();
+    let nonce = crate::shell::run_nonce();
     let deadline = deadline.into();
     let call = |kind: &str, command| {
         deadline.call(

@@ -182,7 +182,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         } else {
             session
                 .attach(&ids)
-                .and_then(|()| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
+                .and_then(|_| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
         };
         match looked {
             Ok(0) => {}

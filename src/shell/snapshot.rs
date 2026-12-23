@@ -127,6 +127,65 @@ fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::E
     Ok((head.ok_or("git status named no commit")?, entries))
 }
 
+/// The commit checked out and the files under `root` that differ from it or
+/// from the index. Runs no filter program: a file Git would convert is listed.
+pub(crate) fn differing(
+    state_dir: &Path,
+    root: &Path,
+    deadline: Instant,
+) -> Option<(String, Vec<String>)> {
+    let (git_dir, prefix) = placed(root, deadline)?;
+    let within: &[&str] = if prefix.is_empty() { &[] } else { &["--", "."] };
+    let listing = EMPTY_TREES.iter().find_map(|attributes| {
+        let args: Vec<&str> = [*attributes]
+            .iter()
+            .chain(&STATUS)
+            .chain(within)
+            .copied()
+            .collect();
+        super::kept_index::status(
+            super::kept_index::Copy::Find,
+            state_dir,
+            (root, &git_dir),
+            &args,
+            deadline,
+            2 * MAX_STATUS_BYTES,
+        )
+        .ok()
+    })?;
+    let (head, entries) = parse_status(&listing).ok()?;
+    let paths = entries
+        .into_iter()
+        .filter_map(|(_, path)| path.strip_prefix(prefix.as_str()))
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Some((head?, paths))
+}
+
+const EMPTY_TREES: [&str; 2] = [
+    "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    "--attr-source=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
+];
+
+fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
+    #[cfg(unix)]
+    if let Some(checkout) = crate::git::own_checkout::identity(root, deadline) {
+        let below = root.strip_prefix(&checkout.root).ok()?.to_str()?;
+        let end = if below.is_empty() { "" } else { "/" };
+        return Some((checkout.common_dir, format!("{below}{end}")));
+    }
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--absolute-git-dir",
+        "--show-prefix",
+    ];
+    let printed = crate::git::output(root, &args, deadline, 16 * 1024).ok()?;
+    let (git_dir, prefix) = std::str::from_utf8(&printed).ok()?.split_once('\n')?;
+    Some((git_dir.into(), prefix.trim_end_matches('\n').to_owned()))
+}
+
 /// Snapshot the workspace at `root`, which must be the top level of a Git
 /// working tree. Only files Git lists are read, so the cost follows the
 /// number of changed files, not the size of the repository. Git's own
@@ -145,6 +204,7 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
     .iter()
     .any(|marker| git_dir.join(marker).symlink_metadata().is_ok());
     let listing = super::kept_index::status(
+        super::kept_index::Copy::Make,
         state_dir,
         (root, &git_dir),
         &STATUS,

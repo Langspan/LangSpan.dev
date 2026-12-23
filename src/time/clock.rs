@@ -122,11 +122,6 @@ pub(crate) fn now_ms() -> u64 {
     BootMs::now().as_millis()
 }
 
-/// Distinguishes this process from every other, for its request IDs.
-pub(crate) fn run_nonce() -> String {
-    format!("{}-{}", std::process::id(), now_ms())
-}
-
 pub(crate) trait Clock {
     fn instant(&self) -> std::time::Instant;
     fn now_ms(&self) -> u64;

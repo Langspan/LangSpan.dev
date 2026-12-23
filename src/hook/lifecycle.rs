@@ -236,6 +236,18 @@ fn no_session_identity() -> Reply {
     )
 }
 
+fn left_apart(
+    config: &Config,
+    session_id: &str,
+    deadline: Instant,
+) -> std::thread::JoinHandle<Vec<String>> {
+    let (state_dir, root) = (config.state_dir.clone(), config.root.clone());
+    let session_id = session_id.to_owned();
+    let now = Instant::now();
+    let until = now + deadline.saturating_duration_since(now) / 2;
+    std::thread::spawn(move || left_sessions(&state_dir, &root, &session_id, until))
+}
+
 fn lifecycle(
     source: &str,
     host_session: &str,
@@ -273,9 +285,12 @@ fn lifecycle(
         reply.detail.push_str(&closed);
         reply
     };
-    if let Err(failure) = session.attach(&ids) {
-        return failed(failure);
-    }
+    let upstream = super::main_moved::look(config, deadline);
+    let left = starting.then(|| left_apart(config, &ids.session_id, deadline));
+    let _recording = match session.attach(&ids) {
+        Ok(recording) => recording,
+        Err(failure) => return failed(failure),
+    };
     // The default is sent here, at each session event, so that a session
     // whose hook turned presence back on is shown again.
     if session.default_presence()
@@ -345,7 +360,7 @@ fn lifecycle(
         .as_ref()
         .map_or(room, |text| room.saturating_sub(text.len() + 2));
     let (upstream, since_section, room) =
-        super::main_moved::after(since_section, config, &ids.session_id, room, deadline);
+        super::main_moved::after(since_section, config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
@@ -370,13 +385,7 @@ fn lifecycle(
             );
         }
     }
-    let left = if starting {
-        let now = Instant::now();
-        let until = now + deadline.saturating_duration_since(now) / 2;
-        left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
-    } else {
-        Vec::new()
-    };
+    let left = left.and_then(|left| left.join().ok()).unwrap_or_default();
     let code_part = || {
         code.as_ref()
             .map(|(matches, coverage)| (matches.as_slice(), coverage))

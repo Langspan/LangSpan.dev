@@ -66,9 +66,9 @@ pub(super) fn after(
     config: &super::Config,
     session_id: &str,
     room: usize,
-    deadline: Instant,
+    looked: Looked,
 ) -> (Option<Upstream>, Option<String>, usize) {
-    let Some(upstream) = section(config, session_id, room.saturating_sub(2), deadline) else {
+    let Some(upstream) = section(config, session_id, room.saturating_sub(2), looked) else {
         return (None, before, room);
     };
     let room = room.saturating_sub(upstream.text.len() + 2);
@@ -79,6 +79,22 @@ pub(super) fn after(
     (Some(upstream), Some(text), room)
 }
 
+pub(super) struct Looked {
+    base: std::thread::JoinHandle<Option<Base>>,
+    deadline: Instant,
+}
+
+type Base = (String, String, String);
+
+pub(super) fn look(config: &super::Config, deadline: Instant) -> Looked {
+    let now = Instant::now();
+    let deadline = now + deadline.saturating_duration_since(now) / 4;
+    let root = config.root.clone();
+    let base =
+        std::thread::spawn(move || upstream_base(&|args: &[&str]| git(&root, args, deadline)));
+    Looked { base, deadline }
+}
+
 /// The section for `session_id`, within `room` bytes and a quarter of the
 /// time left before `deadline`, or `None` when the target has nothing new
 /// under its work or all of it was told before.
@@ -86,9 +102,9 @@ fn section(
     config: &super::Config,
     session_id: &str,
     room: usize,
-    deadline: Instant,
+    looked: Looked,
 ) -> Option<Upstream> {
-    section_before_deadline(config, session_id, room, deadline)
+    section_before_deadline(config, session_id, room, looked)
         .ok()
         .flatten()
 }
@@ -97,13 +113,11 @@ fn section_before_deadline(
     config: &super::Config,
     session_id: &str,
     room: usize,
-    deadline: Instant,
+    Looked { base, deadline }: Looked,
 ) -> Result<Option<Upstream>, DeadlineExceeded> {
     let (state_dir, root) = (config.state_dir.as_path(), config.root.as_path());
-    let now = Instant::now();
-    let deadline = now + deadline.saturating_duration_since(now) / 4;
     let git = |args: &[&str]| git(root, args, deadline);
-    let Some((name, tip, base)) = upstream_base(&git) else {
+    let Some((name, tip, base)) = base.join().ok().flatten() else {
         return Ok(None);
     };
     let journaled = worktree::session_paths(state_dir, root, session_id, deadline);
@@ -303,7 +317,7 @@ fn retain_differences(
 }
 
 /// The preferred target and its merge base when upstream has work HEAD lacks.
-fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<(String, String, String)> {
+fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<Base> {
     let short_name = |target: &str| git(&["rev-parse", "--abbrev-ref", target]);
     let merge_base = |tip: &str| git(&["merge-base", "HEAD", tip]);
     let [default, remote_main, local_main] = TARGETS;

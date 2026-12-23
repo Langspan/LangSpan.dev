@@ -757,6 +757,10 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
 - A copy carries the time its reading began. Git looks again at a file or
   directory changed no earlier than its index, so nothing that changed while
   the copy was made is missed.
+- The start of a session records what differs from `HEAD` with the same status,
+  from a copy when there is one. It makes none: it takes attributes from the
+  empty tree, so that no filter program runs, and what Git notes then is not
+  what it would note for a command.
 - Writing a copy runs no hook and touches nothing in the Git directory.
 - A copy is made in a directory of its own and renamed when whole, so hooks at
   work at once each answer and the last one's copy stays, and a hook stopped

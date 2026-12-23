@@ -4,7 +4,14 @@
 use crate::git::GitError;
 use std::{path::Path, time::Instant};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Copy {
+    Make,
+    Find,
+}
+
 pub(crate) fn status(
+    copy: Copy,
     state_dir: &Path,
     (root, git_dir): (&Path, &Path),
     args: &[&str],
@@ -12,7 +19,7 @@ pub(crate) fn status(
     limit: usize,
 ) -> Result<Vec<u8>, GitError> {
     #[cfg(unix)]
-    if let Some(printed) = unix::status(state_dir, root, git_dir, args, deadline, limit) {
+    if let Some(printed) = unix::status(copy, (state_dir, root, git_dir), args, deadline, limit) {
         return Ok(printed);
     }
     crate::git::output(root, args, deadline, limit)
@@ -20,6 +27,7 @@ pub(crate) fn status(
 
 #[cfg(unix)]
 mod unix {
+    use super::Copy;
     use crate::{
         fs::local::{new_private_directory, private_directory},
         git::{Locks, run_locking},
@@ -68,9 +76,8 @@ mod unix {
     }
 
     pub(super) fn status(
-        state_dir: &Path,
-        root: &Path,
-        git_dir: &Path,
+        copy: Copy,
+        (state_dir, root, git_dir): (&Path, &Path, &Path),
         args: &[&str],
         deadline: Instant,
         limit: usize,
@@ -98,10 +105,13 @@ mod unix {
                 run_locking(root, &args, &env, deadline, limit, locks).ok()?;
             (status.success() && warned.is_empty()).then_some(printed)
         };
-        let printed = if fs::symlink_metadata(&kept).is_ok_and(|copy| younger(&copy, RENEW)) {
+        let usable = |found: Metadata| copy == Copy::Find || younger(&found, RENEW);
+        let printed = if fs::symlink_metadata(&kept).is_ok_and(usable) {
             let printed = ask(&kept, &[], Locks::None)?;
             fs::symlink_metadata(&kept).ok()?;
             printed
+        } else if copy == Copy::Find {
+            return None;
         } else {
             let making = Making::new(&folder, &checkout, &source)?;
             let printed = ask(&making.index(), &APART, Locks::Optional)?;

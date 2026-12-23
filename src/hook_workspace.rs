@@ -271,7 +271,7 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) ->
             &Request::new(
                 wire_id(
                     "workspace",
-                    &[&derived, &root_text, &crate::time::clock::run_nonce()],
+                    &[&derived, &root_text, &crate::shell::run_nonce()],
                 ),
                 Command::WorkspaceRegister {
                     workspace_id: derived,

@@ -56,6 +56,7 @@ impl Checkout {
         let (root, state) = (self.root(), self.0.join("state"));
         let deadline = Instant::now() + Duration::from_secs(30);
         status(
+            super::Copy::Make,
             &state,
             (&root, &root.join(".git")),
             &STATUS,

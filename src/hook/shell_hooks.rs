@@ -390,7 +390,7 @@ impl Session<'_> {
             && let Ok(key) = file_key(self.root, call.cwd.as_deref(), &target)
         {
             let alert = match self.attach(ids) {
-                Ok(()) => {
+                Ok(_) => {
                     let contents = [(key.clone(), body)];
                     let calls = self.written_calls(std::slice::from_ref(&key), &[], &contents);
                     self.break_alert(ids, calls)
