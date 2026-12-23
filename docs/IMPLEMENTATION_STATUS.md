@@ -771,7 +771,8 @@ participants must use the same daemon/state directory.
 
 #### Scheduling, freshness and input limits
 
-The daemon offers one round-robin Git scan every two seconds with a two-second
+The daemon offers one round-robin Git scan at least every two seconds, and sooner
+after a quick one, with a two-second
 scan budget. N registered workspaces therefore have a nominal revisit time of
 about N × two seconds before load or overruns. This is a configured schedule,
 not a measured global freshness bound. Scans version at most 4,096 files, read

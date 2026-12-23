@@ -124,6 +124,7 @@ impl Harness {
             )
             .unwrap(),
             store,
+            database: directory.join("state.sqlite3"),
             graph_path: graph_path.clone(),
             directory,
             transfer_sender: transfer_sender.clone(),

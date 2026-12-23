@@ -1,8 +1,9 @@
 //! Retention for the event log (ADR 0025, J7).
 //!
 //! A compaction writes the derived state at sequence N into `snapshots` and
-//! deletes, in the same transaction, the events at or below N and the
-//! receipts recorded before the window. The store then starts from the
+//! deletes the events at or below N and the receipts recorded before the
+//! window: in the same transaction when a person asks for it, and in slices
+//! after it, between requests, when the coordinator does it daily. The store then starts from the
 //! newest snapshot and replays only the events after it. The snapshot is
 //! checked first: the snapshot read back from its JSON, with the events
 //! after N applied, must equal the state the daemon holds, or nothing is
@@ -17,11 +18,18 @@
 
 use super::{Store, StoreResult, redact_event};
 use langspan_core::{
-    CompactionReport, ErrorCode, Event, LeaseStatus, MAX_RETENTION_DAYS, MIN_RETENTION_DAYS,
-    Outcome, SnapshotRecord, State, apply,
+    Command, CompactionReport, ErrorCode, Event, LeaseStatus, MAX_RETENTION_DAYS,
+    MIN_RETENTION_DAYS, Outcome, SnapshotRecord, State, apply,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::collections::BTreeMap;
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -235,6 +243,161 @@ fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult
     Ok(start.unwrap_or(i64::MAX))
 }
 
+/// What a compaction is worked out from: the log up to `head`, which never
+/// changes, and the state it gave there. Holding no connection, it can be
+/// worked out beside the coordinator.
+pub(crate) struct Basis {
+    state: Arc<State>,
+    head: i64,
+    /// The sequence the log was compacted through before.
+    previous: u64,
+    keep_days: u32,
+    cutoff: u64,
+}
+
+/// A compaction worked out and checked, with nothing deleted yet.
+pub(crate) struct Plan {
+    report: CompactionReport,
+    previous: u64,
+    target: i64,
+    cutoff: i64,
+    anchor: i64,
+    snapshot: Option<String>,
+    /// The rows of the receipts it deletes.
+    receipts: Vec<i64>,
+}
+
+impl Plan {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.snapshot.is_none() && self.report.events == 0 && self.report.receipts == 0
+    }
+
+    /// Write the snapshot, or what the one already there now covers.
+    fn write(&self, transaction: &Transaction<'_>, created: u64) -> StoreResult<()> {
+        let since = since_ms(transaction)?.unwrap_or(0);
+        let since = if self.report.events > 0 {
+            since.max(self.report.cutoff_ms)
+        } else {
+            since
+        };
+        let since = i64::try_from(since).unwrap_or(i64::MAX);
+        let created = i64::try_from(created).unwrap_or(i64::MAX);
+        if let Some(json) = &self.snapshot {
+            transaction.execute(
+                "INSERT OR REPLACE INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![self.target, json, since, created],
+            )?;
+            transaction.execute("DELETE FROM snapshots WHERE seq < ?1", [self.target])?;
+        } else {
+            transaction.execute(
+                "UPDATE snapshots SET cutoff_ms = ?1 WHERE seq = ?2",
+                params![since, self.target],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Delete the events up to `through` that this compaction removes.
+    fn delete_events(&self, transaction: &Transaction<'_>, through: i64) -> StoreResult<()> {
+        let removed = params![through, self.cutoff, self.anchor];
+        super::chain::record_gaps(transaction, REMOVED, removed)?;
+        transaction.execute(&format!("DELETE FROM events WHERE {REMOVED}"), removed)?;
+        Ok(())
+    }
+}
+
+/// A compaction being applied a slice at a time. Its snapshot is written, so
+/// the log already counts as compacted; one stopped part way leaves rows that
+/// the next compaction deletes.
+pub(super) struct Deleting {
+    plan: Plan,
+    /// The sequence through which this compaction's events are gone.
+    after: i64,
+    events_done: bool,
+}
+
+/// How many events one slice deletes at most.
+const SLICE_EVENTS: i64 = 256;
+/// How long one slice deletes receipts before it commits.
+const SLICE_TIME: Duration = Duration::from_millis(10);
+
+impl Deleting {
+    /// Delete the next slice in `transaction`; whether nothing is left.
+    fn slice(&mut self, transaction: &Transaction<'_>) -> StoreResult<bool> {
+        if !self.events_done {
+            let last: Option<i64> = transaction.query_row(
+                &format!(
+                    "SELECT max(seq) FROM (SELECT seq FROM events
+                     WHERE seq > ?4 AND {REMOVED} ORDER BY seq LIMIT ?5)"
+                ),
+                params![
+                    self.plan.target,
+                    self.plan.cutoff,
+                    self.plan.anchor,
+                    self.after,
+                    SLICE_EVENTS
+                ],
+                |row| row.get(0),
+            )?;
+            let Some(last) = last else {
+                self.events_done = true;
+                return Ok(self.plan.receipts.is_empty());
+            };
+            self.plan.delete_events(transaction, last)?;
+            super::chain::merge_gaps(transaction, self.after, last)?;
+            self.after = last;
+            return Ok(false);
+        }
+        let started = Instant::now();
+        let mut delete = transaction
+            .prepare_cached("DELETE FROM receipts WHERE rowid = ?1 AND recorded_at_ms < ?2")?;
+        while let Some(row) = self.plan.receipts.pop() {
+            delete.execute([row, self.plan.cutoff])?;
+            if started.elapsed() >= SLICE_TIME {
+                break;
+            }
+        }
+        Ok(self.plan.receipts.is_empty())
+    }
+}
+
+/// How many receipts at `path` this build cannot read. Each page is a read of
+/// its own, so none holds back the coordinator's checkpoints.
+pub(crate) fn unreadable_receipts(path: &Path) -> StoreResult<u64> {
+    let connection = read_only(path)?;
+    let mut statement = connection.prepare(
+        "SELECT rowid, command_json, outcome_json FROM receipts
+         WHERE rowid > ?1 ORDER BY rowid LIMIT 4096",
+    )?;
+    let (mut unreadable, mut after) = (0, i64::MIN);
+    loop {
+        let before = after;
+        let mut rows = statement.query([after])?;
+        while let Some(row) = rows.next()? {
+            after = row.get(0)?;
+            let (command, outcome) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
+            if serde_json::from_str::<Command>(command).is_err()
+                || serde_json::from_str::<Outcome>(outcome).is_err()
+            {
+                unreadable += 1;
+            }
+        }
+        if after == before {
+            return Ok(unreadable);
+        }
+    }
+}
+
+fn read_only(path: &Path) -> StoreResult<Connection> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    connection.busy_timeout(Duration::from_millis(250))?;
+    Ok(connection)
+}
+
 pub(super) struct ChainedLog(());
 
 impl ChainedLog {
@@ -243,34 +406,29 @@ impl ChainedLog {
     }
 }
 
-impl Store {
-    /// Compact the log to the last `keep_days` days; with `apply` false,
-    /// report what would go and delete nothing. Takes as long as replaying
-    /// the events after the previous snapshot, once to find the new one
-    /// and check it.
-    pub fn compact(&mut self, keep_days: u32, apply: bool) -> StoreResult<Outcome> {
-        if !(MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&keep_days) {
-            return Ok(Outcome::Error {
-                code: ErrorCode::InvalidRetention.into(),
-                message: format!(
-                    "keep_days must be between {MIN_RETENTION_DAYS} and {MAX_RETENTION_DAYS}: a retry whose receipt was removed is answered as a new request"
-                ),
-            });
-        }
-        let chained = apply.then(|| self.chain_all()).transpose()?;
-        let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
-        let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
-        let previous = self.compacted_seq;
-        let candidate: Option<i64> = self.connection.query_row(
-            "SELECT max(seq) FROM events WHERE seq > ?1 AND recorded_at_ms < ?2",
-            params![i64::try_from(previous)?, cutoff_sql],
+impl Basis {
+    /// Work out the compaction on a connection of its own to the store at
+    /// `path`, while the coordinator goes on answering.
+    pub(crate) fn plan_beside(&self, path: &Path) -> StoreResult<Result<Plan, Outcome>> {
+        self.plan(&read_only(path)?)
+    }
+
+    /// What the compaction would delete, with its snapshot checked, or why it
+    /// is refused. Takes as long as replaying the events after the previous
+    /// snapshot.
+    fn plan(&self, connection: &Connection) -> StoreResult<Result<Plan, Outcome>> {
+        let previous = self.previous;
+        let cutoff_sql = i64::try_from(self.cutoff).unwrap_or(i64::MAX);
+        let candidate: Option<i64> = connection.query_row(
+            "SELECT max(seq) FROM events WHERE seq > ?1 AND recorded_at_ms < ?2 AND seq <= ?3",
+            params![i64::try_from(previous)?, cutoff_sql, self.head],
             |row| row.get(0),
         )?;
         let mut target = candidate.map_or(Ok(previous), u64::try_from)?.max(previous);
         let mut held_by = None;
         let open = open_items(&self.state);
         if target > previous && !open.is_empty() {
-            let mut statement = self.connection.prepare(
+            let mut statement = connection.prepare(
                 "SELECT seq, event_json FROM events
                  WHERE seq > ?1 AND seq <= ?2
                    AND json_extract(event_json, '$.type')
@@ -291,7 +449,7 @@ impl Store {
         }
         let target = target.max(previous);
         let snapshot = if target > previous {
-            match self.verified_snapshot(target)? {
+            match self.verified_snapshot(connection, target)? {
                 Ok(json) => Some(json),
                 Err(fields) => {
                     crate::text::log_line::log_json(&serde_json::json!({
@@ -301,22 +459,22 @@ impl Store {
                         "differs": fields,
                         "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
                     }));
-                    return Ok(Outcome::Error {
+                    return Ok(Err(Outcome::Error {
                         code: ErrorCode::SnapshotMismatch.into(),
                         message: format!(
                             "the snapshot at event {target} and the events after it do not give the state the daemon holds (it differs in {}); nothing was deleted",
                             fields.join(", ")
                         ),
-                    });
+                    }));
                 }
             }
         } else {
             None
         };
         let target_sql = i64::try_from(target)?;
-        let anchor_sql = anchor_from(&self.connection, target_sql, cutoff_sql)?;
+        let anchor_sql = anchor_from(connection, target_sql, cutoff_sql)?;
         let (events, event_bytes, first_seq, last_seq): (i64, i64, Option<i64>, Option<i64>) =
-            self.connection.query_row(
+            connection.query_row(
                 &format!(
                     "SELECT count(*), coalesce(sum(length(event_json)), 0), min(seq), max(seq)
                      FROM events WHERE {REMOVED}"
@@ -324,94 +482,174 @@ impl Store {
                 params![target_sql, cutoff_sql, anchor_sql],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
-        let (receipts, receipt_bytes): (i64, i64) = self.connection.query_row(
-            "SELECT count(*),
-                    coalesce(sum(length(request_id) + length(command_json) + length(outcome_json)), 0)
+        let mut statement = connection.prepare(
+            "SELECT rowid, length(request_id) + length(command_json) + length(outcome_json)
              FROM receipts WHERE recorded_at_ms < ?1",
-            [cutoff_sql],
-            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+        let mut rows = statement.query([cutoff_sql])?;
+        let (mut receipts, mut receipt_bytes) = (Vec::new(), 0u64);
+        while let Some(row) = rows.next()? {
+            receipts.push(row.get(0)?);
+            receipt_bytes += u64::try_from(row.get::<_, i64>(1)?)?;
+        }
         let report = CompactionReport {
-            applied: apply,
-            keep_days,
-            cutoff_ms: cutoff,
+            applied: true,
+            keep_days: self.keep_days,
+            cutoff_ms: self.cutoff,
             snapshot_seq: (target > 0).then_some(target),
             events: u64::try_from(events)?,
             first_seq: first_seq.map(u64::try_from).transpose()?,
             last_seq: last_seq.map(u64::try_from).transpose()?,
-            receipts: u64::try_from(receipts)?,
-            bytes: u64::try_from(event_bytes)?.saturating_add(u64::try_from(receipt_bytes)?),
+            receipts: u64::try_from(receipts.len())?,
+            bytes: u64::try_from(event_bytes)?.saturating_add(receipt_bytes),
             held_by,
         };
-        let Some(chained) = chained else {
-            return Ok(Outcome::Compaction { report });
-        };
-        if snapshot.is_none() && events == 0 && receipts == 0 {
-            return Ok(Outcome::Compaction { report });
-        }
-        self.apply_compaction(
-            chained,
-            target_sql,
-            cutoff,
-            cutoff_sql,
-            anchor_sql,
-            events,
-            snapshot.as_deref(),
+        Ok(Ok(Plan {
+            report,
+            previous,
+            target: target_sql,
+            cutoff: cutoff_sql,
+            anchor: anchor_sql,
+            snapshot,
+            receipts,
+        }))
+    }
+
+    /// The state at `target` as snapshot JSON, if that snapshot read back
+    /// with the events after it applied gives the state the daemon holds;
+    /// otherwise the fields that differ.
+    fn verified_snapshot(
+        &self,
+        connection: &Connection,
+        target: u64,
+    ) -> StoreResult<Result<String, Vec<String>>> {
+        let (mut state, from) = snapshot_at(connection, target)?
+            .ok_or("a compaction removed events after the snapshot it would write")?;
+        let mut taken = None;
+        replay_after(
+            connection,
+            &mut state,
+            from,
+            Some(u64::try_from(self.head)?),
+            |sequence, state| {
+                if taken.is_none() && sequence > target {
+                    taken = Some(restored(state)?);
+                }
+                Ok(())
+            },
         )?;
+        let json = match taken {
+            Some(json) => json,
+            None => restored(&mut state)?,
+        };
+        if state == *self.state {
+            Ok(Ok(json))
+        } else {
+            Ok(Err(differences(&state, &self.state)))
+        }
+    }
+}
+
+impl Store {
+    /// Compact the log to the last `keep_days` days at once; with `apply`
+    /// false, report what would go and delete nothing.
+    pub fn compact(&mut self, keep_days: u32, apply: bool) -> StoreResult<Outcome> {
+        if !(MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&keep_days) {
+            return Ok(Outcome::Error {
+                code: ErrorCode::InvalidRetention.into(),
+                message: format!(
+                    "keep_days must be between {MIN_RETENTION_DAYS} and {MAX_RETENTION_DAYS}: a retry whose receipt was removed is answered as a new request"
+                ),
+            });
+        }
+        let chained = apply.then(|| self.chain_all()).transpose()?;
+        let plan = match self.compaction_basis(keep_days)?.plan(&self.connection)? {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(refused),
+        };
+        let mut report = plan.report.clone();
+        report.applied = apply;
+        if let Some(chained) = chained
+            && !plan.is_empty()
+        {
+            self.apply_compaction(chained, &plan)?;
+        }
         Ok(Outcome::Compaction { report })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn apply_compaction(
-        &mut self,
-        _chained: ChainedLog,
-        target_sql: i64,
-        cutoff: u64,
-        cutoff_sql: i64,
-        anchor_sql: i64,
-        events: i64,
-        snapshot: Option<&str>,
-    ) -> StoreResult<()> {
-        let since = since_ms(&self.connection)?.unwrap_or(0);
-        let since = if events > 0 { since.max(cutoff) } else { since };
-        let since_sql = i64::try_from(since).unwrap_or(i64::MAX);
-        let created = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
+    /// The log and state as they are now, to work out a compaction from.
+    pub(crate) fn compaction_basis(&self, keep_days: u32) -> StoreResult<Basis> {
+        Ok(Basis {
+            state: self.state_snapshot(),
+            head: self.connection.query_row(
+                "SELECT coalesce(max(seq), 0) FROM events",
+                [],
+                |row| row.get(0),
+            )?,
+            previous: self.compacted_seq,
+            keep_days,
+            cutoff: (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS),
+        })
+    }
+
+    fn apply_compaction(&mut self, _chained: ChainedLog, plan: &Plan) -> StoreResult<()> {
+        let created = (self.wall_ms)();
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(json) = snapshot {
-            transaction.execute(
-                "INSERT OR REPLACE INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![target_sql, json, since_sql, created],
-            )?;
-            transaction.execute("DELETE FROM snapshots WHERE seq < ?1", [target_sql])?;
-        } else {
-            transaction.execute(
-                "UPDATE snapshots SET cutoff_ms = ?1 WHERE seq = ?2",
-                params![since_sql, target_sql],
-            )?;
-        }
-        super::chain::record_gaps(
-            &transaction,
-            REMOVED,
-            params![target_sql, cutoff_sql, anchor_sql],
-        )?;
-        transaction.execute(
-            &format!("DELETE FROM events WHERE {REMOVED}"),
-            params![target_sql, cutoff_sql, anchor_sql],
-        )?;
+        plan.write(&transaction, created)?;
+        plan.delete_events(&transaction, plan.target)?;
         transaction.execute(
             "DELETE FROM receipts WHERE recorded_at_ms < ?1",
-            [cutoff_sql],
+            [plan.cutoff],
         )?;
         #[cfg(unix)]
         if let Some(gate) = self.compaction_gate.take() {
-            super::fixture_gate::wait(&gate, std::time::Duration::from_secs(10))?;
+            super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
         }
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
         Ok(())
+    }
+
+    /// Start applying `plan` a slice at a time, by [`Self::compaction_step`].
+    /// Refused when the log was compacted, or left with rows to chain, since
+    /// the plan was worked out.
+    pub(crate) fn begin_compaction(&mut self, plan: Plan) -> StoreResult<()> {
+        if self.compacted_seq != plan.previous || self.chain_pending() || self.deleting.is_some() {
+            return Err("the log changed while its compaction was worked out".into());
+        }
+        let created = (self.wall_ms)();
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        plan.write(&transaction, created)?;
+        transaction.commit()?;
+        self.compacted_seq = compacted_seq(&self.connection)?;
+        self.deleting = Some(Deleting {
+            plan,
+            after: 0,
+            events_done: false,
+        });
+        Ok(())
+    }
+
+    /// Delete the next slice of the compaction being applied, if one is, and
+    /// say what it deleted once nothing is left. A slice that fails ends it.
+    pub(crate) fn compaction_step(&mut self) -> StoreResult<Option<CompactionReport>> {
+        let Some(mut deleting) = self.deleting.take() else {
+            return Ok(None);
+        };
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let done = deleting.slice(&transaction)?;
+        transaction.commit()?;
+        if done {
+            return Ok(Some(deleting.plan.report));
+        }
+        self.deleting = Some(deleting);
+        Ok(None)
     }
 
     /// Write the state at the newest event as a snapshot that deletes
@@ -458,34 +696,8 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
-
-    /// The state at `target` as snapshot JSON, if that snapshot read back
-    /// with the events after it applied gives the state the daemon holds;
-    /// otherwise the fields that differ.
-    fn verified_snapshot(&self, target: u64) -> StoreResult<Result<String, Vec<String>>> {
-        let (mut state, from) = snapshot_at(&self.connection, target)?
-            .ok_or("a compaction removed events after the snapshot it would write")?;
-        let mut taken = None;
-        replay_after(
-            &self.connection,
-            &mut state,
-            from,
-            None,
-            |sequence, state| {
-                if taken.is_none() && sequence > target {
-                    taken = Some(restored(state)?);
-                }
-                Ok(())
-            },
-        )?;
-        let json = match taken {
-            Some(json) => json,
-            None => restored(&mut state)?,
-        };
-        if state == *self.state {
-            Ok(Ok(json))
-        } else {
-            Ok(Err(differences(&state, &self.state)))
-        }
-    }
 }
+
+#[cfg(test)]
+#[path = "retention_tests.rs"]
+mod tests;

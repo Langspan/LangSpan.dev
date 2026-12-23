@@ -7,14 +7,14 @@
 use crate::time::clock::{BootMs, UnixMs};
 use faults::{FaultPoint, Faults, StoreEnv};
 /// An observation that changed nothing keeps no receipt; a refused
-/// liveness reading keeps one, so its refusal can be read back.
+/// liveness reading or scan keeps one, so its refusal can be read back.
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
         && match original {
             Command::SessionSeen { .. }
             | Command::BetweenSteps { .. }
             | Command::ObserveNoteAnchors { .. } => true,
-            Command::ObserveSessionLiveness { .. } => {
+            Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
             _ => false,
@@ -83,7 +83,7 @@ mod reads;
 pub mod rebuild;
 mod replay;
 mod report_reader;
-mod retention;
+pub(crate) mod retention;
 mod scan;
 mod semantic;
 pub(crate) use semantic::{SemanticFacts, SemanticSource};
@@ -422,6 +422,11 @@ pub struct Store {
     #[cfg(unix)]
     compaction_gate: Option<std::path::PathBuf>,
     tap: Option<Tap>,
+    /// When each workspace was last found as its stored scan has it: its scan
+    /// summary, newer than the stored one only in its time.
+    rescans: std::collections::HashMap<String, String>,
+    /// The daily compaction, while it is applied.
+    deleting: Option<retention::Deleting>,
     /// The digest the next event chains from, or the rows still to chain
     /// (`chain`).
     head: chain::Head,
@@ -571,6 +576,8 @@ impl Store {
             #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             tap: None,
+            rescans: Default::default(),
+            deleting: None,
             head,
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
@@ -643,10 +650,12 @@ impl Store {
 
     /// How long the coordinator may wait for a request before it calls
     /// [`Self::maintain`] again: not at all while rows wait to be chained,
-    /// unless the last batch failed, and `idle` otherwise.
+    /// unless the last batch failed, briefly while a compaction is applied, so
+    /// that requests come between its slices, and `idle` otherwise.
     pub(crate) fn maintenance_wait(&self, idle: Duration) -> Duration {
         match &self.head {
             chain::Head::Pending(backfill) if !backfill.failed => Duration::ZERO,
+            _ if self.deleting.is_some() => idle.min(Duration::from_millis(5)),
             _ => idle,
         }
     }
@@ -991,6 +1000,7 @@ impl Store {
             }
             | Event::WorkspaceRemoved { workspace_id } = event
             {
+                self.rescans.remove(workspace_id.as_str());
                 transaction.execute(
                     "DELETE FROM git_snapshots WHERE workspace_id = ?1",
                     [workspace_id],
@@ -1021,6 +1031,7 @@ impl Store {
             )?;
         }
         if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+            self.rescans.remove(workspace_id);
             transaction.execute(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
@@ -1127,7 +1138,9 @@ impl Store {
     }
 
     /// The state the newest snapshot and the events after it give, and how
-    /// many events were replayed.
+    /// many events were replayed. Receipts are not read: they only answer
+    /// retries, and a retry of one this build cannot read is settled then
+    /// (`replay`). The coordinator counts those once it answers.
     fn recover(connection: &Connection) -> StoreResult<(State, u64)> {
         let (mut state, snapshot_seq) = retention::snapshot(connection)?;
         let mut replayed = 0u64;
@@ -1135,31 +1148,6 @@ impl Store {
             replayed += 1;
             Ok(())
         })?;
-
-        // Receipts only answer retries. One this build cannot read (written
-        // by another version, or damaged) does not stop the store opening:
-        // it is counted, and a retry of its request is settled (`replay`).
-        let mut statement =
-            connection.prepare("SELECT command_json, outcome_json FROM receipts")?;
-        let mut rows = statement.query([])?;
-        let mut unreadable = 0u64;
-        while let Some(row) = rows.next()? {
-            let command: String = row.get(0)?;
-            let outcome: String = row.get(1)?;
-            if serde_json::from_str::<Command>(&command).is_err()
-                || serde_json::from_str::<Outcome>(&outcome).is_err()
-            {
-                unreadable += 1;
-            }
-        }
-        if unreadable > 0 {
-            crate::text::log_line::log_json(&serde_json::json!({
-                "level": "warn",
-                "event": "receipts_unreadable",
-                "count": unreadable,
-                "detail": "receipts this build cannot read were skipped; a retry of one of their requests is answered from the event log when it can be worked out again, and otherwise refused without running the request again",
-            }));
-        }
         Ok((state, replayed))
     }
 }

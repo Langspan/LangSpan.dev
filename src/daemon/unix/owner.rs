@@ -1,9 +1,9 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
-    WATCH_EVERY, auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer,
-    handle, indexed_workspaces, interface_message, is_report, is_transfer, next_workspace,
-    note_turned_on, notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of,
+    WATCH_EVERY, auto_check_of, boundary_session, forward_report, forward_transfer, handle,
+    indexed_workspaces, interface_message, is_report, is_transfer, next_workspace, note_turned_on,
+    notify, observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of,
     stale_pass, stale_report, touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
@@ -22,6 +22,7 @@ use tokio::sync::Semaphore;
 
 pub(super) struct Parts {
     pub(super) store: Store,
+    pub(super) database: PathBuf,
     pub(super) graph_path: PathBuf,
     pub(super) directory: PathBuf,
     pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
@@ -68,6 +69,9 @@ pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
     scan_pending: bool,
+    /// How long each checkout's last scan took, and when the one running began.
+    scan_took: HashMap<String, Duration>,
+    scan_began: Instant,
     graph_reader: Option<crate::graph::Index>,
     scan_every: Duration,
     urgent_after: Duration,
@@ -80,6 +84,7 @@ pub(super) struct Owner {
     urgent: VecDeque<String>,
     last_scanned: HashMap<String, Instant>,
     next_compaction: Instant,
+    compaction: crate::daemon::upkeep::Compaction,
     next_watch: Instant,
     refusals: langspan_core::Refusals,
     retired_workspaces: BTreeSet<String>,
@@ -116,6 +121,8 @@ impl Owner {
             parts,
             handoffs,
             scan_pending: false,
+            scan_took: HashMap::new(),
+            scan_began: next_scan,
             graph_reader: None,
             scan_every,
             urgent_after,
@@ -128,6 +135,7 @@ impl Owner {
             urgent: VecDeque::new(),
             last_scanned: HashMap::new(),
             next_compaction,
+            compaction: Default::default(),
             next_watch,
             refusals: langspan_core::Refusals::default(),
             retired_workspaces: BTreeSet::new(),
@@ -168,7 +176,7 @@ impl Owner {
         self.take_prune_result(clock);
         let now = clock.now_ms();
         self.maintain(now);
-        self.take_scan(now);
+        self.take_scan(clock, now);
         let parts = &mut self.parts;
         if let Some(days) = parts.retention_days
             && parts
@@ -176,8 +184,9 @@ impl Owner {
                 .compaction_due(self.next_compaction, clock.instant())
         {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
-            compact_daily(&mut parts.store, days);
+            self.compaction.start(&parts.store, &parts.database, days);
         }
+        self.compaction.step(&mut parts.store);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts
@@ -352,7 +361,7 @@ impl Owner {
         }
     }
 
-    fn take_scan(&mut self, now: u64) {
+    fn take_scan(&mut self, clock: &impl Clock, now: u64) {
         let parts = &mut self.parts;
         let store = &mut parts.store;
         let Ok(ScanResult { of, snapshot }) = parts.scan_results.try_recv() else {
@@ -360,6 +369,9 @@ impl Owner {
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
+        let took = clock.instant().saturating_duration_since(self.scan_began);
+        self.next_scan = clock.instant() + rest_after(took, 50, self.scan_every);
+        self.scan_took.insert(workspace_id.clone(), took);
         let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
         let recorded = if of.is_current(store.state()) && !retired_scan {
             snapshot
@@ -428,28 +440,22 @@ impl Owner {
     }
 
     fn start_scan(&mut self, clock: &impl Clock) {
-        let urgent_after = self.urgent_after;
-        let urgent_due = self.urgent.iter().any(|id| {
-            self.last_scanned
-                .get(id)
-                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
-        });
-        if !scan_due(
-            clock.instant(),
-            self.next_scan,
-            self.scan_pending,
-            urgent_due,
-        ) {
-            return;
-        }
-        self.check_retired_workspaces();
-        let store = &mut self.parts.store;
-        let last_scanned = &self.last_scanned;
+        let (last_scanned, scan_took) = (&self.last_scanned, &self.scan_took);
+        let (now, most) = (clock.instant(), self.urgent_after);
         let due = |id: &String| {
+            let took = scan_took.get(id).copied().unwrap_or(most);
             last_scanned
                 .get(id)
-                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
+                .is_none_or(|at| now.saturating_duration_since(*at) >= rest_after(took, 5, most))
         };
+        let urgent_due = self.urgent.iter().any(due);
+        if !scan_due(now, self.next_scan, self.scan_pending, urgent_due) {
+            return;
+        }
+        let ready: BTreeSet<String> = self.urgent.iter().filter(|id| due(id)).cloned().collect();
+        self.check_retired_workspaces();
+        let store = &mut self.parts.store;
+        let due = |id: &String| ready.contains(id);
         let urgent = &mut self.urgent;
         let previous_workspace = &mut self.previous_workspace;
         let workspace =
@@ -477,6 +483,7 @@ impl Owner {
                 ),
             }
         }
+        self.scan_began = clock.instant();
         self.next_scan = clock.instant() + self.scan_every;
     }
 
@@ -486,6 +493,7 @@ impl Owner {
         }
         self.urgent.retain(|id| id != workspace_id);
         self.last_scanned.remove(workspace_id);
+        self.scan_took.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
     }
 
