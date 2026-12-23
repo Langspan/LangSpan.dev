@@ -223,6 +223,14 @@ const REMOVED: &str = concat!(
     ")"
 );
 
+/// The events a compaction leaves, for a reader that meets one part way: all
+/// but those at or below its snapshot `?2` recorded before its cutoff `?3`.
+pub(super) const LEFT: &str = concat!(
+    "(seq > ?2 OR recorded_at_ms IS NULL OR recorded_at_ms >= ?3 OR ",
+    generation_marker!(),
+    ")"
+);
+
 /// The first generation marker a compaction keeps: the start of the
 /// generation of the oldest event it leaves, or of the newest generation
 /// when it leaves none. `today` places an event on a day by the clock anchor
@@ -308,7 +316,10 @@ impl Plan {
     ) -> StoreResult<()> {
         let removed = params![through, self.cutoff, self.anchor];
         super::chain::record_gaps(transaction, after, REMOVED, removed)?;
-        transaction.execute(&format!("DELETE FROM events WHERE {REMOVED}"), removed)?;
+        transaction.execute(
+            &format!("DELETE FROM events WHERE seq > ?4 AND {REMOVED}"),
+            params![through, self.cutoff, self.anchor, after],
+        )?;
         Ok(())
     }
 }
@@ -455,12 +466,13 @@ impl Basis {
         }
         let target = target.max(previous);
         let snapshot = if target > previous {
-            match self.verified_snapshot(connection, target)? {
-                Ok(json) => Some(json),
-                Err(_) if compacted_seq(connection)? != previous => {
+            match self.verified_snapshot(connection, target) {
+                Ok(Ok(json)) => Some(json),
+                _ if compacted_seq(connection)? != previous => {
                     return Err("the log was compacted while this compaction was worked out".into());
                 }
-                Err(fields) => {
+                Err(error) => return Err(error),
+                Ok(Err(fields)) => {
                     crate::text::log_line::log_json(&serde_json::json!({
                         "level": "error",
                         "event": "compaction_aborted",

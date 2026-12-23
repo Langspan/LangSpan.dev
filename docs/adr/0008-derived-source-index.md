@@ -897,9 +897,12 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
 - The index lags the working tree by one scan plus one indexing pass. With N
   workspaces a scan comes round about every N × 2 s. A workspace where a
   session acts (a registration, a prompt, a tool call) is scanned ahead of
-  that order: at once, or 5 s after its last scan if that was sooner, so a
-  busy workspace does not take every scan. That bound does not grow with N
-  (issue #146).
+  that order, in the order they asked, whatever N is (issue #146). These scans
+  share one allowance: after each, the next waits five times as long as it
+  took, or twice as long while other workspaces wait too, and 5 s at most. One
+  busy workspace so takes about a fifth of a core, and any number of them
+  about half. A turn that is due goes between two such scans, so a busy
+  workspace does not take every scan.
 - The scan versions at most 4,096 files per workspace. A larger repository is
   scanned partially (ADR 0003): changed files first, then clean ones in path
   order. The index holds the files the scan versioned; a file a partial scan

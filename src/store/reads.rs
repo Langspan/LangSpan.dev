@@ -336,13 +336,21 @@ impl Store {
     /// The newest `limit` events, oldest first, with the anchor of the
     /// generation the first belongs to (when it was anchored) and whether
     /// older events exist. `today` and `report` read `today_events`.
-    fn newest_events(
+    pub(super) fn newest_events(
         connection: &Connection,
         limit: usize,
     ) -> StoreResult<(Vec<RecordedEvent>, Option<ClockAnchor>, bool)> {
-        let mut statement =
-            connection.prepare("SELECT seq, event_json FROM events ORDER BY seq DESC LIMIT ?1")?;
-        let mut rows = statement.query([i64::try_from(limit)?])?;
+        let snapshot_seq = retention::compacted_seq(connection)?;
+        let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
+        let mut statement = connection.prepare(&format!(
+            "SELECT seq, event_json FROM events WHERE {} ORDER BY seq DESC LIMIT ?1",
+            retention::LEFT
+        ))?;
+        let mut rows = statement.query([
+            i64::try_from(limit)?,
+            i64::try_from(snapshot_seq)?,
+            i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
+        ])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
@@ -477,15 +485,8 @@ impl Store {
         from_ms: u64,
         wall_ms: u64,
     ) -> StoreResult<Outcome> {
-        let (mut events, anchor, earlier) = Self::newest_events(connection, today_events)?;
-        events.retain(|recorded| {
-            recorded.seq > snapshot_seq
-                || matches!(
-                    recorded.event,
-                    Event::Booted { .. } | Event::ClockAnchored { .. }
-                )
-        });
         let retained_from_ms = retention::since_ms(connection)?;
+        let (events, anchor, earlier) = Self::newest_events(connection, today_events)?;
         let (open_intents, session_workspaces, known) = Self::report_history_before(
             connection,
             snapshot_seq,
