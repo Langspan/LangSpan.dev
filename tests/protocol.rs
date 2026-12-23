@@ -4,7 +4,7 @@ use langspan::protocol::{
     PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9,
     PROTOCOL_VERSION_10, Request, Response, encode, encode_for, encode_record_for, read_frame,
 };
-use langspan_core::Command;
+use langspan_core::{Briefing, Command, Outcome};
 use std::{collections::BTreeSet, path::Path};
 
 #[path = "support/releases.rs"]
@@ -121,7 +121,7 @@ fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
 #[test]
 fn swarm_join_observed_reaches_only_readers_with_swarm_observations() {
     let event = include_str!("../fixtures/swarm-join-observed-event-v10.json");
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent {
             seq: 1,
             event: serde_json::from_str(event).unwrap(),
@@ -199,10 +199,10 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
 
     let mut report: Response =
         serde_json::from_slice(include_bytes!("../fixtures/dashboard-outcome-v10.json")).unwrap();
-    let langspan_core::Outcome::Dashboard { dashboard } = &mut report.outcome else {
+    let Outcome::Dashboard { dashboard } = &mut report.outcome else {
         panic!("dashboard fixture")
     };
-    let langspan_core::Outcome::Swarm { swarm } = roster.outcome else {
+    let Outcome::Swarm { swarm } = roster.outcome else {
         panic!("swarm fixture")
     };
     dashboard.swarms = vec![langspan_core::SwarmView {
@@ -260,7 +260,7 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
         event: serde_json::from_str(wire).unwrap(),
     })
     .collect();
-    let page = answer(langspan_core::Outcome::Events { events });
+    let page = answer(Outcome::Events { events });
     let old: serde_json::Value =
         serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
     assert!(event_types(&old).is_empty());
@@ -277,22 +277,730 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
     );
 }
 
+/// A committed vector: its text, exactly as it is on the wire.
+fn wire(name: &str) -> String {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    std::fs::read_to_string(fixtures.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn read<T: serde::de::DeserializeOwned>(text: &str) -> T {
+    serde_json::from_str(text).unwrap_or_else(|error| panic!("{error}: {text}"))
+}
+
+fn command(name: &str) -> Command {
+    read::<Request>(&wire(name)).command
+}
+
+fn outcome(name: &str) -> Outcome {
+    read::<Response>(&wire(name)).outcome
+}
+
+fn briefing(name: &str) -> Briefing {
+    match outcome(name) {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// The vector `name` with `found`, which it has, written as `instead`.
+fn edited(name: &str, found: &str, instead: &str) -> String {
+    let text = wire(name);
+    assert!(text.contains(found), "{name} has no {found}");
+    text.replace(found, instead)
+}
+
+/// The vector `name` as a build without `field` writes it. This build
+/// encodes what it reads from that without the field too.
+fn before<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, field: &str) -> T {
+    let text = edited(name, field, "");
+    let read: T = read(&text);
+    let encoded = String::from_utf8(encode(&read).unwrap()).unwrap();
+    assert_eq!(encoded, text, "{name}");
+    read
+}
+
+/// Every request and response vector, of every version, reads as the
+/// version its name says and encodes to its own bytes.
 #[test]
-fn v1_request_matches_the_committed_golden_vector() {
-    let request: Request =
-        serde_json::from_str(include_str!("../fixtures/request-v1.json")).unwrap();
-    assert_eq!(request.version, 1);
+fn every_vector_encodes_to_the_bytes_it_was_read_from() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let mut walked = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let Some((kind, version)) = name.trim_end_matches(".json").rsplit_once("-v") else {
+            continue;
+        };
+        let (read_as, encoded) = if kind.ends_with("request") {
+            let request: Request = read(&wire(&name));
+            (request.version, encode(&request))
+        } else if kind.ends_with("response") {
+            let response: Response = read(&wire(&name));
+            (response.version, encode(&response))
+        } else {
+            continue;
+        };
+        assert_eq!(read_as.to_string(), version, "{name}");
+        let encoded = String::from_utf8(encoded.unwrap()).unwrap();
+        assert_eq!(encoded, wire(&name), "{name}");
+        walked += 1;
+    }
+    assert!(walked >= 99, "{walked} vectors");
+}
+
+/// A table of vectors to edit: on each line, a vector's name, some of its
+/// text, and a field this build does not know to add after that text.
+fn with_unknown_fields(table: &str) -> Vec<(String, String)> {
+    let row = |line: &str| {
+        let [name, after, field] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        let text = edited(name, after, &format!("{after}{field}"));
+        (format!("{name} with {field}"), text)
+    };
+    table.trim().lines().map(row).collect()
+}
+
+/// A request, and the parts of a response that ask for something, refuse a
+/// field this build does not know.
+#[test]
+fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
+    let rows = with_unknown_fields(
+        r#"
+adopt-request-v3.json               "op":"adopt"            ,"paths":["a.txt"]
+version-request-v4.json             "op":"version"          ,"check":true
+prompt-targets-request-v3.json      "paths":["src/http.rs"] ,"prompt":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"pattern":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"command":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"glob":"x"
+ack-message-request-v3.json         "op":"ack_message"      ,"all":true
+show-message-request-v3.json        "message_id":"msg-1"    ,"session_id":"x"
+message-status-request-v3.json      "message_id":"m-9"      ,"session_id":"x"
+retract-message-request-v3.json     "message_id":null       ,"all":true
+admit-regions-request-v3.json       "end_line":13           ,"allow":true
+graph-import-request-v3.json        "apply":true            ,"x":1
+unread-lines-response-v3.json       "age_ms":2000           ,"allow":true
+message-briefing-response-v3.json   "kind":"next_session"   ,"all":true
+retracted-briefing-response-v3.json "cut":true              ,"all":1
+"#,
+    );
+    for (row, text) in rows {
+        let error = if row.contains("-request-") {
+            serde_json::from_str::<Request>(&text).err()
+        } else {
+            serde_json::from_str::<Response>(&text).err()
+        };
+        let error = error.unwrap_or_else(|| panic!("read {row}")).to_string();
+        assert!(error.contains("unknown field"), "{row}: {error}");
+    }
+}
+
+/// Any other part of a response reads as it does without the field.
+#[test]
+fn an_unknown_field_in_an_answer_is_ignored() {
+    let rows = with_unknown_fields(
+        r#"
+briefing-response-v3.json            "changed":true       ,"allow":true
+recent-briefing-response-v3.json     "window_ms":14400000 ,"summary":"x"
+graph-context-response-v3.json       "truncated":false    ,"prompt":"x"
+compaction-response-v3.json          "receipts":61204     ,"x":1
+graph-blind-spots-response-v3.json   "files":10           ,"x":1
+graph-path-response-v4.json          "edge":"defines"     ,"x":1
+graph-symbol-detail-response-v3.json "count":1            ,"x":1
+status-line-response-v3.json         "refusals_today":2   ,"paths":["src/api.rs"]
+"#,
+    );
+    for (row, text) in rows {
+        let known: Response = read(&wire(row.split(' ').next().unwrap()));
+        assert_eq!(read::<Response>(&text), known, "{row}");
+    }
+}
+
+/// A read and a refusal grant nothing: neither answer has a lease.
+#[test]
+fn the_answers_to_reads_and_refusals_hold_no_lease() {
+    for name in [
+        "stale-base-response-v3.json",
+        "unread-lines-response-v3.json",
+        "graph-context-response-v3.json",
+        "version-response-v4.json",
+        "status-line-response-v3.json",
+    ] {
+        assert_eq!(read::<Response>(&wire(name)).lease_valid, None, "{name}");
+    }
+}
+
+/// A lease in an answer says separately whether it was replayed and
+/// whether it is still valid.
+#[test]
+fn the_vectors_of_versions_1_and_2_keep_their_meaning() {
     assert_eq!(
-        request.command,
+        command("request-v1.json"),
         Command::Admit {
             session_id: "alice".into(),
             paths: vec!["src/api.rs".into()],
             ttl_ms: 5000
         }
     );
+    let replayed: Response = read(&wire("response-v1.json"));
+    assert!(replayed.replayed);
+    assert_eq!(replayed.lease_valid, Some(false));
+    assert!(matches!(replayed.outcome, Outcome::Admitted { .. }));
+    assert!(matches!(
+        command("observe-request-v1.json"),
+        Command::Observe {
+            result: langspan_core::ToolResult::Succeeded,
+            lease_id: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("request-v2.json"),
+        Command::AdmitTool { .. }
+    ));
+    assert!(matches!(
+        command("changes-request-v2.json"),
+        Command::Changes { .. }
+    ));
+    assert!(matches!(
+        command("disk-request-v2.json"),
+        Command::ObserveDisk { .. }
+    ));
+    let changes: Response = read(&wire("response-v2.json"));
+    assert!(!changes.replayed);
+    assert!(
+        matches!(changes.outcome, Outcome::Changes { events, scan: Some(scan) }
+        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
+    );
+}
+
+/// Each field `admit_tool` gained is empty in the vectors from before it.
+#[test]
+fn the_admission_vectors_keep_their_meaning() {
+    assert!(
+        matches!(command("admit-base-request-v3.json"), Command::AdmitTool { base, overwrites, .. }
+            if base.len() == 1 && overwrites.is_empty())
+    );
+    assert!(
+        matches!(command("request-v2.json"), Command::AdmitTool { base, .. } if base.is_empty())
+    );
+    assert!(
+        matches!(command("admit-overwrites-request-v3.json"), Command::AdmitTool { overwrites, .. }
+            if overwrites[0].session_id == "claude-code.alice")
+    );
+    assert!(
+        matches!(command("admit-whole-file-request-v10.json"), Command::AdmitTool { whole_file, .. }
+            if whole_file == ["src/api.rs"])
+    );
+    assert!(
+        matches!(command("admit-tool-command-v10.json"), Command::AdmitTool { whole_file, .. }
+            if whole_file.is_empty())
+    );
+    let Command::AdmitTool { regions, .. } = command("admit-regions-request-v3.json") else {
+        panic!("an admission");
+    };
+    assert_eq!(regions.len(), 2);
+    assert!(matches!(
+        &regions[1].regions[0],
+        langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
+    ));
+    assert!(
+        matches!(outcome("stale-base-response-v3.json"), Outcome::StaleBase { stale, .. }
+        if stale[0].changed_by.as_deref() == Some("codex.bob"))
+    );
+    assert!(
+        matches!(outcome("unread-lines-response-v3.json"), Outcome::UnreadLines { lines }
+        if lines[0].lines[0].start_line == 3)
+    );
+}
+
+#[test]
+fn the_adoption_vectors_keep_their_meaning() {
+    use langspan_core::{AdoptReason, Adoption};
     assert_eq!(
-        encode(&request).unwrap(),
-        include_bytes!("../fixtures/request-v1.json")
+        command("adopt-request-v3.json"),
+        Command::Adopt {
+            session_id: "claude-code.bob".into(),
+            from: "claude-code.alice".into(),
+            same_task: false,
+        }
+    );
+    assert_eq!(
+        outcome("adopted-response-v3.json"),
+        Outcome::Adopted {
+            adoption: Adoption {
+                from: "claude-code.alice".into(),
+                session_id: "claude-code.bob".into(),
+                workspace_id: "work".into(),
+                reason: Some(AdoptReason::SameTask {}),
+                at_ms: 5000,
+                generation: 2,
+            },
+            root: "/repos/work".into(),
+            recorded: true,
+            live: Vec::new(),
+            earlier: Vec::new(),
+            kept: Vec::new(),
+        }
+    );
+}
+
+/// What a request for a briefing asks beyond the plain one is absent from
+/// the plain one, and off.
+#[test]
+fn the_briefing_request_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("brief-request-v3.json"),
+        Command::Brief {
+            max_peers: 6,
+            recent: false,
+            recent_window_ms: None,
+            left,
+            ..
+        } if left.is_empty()
+    ));
+    assert!(matches!(
+        command("brief-recent-request-v3.json"),
+        Command::Brief {
+            recent: true,
+            recent_window_ms: Some(14_400_000),
+            mid_turn: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("left-work-brief-request-v3.json"),
+        Command::Brief { left, .. } if left == ["claude-code.alice"]
+    ));
+    assert!(matches!(
+        command("brief-mid-turn-request-v3.json"),
+        Command::Brief { mid_turn: true, .. }
+    ));
+}
+
+#[test]
+fn the_briefing_vectors_keep_their_meaning() {
+    use langspan_core::{PresenceKind, Recipient};
+    let plain = briefing("briefing-response-v3.json");
+    assert!(plain.changed);
+    assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
+    assert!(!plain.peers[0].same_workspace);
+
+    let recent = briefing("recent-briefing-response-v3.json").recent.unwrap();
+    assert_eq!(recent.changed_paths[0].sessions, 2);
+    assert!(recent.changed_paths[1].elsewhere);
+    assert_eq!(recent.contested_paths[0].refusals, 1);
+    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
+    assert_eq!(recent.omitted, 3);
+
+    let messages = briefing("message-briefing-response-v3.json").messages;
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[1].to,
+        Recipient::NextSession { reserved_for: None }
+    );
+    let retracted = briefing("retracted-briefing-response-v3.json").retracted;
+    assert_eq!(retracted.len(), 1);
+    assert!(retracted[0].cut);
+
+    let looking = &briefing("presence-briefing-response-v3.json").peers[0].looking;
+    assert_eq!(looking[0].path, "src/auth.rs");
+    assert_eq!(looking[0].kind, PresenceKind::Read);
+    assert_eq!(looking[1].age_s, 200);
+    let targeted = &briefing("target-briefing-response-v3.json").peers[0];
+    assert_eq!(targeted.target_overlap, ["src/http.rs"]);
+    assert!(briefing("same-task-briefing-response-v3.json").peers[0].same_task);
+    assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
+}
+
+/// Issues #537 and #624: what a briefing says of a peer is additive. From a
+/// daemon or stored receipt without the field, the peer reads as having
+/// none: not on the same task, and its place untold, so it is said again.
+#[test]
+fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
+    let peer = |name: &str, field: &str| match before::<Response>(name, field).outcome {
+        Outcome::Briefing { mut briefing } => briefing.peers.remove(0),
+        other => panic!("{name}: {other:?}"),
+    };
+    let targets = r#","target_overlap":["src/http.rs"]"#;
+    let targeted = peer("target-briefing-response-v3.json", targets);
+    assert!(targeted.target_overlap.is_empty());
+    let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
+    let present = peer("presence-briefing-response-v3.json", looking);
+    assert!(present.looking.is_empty());
+    let same_task = r#","same_task":true"#;
+    assert!(!peer("same-task-briefing-response-v3.json", same_task).same_task);
+    let place_told = r#","place_told":true"#;
+    assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
+}
+
+#[test]
+fn the_session_request_vectors_keep_their_meaning() {
+    assert_eq!(
+        command("prompt-targets-request-v3.json"),
+        Command::SetPromptTargets {
+            session_id: "codex.bob".into(),
+            paths: vec!["src/http.rs".into()],
+        }
+    );
+    assert_eq!(
+        command("presence-request-v3.json"),
+        Command::ObservePresence {
+            session_id: "claude-code.alice".into(),
+            kind: langspan_core::PresenceKind::Search,
+            paths: vec!["src/auth".into()],
+        }
+    );
+    assert_eq!(
+        command("set-presence-request-v3.json"),
+        Command::SetPresence {
+            session_id: "claude-code.alice".into(),
+            shown: false,
+            window_ms: 600_000,
+        }
+    );
+    assert_eq!(
+        command("record-refusal-request-v3.json"),
+        Command::RecordRefusal {
+            session_id: "claude-code.alice".into(),
+            kind: langspan_core::RefusalKind::CommitHeld,
+            paths: vec!["src/api.rs".into()],
+            peer_session_id: Some("codex.bob".into()),
+            renamed: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn the_message_request_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("send-message-request-v3.json"),
+        Command::SendMessage { to: Some(to), from: Some(_), .. } if to == "claude-code.alice"
+    ));
+    assert!(matches!(
+        command("broadcast-request-v3.json"),
+        Command::SendMessage {
+            to: None,
+            from: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("handoff-request-v3.json"),
+        Command::Handoff { paths, .. } if paths.len() == 1
+    ));
+    assert!(matches!(
+        command("ack-message-request-v3.json"),
+        Command::AckMessage { message_id, .. } if message_id == "msg-1"
+    ));
+    assert!(matches!(
+        command("show-message-request-v3.json"),
+        Command::ShowMessage { workspace_id, message_id }
+            if workspace_id == "app" && message_id == "msg-1"
+    ));
+    assert!(matches!(
+        command("message-status-request-v3.json"),
+        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
+            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
+    ));
+    let last: Request = read(
+        r#"{"version":3,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
+    );
+    assert!(matches!(
+        last.command,
+        Command::MessageStatus {
+            from: None,
+            message_id: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("retract-message-request-v3.json"),
+        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
+    ));
+    assert!(matches!(
+        command("retract-message-by-id-request-v3.json"),
+        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
+    ));
+}
+
+#[test]
+fn the_message_answer_vectors_keep_their_meaning() {
+    use langspan_core::{Delivery, MessageState, RecipientState};
+    assert!(matches!(
+        outcome("show-message-response-v3.json"),
+        Outcome::MessageShown { message } if message.paths == ["src/api.rs"] && !message.retracted
+    ));
+    let Outcome::MessageStatus { status } = outcome("message-status-response-v3.json") else {
+        panic!("a message status");
+    };
+    assert_eq!(status.state, MessageState::Pending);
+    assert_eq!(status.recipients[0].via, Some(Delivery::Briefing));
+    assert_eq!(status.recipients[2].status, RecipientState::Ended);
+    assert!(matches!(
+        outcome("retract-message-response-v3.json"),
+        Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
+            if withdrawn_unread == ["codex.carol"] && told_to_disregard == ["claude-code.alice"]
+    ));
+}
+
+#[test]
+fn the_daemon_and_store_vectors_keep_their_meaning() {
+    assert_eq!(command("version-request-v4.json"), Command::Version);
+    assert_eq!(
+        outcome("version-response-v4.json"),
+        Outcome::Version {
+            version: "0.4.0".into(),
+            pid: 4242
+        }
+    );
+    assert_eq!(
+        command("status-line-request-v3.json"),
+        Command::StatusLine {
+            root: "/repos/app".into(),
+            from_ms: 1_795_564_800_000,
+        }
+    );
+    assert!(matches!(
+        outcome("status-line-response-v3.json"),
+        Outcome::StatusLine { line }
+            if line.text() == "langspan · 3 sessions here · 2 refusals today"
+    ));
+    let compact = |keep_days, apply| Command::Compact { keep_days, apply };
+    assert_eq!(command("compact-request-v3.json"), compact(90, true));
+    let dry: Request =
+        read(r#"{"version":3,"request_id":"read","command":{"op":"compact","keep_days":30}}"#);
+    assert_eq!(dry.command, compact(30, false));
+    assert!(matches!(
+        outcome("compaction-response-v3.json"),
+        Outcome::Compaction { report }
+            if report.snapshot_seq == Some(812_440) && report.held_by.as_deref().unwrap().contains("lease-7")
+    ));
+    let sent = "remote-sent-since-response-v3.json";
+    assert!(matches!(
+        outcome(sent),
+        Outcome::RemoteSent {
+            since_ms: Some(1_788_134_400_000),
+            ..
+        }
+    ));
+    let earlier: Response = read(&edited(sent, r#","since_ms":1788134400000"#, ""));
+    assert!(matches!(
+        earlier.outcome,
+        Outcome::RemoteSent { since_ms: None, .. }
+    ));
+}
+
+#[test]
+fn the_index_read_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("graph-context-request-v3.json"),
+        Command::GraphContext { names, limit: 3, .. } if names == ["upload", "gate"]
+    ));
+    let Outcome::GraphContext { matches, coverage } = outcome("graph-context-response-v3.json")
+    else {
+        panic!("a code context");
+    };
+    assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
+    assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
+    assert!(coverage.scanned);
+    assert_eq!(coverage.blind_in_scope, 0, "absent before blind spots");
+
+    assert!(matches!(
+        command("graph-blind-spots-request-v3.json"),
+        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
+    ));
+    let Outcome::GraphBlindSpots {
+        blind_spots,
+        coverage,
+        scan_failure,
+        truncated,
+    } = outcome("graph-blind-spots-response-v3.json")
+    else {
+        panic!("blind spots");
+    };
+    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
+    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
+    assert_eq!((coverage.blind_in_scope, truncated), (3, false));
+    assert!(scan_failure.is_none(), "absent when no scan failed");
+
+    let symbol = "graph-symbol-detail-request-v3.json";
+    assert!(matches!(
+        command(symbol),
+        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
+    ));
+    assert!(matches!(
+        before::<Request>(symbol, r#","detail":true"#).command,
+        Command::GraphSymbol { detail: false, .. }
+    ));
+    let Outcome::Graph {
+        symbols,
+        resolution,
+        ..
+    } = outcome("graph-symbol-detail-response-v3.json")
+    else {
+        panic!("a symbol");
+    };
+    assert_eq!(resolution.as_deref(), Some("name"));
+    let symbol = &symbols[0];
+    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
+    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
+    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
+    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
+}
+
+/// An impact request says what it asks beyond the plain one, and its
+/// encoding is its own text either way.
+#[test]
+fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
+    for (asked, blind, deep) in [
+        ("", false, 1),
+        (r#","blind_in_scope":true"#, true, 1),
+        (r#","blind_in_scope":true,"depth":2"#, true, 2),
+    ] {
+        let text = format!(
+            r#"{{"version":3,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
+        );
+        let request: Request = read(&text);
+        assert!(
+            matches!(request.command, Command::GraphImpact { blind_in_scope, depth, .. }
+                if (blind_in_scope, depth) == (blind, deep)),
+            "{asked}: {request:?}"
+        );
+        assert_eq!(
+            encode(&request).unwrap(),
+            format!("{text}\n").as_bytes(),
+            "{asked}"
+        );
+    }
+}
+
+/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
+#[test]
+fn the_path_and_map_vectors_keep_their_meaning() {
+    let path = "graph-path-request-v4.json";
+    assert_eq!(
+        command(path),
+        Command::GraphPath {
+            workspace_id: "app".into(),
+            from: "handler".into(),
+            to: "save".into(),
+            max_hops: 4,
+        }
+    );
+    let plain: Request = read(&edited(path, r#","max_hops":4"#, ""));
+    assert!(matches!(
+        plain.command,
+        Command::GraphPath { max_hops: 4, .. }
+    ));
+    let Outcome::GraphPath {
+        paths,
+        edges_visited,
+        truncated,
+        ..
+    } = outcome("graph-path-response-v4.json")
+    else {
+        panic!("a path");
+    };
+    assert_eq!((paths.len(), edges_visited, truncated), (1, 2, false));
+    assert_eq!(paths[0].steps[2].edge, "defines");
+    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
+    assert_eq!(paths[0].steps[1].resolution, "path");
+
+    let map = "graph-map-request-v4.json";
+    assert_eq!(
+        command(map),
+        Command::GraphMap {
+            workspace_id: "app".into(),
+            depth: 1,
+        }
+    );
+    let plain: Request = read(&edited(map, r#","depth":1"#, ""));
+    assert!(matches!(plain.command, Command::GraphMap { depth: 1, .. }));
+    let Outcome::GraphMap { areas, edges, .. } = outcome("graph-map-response-v4.json") else {
+        panic!("a map");
+    };
+    assert_eq!((areas.len(), edges.len()), (2, 2));
+    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
+}
+
+#[test]
+fn the_index_copy_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("graph-export-request-v3.json"),
+        Command::GraphExport { workspace_id, path }
+            if workspace_id == "app" && path == "/srv/index.jsonl"
+    ));
+    assert!(matches!(
+        outcome("graph-export-response-v3.json"),
+        Outcome::GraphExported {
+            files: 3912,
+            partial_files: 2,
+            ..
+        }
+    ));
+    let import = "graph-import-request-v3.json";
+    assert!(matches!(
+        command(import),
+        Command::GraphImport { apply: true, .. }
+    ));
+    assert!(matches!(
+        before::<Request>(import, r#","apply":true"#).command,
+        Command::GraphImport { apply: false, .. }
+    ));
+    assert!(matches!(
+        outcome("graph-import-response-v3.json"),
+        Outcome::GraphImported {
+            applied: true,
+            loaded: 3870,
+            different: 42,
+            ..
+        }
+    ));
+}
+
+/// Each refusal event is stored as its own line of JSON.
+#[test]
+fn the_refusal_event_vectors_keep_their_meaning() {
+    use langspan_core::{Event, RefusalKind};
+    let event = |name: &str| {
+        let event: Event = read(&wire(name));
+        let stored = serde_json::to_string(&event).unwrap();
+        assert_eq!(format!("{stored}\n"), wire(name), "{name}");
+        event
+    };
+    assert!(matches!(
+        event("write-refused-event-v3.json"),
+        Event::WriteRefused {
+            kind: RefusalKind::Conflict,
+            at_ms: 5000,
+            ..
+        }
+    ));
+    let peer = r#""peer_session_id":"codex.bob","#;
+    read::<Event>(&edited("write-refused-event-v3.json", peer, ""));
+    assert!(matches!(
+        event("write-refused-digest-event-v3.json"),
+        Event::WriteRefused {
+            kind: RefusalKind::StaleBase,
+            input_digest: Some(digest),
+            ..
+        } if digest.len() == 64
+    ));
+    let Event::WriteRefused {
+        kind: RefusalKind::RenameHeld,
+        renamed,
+        ..
+    } = event("write-refused-rename-held-v10.json")
+    else {
+        panic!("a held rename");
+    };
+    let names: Vec<_> = renamed
+        .iter()
+        .map(|held| (held.name.as_str(), held.to.as_deref()))
+        .collect();
+    assert_eq!(
+        names,
+        [("parse_config", Some("load_config")), ("old_helper", None)]
     );
 }
 
@@ -329,603 +1037,6 @@ fn typed_contract_rejects_unknown_fields() {
         )
         .is_ok()
     );
-}
-
-#[test]
-fn v1_response_distinguishes_an_original_grant_from_current_validity() {
-    let response: langspan::protocol::Response =
-        serde_json::from_str(include_str!("../fixtures/response-v1.json")).unwrap();
-    assert!(response.replayed);
-    assert_eq!(response.lease_valid, Some(false));
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::Admitted { .. }
-    ));
-    assert_eq!(
-        encode(&response).unwrap(),
-        include_bytes!("../fixtures/response-v1.json")
-    );
-}
-
-#[test]
-fn v1_observe_request_matches_the_committed_golden_vector() {
-    let request: Request =
-        serde_json::from_str(include_str!("../fixtures/observe-request-v1.json")).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Observe {
-            result: langspan_core::ToolResult::Succeeded,
-            lease_id: Some(_),
-            ..
-        }
-    ));
-    assert_eq!(
-        encode(&request).unwrap(),
-        include_bytes!("../fixtures/observe-request-v1.json")
-    );
-}
-
-#[test]
-fn v2_requests_match_the_committed_golden_vectors() {
-    let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/request-v2.json"),
-        include_bytes!("../fixtures/changes-request-v2.json"),
-        include_bytes!("../fixtures/disk-request-v2.json"),
-    ];
-    for wire in vectors {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, 2, "version 2 vectors stay decodable");
-        assert!(matches!(
-            &request.command,
-            Command::AdmitTool { .. } | Command::Changes { .. } | Command::ObserveDisk { .. }
-        ));
-        assert_eq!(encode(&request).unwrap(), *wire);
-    }
-}
-
-#[test]
-fn v2_changes_response_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/response-v2.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(response.version, 2);
-    assert!(!response.replayed);
-    assert!(
-        matches!(&response.outcome, langspan_core::Outcome::Changes { events, scan: Some(scan) }
-        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_adoption_request_outcome_and_left_work_briefing_request_match_the_golden_vectors() {
-    use langspan_core::{AdoptReason, Adoption, Outcome};
-    let wire = include_bytes!("../fixtures/adopt-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::Adopt {
-            session_id: "claude-code.bob".into(),
-            from: "claude-code.alice".into(),
-            same_task: false,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""from""#, r#""paths":["a.txt"],"from""#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/adopted-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        response.outcome,
-        Outcome::Adopted {
-            adoption: Adoption {
-                from: "claude-code.alice".into(),
-                session_id: "claude-code.bob".into(),
-                workspace_id: "work".into(),
-                reason: Some(AdoptReason::SameTask {}),
-                at_ms: 5000,
-                generation: 2,
-            },
-            root: "/repos/work".into(),
-            recorded: true,
-            live: Vec::new(),
-            earlier: Vec::new(),
-            kept: Vec::new(),
-        }
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/left-work-brief-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief { left, .. } if left == &["claude-code.alice".to_owned()]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let older: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(&older.command, Command::Brief { left, .. } if left.is_empty()));
-}
-
-#[test]
-fn v3_briefing_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/brief-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-    assert!(matches!(
-        &request.command,
-        Command::Brief { max_peers: 6, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(response.version, OLDEST_PROTOCOL_VERSION);
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.changed);
-    assert_eq!(briefing.peers[0].overlap, ["src/api.rs"]);
-    assert!(!briefing.peers[0].same_workspace);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire)
-        .replace(r#""changed":true"#, r#""changed":true,"allow":true"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-/// What changed recently (roadmap C3): optional fields, so the earlier
-/// briefing vectors above still decode and encode unchanged.
-#[test]
-fn v3_recent_briefing_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/brief-recent-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief {
-            recent: true,
-            recent_window_ms: Some(14_400_000),
-            mid_turn: false,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(
-        &old.command,
-        Command::Brief {
-            recent: false,
-            recent_window_ms: None,
-            ..
-        }
-    ));
-
-    let wire = include_bytes!("../fixtures/recent-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    let recent = briefing.recent.as_ref().unwrap();
-    assert_eq!(recent.changed_paths[0].sessions, 2);
-    assert!(recent.changed_paths[1].elsewhere);
-    assert_eq!(recent.contested_paths[0].refusals, 1);
-    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
-    assert_eq!(recent.omitted, 3);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""window_ms":14400000"#,
-        r#""window_ms":14400000,"summary":"x""#,
-    );
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/admit-base-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.len() == 1));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/request-v2.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.is_empty()));
-    assert_eq!(encode(&request).unwrap(), old);
-
-    let wire = include_bytes!("../fixtures/stale-base-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StaleBase { stale, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(stale[0].changed_by.as_deref(), Some("codex.bob"));
-    assert_eq!(response.lease_valid, None, "a stale result grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_overwritten_lines_and_unread_lines_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/admit-overwrites-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { overwrites, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(overwrites[0].session_id, "claude-code.alice");
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/admit-base-request-v3.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(
-        matches!(&request.command, Command::AdmitTool { overwrites, .. } if overwrites.is_empty())
-    );
-    assert_eq!(encode(&request).unwrap(), old);
-
-    let wire = include_bytes!("../fixtures/unread-lines-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::UnreadLines { lines } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(lines[0].lines[0].start_line, 3);
-    assert_eq!(response.lease_valid, None, "a refusal grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""age_ms":2000"#, r#""age_ms":2000,"allow":true"#);
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn a_whole_file_admission_matches_its_golden_vector_and_older_ones_omit_it() {
-    let wire = include_bytes!("../fixtures/admit-whole-file-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { whole_file, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(whole_file, &["src/api.rs"]);
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/admit-tool-command-v10.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(
-        matches!(&request.command, Command::AdmitTool { whole_file, .. } if whole_file.is_empty())
-    );
-}
-
-#[test]
-fn v3_code_context_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-context-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-    assert!(matches!(
-        &request.command,
-        Command::GraphContext { names, limit: 3, .. } if names == &["upload", "gate"]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-context-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphContext { matches, coverage } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
-    assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
-    assert!(coverage.scanned);
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire)
-        .replace(r#""truncated":false"#, r#""truncated":false,"prompt":"x""#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v4_version_request_and_answer_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/version-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.command, Command::Version);
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(
-        serde_json::from_str::<Request>(
-            r#"{"version":4,"request_id":"read","command":{"op":"version","check":true}}"#
-        )
-        .is_err()
-    );
-
-    let wire = include_bytes!("../fixtures/version-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        response.outcome,
-        langspan_core::Outcome::Version {
-            version: "0.4.0".into(),
-            pid: 4242
-        }
-    );
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_compaction_request_and_reports_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/compact-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::Compact {
-            keep_days: 90,
-            apply: true
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let dry: Request = serde_json::from_str(
-        r#"{"version":3,"request_id":"read","command":{"op":"compact","keep_days":30}}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        dry.command,
-        Command::Compact {
-            keep_days: 30,
-            apply: false
-        }
-    );
-
-    let wire = include_bytes!("../fixtures/compaction-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Compaction { report } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(report.snapshot_seq, Some(812_440));
-    assert!(report.held_by.as_deref().unwrap().contains("lease-7"));
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""receipts":61204"#, r#""receipts":61204,"x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-
-    let wire = include_bytes!("../fixtures/remote-sent-since-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::RemoteSent {
-            since_ms: Some(1_788_134_400_000),
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-    let earlier = String::from_utf8_lossy(wire).replace(r#","since_ms":1788134400000"#, "");
-    assert!(matches!(
-        serde_json::from_str::<Response>(&earlier).unwrap().outcome,
-        langspan_core::Outcome::RemoteSent { since_ms: None, .. }
-    ));
-}
-
-#[test]
-fn v3_blind_spots_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-blind-spots-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-blind-spots-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
-    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
-    assert_eq!((coverage.blind_in_scope, *truncated), (3, false));
-    assert!(scan_failure.is_none(), "absent when no scan failed");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""files":10"#, r#""files":10,"x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-    let earlier =
-        String::from_utf8_lossy(include_bytes!("../fixtures/graph-context-response-v3.json"))
-            .into_owned();
-    let response: Response = serde_json::from_str(&earlier).unwrap();
-    let langspan_core::Outcome::GraphContext { coverage, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(coverage.blind_in_scope, 0);
-    assert_eq!(encode(&response).unwrap(), earlier.as_bytes());
-
-    let asked = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true}}"#;
-    let request: Request = serde_json::from_str(asked).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact {
-            blind_in_scope: true,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{asked}\n").as_bytes());
-    let plain = asked.replace(r#","blind_in_scope":true"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact {
-            blind_in_scope: false,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{plain}\n").as_bytes());
-
-    let deep = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true,"depth":2}}"#;
-    let request: Request = serde_json::from_str(deep).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact { depth: 2, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{deep}\n").as_bytes());
-    let request: Request = serde_json::from_str(asked).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact { depth: 1, .. }
-    ));
-}
-
-/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
-#[test]
-fn v4_path_and_map_requests_and_responses_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-path-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::GraphPath {
-            workspace_id: "app".into(),
-            from: "handler".into(),
-            to: "save".into(),
-            max_hops: 4,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","max_hops":4"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphPath { max_hops: 4, .. }
-    ));
-
-    let wire = include_bytes!("../fixtures/graph-path-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphPath {
-        paths,
-        edges_visited,
-        truncated,
-        ..
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!((paths.len(), *edges_visited, *truncated), (1, 2, false));
-    assert_eq!(paths[0].steps[2].edge, "defines");
-    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
-    assert_eq!(paths[0].steps[1].resolution, "path");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""edge":"defines""#, r#""edge":"defines","x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-
-    let wire = include_bytes!("../fixtures/graph-map-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::GraphMap {
-            workspace_id: "app".into(),
-            depth: 1,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","depth":1"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphMap { depth: 1, .. }
-    ));
-
-    let wire = include_bytes!("../fixtures/graph-map-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphMap { areas, edges, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!((areas.len(), edges.len()), (2, 2));
-    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_prompt_targets_request_and_target_briefing_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/prompt-targets-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::SetPromptTargets {
-            session_id: "codex.bob".into(),
-            paths: vec!["src/http.rs".into()],
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let worded = String::from_utf8_lossy(wire).replace(
-        r#""paths":["src/http.rs"]"#,
-        r#""paths":["src/http.rs"],"prompt":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&worded).is_err());
-
-    let wire = include_bytes!("../fixtures/target-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.peers[0].target_overlap, ["src/http.rs"]);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","target_overlap":["src/http.rs"]"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].target_overlap.is_empty());
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-/// Issue #537: a peer on the same task. Additive and defaulted, as
-/// `target_overlap` was: a daemon or stored receipt without the field reads
-/// it as false, and a briefing without it encodes as it did before.
-#[test]
-fn v3_same_task_briefing_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/same-task-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].same_task);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","same_task":true"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(!briefing.peers[0].same_task);
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-/// Issue #624: a peer whose worktree and branch the session was already
-/// told. Additive and defaulted, as `same_task` is: a coordinator without
-/// the field reads as untold, so its reader says the place again, and a
-/// briefing without it encodes as it did before. It comes only with a
-/// briefing of changes only, which `briefing_memory` already gates.
-#[test]
-fn v10_place_told_briefing_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/place-told-briefing-response-v10.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].place_told);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","place_told":true"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(!briefing.peers[0].place_told);
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
 }
 
 /// Issues #537 and #624: a peer's `same_task` and `place_told` reach only a
@@ -975,7 +1086,7 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
         "../fixtures/place-told-briefing-response-v10.json"
     ))
     .unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &mut response.outcome else {
+    let Outcome::Briefing { briefing } = &mut response.outcome else {
         panic!("{response:?}");
     };
     briefing.delta = true;
@@ -1003,7 +1114,7 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
 /// `briefing_outcomes`; any other reads the event page it always did.
 #[test]
 fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
-    use langspan_core::{Event, Outcome, RecordedEvent};
+    use langspan_core::{Event, RecordedEvent};
     let response = Response {
         version: PROTOCOL_VERSION,
         request_id: "r".into(),
@@ -1035,247 +1146,6 @@ fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
     let granted = Capabilities::negotiate(10, None);
     let wire = encode_with(granted, None, &response).unwrap();
     assert!(!String::from_utf8(wire).unwrap().contains("src/a.rs"));
-}
-
-#[test]
-fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
-    use langspan_core::PresenceKind;
-    let wire = include_bytes!("../fixtures/presence-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::ObservePresence {
-            session_id: "claude-code.alice".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/auth".into()],
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    for field in ["pattern", "command", "glob"] {
-        let worded = String::from_utf8_lossy(wire).replace(
-            r#""paths":["src/auth"]"#,
-            &format!(r#""paths":["src/auth"],"{field}":"x""#),
-        );
-        assert!(serde_json::from_str::<Request>(&worded).is_err(), "{field}");
-    }
-
-    let wire = include_bytes!("../fixtures/set-presence-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::SetPresence {
-            session_id: "claude-code.alice".into(),
-            shown: false,
-            window_ms: 600_000,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/presence-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    let looking = &briefing.peers[0].looking;
-    assert_eq!(looking[0].path, "src/auth.rs");
-    assert_eq!(looking[0].kind, PresenceKind::Read);
-    assert_eq!(looking[1].age_s, 200);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(
-        r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#,
-        "",
-    );
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].looking.is_empty());
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-#[test]
-fn v3_symbol_detail_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-symbol-detail-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","detail":true"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphSymbol { detail: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), plain.as_bytes());
-
-    let wire = include_bytes!("../fixtures/graph-symbol-detail-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Graph {
-        symbols,
-        resolution,
-        ..
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!(resolution.as_deref(), Some("name"));
-    let symbol = &symbols[0];
-    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
-    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
-    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
-    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""count":1,"#, r#""count":1,"x":1,"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v3_message_handoff_and_ack_requests_match_the_committed_golden_vectors() {
-    let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/send-message-request-v3.json"),
-        include_bytes!("../fixtures/broadcast-request-v3.json"),
-        include_bytes!("../fixtures/handoff-request-v3.json"),
-        include_bytes!("../fixtures/ack-message-request-v3.json"),
-        include_bytes!("../fixtures/brief-mid-turn-request-v3.json"),
-    ];
-    for wire in vectors {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-        assert_eq!(encode(&request).unwrap(), *wire);
-    }
-    let request: Request = serde_json::from_slice(vectors[0]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SendMessage { to: Some(to), from: Some(_), .. } if to == "claude-code.alice"
-    ));
-    let request: Request = serde_json::from_slice(vectors[1]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SendMessage {
-            to: None,
-            from: None,
-            ..
-        }
-    ));
-    let request: Request = serde_json::from_slice(vectors[2]).unwrap();
-    assert!(matches!(&request.command, Command::Handoff { paths, .. } if paths.len() == 1));
-    let request: Request = serde_json::from_slice(vectors[3]).unwrap();
-    assert!(
-        matches!(&request.command, Command::AckMessage { message_id, .. } if message_id == "msg-1")
-    );
-    let request: Request = serde_json::from_slice(vectors[4]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief { mid_turn: true, .. }
-    ));
-    let old: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(
-        &old.command,
-        Command::Brief {
-            recent_window_ms: None,
-            ..
-        }
-    ));
-    let unknown = String::from_utf8_lossy(vectors[3])
-        .replace(r#""message_id""#, r#""all":true,"message_id""#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-}
-
-#[test]
-fn v3_briefing_with_messages_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/message-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.messages.len(), 2);
-    assert_eq!(
-        briefing.messages[1].to,
-        langspan_core::Recipient::NextSession { reserved_for: None }
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""kind":"next_session""#,
-        r#""kind":"next_session","all":true"#,
-    );
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn v3_show_message_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/show-message-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::ShowMessage { workspace_id, message_id }
-            if workspace_id == "app" && message_id == "msg-1"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""message_id":"msg-1""#,
-        r#""message_id":"msg-1","session_id":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/show-message-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::MessageShown { message } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(message.paths, ["src/api.rs"]);
-    assert!(!message.retracted);
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_message_status_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/message-status-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
-            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let last: Request = serde_json::from_str(
-        r#"{"version":3,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
-    )
-    .unwrap();
-    assert!(matches!(
-        last.command,
-        Command::MessageStatus {
-            from: None,
-            message_id: None,
-            ..
-        }
-    ));
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""message_id":"m-9""#,
-        r#""message_id":"m-9","session_id":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/message-status-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::MessageStatus { status } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(status.state, langspan_core::MessageState::Pending);
-    assert_eq!(
-        status.recipients[0].via,
-        Some(langspan_core::Delivery::Briefing)
-    );
-    assert_eq!(
-        status.recipients[2].status,
-        langspan_core::RecipientState::Ended
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
 }
 
 #[test]
@@ -1315,221 +1185,6 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-#[test]
-fn v3_message_retraction_matches_the_committed_golden_vectors() {
-    let last = include_bytes!("../fixtures/retract-message-request-v3.json");
-    let by_id = include_bytes!("../fixtures/retract-message-by-id-request-v3.json");
-    for wire in [&last[..], &by_id[..]] {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-        assert_eq!(encode(&request).unwrap(), wire);
-    }
-    let request: Request = serde_json::from_slice(last).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
-    ));
-    let request: Request = serde_json::from_slice(by_id).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
-    ));
-    let unknown = String::from_utf8_lossy(last)
-        .replace(r#""message_id":null"#, r#""message_id":null,"all":true"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/retract-message-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &response.outcome,
-        langspan_core::Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
-            if withdrawn_unread == &["codex.carol"] && told_to_disregard == &["claude-code.alice"]
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/retracted-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.retracted.len(), 1);
-    assert!(briefing.retracted[0].cut);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let old = include_bytes!("../fixtures/message-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(old).unwrap();
-    assert_eq!(encode(&response).unwrap(), old);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""cut":true"#, r#""cut":true,"all":1"#);
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn v3_region_admission_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/admit-regions-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { regions, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(regions.len(), 2);
-    assert!(matches!(
-        &regions[1].regions[0],
-        langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""end_line":13"#, r#""end_line":13,"allow":true"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-}
-
-#[test]
-fn v3_status_line_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/status-line-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::StatusLine {
-            root: "/repos/app".into(),
-            from_ms: 1_795_564_800_000,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/status-line-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StatusLine { line } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(line.text(), "langspan · 3 sessions here · 2 refusals today");
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let pathed = String::from_utf8_lossy(wire).replace(
-        r#""refusals_today":2"#,
-        r#""refusals_today":2,"paths":["src/api.rs"]"#,
-    );
-    assert_eq!(serde_json::from_str::<Response>(&pathed).unwrap(), response);
-}
-
-#[test]
-fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/record-refusal-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::RecordRefusal {
-            session_id: "claude-code.alice".into(),
-            kind: langspan_core::RefusalKind::CommitHeld,
-            paths: vec!["src/api.rs".into()],
-            peer_session_id: Some("codex.bob".into()),
-            renamed: Vec::new(),
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_str!("../fixtures/write-refused-event-v3.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    assert!(matches!(
-        &event,
-        langspan_core::Event::WriteRefused {
-            kind: langspan_core::RefusalKind::Conflict,
-            at_ms: 5000,
-            ..
-        }
-    ));
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-    let alone = wire.replace(r#""peer_session_id":"codex.bob","#, "");
-    assert!(serde_json::from_str::<langspan_core::Event>(&alone).is_ok());
-    let wire = include_str!("../fixtures/write-refused-digest-event-v3.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    assert!(matches!(
-        &event,
-        langspan_core::Event::WriteRefused {
-            kind: langspan_core::RefusalKind::StaleBase,
-            input_digest: Some(digest),
-            ..
-        } if digest.len() == 64
-    ));
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-    let wire = include_str!("../fixtures/write-refused-rename-held-v10.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    let langspan_core::Event::WriteRefused {
-        kind: langspan_core::RefusalKind::RenameHeld,
-        renamed,
-        ..
-    } = &event
-    else {
-        panic!("{event:?}");
-    };
-    let names: Vec<_> = renamed
-        .iter()
-        .map(|held| (held.name.as_str(), held.to.as_deref()))
-        .collect();
-    assert_eq!(
-        names,
-        [("parse_config", Some("load_config")), ("old_helper", None)]
-    );
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-}
-
-#[test]
-fn v3_index_export_and_import_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-export-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphExport { workspace_id, path } if workspace_id == "app" && path == "/srv/index.jsonl"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let wire = include_bytes!("../fixtures/graph-export-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::GraphExported {
-            files: 3912,
-            partial_files: 2,
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-import-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphImport { apply: true, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let dry = String::from_utf8_lossy(wire).replace(r#","apply":true"#, "");
-    let request: Request = serde_json::from_str(&dry).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphImport { apply: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), dry.as_bytes());
-    let unknown = String::from_utf8_lossy(wire).replace(r#""apply":true"#, r#""apply":true,"x":1"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/graph-import-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::GraphImported {
-            applied: true,
-            loaded: 3870,
-            different: 42,
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
 /// Version 4 (roadmap D7): a history answer with a rename and a file move
 /// carries `after_name`, `evidence` and `before_path`. To a version 3
 /// client the same answer is encoded without them, and the earlier build
@@ -1539,7 +1194,7 @@ fn v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors() 
     let wire = include_bytes!("../fixtures/rename-history-response-v4.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_4);
-    let langspan_core::Outcome::History { history } = &response.outcome else {
+    let Outcome::History { history } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(history.entries[0].evidence.as_deref(), Some("same_body"));
@@ -1606,7 +1261,7 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
     let wire = include_bytes!("../fixtures/report-response-v5.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_5);
-    let langspan_core::Outcome::Report { report } = &response.outcome else {
+    let Outcome::Report { report } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(report.sessions[0].counts.refusal_outcomes["adapted"], 1);
@@ -1656,82 +1311,65 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
 /// trail listing request, and its answer. An end without `trail`, as an
 /// earlier client sends it, still reads.
 #[test]
-fn v4_trail_requests_and_listing_match_the_committed_golden_vectors() {
-    use langspan_core::{CheckResult, Outcome};
-    let wire = include_bytes!("../fixtures/session-end-trail-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
+fn the_trail_vectors_keep_their_meaning() {
     let Command::SessionEnd {
         session_id,
         trail: Some(trail),
-    } = &request.command
+    } = command("session-end-trail-request-v4.json")
     else {
-        panic!("{request:?}");
+        panic!("a session end with its trail");
     };
     assert_eq!(session_id, "claude-code.alice");
     assert_eq!(trail.edited[0].lines[0].end_line, 72);
     assert_eq!(trail.uncommitted, ["src/upload.rs", "tests/upload.rs"]);
-    assert_eq!(encode(&request).unwrap(), wire);
-    let earlier: Request = serde_json::from_str(
+    let earlier: Request = read(
         r#"{"version":3,"request_id":"e","command":{"op":"session_end","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
+    );
     assert!(matches!(
         earlier.command,
         Command::SessionEnd { trail: None, .. }
     ));
-
-    let wire = include_bytes!("../fixtures/trail-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
     assert_eq!(
-        request.command,
+        command("trail-request-v4.json"),
         Command::Trails {
             workspace_id: "demo".into(),
             limit: Some(4),
         }
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/trails-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let Outcome::Trails { trails, .. } = &response.outcome else {
-        panic!("{response:?}");
+    let Outcome::Trails { trails, .. } = outcome("trails-response-v4.json") else {
+        panic!("a trail listing");
     };
     assert_eq!(trails[0].age_ms, Some(1_200_000));
-    assert_eq!(trails[0].trail.checks[0].result, CheckResult::Passed {});
-    assert_eq!(trails[0].trail.taken_by.as_deref(), Some("codex.bob"));
-    assert_eq!(encode(&response).unwrap(), wire);
+    let trail = &trails[0].trail;
+    assert_eq!(
+        trail.checks[0].result,
+        langspan_core::CheckResult::Passed {}
+    );
+    assert_eq!(trail.taken_by.as_deref(), Some("codex.bob"));
 }
 
 /// Issue #214: a between-step watcher's ask and the answer that tells it a
 /// notice. `stops` is absent from a first ask.
 #[test]
-fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
-    use langspan_core::Outcome;
-    let wire = include_bytes!("../fixtures/between-steps-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
+fn the_between_steps_vectors_keep_their_meaning() {
+    let asked = |command: &str| {
+        let text = format!(r#"{{"version":4,"request_id":"w","command":{command}}}"#);
+        read::<Request>(&text)
+    };
+    let watch = |stops, prompt_id: Option<&str>| Command::BetweenSteps {
+        session_id: "claude-code.alice".into(),
+        stops,
+        prompt_id: prompt_id.map(str::to_owned),
+    };
     assert_eq!(
-        request.command,
-        Command::BetweenSteps {
-            session_id: "claude-code.alice".into(),
-            stops: Some(3),
-            prompt_id: Some("38ca4096-2385-4d27-97e1-59b74594c136".into()),
-        }
+        command("between-steps-request-v4.json"),
+        watch(Some(3), Some("38ca4096-2385-4d27-97e1-59b74594c136"))
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let first: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"w","command":{"op":"between_steps","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
-    assert!(matches!(
-        first.command,
-        Command::BetweenSteps {
-            stops: None,
-            prompt_id: None,
-            ..
-        }
-    ));
-    let shown = r#"{"version":4,"request_id":"s","command":{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}}"#;
-    let request: Request = serde_json::from_str(shown).unwrap();
+    let first = asked(r#"{"op":"between_steps","session_id":"claude-code.alice"}"#);
+    assert_eq!(first.command, watch(None, None));
+    let shown =
+        r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}"#;
+    let request = asked(shown);
     assert_eq!(
         request.command,
         Command::InterfaceShown {
@@ -1739,24 +1377,13 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             notice_ids: vec!["n1".into(), "n2".into()],
         }
     );
-    assert_eq!(
-        String::from_utf8(encode(&request).unwrap())
-            .unwrap()
-            .trim_end(),
-        shown
-    );
-    let stop: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"t","command":{"op":"session_stop","session_id":"claude-code.alice","prompt_id":"p1"}}"#,
-    )
-    .unwrap();
+    assert_eq!(serde_json::to_string(&request.command).unwrap(), shown);
+    let stop = asked(r#"{"op":"session_stop","session_id":"claude-code.alice","prompt_id":"p1"}"#);
     assert!(matches!(
         stop.command,
-        Command::SessionStop { prompt_id: Some(ref id), .. } if id == "p1"
+        Command::SessionStop { prompt_id: Some(id), .. } if id == "p1"
     ));
-    let older: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"t","command":{"op":"session_stop","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
+    let older = asked(r#"{"op":"session_stop","session_id":"claude-code.alice"}"#);
     assert!(matches!(
         older.command,
         Command::SessionStop {
@@ -1764,29 +1391,25 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             ..
         }
     ));
-
-    let wire = include_bytes!("../fixtures/between-steps-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::BetweenSteps {
         open,
         stops,
         interface_changes,
         ..
-    } = &response.outcome
+    } = outcome("between-steps-response-v4.json")
     else {
-        panic!("{response:?}");
+        panic!("a between-steps answer");
     };
-    assert!(*open);
-    assert_eq!(*stops, 3);
+    assert!(open);
+    assert_eq!(stops, 3);
     assert_eq!(interface_changes[0].affected, ["src/main.rs"]);
-    assert_eq!(encode(&response).unwrap(), wire);
 }
 
 /// Roadmap C9: a version 3 client reads briefings and recaps with
 /// `deny_unknown_fields`, so its answer carries no trail.
 #[test]
 fn a_version_3_reply_leaves_out_trails() {
-    use langspan_core::{Briefing, Outcome, TrailView};
+    use langspan_core::TrailView;
     let listing: Response =
         serde_json::from_slice(include_bytes!("../fixtures/trails-response-v4.json")).unwrap();
     let Outcome::Trails { trails, .. } = listing.outcome else {
@@ -1846,7 +1469,6 @@ fn a_version_3_reply_leaves_out_trails() {
 /// a client of version 8 or later is told.
 #[test]
 fn a_version_7_reply_leaves_out_a_partial_index() {
-    use langspan_core::{Briefing, Outcome};
     let mut briefing: Briefing = serde_json::from_value(serde_json::json!({
         "session_id": "codex.bob", "changed": true, "peers": [], "omitted_peers": 0,
     }))
@@ -1885,7 +1507,7 @@ fn a_version_7_reply_leaves_out_a_partial_index() {
 /// is not exported, while a version 4 client gets both.
 #[test]
 fn a_version_3_reply_leaves_out_rename_fields_and_private_changes() {
-    use langspan_core::{InterfaceChange, InterfaceNotice, Outcome};
+    use langspan_core::{InterfaceChange, InterfaceNotice};
     let renamed = InterfaceChange {
         name: "fetch_user".into(),
         kind: "function".into(),
@@ -1953,7 +1575,7 @@ fn a_version_3_reply_leaves_out_rename_fields_and_private_changes() {
 /// client only; a version 3 client reads the in-flight symbol as before.
 #[test]
 fn a_version_3_reply_leaves_out_an_inflight_renames_old_name() {
-    use langspan_core::{InflightNotice, Outcome};
+    use langspan_core::InflightNotice;
     let inflight = InflightNotice {
         output_key: None,
         path: "src/config.rs".into(),
@@ -2078,9 +1700,7 @@ fn a_state_record_is_encoded_in_each_versions_shape_for_its_parts() {
 /// while a version 7 client reads them all.
 #[test]
 fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_events() {
-    use langspan_core::{
-        ContextUse, Event, Outcome, RecordedEvent, SessionActivity, State, StatusRecord,
-    };
+    use langspan_core::{ContextUse, Event, RecordedEvent, SessionActivity, State, StatusRecord};
     let activity = SessionActivity {
         told: vec![7, 9],
         told_at_ms: 1_000,
@@ -2200,9 +1820,7 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
 /// that version's own shape. A version 10 client reads them.
 #[test]
 fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
-    use langspan_core::{
-        Event, Outcome, OutlinedRead, RecordedEvent, SessionActivity, State, StatusRecord,
-    };
+    use langspan_core::{Event, OutlinedRead, RecordedEvent, SessionActivity, State, StatusRecord};
     let activity = SessionActivity {
         outlined: vec![OutlinedRead {
             path: "big.rs".into(),
@@ -2309,12 +1927,8 @@ fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
 /// version 9 or 8 client receives without that event.
 #[test]
 fn v10_outline_request_answer_and_events_match_the_committed_golden_vectors() {
-    use langspan_core::{Event, Outcome};
-    let wire = include_bytes!("../fixtures/outline-read-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, PROTOCOL_VERSION);
     assert_eq!(
-        request.command,
+        command("outline-read-request-v10.json"),
         Command::OutlineRead {
             session_id: "claude-code.alice".into(),
             path: "src/big.rs".into(),
@@ -2323,29 +1937,26 @@ fn v10_outline_request_answer_and_events_match_the_committed_golden_vectors() {
             bytes: 96000,
         }
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/read-outline-response-v10.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::ReadOutline {
         outline: Some(outline),
         definitions: 2,
         skipped: None,
-    } = &response.outcome
+    } = outcome("read-outline-response-v10.json")
     else {
-        panic!("{response:?}");
+        panic!("an outline");
     };
     assert_eq!((outline[0].line, outline[0].end_line), (12, 80));
     assert!(outline[0].exported && !outline[1].exported);
-    assert_eq!(encode(&response).unwrap(), wire);
 
     let wire = include_bytes!("../fixtures/events-response-v10.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::Events { events } = &response.outcome else {
         panic!("{response:?}");
     };
-    assert!(matches!(events[0].event, Event::ReadOutlined { .. }));
-    assert_eq!(encode(&response).unwrap(), wire);
+    assert!(matches!(
+        events[0].event,
+        langspan_core::Event::ReadOutlined { .. }
+    ));
     for (version, earlier) in [
         (
             PROTOCOL_VERSION_9,
@@ -2416,7 +2027,7 @@ fn rebased_landing() -> langspan_core::Landing {
 /// Version 7 (issue #222) added nothing to a landing: 6 and 7 agree.
 #[test]
 fn v6_landed_response_and_its_earlier_forms_match_the_golden_vectors() {
-    use langspan_core::Outcome;
+    use Outcome;
     let wire = include_bytes!("../fixtures/landed-response-v6.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_6);
@@ -2570,7 +2181,7 @@ fn a_briefing_of_changes_only_is_asked_of_version_7_and_later() {
 /// a plain note; a changed, gone or unknown one is left out.
 #[test]
 fn anchored_notes_reach_an_earlier_client_only_while_current_and_without_the_new_fields() {
-    use langspan_core::{AnchorState, Note, NoteAnchor, Outcome, Recap};
+    use langspan_core::{AnchorState, Note, NoteAnchor, Recap};
     let note = |id: &str, state: Option<AnchorState>| Note {
         note_id: id.into(),
         workspace_id: "app".into(),
@@ -2738,7 +2349,7 @@ fn v9_note_requests_match_the_golden_vectors() {
 /// note, and a version 8 client keeps everything else.
 #[test]
 fn v9_recall_response_and_its_version_8_form_match_the_golden_vectors() {
-    use langspan_core::{AnchorState, Outcome};
+    use langspan_core::AnchorState;
     let wire = include_bytes!("../fixtures/recall-response-v9.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_9);
@@ -3012,7 +2623,7 @@ fn reservations_reach_only_a_client_with_the_reservations_capability() {
 
     let event: langspan_core::Event =
         serde_json::from_slice(include_bytes!("../fixtures/reserved-event-v10.json")).unwrap();
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent {
             seq: 1,
             event: event.clone(),
@@ -3300,7 +2911,7 @@ fn check_findings_reach_only_a_client_with_the_symbol_findings_capability() {
         String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
         String::from_utf8_lossy(without)
     );
-    let langspan_core::Outcome::CheckRecorded { check } = response.outcome.clone() else {
+    let Outcome::CheckRecorded { check } = response.outcome.clone() else {
         panic!("{response:?}");
     };
     let record = langspan_core::StatusRecord::Check {
@@ -3811,7 +3422,7 @@ fn event_types(page: &serde_json::Value) -> BTreeSet<String> {
         .collect()
 }
 
-fn answer(outcome: langspan_core::Outcome) -> Response {
+fn answer(outcome: Outcome) -> Response {
     Response {
         version: PROTOCOL_VERSION,
         request_id: "r".into(),
@@ -3831,7 +3442,7 @@ fn answer(outcome: langspan_core::Outcome) -> Response {
 /// so it is sent every type.
 #[test]
 fn each_release_is_sent_only_the_event_types_it_reads() {
-    use langspan_core::Outcome;
+    use Outcome;
     let events = every_event_type();
     let current = event_types(
         &serde_json::to_value(answer(Outcome::Events {
@@ -3969,7 +3580,7 @@ fn each_release_is_sent_only_field_names_it_declares() {
     }
     responses.push((
         "every event type".into(),
-        answer(langspan_core::Outcome::Events {
+        answer(Outcome::Events {
             events: every_event_type(),
         }),
     ));
@@ -4043,7 +3654,7 @@ fn every_client_reads_the_event_types_of_a_changes_page() {
         })
         .collect();
     assert_eq!(events.len(), 2);
-    let response = answer(langspan_core::Outcome::Changes {
+    let response = answer(Outcome::Changes {
         events: events.clone(),
         scan: None,
     });
@@ -4059,7 +3670,7 @@ fn every_client_reads_the_event_types_of_a_changes_page() {
 #[test]
 fn the_reply_says_how_many_events_it_left_out() {
     let events = every_event_type();
-    let response = answer(langspan_core::Outcome::Events {
+    let response = answer(Outcome::Events {
         events: events.clone(),
     });
     let named: Vec<String> = Capabilities::ALL
@@ -4285,7 +3896,7 @@ fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
         assert!(fits_with(current, &command));
     }
     let event = serde_json::from_value(serde_json::json!({"type":"swarm_ended","swarm_id":"s1","end":{"reason":"owner_ended","at":{"at_ms":1,"generation":1}}})).unwrap();
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent { seq: 1, event }],
     });
     let old: serde_json::Value =
@@ -4304,14 +3915,14 @@ fn headless_capability_gates_start_event_and_roster_field() {
         "../fixtures/headless-member-joined-event-v10.json"
     ))
     .unwrap();
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent { seq: 1, event }],
     });
     let mut roster: Response = serde_json::from_slice(include_bytes!(
         "../fixtures/capabilities/swarm_add/without.json"
     ))
     .unwrap();
-    let langspan_core::Outcome::Swarm { swarm } = &mut roster.outcome else {
+    let Outcome::Swarm { swarm } = &mut roster.outcome else {
         panic!("swarm fixture")
     };
     swarm.headless = true;
