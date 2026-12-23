@@ -238,16 +238,18 @@ impl<'a> Session<'a> {
     fn attach(&self, ids: &Identities) -> Result<(), Failure> {
         let root = self.root.to_string_lossy().into_owned();
         let registered_ms = crate::shell::now_ms();
-        self.call(
-            wire_id(
-                "workspace-op",
-                &[&self.config.workspace_id, &root, &ids.operation_id],
-            ),
-            Command::WorkspaceRegister {
-                workspace_id: self.config.workspace_id.clone(),
-                root,
-            },
-        )?;
+        if !self.config.registered {
+            self.call(
+                wire_id(
+                    "workspace-op",
+                    &[&self.config.workspace_id, &root, &ids.operation_id],
+                ),
+                Command::WorkspaceRegister {
+                    workspace_id: self.config.workspace_id.clone(),
+                    root,
+                },
+            )?;
+        }
         self.call(
             ids.register.clone(),
             Command::SessionRegister {

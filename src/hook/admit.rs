@@ -1204,6 +1204,7 @@ mod tests {
                 vendor: Vendor::ClaudeCode,
                 user_level: false,
                 native_grok: false,
+                registered: false,
             };
             let ids = identities_for("claude-code", "bob", "tool-1");
             let op = langspan_core::ToolIdentity {
