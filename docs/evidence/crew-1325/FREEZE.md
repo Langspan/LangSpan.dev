@@ -36,7 +36,7 @@ Arm A installed no files or service. Arm B installed the Codex skill in `.codex/
 | Existing two-pair rehearsal | Four local stubs per slot, four first passes and four repairs. The temporary ledger charged 3,110,100 replayed tokens, leaving 16,889,900. Ten remaining pairs projected to 15,550,500. The checkpoint returned `continue` with no stop reasons. [Rehearsal output](rehearsal.txt). |
 | Crew test suite | The unchanged baseline passed 23 tests. The amended contract failed against the old implementation, including a fixture name collision corrected before the passing run. The final suite passed 29 tests with zero skips. [Test-first output](test-first.txt) and [final output](crew-tests.txt). |
 
-To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [rehearsal commands](../../../benchmarks/coordination/README.md#rehearse-without-agents). Run the full crew suite with `python3 -B -m unittest discover -s benchmarks/coordination/crew1325 -v`.
+To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [rehearsal commands](https://github.com/Langspan/LangSpan.dev/blob/4b1d079d610f217f385fd79b6f4770cd82b95ff0/benchmarks/coordination/README.md#rehearse-without-agents). The harness left the tree on 23 December 2026, after #1325 closed as not planned; check out `4b1d079d` for it. Run the full crew suite with `python3 -B -m unittest discover -s benchmarks/coordination/crew1325 -v`.
 
 ## Second amendment validation
 
