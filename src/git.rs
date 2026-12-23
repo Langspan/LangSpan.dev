@@ -6,7 +6,7 @@ pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod oid;
 #[cfg(unix)]
-mod own_checkout;
+pub(crate) mod own_checkout;
 pub(crate) mod ref_lock;
 pub mod remote;
 pub(crate) mod sha1;

@@ -9,7 +9,7 @@ use std::{fs, os::unix::fs::MetadataExt, path::Path, time::Instant};
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
 
-pub(super) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
+pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
     let redirected =
         std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(GIT_PREFIX));
     if redirected || Instant::now() >= deadline {
