@@ -126,7 +126,7 @@ impl Verifier {
 }
 
 /// Whether `revision`'s history ever held the full-check policy.
-pub(super) fn enrolled(root: &Path, revision: &str, deadline: Instant) -> Result<bool, Error> {
+fn enrolled(root: &Path, revision: &str, deadline: Instant) -> Result<bool, Error> {
     let last = git::output(
         root,
         &["rev-list", "-1", revision, "--", POLICY],

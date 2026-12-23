@@ -112,7 +112,7 @@ pub fn integration_branch_sync_base(root: &Path, remote: &str, branch: &str) -> 
     from_github(root, github, (&into, branch), (&tip, &main), deadline)
 }
 
-pub(super) fn from_github(
+fn from_github(
     root: &Path,
     (gh, repository): (&Path, &str),
     (into, onto): (&str, &str),

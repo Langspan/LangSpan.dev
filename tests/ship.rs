@@ -391,6 +391,8 @@ case "$1 $2" in
       count=$((count + 1))
     done < "$state/open.jsonl"
     printf '%s]\n' "$out" ;;
+  "pr list")
+    cat "$state/merged.json" ;;
   "pr create")
     echo "https://github.com/acme/shop/pull/42" ;;
   "pr edit")
@@ -1210,4 +1212,59 @@ fn ship_pr_pins_the_remote_host_over_an_ambient_enterprise_gh_host() {
         assert_eq!(effective_host(call, ambient), "github.com", "{call:?}");
     }
     assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+}
+
+/// A squash merge left the integration branch's own commit off `main`, and
+/// the branch edited those files again (issue #1192): the sync counts from
+/// the merged commit, so it keeps the newer text.
+#[test]
+fn sync_after_the_integration_branch_was_squashed_keeps_what_it_changed_since() {
+    for (edited, promote) in [(0, false), (7, true)] {
+        let world = World::new();
+        world.with_github_remote();
+        let work = world.work();
+        let write = |path: &str, text: &str| fs::write(work.join(path), text).unwrap();
+        let commit = |message: &str| {
+            git_out(&work, &["add", "-A"]);
+            git_out(&work, &["commit", "--quiet", "-m", message]);
+            git_out(&work, &["rev-parse", "HEAD"])
+        };
+        fs::create_dir(work.join(".langspan")).unwrap();
+        write(
+            ".langspan/land.json",
+            &format!(r#"{{"version":1,"onto":"trunk","gate":["true"],"promote":{promote}}}"#),
+        );
+        for n in 0..edited {
+            write(&format!("doc{n}.md"), "first\n");
+        }
+        write("a.txt", "base\nparagraph\n");
+        let merged = commit("docs: merged");
+        git_out(&work, &["push", "--quiet", "origin", "trunk"]);
+        git_out(&work, &["checkout", "--quiet", "main"]);
+        git_out(&work, &["merge", "--quiet", "--squash", "trunk"]);
+        let squash = commit("docs: land 1 change from trunk (#8)");
+        write("CHANGELOG.md", "## 1.0.0\n");
+        commit("chore(main): release 1.0.0 (#9)");
+        git_out(&work, &["push", "--quiet", "origin", "main"]);
+        git_out(&work, &["checkout", "--quiet", "trunk"]);
+        for n in 0..edited {
+            write(&format!("doc{n}.md"), "newer\n");
+        }
+        write("a.txt", "base\n");
+        commit("docs: newer");
+        git_out(&work, &["push", "--quiet", "origin", "trunk"]);
+        let pulls = serde_json::json!([{"headRefOid": merged,
+            "headRefName": format!("promote/{}", &merged[..12]),
+            "isCrossRepository": false, "mergedAt": "2026-12-04T15:30:26Z",
+            "mergeCommit": {"oid": squash}}]);
+        fs::write(world.base.join("gh-state/merged.json"), pulls.to_string()).unwrap();
+        let (code, out, err) = world.ship_with_stub_gh(&["trunk", "--sync"]);
+        assert_eq!(code, 0, "{edited} file(s): {out}{err}");
+        assert!(out.contains(&format!("Counted from {merged}")), "{out}");
+        for n in 0..edited {
+            assert_eq!(world.remote_file("trunk", &format!("doc{n}.md")), "newer");
+        }
+        assert_eq!(world.remote_file("trunk", "a.txt"), "base");
+        assert_eq!(world.remote_file("trunk", "CHANGELOG.md"), "## 1.0.0");
+    }
 }

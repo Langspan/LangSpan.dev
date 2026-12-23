@@ -549,11 +549,6 @@ mod unix {
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
-        let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
-            directory.clone(),
-            ticks,
-        ));
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
@@ -676,7 +671,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            promotion_tick,
             wakes,
             notice_sender,
             asked_to_stop,

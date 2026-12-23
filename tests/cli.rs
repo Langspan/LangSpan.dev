@@ -193,9 +193,9 @@ fn help_matches_the_top_level_usage() {
 
 #[test]
 fn a_command_with_only_an_option_matches_its_own_help_entry() {
-    let help = "  promote [--merge | --dry-run]\n  land --apply";
-    assert!(help_has_command(help, "langspan promote --merge"));
-    assert!(!help_has_command(help, "langspan promote --apply"));
+    let help = "  adopt [--root | --dry-run]\n  land --apply";
+    assert!(help_has_command(help, "langspan adopt --root"));
+    assert!(!help_has_command(help, "langspan adopt --apply"));
 }
 
 #[test]

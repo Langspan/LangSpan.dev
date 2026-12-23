@@ -84,7 +84,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "dispatch worker-commit disable --branch work --root ROOT",
     "dispatch worker-commit status",
     "dispatch worker-commit request --request-id r1 -m text",
-    "promote",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
     "graph symbol w name",

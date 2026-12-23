@@ -279,10 +279,9 @@ pub(super) fn queued_commits(state_dir: &Path, workspace_id: &str) -> Vec<String
         .collect()
 }
 
-/// Up to `MAX_BATCH` waiting landings that `keep` lets land now, oldest
-/// first. A file that can't be read as one is left alone, and one `keep`
-/// refuses keeps its place for a later batch.
-fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) -> Vec<Entry> {
+/// Up to `MAX_BATCH` waiting landings, oldest first. A file that can't be
+/// read as one is left alone.
+fn waiting(state_dir: &Path, workspace_id: &str) -> Vec<Entry> {
     let Ok(read) = fs::read_dir(directory(state_dir, workspace_id)) else {
         return Vec::new();
     };
@@ -304,7 +303,6 @@ fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) 
         })
         .collect();
     entries.sort_by(|a, b| (a.queued_ms, &a.key).cmp(&(b.queued_ms, &b.key)));
-    entries.retain(|entry| keep(entry));
     entries.truncate(MAX_BATCH);
     entries
 }
@@ -363,21 +361,18 @@ fn prune(state_dir: &Path, workspace_id: &str) {
 /// What one gate run, or a refusal before it, gave a set of landings.
 type Settled = Vec<(Entry, Landed)>;
 
-/// Land the waiting landings that `keep` lets land now while the push turn
-/// is held, through `run`. Every one ends with a result: landed, or refused
+/// Land the waiting landings while the push turn is held, through `run`. Every one ends with a result: landed, or refused
 /// with the reason, after bisection. `request_id` is the holder's; each run
 /// gets its own from it.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn settle(
     state_dir: &Path,
     root: &Path,
     template: &Target,
     request_id: &str,
     run: &mut Run,
-    keep: &dyn Fn(&Entry) -> bool,
 ) -> Result<Settled, crate::Error> {
     let mut entries = Vec::new();
-    for entry in waiting(state_dir, &template.workspace_id, keep) {
+    for entry in waiting(state_dir, &template.workspace_id) {
         if entry.submitted && !super::submission::pending(state_dir, root, template, &entry.key)? {
             leave(state_dir, &template.workspace_id, &entry.key);
         } else {
@@ -401,33 +396,6 @@ pub(super) fn settle(
     Ok(settled)
 }
 
-/// Record which session landed each replayed commit of a batch (issue #1044).
-fn record_batch_attribution(
-    state_dir: &Path,
-    workspace: &str,
-    session_by_orig: &std::collections::BTreeMap<String, String>,
-    replayed_map: &[(String, String)],
-    landing: &langspan_core::Landing,
-) {
-    let mut by_session: std::collections::BTreeMap<&str, Vec<String>> =
-        std::collections::BTreeMap::new();
-    for (orig_oid, picked_oid) in replayed_map {
-        let Some(session) = session_by_orig.get(orig_oid) else {
-            continue;
-        };
-        let pushed = landing
-            .rebased
-            .iter()
-            .find(|r| r.from == *picked_oid)
-            .map(|r| r.to.clone())
-            .unwrap_or_else(|| landing.commit_oid.clone());
-        by_session.entry(session.as_str()).or_default().push(pushed);
-    }
-    for (session, commits) in by_session {
-        super::promote::repair::record_landed_commits(state_dir, workspace, session, &commits);
-    }
-}
-
 /// Land `entries` in one gate run; when that is refused for something one
 /// of them may cause, try each half on its own.
 #[allow(clippy::too_many_arguments)]
@@ -446,17 +414,9 @@ fn try_together(
     }
     let deadline = Instant::now() + PICK_BUDGET;
     let mut picks = Vec::new();
-    let mut session_by_orig = std::collections::BTreeMap::new();
     for entry in &entries {
         match pick::picks(root, &entry.commits, deadline) {
-            Ok(more) => {
-                if let Some(session) = &entry.session {
-                    for p in &more {
-                        session_by_orig.insert(p.commit.clone(), session.clone());
-                    }
-                }
-                picks.extend(more);
-            }
+            Ok(more) => picks.extend(more),
             Err(_) if entries.len() > 1 => {
                 return split(
                     state_dir, root, template, request_id, entries, run, runs, settled,
@@ -467,14 +427,12 @@ fn try_together(
     }
     let base =
         crate::checks::integrate::remote_tip(root, &template.remote, &template.onto, deadline)?;
-    let mut replayed_map = Vec::new();
     let landed = match pick::pick_onto(root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => Landed::NothingToLand {
             target_oid: base,
             attempts: Vec::new(),
         },
         Picked::Tip { tip, replayed, .. } => {
-            replayed_map = replayed;
             *runs += 1;
             let target = Target {
                 branches: vec![tip],
@@ -484,7 +442,7 @@ fn try_together(
                 state_dir,
                 &template.workspace_id,
                 &entries,
-                &replayed_map,
+                &replayed,
             );
             run(&target, &format!("{request_id}-batch-{runs}"), &batch)?
         }
@@ -501,9 +459,6 @@ fn try_together(
             attempts: Vec::new(),
         },
     };
-    if matches!(landed, Landed::LineStopped { .. }) {
-        return Ok(());
-    }
     let one_of_them = matches!(
         landed,
         Landed::CheckFailed { .. } | Landed::NotCombinable { .. } | Landed::NotRebased { .. }
@@ -511,15 +466,6 @@ fn try_together(
     if one_of_them && entries.len() > 1 {
         return split(
             state_dir, root, template, request_id, entries, run, runs, settled,
-        );
-    }
-    if let Landed::Landed { landing, .. } = &landed {
-        record_batch_attribution(
-            state_dir,
-            &template.workspace_id,
-            &session_by_orig,
-            &replayed_map,
-            landing,
         );
     }
     for entry in entries.iter().filter(|entry| entry.submitted) {
@@ -616,9 +562,6 @@ pub(super) fn failure(landed: &Landed, log: &Path) -> String {
         | Landed::NotReady { reason, .. }
         | Landed::NotAdapted { reason, .. }
         | Landed::NotRebased { reason, .. } => reason.clone(),
-        Landed::LineStopped { red, fix_line, .. } => {
-            format!("The line stopped at {red}. {fix_line}")
-        }
         Landed::Busy { reason, .. } => format!("could not take the push turn: {reason:?}"),
         Landed::CheckFailed { combined, .. } => {
             let details = super::gate_log::for_result(log, landed)
@@ -758,7 +701,7 @@ mod tests {
         let key = enqueue(&state, "ws", Some("s1"), &commits).unwrap();
         let path = directory(&state, "ws").join(format!("{key}.json"));
         fs::write(&path, earlier).unwrap();
-        assert!(waiting(&state, "ws", &|_| true).is_empty());
+        assert!(waiting(&state, "ws").is_empty());
         assert!(!path.exists());
         let line = removed(&path);
         assert!(
@@ -791,7 +734,7 @@ mod tests {
                 "{shown} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {shown} aside"
             ))
         );
-        assert!(waiting(&state, "ws", &|_| true).is_empty());
+        assert!(waiting(&state, "ws").is_empty());
         assert_eq!(fs::read(&path).unwrap(), newer);
         fs::remove_dir_all(state).unwrap();
     }
@@ -817,6 +760,6 @@ pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: St
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
     if !matches!(answer, Ok(langspan_core::Outcome::MessageSent { .. })) {
         crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
-                format!("could not tell session {session} how its queued landing ended: {answer:?}")}));
+                format!("could not tell session {session} about its landing: {answer:?}")}));
     }
 }

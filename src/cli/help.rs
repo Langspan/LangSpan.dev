@@ -223,9 +223,7 @@ Usage: langspan --help
                                  at once rather than one after another.
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
-                                 file's close_issue for each issue they fix, then
-                                 starts promote --follow in the background when the
-                                 file sets "promote".
+                                 file's close_issue for each issue they fix.
                                  A COMMIT that builds on an unlanded commit of yours,
                                  or one no session made, that isn't named is refused;
                                  --alone lands it without that commit.
@@ -265,26 +263,6 @@ Usage: langspan --help
                                  with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  promote [--merge | --dry-run | --follow] [--root DIR]
-                                 Open or update the one pull request from the
-                                 integration branch .langspan/land.json names to the
-                                 remote's default branch, through gh: what landed
-                                 since the last promotion merged, and the issues it
-                                 fixes. --merge asks GitHub to merge it at that head
-                                 only once every check the default branch requires
-                                 passed on it, through GitHub's auto-merge while one
-                                 runs (every check, when its rules can't be read;
-                                 exit 7 while one runs then, 1 if one failed). Pushes nothing, unless
-                                 land.json sets "snapshot": then the pull request comes
-                                 from promote/COMMIT, a new branch at the integration
-                                 branch's head, pushed once and never forced; a failed
-                                 one is closed and replaced by the newest head.
-                                 --follow runs --merge until nothing waits: while
-                                 GitHub checks the pull request it waits and runs
-                                 again, and once it merges it merges back and opens
-                                 the next. It stops when a check fails or a pull
-                                 request needs review. One per checkout; a second
-                                 tells the first to run again
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
        [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]

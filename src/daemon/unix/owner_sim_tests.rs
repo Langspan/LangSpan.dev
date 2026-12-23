@@ -117,7 +117,6 @@ struct Sim {
     rng: SplitMix64,
     clock: SimClock,
     owner: Owner,
-    promotion: tokio::sync::watch::Receiver<()>,
     scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     scan_reply_at: Option<(u64, Registration)>,
@@ -144,14 +143,14 @@ impl Sim {
                 .unwrap();
             self.scan_pending = false;
         }
+        let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
         let spent = self.clock.ms() - now;
         assert!(
             spent <= STEP_BUDGET_MS,
             "seed {seed}: a step at {now} ms took {spent} virtual ms"
         );
-        let ticked = self.promotion.has_changed().unwrap();
-        self.promotion.borrow_and_update();
+        let ticked = self.owner.next_liveness != due;
         assert_eq!(
             ticked,
             now >= self.next_liveness,
@@ -269,7 +268,6 @@ fn run_seed(seed: u64) -> Reach {
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (promotion_tick, promotion) = tokio::sync::watch::channel(());
     let (transfer_sender, _transfers) = mpsc::sync_channel(1);
     let (report_sender, _reports) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
@@ -299,7 +297,6 @@ fn run_seed(seed: u64) -> Reach {
         scan_sender,
         scan_results,
         index_sender,
-        promotion_tick,
         notice_sender,
         asked_to_stop: asked_to_stop.clone(),
         anchor: StateAnchor::of(&anchor_path).unwrap(),
@@ -320,7 +317,6 @@ fn run_seed(seed: u64) -> Reach {
         rng,
         owner: Owner::start(parts, &clock),
         clock,
-        promotion,
         scan_jobs,
         scan_results: scan_result_tx,
         scan_reply_at: None,
