@@ -1,5 +1,7 @@
 # Prospective transfer comparison
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 Freeze this document, the controller and the transfer corpus before provider calls. Six changed APIs cross two native hosts and two conditions, giving 24 preassigned attempts and 12 matched host/task pairs. Order is deterministically shuffled by host and by pair using the seeds in transfer_trial.py. Two pairs may execute concurrently on each host. Start each model decision in its own confined session. Keep started markers and every finish, including provider, timeout and grader failures. No reruns, manual patches or replacement cells.
 
 Both arms receive the same pinned repository instructions, source, editable tests, contract and JSON actions. Both can request the original public counts using observe, change files, verify and submit. Preflight runs the protected public tests once before the first decision and includes the counts in its prompt. It adds no playbook, enforcement, diagnosis or hidden feedback. This comparison measures automatically supplying the initial measurement, including its computational cost and its potential to save a model call. Each arm has six model calls, up to five actions per call, 75 seconds per call and 420 seconds per attempt. Hosts and model settings use the primary runner configuration.

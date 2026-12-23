@@ -1,7 +1,7 @@
 # Engineering skill evaluation
 
-Use the [engineering outcomes harness](outcomes/README.md) to evaluate whether guidance
-changes the work an agent delivers. It scores the exact submitted files against
+The [engineering outcomes study](outcomes/README.md) measured whether guidance
+changes the work an agent delivers. It scored the exact submitted files against
 protected acceptance criteria. The [evaluation protocol](outcomes/protocol.md)
 defines each comparison and how to report costs, missing observations and failed trials.
 
