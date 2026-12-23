@@ -145,10 +145,14 @@ impl Fixture {
         self.start_daemon_with(Path::new(env!("CARGO_BIN_EXE_langspan")));
     }
     fn start_daemon_with(&mut self, binary: &Path) {
+        self.start_daemon_in(binary, &[]);
+    }
+    fn start_daemon_in(&mut self, binary: &Path, env: &[(&str, &Path)]) {
         let mut daemon = Process::new(binary);
         support::in_home(&mut daemon, &self.home())
             .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
+            .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(self.state()))
             .stdout(Stdio::null())

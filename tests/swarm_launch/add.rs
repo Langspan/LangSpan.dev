@@ -33,7 +33,12 @@ fn a_paused_control_pane_leaves_a_request_to_expire_after_thirty_seconds() {
     if !require_tmux() {
         return;
     }
-    let f = Fixture::new();
+    let mut f = Fixture::unstarted("state");
+    let ahead = f.base.join("clock-ahead");
+    f.start_daemon_in(
+        Path::new(env!("CARGO_BIN_EXE_langspan")),
+        &[("LANGSPAN_TEST_CLOCK_AHEAD", &ahead)],
+    );
     f.install_hooks();
     let run = start_with_paused_control(&f);
     joined(&f, 1);
@@ -48,23 +53,22 @@ fn a_paused_control_pane_leaves_a_request_to_expire_after_thirty_seconds() {
             false,
         )
     };
-    let before = std::time::Instant::now();
     let out = request("leave-unopened");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         f.live().unwrap().members[1].state,
         SwarmMemberState::Requested
     );
+    fs::write(&ahead, "30000").unwrap();
     support::wait_until(
         "the unopened request expires",
-        Duration::from_secs(45),
+        Duration::from_secs(15),
         || {
             f.live().is_some_and(|s| {
                 s.members[1].state == SwarmMemberState::Unstarted && s.members[1].pane.is_none()
             })
         },
     );
-    assert!(before.elapsed() >= Duration::from_secs(30));
     let notice = include_str!("../golden/briefing/swarm-lead-notices.txt")
         .trim_end()
         .split_once("\n\n")
