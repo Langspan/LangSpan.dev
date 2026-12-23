@@ -240,8 +240,6 @@ fn repository_paths_run_by(name: &str) -> Vec<String> {
 #[test]
 fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
     let hosted = hosted_policy();
-    let writes_fixtures_without_a_write_token =
-        ["scripts/release-fixtures.sh", "scripts/golden-stores.sh"];
     let licence_notice_inputs_that_run_nothing = ["packaging/about.toml", "packaging/about.hbs"];
     for name in [
         "next.yml",
@@ -257,7 +255,6 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
         for path in run {
             assert!(
                 hosted.contains(&path)
-                    || writes_fixtures_without_a_write_token.contains(&path.as_str())
                     || licence_notice_inputs_that_run_nothing.contains(&path.as_str()),
                 "{name} runs {path}, which is not hosted policy: a change to it would publish without the owner's review"
             );
@@ -4397,7 +4394,6 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
     for path in [
         "tests/ci_workflows.rs",
-        "tests/release_fixtures.rs",
         "tests/support/exec.rs",
     ] {
         let text = read(path);
@@ -4535,120 +4531,48 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     );
 }
 
-/// Issue #588 waited on a person marking the release's fixtures pull request
-/// ready. It opens ready for review, as the release app, whose pull requests
-/// run the checks (one opened with `GITHUB_TOKEN` triggers no workflow).
+/// A train tags the soaked commit, so a pull request records the version
+/// bump on main. It opens ready for review, as the release app, whose pull
+/// requests run the checks (one opened with `GITHUB_TOKEN` starts no
+/// workflow), and carries only the paths release-please writes.
 #[test]
-fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
-    let pr = job(&workflow("release.yml"), "release-fixtures-pr");
-    let open = steps(&pr)
+fn a_train_records_its_release_on_main_as_the_release_app() {
+    let record = job(&workflow("release.yml"), "release-record");
+    assert!(record.contains("needs: [release-please, publish]"));
+    assert!(record.contains("needs.release-please.outputs.train_head != ''"));
+    assert!(record.contains("permissions: {}"), "{record}");
+    assert!(record.contains("permission-pull-requests: write"));
+    let open = steps(&record)
         .into_iter()
         .find(|step| step.contains("gh pr create"))
-        .expect("release-fixtures-pr opens no pull request");
-    assert!(
-        !open.contains("--draft"),
-        "the fixtures pull request opens as a draft"
-    );
-    assert!(
-        !open.contains("mark this ready"),
-        "the fixtures pull request body still asks to mark it ready"
-    );
+        .expect("release-record opens no pull request");
+    assert!(!open.contains("--draft") && !open.contains("--force"));
     assert!(open.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    assert!(
-        pr.contains("permissions: {}"),
-        "release-fixtures-pr gets a GITHUB_TOKEN scope"
-    );
-    assert!(pr.contains("permission-pull-requests: write"));
-    assert!(
-        open.contains("any new \\`NAMED_\\` list (compare it with the previous \\`NAMED_\\` list to see what it adds and drops; say why, with the issue)"),
-        "release-fixtures-pr body does not tell reviewers to compare against the previous NAMED_ list"
-    );
-    assert!(
-        !open.contains("its comment says what it adds and drops"),
-        "release-fixtures-pr body still references a removed NAMED_ list comment"
-    );
+    let checked = open
+        .find("which release-please does not write")
+        .expect("the bump's paths are not checked");
+    assert!(checked < open.find("git push").unwrap(), "{open}");
 }
 
-/// ADR 0058: four releases on 29 November turned main and trunk red until
-/// each one's fixtures pull request landed. The release pull request now
-/// carries them: a job with no write token builds them from its head, and
-/// another pushes them to the release branch as the release app, never by
-/// force, touching only the paths the script writes. After publishing, the
-/// tag's lists are checked, and the fixtures pull request opens only for a
-/// tag without them.
+/// Issue #662: release-please leaves its pull request alone for a commit
+/// that changes no release notes. A push that merges a `release-record/`
+/// branch updates the release branch with main, as the release app so its
+/// checks run (an update made with `GITHUB_TOKEN` starts no workflow).
 #[test]
-fn the_release_pull_request_carries_its_own_fixtures() {
-    let release = workflow("release.yml");
-    let build = job(&release, "release-pr-fixtures");
-    assert!(build.contains("needs: release-please"), "{build}");
-    assert!(build.contains("needs.release-please.outputs.prs_created == 'true'"));
-    assert!(build.contains("bash scripts/release-fixtures.sh \"$VERSION\""));
-    assert!(
-        build.contains("\n    permissions:\n      contents: read\n")
-            && !build.contains("app-token"),
-        "release-pr-fixtures runs the branch's code with a write token"
-    );
-    let push = job(&release, "release-pr-fixtures-push");
-    assert!(push.contains("needs.release-pr-fixtures.outputs.written == 'true'"));
-    assert!(push.contains("permissions: {}"), "{push}");
-    assert!(push.contains("permission-contents: write"));
-    assert!(!push.contains("permission-pull-requests"), "{push}");
-    assert!(push.contains("BRANCH: release-please--branches--main--components--langspan"));
-    let commit = steps(&push)
-        .into_iter()
-        .find(|step| step.contains("git push"))
-        .expect("release-pr-fixtures-push pushes nothing");
-    assert!(commit.contains("\"HEAD:refs/heads/$BRANCH\""), "{commit}");
-    assert!(
-        !commit.contains("--force") && !commit.contains("+HEAD"),
-        "{commit}"
-    );
-    assert!(
-        commit.contains("does not write"),
-        "the patch's paths are not checked"
-    );
-    let read = commit
-        .find("before=$(git ls-remote")
-        .expect("the release branch is not read before the push");
-    assert!(read < commit.find("git push").unwrap(), "{commit}");
-    assert!(
-        commit.contains("if [ -z \"$before\" ]; then")
-            && commit.contains("::error::The release branch is gone"),
-        "{commit}"
-    );
-    assert!(
-        commit.contains("if [ \"$before\" != \"$HEAD_SHA\" ]; then"),
-        "{commit}"
-    );
-    assert!(job(&release, "release-fixtures").contains("bash scripts/release-fixtures.sh --check"));
-    assert!(
-        job(&release, "release-fixtures-pr")
-            .contains("needs.release-fixtures.outputs.patch == 'true'")
-    );
-}
-
-/// Issue #662: release-please leaves its pull request alone for a `test:`
-/// commit that changes no release notes, so once the release's fixtures
-/// pull request merged, the open release pull request kept a head without
-/// them and its checks kept failing. A push that merges a
-/// `release-fixtures/` branch updates the release branch with main, as the
-/// release app so its checks run (an update made with `GITHUB_TOKEN`
-/// starts no workflow).
-#[test]
-fn a_merged_fixtures_pull_request_updates_the_release_branch() {
+fn a_merged_release_record_updates_the_release_branch() {
     let refresh = job(&workflow("release.yml"), "release-pr-refresh");
     assert!(refresh.contains("needs: release-please"), "{refresh}");
     let detect = steps(&refresh)
         .into_iter()
         .find(|step| step.contains("/commits/$GITHUB_SHA/pulls"))
         .expect("release-pr-refresh doesn't ask which pull request the push merged");
-    assert!(detect.contains("^release-fixtures/v"), "{detect}");
+    assert!(detect.contains("^release-record/v"), "{detect}");
     let update = steps(&refresh)
         .into_iter()
         .find(|step| step.contains("gh pr update-branch"))
         .expect("release-pr-refresh doesn't update the release branch");
     assert!(update.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    assert!(update.contains("if: steps.merged.outputs.fixtures == 'true'"));
+    assert!(update.contains("if: steps.merged.outputs.record == 'true'"));
     assert!(update.contains("--head release-please--branches--main--components--langspan"));
     assert!(update.contains("isCrossRepository"), "{update}");
     assert!(refresh.contains("permission-contents: write"));
@@ -6237,7 +6161,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     for (path, test) in [
         (
             "src/store/sim_tests.rs",
-            "fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing()",
+            "fn the_store_refuses_a_pre_floor_writer_without_writing()",
         ),
         (
             "src/store/sim_tests.rs",
@@ -7888,7 +7812,7 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
             }
         }
     }
-    assert_eq!(readers.len(), 6, "{readers:?}");
+    assert_eq!(readers.len(), 5, "{readers:?}");
     assert!(
         wrong.is_empty(),
         "issue #1456: the release app's key lives only in main-limited environments:\n{}",

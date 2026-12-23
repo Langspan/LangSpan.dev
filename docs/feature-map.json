@@ -561,7 +561,7 @@
           "commands": [],
           "modules": ["release-please-config.json", ".github/workflows/release.yml"],
           "docs": ["docs/install.md", "docs/adr/0031-releases.md"],
-          "tests": ["tests/release_fixtures.rs", "tests/homebrew_formula.rs"],
+          "tests": ["tests/homebrew_formula.rs"],
           "verify": "gh release list --limit 1 names the version langspan --version prints"
         }
       ]

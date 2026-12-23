@@ -953,9 +953,8 @@ packaged, and decides whether a published release is withdrawn) and
 `@latest` publishes: only one green on Linux, Windows and macOS). The same
 test fails when one of the five workflows names a `.github/latest-train/`, `scripts/`, `tools/` or
 `packaging/` file, or `stage.js` copies a file into the package, that is
-neither listed nor named there with its reason. Three kinds are named:
-`scripts/release-fixtures.sh` and `scripts/golden-stores.sh`, which write
-test fixtures in a job with no write token; `packaging/about.toml` and
+neither listed nor named there with its reason. Two kinds are named:
+`packaging/about.toml` and
 `packaging/about.hbs`, the inputs of the license notice, which run nothing;
 and `packaging/npm/README.md`, `LICENSE` and `NOTICE`, text that nothing
 executes.
@@ -1790,16 +1789,13 @@ Each job of `release.yml` and what its token may write:
 | Job | Writes | Runs |
 | --- | --- | --- |
 | `release-please` | Read-only `actions`, `contents` and `issues` with `GITHUB_TOKEN` (to rerun the train's gates); the release GitHub App's token, with `contents: write`, `pull-requests: write` and `issues: write`. | On push, release-please maintains the release PR and drafts releases. A dispatch on main reruns the shared gates and requires live mode and the same SHA. The app tags that SHA and drafts notes from the single bump commit. |
-| `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-fixtures/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
+| `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-record/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
 | `build` | Nothing (`contents: read`). | The reusable `release-build.yml`, which `next.yml` calls too: `cargo about` for the third-party license notices, then the `--locked` build from the tag and the two-developer demonstration on each built binary. |
 | `sbom` | Nothing (`contents: read`). | `cargo cyclonedx` from the tag, for each target. |
 | `sbom-attestation` | `id-token: write` and `attestations: write`, to sign. | Nothing it compiles. |
 | `platforms-green` | `actions: write`, only to dispatch `macos-postmerge.yml` on `main` for the soaked commit or the push release's first parent; `contents: read`. | `scripts/green-sha.sh` from the workflow run’s main commit. `publish` waits on it, so a candidate not green on Linux, Windows and macOS post-merge leaves the release a draft. |
 | `publish` | `contents: write`, `id-token: write` and `attestations: write`. | Upload of the built assets, signing, and publication of the draft. |
-| `release-pr-fixtures` | Nothing (`contents: read`). | When the release pull request's head lacks its fixtures, `scripts/release-fixtures.sh` on that head (ADR 0058): its `--locked` build, its demonstration and its `golden_stores` test; hands on a patch. |
-| `release-pr-fixtures-push` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` only. | `git apply` of that patch onto the head it was built from, refused if it touches a path other than the release's stores, frozen lists, `tests/protocol.rs` or `docs/*.md`; a push to the fixed release branch, never forced. Nothing from the checkout runs. |
-| `release-fixtures` | Nothing (`contents: read`). | `scripts/release-fixtures.sh --check` at the tag, which rewrites only the frozen lists and compares them; for a tag without stores, `scripts/release-fixtures.sh` from the tag: the tag's `--locked` build, its demonstration and its `golden_stores` test. Train fixtures use the version-bump commit and accompany its diff. |
-| `release-fixtures-pr` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `git apply` of that patch, refused if it touches a path other than the fixture paths or, on the train, the manifest, Cargo files, changelog and configured extra files; a push to `release-fixtures/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
+| `release-record` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | Only for a train: `git apply` of the version-bump commit onto the tag, refused if it touches a path other than the manifest, Cargo files, changelog and configured extra files; a push to `release-record/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
 | `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of both packages ([npm publishing](#npm-publishing)). |
