@@ -40,6 +40,12 @@ fn refusal_window_ms() -> u64 {
         .unwrap_or(langspan_core::REFUSAL_WINDOW_MS)
 }
 
+/// What no account of the log reads, and most of an idle log is.
+const UNREAD: [&str; 2] = [
+    r#"{"type":"scan_coverage_observed","#,
+    r#"{"type":"session_liveness_observed","#,
+];
+
 impl Store {
     /// Recent refusals for the dashboard. Conflicts are receipts, not
     /// events, and carry no time; stale-source refusals are the events that
@@ -335,7 +341,8 @@ impl Store {
 
     /// The newest `limit` events, oldest first, with the anchor of the
     /// generation the first belongs to (when it was anchored) and whether
-    /// older events exist. `today` and `report` read `today_events`.
+    /// older events exist. `today` and `report` read `today_events`. The
+    /// `UNREAD` ones only hold their place.
     pub(super) fn newest_events(
         connection: &Connection,
         limit: usize,
@@ -357,7 +364,14 @@ impl Store {
             let json = row.get_ref(1)?.as_str()?;
             events.push(RecordedEvent {
                 seq: u64::try_from(seq)?,
-                event: serde_json::from_str(json)?,
+                event: if UNREAD.iter().any(|kind| json.starts_with(kind)) {
+                    Event::ScanCoverageObserved {
+                        workspace_id: String::new(),
+                        coverage: None,
+                    }
+                } else {
+                    serde_json::from_str(json)?
+                },
             });
         }
         events.reverse();

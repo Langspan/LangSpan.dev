@@ -2677,4 +2677,101 @@ mod tests {
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }
+
+    #[test]
+    fn the_events_no_account_reads_change_no_account() {
+        let directory =
+            std::env::temp_dir().join(format!("langspan-unread-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let scanned = |omitted| Command::ObserveScan {
+            workspace_id: "work".into(),
+            failure: None,
+            coverage: Some(langspan_core::ScanCoverage {
+                omitted,
+                ..Default::default()
+            }),
+        };
+        let commands = [
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+            scanned(1),
+            Command::SessionRegister {
+                session_id: "claude-code.a".into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+            scanned(2),
+            Command::ObserveSessionLiveness {
+                session_id: "claude-code.a".into(),
+                process: langspan_core::ProcessIdentity {
+                    pid: 7,
+                    start_token: "1".into(),
+                },
+                status: langspan_core::LivenessStatus::Alive,
+            },
+        ];
+        for (id, command) in commands.iter().enumerate() {
+            let outcome = store.execute(&id.to_string(), command, command, 1);
+            let outcome = outcome.unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+        let (events, anchor, earlier) = Store::newest_events(&store.connection, 100).unwrap();
+        let stored: Vec<langspan_core::RecordedEvent> = store
+            .connection
+            .prepare("SELECT seq, event_json FROM events ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| {
+                Ok(langspan_core::RecordedEvent {
+                    seq: row.get::<_, i64>(0)?.unsigned_abs(),
+                    event: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
+                })
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let unread = |event: &langspan_core::RecordedEvent| {
+            matches!(
+                event.event,
+                Event::ScanCoverageObserved { .. } | Event::SessionLivenessObserved { .. }
+            )
+        };
+        assert_eq!(stored.iter().filter(|event| unread(event)).count(), 3);
+        assert_ne!(events, stored);
+        let window = langspan_core::TodayWindow {
+            from_ms: 0,
+            to_ms: wall_now_ms(),
+        };
+        let accounts = |events: &[langspan_core::RecordedEvent]| {
+            let query = langspan_core::TodayQuery {
+                workspace_id: Some("work"),
+                window,
+                events,
+                anchor,
+                earlier,
+                retained_from_ms: None,
+                now_ms: 2,
+            };
+            let since = langspan_core::SinceQuery {
+                workspace_id: "work",
+                from: langspan_core::SinceFrom::Seq { seq: 1 },
+                events,
+                anchor,
+                earlier,
+                retained_from_ms: None,
+                wall_now_ms: window.to_ms,
+            };
+            serde_json::to_string(&(
+                langspan_core::today(&store.state, &query),
+                langspan_core::since(&store.state, &since),
+            ))
+            .unwrap()
+        };
+        assert_eq!(accounts(&events), accounts(&stored));
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 }
