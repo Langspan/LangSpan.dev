@@ -42,8 +42,8 @@ proptest! {
         let held = lock_panes(&state, "s", holder, Duration::ZERO).unwrap();
         let taken = std::thread::scope(|scope| {
             scope.spawn(move || {
-                // INVARIANT: how long the pane operation takes is the generated input
                 for _ in 0..held_steps {
+                    // INVARIANT: how long the pane operation takes is the generated input
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 drop(held);
