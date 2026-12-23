@@ -8,8 +8,7 @@ name: Windows
 # pass; the rest of the workspace's tests run for their report until #837
 # lists them all as passing or gated.
 # Not a required check: the main ruleset does not list Windows
-# (.github/desired-settings.json). No merge_group trigger, so the queue never
-# waits on it. A post-merge main run opens no main-red issue and stops no
+# (.github/desired-settings.json), so a merge never waits on it. A post-merge main run opens no main-red issue and stops no
 # landing, but @next and @latest publish only a commit it passed
 # (scripts/green-sha.sh). Keep the full workspace report below as signal until #837
 # gates or greens every test; do not promote it to a gate without a faster

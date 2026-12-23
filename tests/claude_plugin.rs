@@ -16,8 +16,6 @@ mod issue_close;
 #[cfg(unix)]
 mod support;
 
-/// Quiet until the program is installed, and marked as the plugin's, so that
-/// it leaves an event to setup's own hooks where those are installed too.
 const INSTALLED: &str = "if command -v langspan >/dev/null 2>&1; then LANGSPAN_PLUGIN=1 ";
 const PLUGIN: &str = "packaging/claude-code-plugin";
 /// A placeholder the test removes: the plugin names no state directory, so
@@ -87,8 +85,6 @@ fn the_plugin_registers_the_user_level_hooks_on_path() {
     }
 }
 
-/// Before the program is installed, and beside setup's own hooks, the plugin's
-/// hook takes its event, says nothing and starts nothing.
 #[cfg(unix)]
 #[test]
 fn the_plugin_hook_is_silent_without_the_program_and_beside_setups_hooks() {
@@ -125,7 +121,6 @@ fn the_plugin_hook_is_silent_without_the_program_and_beside_setups_hooks() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// The skill runs what the check gives it and never pre-approves a change.
 #[test]
 fn the_start_skill_pre_approves_only_commands_that_read() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(PLUGIN);
@@ -145,8 +140,33 @@ fn the_plugin_serves_langspan_mcp_from_path() {
     let plugin = read_json(&format!("{PLUGIN}/.claude-plugin/plugin.json"));
     assert_eq!(
         plugin["mcpServers"],
-        json!({"langspan": {"command": "langspan", "args": ["mcp"]}})
+        json!({"langspan": {"command": "langspan", "args": ["mcp"], "env": {"LANGSPAN_PLUGIN": "1"}}})
     );
+}
+
+#[test]
+fn setups_own_server_is_told_from_another_and_from_none() {
+    use langspan::install::user_install::{
+        McpServer,
+        detect::{UserHome, claude_server_installed},
+        plan_claude,
+    };
+    let home = support::scratch_dir("ls-plugin-mcp");
+    let found = || claude_server_installed(&UserHome::new(Some(home.clone())).unwrap());
+    assert!(!found());
+    let server = McpServer {
+        executable: "/bin/langspan".into(),
+        state_dir: home.join("state"),
+        hooked_host: None,
+        accept_push: false,
+    };
+    let own = plan_claude(json!({}), Some(&server)).unwrap();
+    std::fs::write(home.join(".claude.json"), own.to_string()).unwrap();
+    assert!(found());
+    let theirs = json!({"mcpServers": {"langspan": {"command": "mine"}}});
+    std::fs::write(home.join(".claude.json"), theirs.to_string()).unwrap();
+    assert!(!found());
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]

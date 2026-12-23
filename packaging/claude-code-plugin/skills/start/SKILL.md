@@ -13,13 +13,15 @@ If there is no goal, ask for it in one sentence and wait.
 
 ## 1. The program
 
-Run `command -v langspan`. If it prints nothing, say "LangSpan isn't on this Mac yet. I'll install it now; the download is checked against its published checksum." (name the system they are on) and run this, which Claude Code asks them to approve:
+Run `command -v langspan`. If it prints nothing, try `~/.local/bin/langspan --version`. If that fails too, say "LangSpan isn't on this Mac yet. I'll install it now. The installer checks that the download is intact; it can't prove who made it." (name the system they are on) and run this, which Claude Code asks them to approve:
 
 ```sh
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | LANGSPAN_NO_SETUP=1 sh
 ```
 
-If `langspan` is still not found, use the path the installer printed in every command below.
+The command can end without an error when the download failed, for example offline. So run `langspan --version` afterwards, or `~/.local/bin/langspan --version` when it isn't on `PATH`. If neither answers, say that LangSpan was not installed and why, from what the installer printed, and offer to try again. Don't go on without it.
+
+When `langspan` isn't on `PATH`, write its full path in the check below. Every command the check returns already has it.
 
 ## 2. Check everything
 
@@ -31,7 +33,7 @@ langspan swarm check --lead claude-code --with codex --json
 
 If `check` is an unknown command, the program is too old: offer the install command from step 1 to update it.
 
-Each entry of `missing` has `missing` (what is wrong), `after_yes`, and `command`, `show` or `open`. `optional` has one command that is nice to have. When `ready` is true and there is no `optional`, go to step 5.
+Each entry of `missing` has `missing` (what is wrong), `after_yes`, and `command`, `show` or `open`. `start` and `wait` are the commands for later. The check only reads. `optional` has one command that is nice to have. When `ready` is true and there is no `optional`, go to step 5.
 
 ## 3. One question
 
@@ -48,18 +50,18 @@ Then ask one question with the AskUserQuestion tool: "Set this up and start the 
 - Start without Codex (for a tool that needs something; name the tool)
 - Not now
 
-On "Not now", stop: say that nothing was changed.
+On "Not now", stop. If you installed the program in step 1, say that it is there, where, and that deleting that one file removes it. Otherwise say that nothing was changed.
 
 ## 4. Do it
 
-Run the chosen commands exactly as they were given, joined with `&&`, and end with the start command from step 5, in one Bash call. Claude Code asks for its normal approval. If a command with `--trust-codex-hooks` says the hooks are another set, nothing was approved: show the new set it printed and ask again.
+Run the chosen commands exactly as they were given, joined with `&&`, and end with the start command from step 5, in one Bash call with a timeout of 600000 ms, as Homebrew can take minutes. Claude Code asks for its normal approval. If a command with `--trust-codex-hooks` says the hooks are another set, nothing was changed: show the new set it printed and ask again.
 
 For an entry with `after_yes` false:
 
-1. Say what will open and what to do there, in one or two short sentences.
+1. Say what will open and what to do there, in one or two short sentences. For `page`, that is the page that tells how to install it.
 2. Run its `open` command. When there is none, ask them to run its `command` in a terminal.
 3. Run the `wait` command with a timeout of 600000 ms. It returns when they are done. Then carry on by yourself; don't ask whether they finished.
-4. If it returns and the entry is still there, ask: keep waiting, or start without that tool.
+4. If it returns and the entry is still there, ask: keep waiting, try to start anyway, or start without that tool.
 
 When a command fails, read what it says, run the check again and offer the next step. Don't end by telling them to fix something.
 

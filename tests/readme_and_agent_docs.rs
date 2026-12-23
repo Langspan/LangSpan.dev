@@ -380,7 +380,7 @@ fn on_path(name: &str) -> Option<PathBuf> {
 #[cfg(unix)]
 fn write_stand_in(path: &Path, label: &str) {
     let script = format!("#!/bin/sh\necho \"{label} $*\" >> \"$HOME/{RAN}\"\n");
-    support::write_executable(path, script);
+    support::write_new_executable(path, script);
 }
 
 /// A release served from a local folder, an empty folder to paste the

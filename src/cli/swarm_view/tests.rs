@@ -2,7 +2,6 @@ use super::*;
 use langspan_core::{State, apply, decide};
 use serde_json::{Value, json};
 
-/// A core state from wire commands, as the coordinator would decide them.
 struct Core(State);
 
 impl Core {
@@ -15,7 +14,6 @@ impl Core {
         decision.outcome
     }
 
-    /// A swarm of `count` members in workspace `w`; the first `joined` join.
     fn swarm(count: usize, joined: usize) -> Self {
         let mut core = Self(State::default());
         core.send(
@@ -69,7 +67,6 @@ impl Core {
         dashboard
     }
 
-    /// The text shown and the window's title.
     fn shown(&mut self, now: u64) -> (String, String) {
         let dashboard = self.dashboard(now);
         (
@@ -327,4 +324,17 @@ fn a_name_reaches_a_member_or_a_session_of_the_same_workspace() {
     let lost = pane("codex.far").unwrap_err().to_string();
     assert!(lost.contains("claude-1, claude-2"), "{lost}");
     assert!(swarm(&dashboard, "v", None).is_err());
+}
+
+#[test]
+fn a_members_pane_does_not_run_the_swarms_window() {
+    let pane = |member: Option<&'static str>| {
+        controls("s1", |name| match name {
+            "LANGSPAN_SWARM" => Some("s1".into()),
+            _ => member.map(str::to_owned),
+        })
+    };
+    assert!(pane(None));
+    assert!(!pane(Some("codex-2")));
+    assert!(!controls("s1", |_| None));
 }

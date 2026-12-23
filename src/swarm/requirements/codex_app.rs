@@ -41,27 +41,18 @@ struct ReportedHook {
     source_path: Option<PathBuf>,
 }
 
-/// What Codex says about a set of hooks.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Review {
-    /// Codex waits for a review of some of them.
     Waiting,
-    /// Codex has reviewed them: how many it reports.
     Approved(usize),
-    /// Codex reports none of them.
     Unknown,
-    /// Codex read these hooks otherwise than they were shown.
     Differs(Vec<String>),
 }
 
-/// What came of a yes.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Approval {
-    /// Codex recorded the review of this many hooks.
     Recorded(usize),
-    /// Nothing was approved, because of what Codex says.
     Nothing(Review),
-    /// The hooks are no longer the ones that were shown, so nothing was approved.
     Changed,
 }
 
@@ -103,8 +94,6 @@ fn waiting(rows: &[ReportedHook], set: &HookSet) -> (serde_json::Map<String, Val
     (waiting, review)
 }
 
-/// Codex's own server in `cwd`, asked for its hooks; `then` gets them and may
-/// ask more.
 fn ask_codex<T: Send + 'static>(
     program: &Path,
     configure: impl FnOnce(&mut Command),
@@ -126,7 +115,6 @@ fn ask_codex<T: Send + 'static>(
     )
 }
 
-/// Asks Codex whether it waits for a review of `set`.
 pub(crate) fn review(
     program: &Path,
     set: &HookSet,
@@ -179,8 +167,17 @@ pub(in crate::swarm) fn preflight(
     state: &Path,
     workspace: &str,
     deadline: Instant,
+    look: bool,
 ) -> Result<Option<PathBuf>, crate::Error> {
     let root = cwd.canonicalize()?;
+    if look {
+        let home = detect::UserHome::new(home.map(Path::to_owned))?;
+        let rows = in_files(&home, &root)?;
+        return match covers(&rows, state, workspace, &root, deadline) {
+            true => Ok(None),
+            false => Err(missing(&home, &root, state, &rows)?.into()),
+        };
+    }
     let mut listed = Vec::new();
     let mut covered = |codex_home: Option<&Path>| {
         let configure = |cmd: &mut Command| {
@@ -221,8 +218,38 @@ pub(in crate::swarm) fn preflight(
     Err(missing(&home, &root, state, &listed)?.into())
 }
 
-/// Why `rows` do not cover `root`, and what puts it right. A project's own
-/// hooks come with the repository, so only the person reviews those.
+/// The hooks Codex would list for `root`, from its files alone: Codex itself
+/// writes to its home as soon as it starts.
+fn in_files(home: &detect::UserHome, root: &Path) -> Result<Vec<ReportedHook>, crate::Error> {
+    let files = home.files(Vendor::Codex);
+    let recorded = super::codex::recorded(&files.mcp).unwrap_or_default();
+    let mut rows = Vec::new();
+    for path in [files.hooks, root.join(".codex/hooks.json")] {
+        let settings = install::read(&path)?.unwrap_or_default();
+        let file = install::resolved(&path);
+        rows.extend(
+            super::codex::hooks_in(&settings, |_| true)
+                .into_iter()
+                .map(|hook| {
+                    let key = format!("{}:{}", file.display(), hook.suffix);
+                    let trusted = recorded.get(&key) == Some(&hook.hash);
+                    ReportedHook {
+                        event_name: hook.event,
+                        enabled: true,
+                        trust_status: if trusted { "trusted" } else { "untrusted" }.into(),
+                        handler_type: "command".into(),
+                        command: Some(hook.command),
+                        matcher: hook.matcher,
+                        key: Some(key),
+                        current_hash: Some(hook.hash),
+                        source_path: Some(file.clone()),
+                    }
+                }),
+        );
+    }
+    Ok(rows)
+}
+
 fn missing(
     home: &detect::UserHome,
     root: &Path,
@@ -371,6 +398,7 @@ fn matches_workspace(
     }
     install::parse_user_hook(vendor, entry).is_some_and(|r| {
         runnable(&r.executable, &r.state_dir)
-            && user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root)
+            && (!root.ancestors().any(|dir| dir.join(".git").exists())
+                || user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root))
     })
 }

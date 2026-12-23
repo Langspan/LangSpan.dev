@@ -3,18 +3,15 @@
 use crate::install::user_install::detect::UserHome;
 use std::path::Path;
 
-/// What Codex still needs before it runs LangSpan's hooks.
 pub(super) enum Codex {
     Ready,
     #[cfg(unix)]
     Ask(Box<unix::Asked>),
-    /// Nothing to ask, and why; true when Codex trusts the hooks.
     #[cfg(unix)]
     Note(String, bool),
 }
 
 impl Codex {
-    /// Checks the hooks as they are, or `planned`, the file setup will write.
     pub(super) fn check(
         home: &UserHome,
         state_dir: &Path,
@@ -41,7 +38,6 @@ impl Codex {
         }
     }
 
-    /// The digest of the hooks that wait for a yes.
     pub(super) fn waiting(&self) -> Option<String> {
         #[cfg(unix)]
         if let Self::Ask(asked) = self {
@@ -50,8 +46,6 @@ impl Codex {
         None
     }
 
-    /// Passes on the yes given as `digest`, else asks on a terminal, else says
-    /// how to give it. False when `digest` names another set.
     pub(super) fn settle(self, digest: Option<&str>) -> Result<bool, crate::Error> {
         #[cfg(unix)]
         match self {
@@ -64,13 +58,11 @@ impl Codex {
     }
 }
 
-/// Whether what is printed is read, and answered, by a person at a terminal.
 pub(super) fn on_a_terminal() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
 }
 
-/// A yes to Codex's hooks needs the Codex that takes it.
 pub(super) fn needs_codex(digest: Option<&str>) -> Result<(), crate::Error> {
     #[cfg(unix)]
     if digest.is_some() && unix::codex().is_none() {
@@ -80,7 +72,6 @@ pub(super) fn needs_codex(digest: Option<&str>) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Asks a numbered question; no answer, or none of the choices, is `None`.
 #[cfg(unix)]
 fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
     use std::io::{BufRead, Read, Write};
@@ -120,7 +111,7 @@ mod unix {
     use crate::swarm::launch::{self, Launch};
     use crate::swarm::requirements::codex_app::{self, Approval, Review};
     use crate::swarm::requirements::{
-        Fix, Requirement, Unmet,
+        Fix, Requirement, Unmet, browse,
         codex_set::{HookSet, plain},
     };
     use crate::{Error, hosts::display_name, swarm::Launched};
@@ -128,7 +119,6 @@ mod unix {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
-    /// The Codex to ask, where, and the hooks the person was shown.
     pub(in crate::cli) struct Asked {
         program: PathBuf,
         cwd: PathBuf,
@@ -149,7 +139,6 @@ mod unix {
         )
     }
 
-    /// Why nothing can be approved here, when Codex says so.
     fn unsettled(review: Review) -> String {
         match review {
             Review::Approved(count) => approved(count),
@@ -210,7 +199,6 @@ mod unix {
             codex_app::review(&self.program, &self.set, &self.cwd, deadline())
         }
 
-        /// Passes on a yes to the set as shown; true once nothing is left to ask.
         fn approve(&self) -> bool {
             match codex_app::approve(&self.program, &self.set, &self.cwd, deadline()) {
                 Ok(Approval::Recorded(count)) => {
@@ -237,7 +225,7 @@ mod unix {
             if let Some(digest) = digest {
                 if digest != self.set.digest() {
                     println!(
-                        "--trust-codex-hooks {} names another set of hooks, so nothing was approved. {}",
+                        "--trust-codex-hooks {} names another set of hooks, so nothing was changed or approved. {}",
                         plain(digest),
                         self.set.how_to_approve()
                     );
@@ -270,8 +258,6 @@ mod unix {
         }
     }
 
-    /// Starts a swarm. On a terminal it first offers to put right what is
-    /// missing, or to start without the tool that needs it; elsewhere it says how.
     pub(in crate::cli) fn start(
         launch: &Launch,
         asks: bool,
@@ -318,7 +304,6 @@ mod unix {
         }
     }
 
-    /// Offers to meet one requirement; false when the person goes without it.
     fn put_right(
         need: Requirement,
         launch: &Launch,
@@ -351,6 +336,7 @@ mod unix {
                 })?;
                 return Ok(true);
             }
+            Fix::Page(page) => ("Open the page that tells how", browse(page)),
             Fix::Person => ("", String::new()),
         };
         if command.is_empty() || !tried.insert(command.clone()) {
@@ -363,7 +349,6 @@ mod unix {
         Ok(true)
     }
 
-    /// Runs the command that was shown; `langspan` is this program.
     fn run(exe: &Path, command: &str) -> Result<(), Error> {
         let line = match command.strip_prefix("langspan ") {
             Some(words) => format!("exec \"$0\" {words}"),

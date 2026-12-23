@@ -1,28 +1,22 @@
 //! What is missing, and who can put it right: the one list that a terminal, a
 //! program and Claude Code's start skill all read.
 use super::codex_set::HookSet;
-use crate::install;
+use crate::install::{self, user_install::detect::program_in};
 use serde_json::{Value, json};
 use std::{
     fmt,
     path::{Path, PathBuf},
 };
 
-/// How a requirement can be met.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fix {
-    /// This command puts it right after a yes.
     Run(String),
-    /// The same, once the person has seen these hooks: the command approves
-    /// exactly this set.
     Codex(HookSet),
-    /// Only the person can do it, in this program, opened in this directory.
     Open(&'static str, PathBuf),
-    /// Only the person can do it, outside LangSpan.
+    Page(&'static str),
     Person,
 }
 
-/// One thing that is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Requirement {
     pub(crate) why: String,
@@ -35,6 +29,7 @@ impl fmt::Display for Requirement {
         match &self.fix {
             Fix::Run(command) => write!(f, " Run `{command}`."),
             Fix::Codex(set) => write!(f, "\n{}\n{}", set.describe(), set.how_to_approve()),
+            Fix::Page(page) => write!(f, " See {page}"),
             Fix::Open(..) | Fix::Person => Ok(()),
         }
     }
@@ -43,7 +38,6 @@ impl fmt::Display for Requirement {
 impl std::error::Error for Requirement {}
 
 impl Requirement {
-    /// The requirement an error states. One that names no fix is the person's.
     pub(crate) fn of(error: crate::Error) -> Self {
         match error.downcast::<Self>() {
             Ok(requirement) => *requirement,
@@ -54,8 +48,6 @@ impl Requirement {
         }
     }
 
-    /// The requirement for a program: `command` runs as it stands after a yes,
-    /// `open` takes the person to the place only they can act in.
     pub(crate) fn item(&self, tool: &str) -> Value {
         let why = &self.why;
         match &self.fix {
@@ -64,34 +56,48 @@ impl Requirement {
                 json!({"tool": tool, "missing": why, "after_yes": false, "command": command, "open": open})
             }
             Fix::Run(command) => {
-                json!({"tool": tool, "missing": why, "after_yes": true, "command": command})
+                json!({"tool": tool, "missing": why, "after_yes": true, "command": program_in(command)})
             }
             Fix::Codex(set) => {
-                let (command, show) = (set.command(), set.describe());
+                let command = program_in(&set.command());
+                let show = format!(
+                    "{}\n\nThe command also gives Codex LangSpan's tools and skill, and keeps LangSpan's coordinator running from login on.",
+                    set.describe()
+                );
                 json!({"tool": tool, "missing": why, "after_yes": true, "command": command, "show": show})
             }
             Fix::Open(program, cwd) => {
                 let (command, open) = (at(program, cwd), window(program, cwd));
                 json!({"tool": tool, "missing": why, "after_yes": false, "command": command, "open": open})
             }
+            Fix::Page(page) => {
+                let open = browse(page);
+                json!({"tool": tool, "missing": why, "after_yes": false, "page": page, "open": open})
+            }
             Fix::Person => json!({"tool": tool, "missing": why, "after_yes": false}),
         }
     }
+}
+
+pub(crate) fn browse(page: &str) -> String {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    format!("{opener} {page}")
 }
 
 fn at(command: &str, cwd: &Path) -> String {
     format!("cd {} && {command}", install::quote(&cwd.to_string_lossy()))
 }
 
-/// The command that opens a terminal window with `command` running in `cwd`,
-/// where LangSpan knows how to.
 pub(crate) fn window(command: &str, cwd: &Path) -> Option<String> {
     let script = at(command, cwd).replace('\\', "\\\\").replace('"', "\\\"");
     let tell = format!("tell application \"Terminal\"\nactivate\ndo script \"{script}\"\nend tell");
     cfg!(target_os = "macos").then(|| format!("osascript -e {}", install::quote(&tell)))
 }
 
-/// Everything missing for a swarm, each with the tool that needs it.
 #[derive(Debug)]
 pub(crate) struct Unmet(pub(crate) Vec<(&'static str, Requirement)>);
 
@@ -143,6 +149,7 @@ mod tests {
             (Fix::Run("brew install tmux".into()), true),
             (Fix::Run("sudo apt install tmux".into()), false),
             (open(), false),
+            (Fix::Page("https://brew.sh"), false),
         ] {
             assert_eq!(item(fix, "after_yes"), yes);
         }

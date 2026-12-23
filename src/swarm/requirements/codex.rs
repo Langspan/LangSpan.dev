@@ -24,7 +24,6 @@ struct HookState {
     trusted_hash: Option<String>,
 }
 
-/// The reviews Codex has on record: each hook's key and the hash reviewed.
 pub(super) fn recorded(config: &Path) -> Result<BTreeMap<String, String>, &'static str> {
     let text = install::read_text(config).map_err(|_| "cannot read")?;
     let saved: Config =
@@ -35,15 +34,12 @@ pub(super) fn recorded(config: &Path) -> Result<BTreeMap<String, String>, &'stat
         .collect())
 }
 
-/// One hook as it stands in a hooks file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Hook {
     pub(super) event: String,
     pub(super) matcher: Option<String>,
     pub(super) command: String,
-    /// `EVENT:GROUP:INDEX`, the end of the key Codex records a review under.
     pub(super) suffix: String,
-    /// What Codex reviews besides the event, the matcher and the command.
     pub(super) settings: Vec<String>,
     pub(super) hash: String,
 }
@@ -88,7 +84,6 @@ fn event_key(event: &str) -> String {
     key
 }
 
-/// What Codex hashes when it reviews a hook.
 fn identity(event: &str, group: &Value, hook: &Value) -> Value {
     let timeout = hook.get("timeout").and_then(Value::as_u64);
     let timeout = match event {
@@ -153,8 +148,6 @@ fn settings_of(identity: &Value) -> Vec<String> {
         .collect()
 }
 
-/// What Codex still has on record once LangSpan's hooks are gone from `path`,
-/// a hooks file that held them as `settings`.
 pub(crate) fn kept_approval(path: &Path, config: &Path, settings: &Value) -> Option<String> {
     let file = install::resolved(path);
     let recorded = recorded(config).ok()?;
@@ -171,8 +164,6 @@ pub(crate) fn kept_approval(path: &Path, config: &Path, settings: &Value) -> Opt
     })
 }
 
-/// What doctor says about the hooks `ours` picks in `path`: which have no
-/// review on record, or an older one.
 pub(crate) fn problem(
     path: &Path,
     config: &Path,

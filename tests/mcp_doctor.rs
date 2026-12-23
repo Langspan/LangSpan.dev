@@ -212,20 +212,6 @@ async fn doctor_matches_the_cli_and_writes_nothing() {
         );
     };
 
-    let call = CallToolRequestParams::new("langspan_doctor").with_arguments(
-        json!({"swarm": ["codex"], "root": home.0})
-            .as_object()
-            .expect("object")
-            .clone(),
-    );
-    let result = timeout(DEADLINE, client.call_tool(call))
-        .await
-        .expect("call timed out")
-        .expect("call failed");
-    let check = result.structured_content.expect("structured result");
-    assert_eq!(check["ready"], false, "{check}");
-    assert!(!check["missing"].as_array().expect("list").is_empty());
-
     assert_eq!(value["problems"], expected["problems"], "{value}");
     assert_eq!(value["findings"], expected["findings"], "{value}");
     assert_eq!(

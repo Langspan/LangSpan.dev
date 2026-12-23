@@ -17,7 +17,6 @@ const REFRESH: Duration = Duration::from_secs(2);
 const INFERRED: &str = "may be asking you (inferred)";
 const CLEAR: &str = "\x1b[H\x1b[2J\x1b[3J";
 
-/// How many of the swarm's tasks are in each state.
 #[derive(Default)]
 struct Tasks {
     total: usize,
@@ -38,7 +37,7 @@ pub(super) fn run(state: &Path, id: Option<&str>, follow: bool) -> Result<u8, cr
 
 fn watch(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
     let mut out = std::io::stdout();
-    let own_pane = id.filter(|id| std::env::var("LANGSPAN_SWARM").as_deref() == Ok(id));
+    let own_pane = id.filter(|id| controls(id, |name| std::env::var(name).ok()));
     let clear = if out.is_terminal() { CLEAR } else { "" };
     let (mut last, mut shown, mut title) = (String::new(), String::new(), String::new());
     #[cfg(unix)]
@@ -88,11 +87,14 @@ fn watch(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
     }
 }
 
+fn controls(id: &str, var: impl Fn(&str) -> Option<String>) -> bool {
+    var("LANGSPAN_SWARM").as_deref() == Some(id) && var("LANGSPAN_SWARM_MEMBER").is_none()
+}
+
 fn one_line(error: &crate::Error) -> String {
     crate::text::clean(&error.to_string(), 240)
 }
 
-/// The panes of the swarm this process is the control pane of.
 #[cfg(unix)]
 fn refresh(
     state: &Path,
@@ -129,8 +131,6 @@ fn ask(state: &Path, command: Command) -> Result<Outcome, crate::Error> {
     }
 }
 
-/// The ledger's progress, read the way `langspan task list --session` reads
-/// it: as a joined member, the lead first.
 fn tasks(state: &Path, swarm: &Swarm) -> Option<Tasks> {
     let reader = lanes(swarm)
         .into_iter()
@@ -163,7 +163,6 @@ fn tasks(state: &Path, swarm: &Swarm) -> Option<Tasks> {
     Some(counts)
 }
 
-/// The members, lead first.
 fn lanes(swarm: &Swarm) -> Vec<&SwarmMember> {
     let mut lanes: Vec<_> = swarm.members.iter().collect();
     lanes.sort_by_key(|m| !m.reservation.lead);
@@ -206,9 +205,6 @@ fn render(
 
 const KEPT: usize = 3;
 
-/// Who is held up, on what and because of whom: refused edits, files to read
-/// again, held commits and landings that wait. The newest of each kind, in
-/// `workspace` when one is named, and of `only` when one session is asked for.
 pub(super) fn held(
     dashboard: &Dashboard,
     workspace: Option<&str>,
@@ -332,15 +328,12 @@ fn refusal(row: &DenialRow) -> String {
     format!("{} {held}{}", row.session_id, ago(row.age_ms))
 }
 
-/// A session a person can name: a member by name or session ID, or another
-/// session in the workspace by session ID.
 pub(super) struct Named {
     pub(super) name: String,
     pub(super) session_id: String,
     pub(super) pane_id: Option<String>,
 }
 
-/// The running swarm `id` names, else the newest one in `workspace`.
 pub(super) fn swarm<'a>(
     dashboard: &'a Dashboard,
     workspace: &str,
@@ -390,7 +383,6 @@ pub(super) fn named(
     .into())
 }
 
-/// Everything known about one session, and how to reach it.
 fn details(dashboard: &Dashboard, view: &SwarmView, who: &Named) -> String {
     let member = (view.swarm.members.iter()).find(|m| m.reservation.session_id == who.session_id);
     let row = (dashboard.agents.iter()).find(|a| a.session_id.as_ref() == Some(&who.session_id));
@@ -506,7 +498,6 @@ fn swarm_lines(dashboard: &Dashboard, view: &SwarmView) -> Vec<String> {
     lines
 }
 
-/// Sessions working in the workspace that are not members.
 fn outside(dashboard: &Dashboard, swarm: &Swarm) -> Vec<String> {
     (dashboard.agents.iter())
         .filter(|a| {
@@ -545,7 +536,6 @@ fn reason(reason: SwarmExitReason) -> &'static str {
     }
 }
 
-/// Why a member waits, in words.
 fn why(kind: WaitKind) -> &'static str {
     match kind {
         WaitKind::Permission => "permission prompt",
@@ -559,7 +549,6 @@ fn inferred(member: &SwarmMember) -> bool {
     member.waiting.is_some_and(crate::protocol::inferred_wait)
 }
 
-/// A member's state: its mark and words.
 fn status(swarm: &Swarm, member: &SwarmMember, agent: Option<&AgentRow>) -> String {
     if swarm.ended.is_some() && member.state == SwarmMemberState::Joined {
         return "◇ open for review".into();
@@ -609,13 +598,11 @@ fn progress(tasks: Option<Tasks>) -> String {
     said
 }
 
-/// The member waiting on the owner first, by the coordinator's ranking.
 pub(super) fn waiting(view: &SwarmView) -> Option<&SwarmMember> {
     let session = &view.waiting.as_ref()?.session_id;
     (view.swarm.members.iter()).find(|m| &m.reservation.session_id == session)
 }
 
-/// Who waits on the owner and why.
 pub(super) fn flag(view: &SwarmView) -> Option<String> {
     let member = waiting(view)?;
     if member.reservation.lead && member.state == SwarmMemberState::Exited {
@@ -637,7 +624,6 @@ pub(super) fn flag(view: &SwarmView) -> Option<String> {
     })
 }
 
-/// The window title: who waits and why, then how many work.
 fn window_title(dashboard: &Dashboard, id: &str) -> String {
     let Some(view) = dashboard.swarms.iter().find(|v| v.swarm.swarm_id == id) else {
         return "LangSpan".into();
@@ -662,7 +648,6 @@ fn window_title(dashboard: &Dashboard, id: &str) -> String {
     title.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// The window's short name in a tmux window list.
 fn window_name(dashboard: &Dashboard, id: &str) -> String {
     let name = (dashboard.swarms.iter())
         .find(|v| v.swarm.swarm_id == id)

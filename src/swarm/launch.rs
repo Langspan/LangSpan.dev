@@ -38,7 +38,6 @@ fn validate(hosts: &[(String, u8)]) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// The lead, then every other member.
 fn members(hosts: &[(String, u8)]) -> Result<(String, Vec<String>), crate::Error> {
     validate(hosts)?;
     let mut members = hosts
@@ -50,44 +49,48 @@ fn members(hosts: &[(String, u8)]) -> Result<(String, Vec<String>), crate::Error
     Ok((lead, members.collect()))
 }
 
-/// What is missing before `hosts`, the lead first, can run as a swarm in the
-/// workspace of `cwd`: the same list `start` refuses with, for a program. It
-/// changes nothing.
 #[cfg(unix)]
 pub(crate) fn check(
     state_dir: &Path,
     cwd: &Path,
     hosts: &[String],
 ) -> Result<serde_json::Value, crate::Error> {
-    use super::requirements::Unmet;
+    use super::requirements::{Fix, Requirement, Unmet};
     use crate::install::user_install::detect;
-    if !cwd.ancestors().any(|dir| dir.join(".git").exists()) {
-        return Ok(serde_json::json!({
-            "ready": false,
-            "missing": [{
-                "tool": "git",
-                "missing": "This folder is not a Git repository, which a swarm works in.",
-                "after_yes": true,
-                "command": "git init",
-            }],
-        }));
-    }
-    let workspace = crate::hook_workspace::resolve_swarm_workspace_at(state_dir, cwd)?;
+    let repository = cwd.ancestors().any(|dir| dir.join(".git").exists());
+    let (workspace_id, root) = if repository {
+        let found = crate::hook_workspace::resolve_swarm_workspace_at(state_dir, cwd)?;
+        (found.workspace_id, found.root)
+    } else {
+        let root = cwd.canonicalize()?;
+        (crate::ids::user_workspace_id(&root), root)
+    };
     let counted: Vec<_> = hosts.iter().map(|host| (host.clone(), 1)).collect();
     let (lead, with) = members(&counted)?;
     let request = StartRequest {
         state_dir,
-        workspace_id: &workspace.workspace_id,
-        root: &workspace.root,
+        workspace_id: &workspace_id,
+        root: &root,
         exe: &std::env::current_exe()?,
         lead: &lead,
         with: &with,
         size: (80, 24),
     };
-    let missing = match super::ready(&request, &super::Env::current()) {
+    let env = super::Env {
+        look: true,
+        ..super::Env::current()
+    };
+    let missing = match super::ready(&request, &env) {
         Ok(_) => Vec::new(),
         Err(error) => error.downcast::<Unmet>()?.0,
     };
+    let git = (!repository).then(|| Requirement {
+        why: "This folder is not a Git repository, which a swarm works in.".into(),
+        fix: Fix::Run("git init".into()),
+    });
+    let missing: Vec<_> = (git.map(|need| ("git", need)).into_iter())
+        .chain(missing)
+        .collect();
     let home = detect::UserHome::new(None)?;
     let mut members = format!("--lead {lead}");
     if !with.is_empty() {
@@ -95,12 +98,12 @@ pub(crate) fn check(
     }
     let command = |verb: &str, end: &str| {
         let scope = detect::scope(&home, state_dir);
-        format!("langspan swarm {verb} {members}{scope}{end}")
+        detect::program_in(&format!("langspan swarm {verb} {members}{scope}{end}"))
     };
     Ok(serde_json::json!({
         "ready": missing.is_empty(),
         "missing": missing.iter().map(|(tool, need)| need.item(tool)).collect::<Vec<_>>(),
-        "optional": detect::claude_extras(&home, state_dir)
+        "optional": detect::claude_status_line(&home, state_dir)
             .filter(|_| counted.iter().any(|(host, _)| host == "claude-code")),
         "wait": command("check", " --json --wait"),
         "start": command("start", " --goal GOAL"),
@@ -201,24 +204,5 @@ mod tests {
     fn an_unknown_host_is_refused_by_name() {
         let error = super::validate(&hosts(&[("not-a-host", 1)])).expect_err("unknown host");
         assert!(error.to_string().contains("not-a-host"), "{error}");
-    }
-
-    #[test]
-    fn the_plugin_setting_nearest_the_workspace_wins() {
-        let on = serde_json::json!({"enabledPlugins": {"langspan@langspan": true}});
-        let off = serde_json::json!({"enabledPlugins": {"langspan@langspan": false}});
-        let none = serde_json::json!({});
-        assert!(crate::install::user_install::detect::plugin_enabled(&[
-            &none, &none, &on
-        ]));
-        assert!(!crate::install::user_install::detect::plugin_enabled(&[
-            &off, &none, &on
-        ]));
-        assert!(crate::install::user_install::detect::plugin_enabled(&[
-            &none, &on, &off
-        ]));
-        assert!(!crate::install::user_install::detect::plugin_enabled(&[
-            &none, &none, &none
-        ]));
     }
 }

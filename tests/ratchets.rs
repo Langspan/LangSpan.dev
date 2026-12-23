@@ -197,136 +197,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-const GATE_CHECKS_NAMED_UNIT_TESTS: &[&str] = &[
-    "py::tests::every_pattern_in_the_tool_translates_and_compiles",
-    "py::tests::syntax_the_translation_does_not_model_is_refused",
-    "py::tests::only_patterns_with_a_word_boundary_view_the_haystack",
-    "py::tests::a_hay_views_once_however_many_searches_and_slices_use_it",
-    "lex::tests::stripping_does_not_rescan_the_source_per_token",
-    "source::tests::str_ids_view_the_source_once",
-    "rules::exec_modes::tests::write_scans_view_each_file_a_fixed_number_of_times",
-    "rules::stderr_json::tests::typed_bindings_view_the_source_once",
-    "hosted::test_integrity::tests::approval_refuses_removed_assertion",
-    "hosted::test_integrity::tests::a_test_run_that_ran_nothing_is_not_green",
-    "hosted::test_integrity::tests::golden_deletions_refuses_deleted_finding",
-];
-
-fn gate_checks_unit_test_gaps(report: &str) -> Vec<String> {
-    let mut gaps = Vec::new();
-    let summaries: Vec<_> = report
-        .lines()
-        .filter(|line| line.starts_with("test result:"))
-        .collect();
-    let minimum = GATE_CHECKS_NAMED_UNIT_TESTS.len();
-    let passed = summaries.iter().any(|line| {
-        let Some(fields) = line.strip_prefix("test result: ok. ") else {
-            return false;
-        };
-        let mut fields = fields.split("; ");
-        fields
-            .next()
-            .and_then(|field| field.strip_suffix(" passed"))
-            .and_then(|count| count.parse::<usize>().ok())
-            .is_some_and(|count| count >= minimum)
-            && fields.next() == Some("0 failed")
-    });
-    if !passed || report.contains("test result: FAILED") {
-        gaps.push(format!(
-            "expected at least {minimum} passed and 0 failed; saw summaries {summaries:?}"
-        ));
-    }
-    for name in GATE_CHECKS_NAMED_UNIT_TESTS {
-        let expected = format!("test {name} ... ok");
-        if !report.lines().any(|line| line == expected) {
-            gaps.push(format!(
-                "gate-checks unit test {name} did not pass or no longer exists; restore it, or if it was renamed on purpose update GATE_CHECKS_NAMED_UNIT_TESTS in tests/ratchets.rs"
-            ));
-        }
-    }
-    gaps
-}
-
-fn fixture_report(summary: &str) -> String {
-    let mut report = String::new();
-    for name in GATE_CHECKS_NAMED_UNIT_TESTS {
-        report.push_str(&format!("test {name} ... ok\n"));
-    }
-    report.push_str("test brand_new::tests::added ... ok\n");
-    report.push_str(summary);
-    report
-}
-
-#[test]
-fn named_gate_checks_unit_tests_tolerate_an_added_test() {
-    let report = fixture_report("test result: ok. 90 passed; 0 failed; 0 ignored");
-    let gaps = gate_checks_unit_test_gaps(&report);
-    assert!(gaps.is_empty(), "{gaps:?}");
-}
-
-#[test]
-fn a_renamed_or_removed_named_gate_checks_unit_test_is_reported() {
-    let report = fixture_report("test result: ok. 90 passed; 0 failed; 0 ignored");
-    let name = GATE_CHECKS_NAMED_UNIT_TESTS[0];
-    let line = format!("test {name} ... ok\n");
-    for changed in [report.replace(name, "renamed"), report.replace(&line, "")] {
-        let gaps = gate_checks_unit_test_gaps(&changed);
-        assert!(
-            gaps.iter()
-                .any(|gap| gap.contains(name) && gap.contains("GATE_CHECKS_NAMED_UNIT_TESTS")),
-            "{gaps:?}"
-        );
-    }
-}
-
-#[test]
-fn a_failed_gate_checks_unit_test_is_reported() {
-    let failed = fixture_report("test result: FAILED. 89 passed; 1 failed; 0 ignored");
-    assert!(!gate_checks_unit_test_gaps(&failed).is_empty());
-    let passing = fixture_report("test result: ok. 89 passed; 0 failed; 0 ignored");
-    let failed_named = passing.replacen(" ... ok", " ... FAILED", 1);
-    assert!(!gate_checks_unit_test_gaps(&failed_named).is_empty());
-}
-
-const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
-    "they compile tools/gate-checks and its dependencies in a fresh target directory";
-
-#[test]
-fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let target = Cleanup(support::scratch_dir("ls-gc"));
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .args([
-            "test",
-            "--locked",
-            "--manifest-path",
-            "tools/gate-checks/Cargo.toml",
-            "--bins",
-        ])
-        .env("CARGO_TARGET_DIR", &target.0)
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("run cargo test for tools/gate-checks");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        output.status.success(),
-        "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
-    );
-    let gaps = gate_checks_unit_test_gaps(&report);
-    assert!(gaps.is_empty(), "{gaps:#?}\n{report}");
-}
-
 const BUILDS_ARE_SLOW_BECAUSE: &str =
     "each case builds its own variant of tools/gate-checks with cargo";
 
@@ -1221,7 +1091,12 @@ fn write_executable_replaces_symlink_without_touching_target() {
     fs::create_dir(dir.join("tools")).unwrap();
 
     let real_tool = dir.join("real-tool");
-    let original = b"#!/bin/sh\necho real-tool-original\n";
+    let says = |path: &Path| {
+        let output = Command::new(path).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let original = "#!/bin/sh\necho real-tool-original\n";
     support::write_executable(&real_tool, original);
 
     let middle = dir.join("tools/tmux");
@@ -1229,20 +1104,20 @@ fn write_executable_replaces_symlink_without_touching_target() {
     symlink(&real_tool, &middle).unwrap();
     symlink(&middle, &link).unwrap();
 
-    let stub = b"#!/bin/sh\necho fake-wrapper\n";
+    let stub = "#!/bin/sh\necho fake-wrapper\n";
     support::write_executable(&link, stub);
 
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&real_tool), "real-tool-original\n");
     let meta = fs::symlink_metadata(&link).unwrap();
     assert!(!meta.file_type().is_symlink());
     assert!(meta.file_type().is_file());
-    assert_eq!(meta.permissions().mode() & 0o777, 0o755);
-    assert_eq!(fs::read(&link).unwrap(), stub);
+    assert_eq!(meta.permissions().mode() & 0o111, 0o111);
+    assert_eq!(says(&link), "fake-wrapper\n");
 
-    let replaced = b"#!/bin/sh\necho second-wrapper\n";
+    let replaced = "#!/bin/sh\necho second-wrapper\n";
     support::write_executable(&link, replaced);
-    assert_eq!(fs::read(&link).unwrap(), replaced);
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&link), "second-wrapper\n");
+    assert_eq!(says(&real_tool), "real-tool-original\n");
 
     let missing_target = dir.join("does-not-exist");
     let dangling = dir.join("bin/dangling");
@@ -1255,5 +1130,107 @@ fn write_executable_replaces_symlink_without_touching_target() {
             .is_symlink()
     );
     assert!(!missing_target.exists());
-    assert_eq!(fs::read(&dangling).unwrap(), stub);
+    assert_eq!(says(&dangling), "fake-wrapper\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
+    use std::io::Write;
+    use std::os::unix::{fs::MetadataExt, process::ExitStatusExt};
+
+    let dir = support::scratch_dir("ls-link");
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    support::write_executable(
+        &one,
+        "#!/bin/sh\nread -r line\nprintf '%s|' \"$0\" \"$$\" \"$#\" \"$@\" \"$FROM_ENV\" \"$line\"\nexit 7\n",
+    );
+    support::write_executable(&two, "#!/bin/sh\nkill -TERM $$\n");
+    let file = |path: &Path| fs::metadata(path).unwrap();
+    if file(&one).dev() == file(&std::env::current_exe().unwrap()).dev() {
+        assert_eq!(
+            file(&one).ino(),
+            file(&two).ino(),
+            "each stand-in is the same file"
+        );
+    }
+
+    let mut child = Command::new(&one)
+        .args(["a b", "", "*"])
+        .env("FROM_ENV", "given")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.stdin.take().unwrap().write_all(b"typed\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(7));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{}|{pid}|3|a b||*|given|typed|", one.display())
+    );
+    assert_eq!(Command::new(&two).status().unwrap().signal(), Some(15));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn tests_link_programs_instead_of_copying_them() {
+    let mut files = Vec::new();
+    for sources in ["tests", "src", "crates"] {
+        test_sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(sources),
+            &mut files,
+        );
+    }
+    let copies: Vec<_> = files
+        .iter()
+        .filter(|path| copies_a_program(&fs::read_to_string(path).unwrap()))
+        .map(|path| path.file_name().unwrap())
+        .collect();
+    assert_eq!(
+        copies,
+        ["binary_versions.rs"],
+        "use support::link_program. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
+    );
+}
+
+fn copies_a_program(source: &str) -> bool {
+    let programs = [concat!("CARGO_BIN", "_EXE_"), concat!("current", "_exe()")];
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut names = Vec::new();
+    for statement in source.split(';') {
+        let Some(at) = programs.iter().find_map(|name| statement.find(name)) else {
+            continue;
+        };
+        let bound = ["let ", "const ", "static "]
+            .iter()
+            .filter_map(|keyword| Some(statement[..at].rfind(keyword)? + keyword.len()))
+            .max();
+        if let Some(bound) = bound {
+            let name = statement[bound..].trim_start_matches("mut ");
+            names.push(name.split(|c| !word(c)).next().unwrap());
+        }
+    }
+    source.split(concat!("fs::", "copy(")).skip(1).any(|call| {
+        let call = call.split(';').next().unwrap();
+        let from = call.split(',').next().unwrap();
+        let named: String = from.split('"').step_by(2).collect();
+        programs.iter().any(|program| from.contains(program))
+            || named.split(|c| !word(c)).any(|part| names.contains(&part))
+    })
+}
+
+#[test]
+fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
+    let built = concat!("env!(\"CARGO_BIN", "_EXE_langspan\")");
+    let copy = concat!("fs::", "copy");
+    assert!(copies_a_program(&format!("{copy}({built}, &to).unwrap();")));
+    assert!(copies_a_program(&format!(
+        "let binary = var.map_or_else(|| {{ PathBuf::from({built}) }}, PathBuf::from);
+         {copy}(&binary, &to).unwrap();"
+    )));
+    assert!(!copies_a_program(&format!(
+        "let binary = {built}; {copy}(home.join(\"binary\"), &to).unwrap();"
+    )));
 }

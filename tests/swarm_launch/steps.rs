@@ -79,7 +79,6 @@ fn langspan(f: &Fixture, args: &[&str]) -> std::process::Output {
     support::run_step(&args.join(" "), LIMIT, command(f, args))
 }
 
-/// What a command prints on a terminal where `keys` are typed.
 fn on_terminal(f: &Fixture, args: &[&str], keys: &str) -> String {
     let mut session =
         support::terminal::Session::lead_as("session", &command(f, args), true, 48, 160);
@@ -90,7 +89,6 @@ fn on_terminal(f: &Fixture, args: &[&str], keys: &str) -> String {
     session.flat()
 }
 
-/// The output of a command that must succeed.
 fn said(f: &Fixture, args: &[&str]) -> String {
     let output = langspan(f, args);
     assert!(output.status.success(), "{args:?}: {output:?}");

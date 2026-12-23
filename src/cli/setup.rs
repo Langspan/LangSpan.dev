@@ -29,6 +29,7 @@ pub fn hooks(
         .remove("--settings")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
+    crate::fs::settings_file::refuse_link(&settings)?;
     let registration = match install {
         true => Some(project_registration(options, &state_dir, &root)?),
         false => None,
@@ -510,8 +511,6 @@ fn grok_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed, and Codex's hooks
-/// file as it would be or is, when it is one of them.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
@@ -657,12 +656,9 @@ pub fn user_install(
         RemovePolicy::EmptyJsonObject
     };
     for &vendor in &vendors {
-        let by_plugin = install
-            && vendor == Vendor::ClaudeCode
-            && user_install::detect::plugin_covers(&home, &state_dir);
         let server = servers
             .iter()
-            .find(|(each, _)| *each == vendor && !by_plugin)
+            .find(|(each, _)| *each == vendor)
             .map(|(_, server)| server);
         let files = home.files(vendor);
         let native = grok
@@ -675,8 +671,7 @@ pub fn user_install(
                 if is_grok {
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
-                let own = registration.filter(|_| !by_plugin);
-                let planned = hooks::plan_user_for(vendor, existing, own)?;
+                let planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
                     user_install::plan_status_line(planned, status_line, "Claude Code")
                         .map_err(Into::into)
@@ -693,7 +688,7 @@ pub fn user_install(
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account
                 // and project state in it; LangSpan never creates it.
-                None if install && !by_plugin => notes.push(format!(
+                None if install => notes.push(format!(
                     "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
                     files.mcp.display()
                 )),
@@ -864,35 +859,14 @@ pub fn user_install(
     Ok((changed, changed_json(plans, &host_files, &codex_hooks)))
 }
 
-/// `install` and `uninstall`; `install --apply --trust-codex-hooks SET` also
-/// passes on the yes to exactly that set of Codex hooks.
 pub fn install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
 ) -> Result<u8, crate::Error> {
-    if !install {
-        return user_install(false, options, mode).map(|_| 0);
-    }
-    let Some(digest) = options.remove("--trust-codex-hooks") else {
-        return user_install(true, options, mode).map(|_| 0);
-    };
-    if mode != Mode::Apply {
-        return Err("--trust-codex-hooks needs --apply".into());
-    }
-    super::ready::needs_codex(Some(&digest))?;
-    let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
-    let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
-    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    user_install(true, options, Mode::ApplyInSetup)?;
-    let codex = super::ready::Codex::check(&home, &state_dir, &executable, None);
-    if codex.waiting().is_none() {
-        codex.show();
-    }
-    Ok(u8::from(!codex.settle(Some(&digest))?))
+    user_install(install, options, mode).map(|_| 0)
 }
 
-/// Which of `vendors` `--mcp-tools hooked` leaves as they are.
 fn unhooked_note(vendors: &[crate::install::Vendor]) -> Option<String> {
     let others: Vec<&str> = vendors
         .iter()
@@ -907,7 +881,6 @@ fn unhooked_note(vendors: &[crate::install::Vendor]) -> Option<String> {
     })
 }
 
-/// What `path` will hold, when it is one of the `changed` files.
 fn changed_json(
     plans: Vec<FilePlan>,
     changed: &[PathBuf],
@@ -941,7 +914,6 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
 }
 
-/// `start_coordinator` for a home that may not be the login user's.
 fn start_for(home: Option<&UserHome>, state_dir: &std::path::Path, until: std::time::Instant) {
     if crate::ipc::autostart::disabled() {
         return;
@@ -1062,7 +1034,6 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     plan_and_apply(options, yes, verbose, false)
 }
 
-/// The plan `setup` would show, asking nothing and changing nothing.
 fn preview(home: &UserHome) -> Result<u8, crate::Error> {
     let mut options = BTreeMap::new();
     if home.explicit() {
@@ -1146,6 +1117,9 @@ fn plan_and_apply(
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
+    if digest.is_some() && waiting.is_some() && digest != waiting {
+        return Ok(u8::from(!codex.settle(digest.as_deref())?));
+    }
     if preview {
         println!("Nothing was changed. To set this up, run: langspan setup");
         return Ok(0);
@@ -1211,7 +1185,6 @@ fn chosen_tools(options: &BTreeMap<String, String>) -> String {
     tools
 }
 
-/// Setup's last lines: how to work, then the next step in each tool.
 fn next_steps(tools: &str) {
     println!("{ONE_CHECKOUT}");
     for tool in tools.split(',').filter(|tool| !tool.is_empty()) {

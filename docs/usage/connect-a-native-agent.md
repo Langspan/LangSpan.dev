@@ -442,8 +442,11 @@ nothing and starts no coordinator.
 LangSpan no longer supports Cursor or the Hermes agent. Hooks an earlier
 version installed there do nothing: each exits 0, so the tool call goes ahead
 under that tool's own rules, and prints one line on stderr that names the
-command below. No session is registered and no coordinator is started. Remove
-them with:
+command below. The hook registers no session and starts no coordinator.
+
+The `langspan` MCP server entry an earlier version put in Cursor's `mcp.json`
+still works, as it does for any MCP client: when Cursor starts it, it starts the
+coordinator. The commands below remove the hooks and that entry:
 
 ```sh
 langspan uninstall --hosts cursor,hermes          # shows the change
@@ -451,7 +454,8 @@ langspan uninstall --hosts cursor,hermes --apply  # writes it
 langspan hooks remove cursor --root /path/to/checkout --apply
 ```
 
-The last command is for a project install. `langspan uninstall --apply` without
+The last command is for a project install; add `--settings FILE` if its hooks
+are in another file. `langspan uninstall --apply` without
 `--hosts` also takes out the entries that use this coordinator. Only LangSpan's
 own entries are removed.
 

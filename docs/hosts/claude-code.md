@@ -34,8 +34,8 @@ Setup writes these files:
 
 To use the Claude Code plugin instead of setup, see
 [the plugin](../install.md#use-the-claude-code-plugin). With both, the plugin's
-hooks stay out of the way of setup's, and the next `langspan setup` removes
-setup's own hooks and MCP entry from Claude Code and keeps the status line.
+hooks and MCP server stay out of the way of setup's, which name the program by
+its full path and so work wherever it is. A swarm needs setup's.
 
 ## Grok Build
 

@@ -85,9 +85,9 @@ lowers them once `main` has saved the new cache
 ## What runs only at night
 
 Every test still runs in the full lane or the nightly run. On a pull
-request the fast lane runs nextest's `ci-fast` selection; the merge queue
-runs every test exactly once across its shards (#483). What runs only at
-night, or in the full lane only for a change that needs it:
+request the fast lane runs nextest's `ci-fast` selection; a push to `main`
+runs every test but the dry runs below once across its shards (#483). What
+runs only at night:
 
 - **The ten benchmark dry runs**, the `dry_run_*` tests in
   `tests/benchmark_harness.rs` (`worktrees_arm`, `awareness_only_arm`,
@@ -97,14 +97,10 @@ night, or in the full lane only for a change that needs it:
   `with_stagger_tells_dependents_before_their_first_write`,
   `with_the_watcher_installed_a_session_takes_its_turn`,
   `records_an_ignored_option`, `matrix_keeps_every_trial_and_resumes`).
-  The full lane runs them only when the change touches the benchmark,
-  daemon, hook, briefing or build paths `scripts/ci-changes.sh` lists; the
-  nightly run always does.
+  `check.yml` always skips them; the nightly `load.yml` runs them.
 - **The release build and the demonstration on the release binary**
   (`LANGSPAN_CHECK_RELEASE` is true only on the nightly schedule). The
   release workflow builds and checks its own.
-- **Coverage**, which isn't a test but runs only nightly
-  (`scripts/coverage.sh`).
 
 No other test was moved out of the full lane.
 

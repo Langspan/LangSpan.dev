@@ -600,7 +600,7 @@ fn start_and_stop_real_claude_panes_with_the_keyboard() {
     let base = support::scratch_dir_in(Path::new("/tmp"), "ls-swarm");
     fs::create_dir(base.join("bin")).unwrap();
     let copy = base.join("bin/langspan");
-    fs::copy(&binary, &copy).unwrap();
+    support::link_program(&binary, &copy);
     use sha2::Digest;
     let digest = sha2::Sha256::digest(fs::read(&copy).unwrap());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();

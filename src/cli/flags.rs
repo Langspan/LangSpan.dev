@@ -70,7 +70,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--statusline",
     "--mcp-tools",
     "--accept-push",
-    "--trust-codex-hooks",
 ];
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
@@ -213,7 +212,20 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["setup"],
         switches: &["--yes", "--skill", "--verbose", "--interactive"],
-        values: INSTALL_VALUES,
+        values: &[
+            "--home",
+            "--hosts",
+            "--grok",
+            "--prompt-summary",
+            "--presence",
+            "--presence-minutes",
+            "--outline-reads",
+            "--usage",
+            "--statusline",
+            "--mcp-tools",
+            "--accept-push",
+            "--trust-codex-hooks",
+        ],
         ..Flags::NONE
     },
     Flags {

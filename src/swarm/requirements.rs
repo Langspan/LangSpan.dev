@@ -10,4 +10,4 @@ pub(crate) mod codex_set;
 #[cfg(unix)]
 mod unmet;
 #[cfg(unix)]
-pub(crate) use unmet::{Fix, Requirement, Unmet, window};
+pub(crate) use unmet::{Fix, Requirement, Unmet, browse, window};

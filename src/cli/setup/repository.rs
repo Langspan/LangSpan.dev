@@ -103,16 +103,12 @@ fn check_text(words: &[String]) -> Result<String, Error> {
     }
 }
 
-/// A checkout without a landing policy: its remotes, the one to use and the
-/// integration branch it suggests.
 struct Choice {
     remotes: Vec<String>,
     remote: String,
     candidate: Option<(String, String)>,
 }
 
-/// Shows what the checkout has; `None` once it says why there is nothing to
-/// choose.
 fn survey(root: &Path) -> Result<Option<Choice>, Error> {
     if !crate::git::identity(root, inspect::deadline()).is_ok_and(|id| id.root == root) {
         return Ok(None);
@@ -177,7 +173,6 @@ fn survey(root: &Path) -> Result<Option<Choice>, Error> {
     }))
 }
 
-/// Shows the policy `revision` holds, if any.
 fn has_policy(root: &Path, revision: &str) -> Result<bool, Error> {
     let Some(policy) = inspect::policy_at(root, revision)? else {
         return Ok(false);
@@ -215,8 +210,6 @@ fn write_policy(root: &Path, bytes: &[u8], config: &gate::Config) -> Result<(), 
     Ok(())
 }
 
-/// Shows the workspace and the policy it found or was given, and writes them
-/// after `--yes` or one yes on a terminal.
 fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) -> Result<(), Error> {
     let yes = answers.remove("--yes").is_some();
     let quarantine = answers.remove("--quarantine").is_some();
@@ -322,7 +315,6 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
     Ok(())
 }
 
-/// Shows this checkout's workspace, and registers it when `register`.
 fn workspace(state: &Path, root: &Path, register: bool) -> Result<(), Error> {
     let config = crate::hook_workspace::resolve_swarm_workspace_at(state, root)?;
     let id = literal(&config.workspace_id);
@@ -351,8 +343,6 @@ fn workspace(state: &Path, root: &Path, register: bool) -> Result<(), Error> {
     }
 }
 
-/// Shows this checkout's landing policy or proposes one, without repeating
-/// the tools' setup.
 pub fn setup_repository(
     state: &Path,
     options: &mut BTreeMap<String, String>,

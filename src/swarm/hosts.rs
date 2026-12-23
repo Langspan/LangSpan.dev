@@ -131,6 +131,7 @@ const HOSTS: &[Host] = &[
                 state,
                 workspace,
                 Instant::now() + env.tmux.call_timeout().max(CODEX_ANSWERS),
+                env.look,
             )?;
             Ok(Some(Program { path, codex_home }))
         },

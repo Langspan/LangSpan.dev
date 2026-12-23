@@ -47,7 +47,7 @@ fn rt_grok_path() {
     support::fake_services(&bin);
     support::write_executable(
         bin.join("launchctl"),
-        include_bytes!("../docs/assets/recordings/launchctl.sh"),
+        include_str!("../docs/assets/recordings/launchctl.sh"),
     );
     for host in ["claude", "codex", "grok", "agy"] {
         support::write_executable(bin.join(host), "#!/bin/sh\nexit 0\n");
@@ -120,7 +120,7 @@ impl Scene {
         support::fake_services(&scene.bin);
         support::write_executable(
             scene.bin.join("launchctl"),
-            include_bytes!("../docs/assets/recordings/launchctl.sh"),
+            include_str!("../docs/assets/recordings/launchctl.sh"),
         );
         for host in hosts {
             support::write_executable(scene.bin.join(host), "#!/bin/sh\necho 1.0.0\n");

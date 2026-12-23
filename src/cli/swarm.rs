@@ -152,9 +152,6 @@ pub fn run(
     Ok(0)
 }
 
-/// What a swarm of these tools still needs, for a program to put right.
-/// `--wait` ends when nothing is left that only the person can do, or after
-/// nine minutes, within the ten a tool call of Claude Code can take.
 #[cfg(unix)]
 fn check(
     state: &Path,
@@ -592,7 +589,6 @@ fn headless_end_target(
     record_end_target(state, request_id, &swarm_id)
 }
 
-/// Refuses an agent's process: only the owner may `action` a swarm.
 fn check_owner(state: &Path, action: &str) -> Result<(), crate::Error> {
     if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
         return Err(format!("Only the owner can {action} a swarm. Use your own terminal.").into());
@@ -771,7 +767,6 @@ fn add(
     )))
 }
 
-/// Asks the owner, then closes the run and leaves its panes for review.
 fn end_as_owner(
     state: &Path,
     id: Option<&str>,
@@ -823,7 +818,6 @@ fn end_as_owner(
     )))
 }
 
-/// The size of the terminal this command runs in, for the swarm's window.
 fn terminal_size() -> (u16, u16) {
     #[cfg(unix)]
     {
@@ -841,8 +835,6 @@ fn terminal_size() -> (u16, u16) {
     (80, 24)
 }
 
-/// Sends the owner's words, or the calling agent's, to one session or to
-/// every member that has joined.
 fn message(
     state: &Path,
     text: &str,
@@ -917,8 +909,6 @@ fn message(
     Ok(0)
 }
 
-/// Return to a swarm's window: at `member`, else at the agent waiting on the
-/// owner if one is. An agent may ask only where an enclosing tmux swarm is.
 fn attach(
     state: &Path,
     workspace: &str,

@@ -154,10 +154,6 @@ flowchart LR
 *Figure 2. An agent reads the finding and shows the dry run; only the person
 applies the fix.*
 
-With `swarm`, a list of tools with the lead first, `langspan_doctor` returns
-what [`langspan swarm check`](../reference/cli.md) prints instead: what those
-tools still need before a swarm can start.
-
 `langspan_doctor` needs no arguments (`{}`). From langspan 0.16.2, in a
 temporary repository with no host installed, the result's text was the
 following. It is shortened here to three of its eight findings:

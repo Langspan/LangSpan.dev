@@ -1,4 +1,4 @@
-use super::{Base, Duration, Instant, Output, Process, Write, fs, support, text};
+use super::{Base, Duration, Instant, Output, Process, Write, fs, json, support, text};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
@@ -141,7 +141,6 @@ fn terminal_settings(slave: &OwnedFd) -> String {
     format!("{:?}", termios::tcgetattr(slave).unwrap())
 }
 
-/// A step that sends what Ctrl-C sends; the test terminal controls no session.
 pub(super) const CTRL_C: &str = "\u{3}";
 
 pub(super) fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
@@ -257,7 +256,6 @@ pub(super) fn inline_terminal(
 
 include!("../critical_flows/guide.rs");
 
-/// Bare `langspan` on a terminal, with no coordinator to answer.
 fn bare(base: &Base) -> String {
     let started = Instant::now();
     let shown = inline_run(&base.home(), &base.0, &[], &[]);
@@ -320,26 +318,16 @@ fn setup_keeps_a_status_line_the_person_already_has() {
 }
 
 #[test]
-fn bare_langspan_counts_an_enabled_claude_plugin_as_connected() {
+fn bare_langspan_shows_the_plan_beside_the_claude_plugin_alone() {
     let base = Base::new();
     let settings = base.home().join(".claude/settings.json");
-    let enabled = r#"{"enabledPlugins":{"langspan@langspan":true}}"#;
-    fs::write(&settings, enabled).unwrap();
-    let shown = bare(&base);
-    assert!(shown.contains("Connected: Claude Code"), "{shown}");
-    assert!(!shown.contains(PREVIEW), "{shown}");
-    assert_eq!(fs::read_to_string(&settings).unwrap(), enabled);
-}
-
-#[test]
-fn bare_langspan_shows_the_plan_when_the_claude_plugin_is_turned_off() {
-    let base = Base::new();
-    let settings = base.home().join(".claude/settings.json");
-    let disabled = r#"{"enabledPlugins":{"langspan@langspan":false}}"#;
-    fs::write(&settings, disabled).unwrap();
-    let shown = bare(&base);
-    assert!(shown.contains(PREVIEW), "{shown}");
-    assert_eq!(fs::read_to_string(&settings).unwrap(), disabled);
+    for plugin in [true, false] {
+        let own = json!({"enabledPlugins": {"langspan@langspan": plugin}}).to_string();
+        fs::write(&settings, &own).unwrap();
+        let shown = bare(&base);
+        assert!(shown.contains(PREVIEW), "{shown}");
+        assert_eq!(fs::read_to_string(&settings).unwrap(), own);
+    }
 }
 
 #[test]
@@ -411,11 +399,17 @@ fn bare_langspan_leaves_a_coordinator_that_never_answers() {
         "ls-bare-stalled",
     )));
     fs::create_dir_all(base.home().join(".claude")).unwrap();
-    fs::write(
-        base.home().join(".claude/settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
-    )
-    .unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    fs::write(base.home().join(".claude.json"), "{}").unwrap();
+    let install = [
+        "install",
+        "--hosts",
+        "claude-code",
+        "--apply",
+        "--home",
+        &home,
+    ];
+    assert!(base.run(&install, None).status.success());
     let state = base.home().join(".local/state/langspan");
     fs::create_dir_all(state.parent().unwrap()).unwrap();
     support::private_dir(&state);
@@ -519,8 +513,6 @@ fn repository(base: &Base, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-/// `langspan setup repository` as an agent runs it: no terminal, one flag
-/// to write what the plan showed.
 #[test]
 fn setup_repository_without_a_terminal_shows_its_plan_and_writes_it_only_with_yes() {
     let base = Base(support::socket_fits(support::scratch_dir("ls-setup-repo")));
@@ -596,7 +588,6 @@ fn setup_repository_without_a_terminal_shows_its_plan_and_writes_it_only_with_ye
     shows(&approved, &["already has a landing policy"]);
 }
 
-/// On a terminal it asks once; anything but yes writes nothing.
 #[test]
 fn setup_repository_asks_once_on_a_terminal() {
     let base = Base::new();
@@ -615,7 +606,6 @@ fn setup_repository_asks_once_on_a_terminal() {
     }
 }
 
-/// Landing on the branch releases come from is asked about on its own.
 #[test]
 fn setup_repository_needs_a_separate_yes_for_the_release_branch() {
     let base = Base(support::socket_fits(support::scratch_dir("ls-setup-rel")));

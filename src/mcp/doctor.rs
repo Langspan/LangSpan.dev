@@ -9,26 +9,8 @@ pub type DoctorReader =
 pub(super) async fn reply(
     findings: DoctorReader,
     dir: PathBuf,
-    cwd: Option<PathBuf>,
     args: DoctorArgs,
 ) -> CallToolResult {
-    #[cfg(unix)]
-    if let Some(hosts) = args.swarm {
-        let found = tokio::task::spawn_blocking(move || {
-            let cwd = args.root.map(PathBuf::from).or(cwd);
-            let cwd = cwd.ok_or("Name the workspace in root.")?;
-            crate::swarm::launch::check(&dir, &cwd, &hosts)
-        })
-        .await;
-        return match found.map_err(crate::Error::from).flatten() {
-            Ok(found) => CallToolResult::structured(found),
-            Err(error) => CallToolResult::structured_error(serde_json::json!({
-                "type": "adapter_error",
-                "code": "swarm_check_failed",
-                "message": format!("{error}. Nothing was changed."),
-            })),
-        };
-    }
     let offset = usize::try_from(args.offset.unwrap_or(0)).unwrap_or(usize::MAX);
     let found = tokio::task::spawn_blocking(move || {
         let home = UserHome::new(None)?;

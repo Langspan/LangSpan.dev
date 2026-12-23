@@ -18,7 +18,10 @@
       "command": "langspan",
       "args": [
         "mcp"
-      ]
+      ],
+      "env": {
+        "LANGSPAN_PLUGIN": "1"
+      }
     }
   }
 }

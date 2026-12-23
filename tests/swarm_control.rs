@@ -105,6 +105,7 @@ impl Fixture {
             },
             swarm: None,
             home: Some(self.home()),
+            look: false,
         }
     }
 

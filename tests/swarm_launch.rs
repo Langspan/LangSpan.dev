@@ -190,6 +190,7 @@ impl Fixture {
             },
             swarm: None,
             home: Some(self.home()),
+            look: false,
         }
     }
 
@@ -648,11 +649,15 @@ fn a_start_is_refused_before_anything_opens() {
 
     let mut env = fixture.env();
     let empty = fixture.base.join("empty");
-    std::os::unix::fs::symlink(fixture.base.join("bin/claude"), empty.join("claude")).unwrap();
+    support::write_executable(empty.join("claude"), "#!/bin/sh\nexit 0\n");
     env.tmux.path = Some(empty.into_os_string());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(
-        error.contains("tmux is required") && error.contains(langspan::tmux::install_command()),
+        error.contains("tmux is required")
+            && match langspan::tmux::install_command() {
+                "brew install tmux" => error.ends_with("See https://brew.sh"),
+                command => error.contains(command),
+            },
         "{error}"
     );
     nothing_opened();
@@ -715,7 +720,7 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
 }
 
 #[test]
-fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_off() {
+fn the_plugin_alone_is_not_enough_as_its_hooks_need_langspan_on_the_tools_path() {
     if !require_tmux() {
         return;
     }
@@ -727,20 +732,19 @@ fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_
     fs::create_dir_all(&project).unwrap();
     let local = project.join("settings.local.json");
 
-    fs::write(&local, r#"{"enabledPlugins":{"langspan@langspan":false}}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
     assert!(
         error.contains("hooks don't cover this workspace"),
+        "{error}"
+    );
+    assert!(
+        error.contains("langspan install --hosts claude-code --apply"),
         "{error}"
     );
     fs::write(&local, r#"{"disableAllHooks":true}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
     assert!(error.contains("disableAllHooks"), "{error}");
     assert!(fixture.live().is_none());
-
-    fs::remove_file(&local).unwrap();
-    fixture.start(&[], &fixture.env()).unwrap();
-    assert!(fixture.live().is_some());
 }
 
 /// `swarm start --json` is for scripts: it prints the launch as JSON and

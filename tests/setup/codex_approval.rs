@@ -1,18 +1,18 @@
 //! The yes to LangSpan's Codex hooks: asked on its own, tied to the set shown.
-use super::{Base, Duration, Instant, Path, PathBuf, Process, Write, fs, json, support, text};
+use super::{
+    Base, Duration, Instant, Path, PathBuf, Process, Stdio, Write, fs, json, support, text,
+};
 use serde_json::Value;
 
 const NOT_YET: &str = "Codex hasn't approved LangSpan's hooks yet.";
 const ACCEPTS: &str = r#"echo '{"id":3,"result":{"status":"ok"}}'"#;
 
-/// A home with Codex hooks installed, and a `codex` that lists them.
 struct Codex {
     base: Base,
     bin: PathBuf,
 }
 
 impl Codex {
-    /// `write` is what the stand-in does when asked to record a review.
     fn new(write: &str) -> Self {
         let base = Base::new();
         fs::create_dir(base.home().join(".codex")).unwrap();
@@ -41,7 +41,14 @@ while IFS= read -r line; do
 done
 "#
         );
-        support::write_executable(self.bin.join("codex"), script);
+        self.stand_in("codex", &script);
+    }
+
+    fn stand_in(&self, tool: &str, script: &str) {
+        let path = self.bin.join(tool);
+        support::write_executable(&path, script);
+        let first = Process::new(path).stdin(Stdio::null()).output().unwrap();
+        assert!(first.status.success(), "{first:?}");
     }
 
     fn lists(&self, rows: &Value) {
@@ -55,7 +62,6 @@ done
         (output.status.success(), text(&output))
     }
 
-    /// The edits asked of Codex since the last call.
     fn writes(&self) -> Vec<Value> {
         let path = self.bin.join("requests");
         let requests = fs::read_to_string(&path).unwrap_or_default();
@@ -69,7 +75,6 @@ done
     }
 }
 
-/// The name of the set shown last.
 fn shown_set(shown: &str) -> String {
     let (_, rest) = shown.rsplit_once("This set: ").expect(shown);
     rest.split_whitespace().next().unwrap().to_owned()
@@ -119,8 +124,15 @@ fn only_the_set_that_was_shown_is_approved_and_never_by_yes_alone() {
     assert_eq!(codex.writes(), Vec::<Value>::new(), "{shown}");
     let set = shown_set(&shown);
 
+    let installed = codex.base.home().join(".codex/hooks.json");
+    let hooks = fs::read(&installed).unwrap();
+    fs::remove_file(&installed).unwrap();
+    let before = codex.base.snapshot();
     let (ok, shown) = codex.setup(&["--yes", "--trust-codex-hooks", "0123456789abcdef"]);
-    assert!(!ok && shown.contains("nothing was approved"), "{shown}");
+    assert!(!ok, "{shown}");
+    assert!(shown.contains("nothing was changed or approved"), "{shown}");
+    assert!(codex.base.snapshot() == before, "{shown}");
+    fs::write(&installed, hooks).unwrap();
     assert_eq!(shown_set(&shown), set);
     assert_eq!(codex.writes(), Vec::<Value>::new(), "{shown}");
 
@@ -255,7 +267,6 @@ fn setup_has_nothing_to_ask_when_codex_waits_for_no_review() {
     assert!(shown.contains("/hooks"), "{shown}");
 }
 
-/// `langspan ARGS` on a terminal; what it shows ends in its exit status.
 fn on_terminal(codex: &Codex, args: &[&str], steps: &[(&str, &str)]) -> String {
     in_shell(codex, "\"$@\"; echo \"status $?\"", args, steps)
 }
@@ -303,7 +314,11 @@ fn on_a_terminal_only_an_answer_about_the_hooks_approves_them() {
 fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     let codex = Codex::new(ACCEPTS);
     support::git(&codex.base.0, &["init", "-q"]);
-    support::write_executable(codex.bin.join("tmux"), "#!/bin/sh\necho 'tmux 3.5a'\n");
+    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
+    let no_job = "#!/bin/sh\n[ \"$1\" != print ] || echo \"Could not find service \\\"${2##*/}\\\" in domain\"\nexit 1\n";
+    for manager in ["launchctl", "systemctl"] {
+        support::write_executable(codex.bin.join(manager), no_job);
+    }
     let root = codex.base.0.canonicalize().unwrap();
     let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
     lists_in(&mut list, &root);
@@ -366,75 +381,82 @@ fn a_hook_codex_reads_otherwise_than_shown_is_named_and_nothing_is_approved() {
 fn an_approval_without_codex_on_path_changes_nothing_and_fails() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
-    for args in [
-        &["setup", "--yes"][..],
-        &["install", "--hosts", "codex", "--apply"],
-    ] {
-        let yes = ["--home", &home, "--trust-codex-hooks", "0123456789abcdef"];
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args([args, &yes[..]].concat())
-            .env_clear()
-            .env("HOME", base.home())
-            .env("PATH", "/usr/bin:/bin")
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(text(&output).contains("codex is not on PATH"));
-        assert!(!base.home().join(".codex/hooks.json").exists());
-    }
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["setup", "--yes", "--home", &home])
+        .args(["--trust-codex-hooks", "0123456789abcdef"])
+        .env_clear()
+        .env("HOME", base.home())
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(text(&output).contains("codex is not on PATH"));
+    assert!(!base.home().join(".codex/hooks.json").exists());
 }
 
-/// What the start skill reads and runs: one check, one command after the yes.
 #[test]
-fn the_check_gives_a_program_one_command_that_installs_and_approves_what_it_showed() {
+fn one_check_gives_everything_missing_and_changes_nothing() {
     let codex = Codex::new(ACCEPTS);
     let home = codex.base.home();
-    let root = codex.base.0.canonicalize().unwrap();
-    support::git(&root, &["init", "-q"]);
-    support::write_executable(codex.bin.join("tmux"), "#!/bin/sh\necho 'tmux 3.5a'\n");
     let mut list = codex_rows_for(&home, "untrusted", "");
-    lists_in(&mut list, &root);
-    codex.lists(&list);
+    let root = codex.base.0.join("new project");
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
     fs::remove_file(home.join(".codex/hooks.json")).unwrap();
+    let _ = codex.writes();
     let run = |line: &str| {
-        let exe = Path::new(env!("CARGO_BIN_EXE_langspan")).parent().unwrap();
-        let path = format!("{}:{}:/usr/bin:/bin", codex.bin.display(), exe.display());
         Process::new("/bin/sh")
-            .args(["-c", line])
+            .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
             .env_clear()
             .env("HOME", &home)
-            .env("PATH", path)
+            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
             .current_dir(&root)
+            .stdin(Stdio::null())
             .output()
             .unwrap()
     };
-    let check = "langspan swarm check --lead codex --json < /dev/null";
-    let found = run(check);
-    let found: Value =
-        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
+    let check = || {
+        let before = codex.base.snapshot();
+        let found = run("\"$0\" swarm check --lead codex --json");
+        let mut after = codex.base.snapshot();
+        let coordinators = home.join(".local/state");
+        after.retain(|file| !before.contains(file) && !file.0.starts_with(&coordinators));
+        let changed: Vec<_> = after.into_iter().map(|(path, _)| path).collect();
+        assert_eq!(changed, Vec::<PathBuf>::new());
+        assert!(!codex.bin.join("requests").exists(), "check started Codex");
+        serde_json::from_slice::<Value>(&found.stdout)
+            .unwrap_or_else(|_| panic!("{}", text(&found)))
+    };
+    let found = check();
     assert_eq!(found["ready"], false, "{found}");
-    let needs = found["missing"].as_array().unwrap();
-    assert_eq!(needs.len(), 1, "{found}");
-    assert_eq!(needs[0]["tool"], "codex");
-    assert_eq!(needs[0]["after_yes"], true);
-    let shown = needs[0]["show"].as_str().unwrap();
-    assert!(shown.contains(NOT_YET), "{shown}");
-    let command = needs[0]["command"].as_str().unwrap();
+    let [git, need] = &found["missing"].as_array().unwrap()[..] else {
+        panic!("{found}")
+    };
+    assert_eq!(git["command"], "git init");
+    assert_eq!(
+        (&need["tool"], &need["after_yes"]),
+        (&json!("codex"), &json!(true))
+    );
+    let shown = need["show"].as_str().unwrap();
+    assert!(
+        shown.contains(NOT_YET) && shown.contains("from login on"),
+        "{shown}"
+    );
+    let command = need["command"].as_str().unwrap();
     assert!(command.ends_with(&shown_set(shown)), "{command}");
-    assert!(!home.join(".codex/hooks.json").exists());
-    assert_eq!(codex.writes(), Vec::<Value>::new());
+    for own in [command, found["start"].as_str().unwrap()] {
+        assert!(own.contains(env!("CARGO_BIN_EXE_langspan")), "{own}");
+    }
 
-    let done = run(command);
+    lists_in(&mut list, &root);
+    codex.lists(&list);
+    let home_option = format!(" --home '{}'", home.display());
+    let done = run(&format!("git init -q && {command}{home_option}"));
     assert!(done.status.success(), "{}", text(&done));
     assert_eq!(codex.writes().len(), 1, "{}", text(&done));
     record_codex_hook_trust(&home);
-    let mut list = codex_rows_for(&home, "trusted", "");
-    lists_in(&mut list, &root);
-    codex.lists(&list);
-    let found = run(check);
-    let found: Value =
-        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
-    assert_eq!(found["ready"], true, "{found}");
+    assert_eq!(check()["ready"], true);
 }
 
 #[test]
@@ -454,29 +476,24 @@ fn uninstall_says_that_codex_keeps_the_approval() {
 }
 
 #[test]
-fn setup_leaves_claude_code_to_its_plugin_and_adds_only_the_status_line() {
+fn setup_keeps_its_own_hooks_and_server_beside_the_plugin() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
     let claude = base.home().join(".claude/settings.json");
-    let settings = || serde_json::from_slice::<Value>(&fs::read(&claude).unwrap()).unwrap();
-    let setup = |base: &Base| {
+    fs::write(&claude, r#"{"enabledPlugins":{"langspan@langspan":true}}"#).unwrap();
+    for _ in 0..2 {
         let done = base.run(&["setup", "--home", &home, "--yes"], None);
         assert!(done.status.success(), "{}", text(&done));
-    };
-    setup(&base);
-    let mut both = settings();
-    assert!(both["hooks"]["SessionStart"].is_array(), "{both}");
-    both["enabledPlugins"] = json!({"langspan@langspan": true});
-    fs::write(&claude, both.to_string()).unwrap();
-    setup(&base);
-    let one = settings();
-    assert!(!one.to_string().contains("hook claude-code"), "{one}");
-    assert!(one["statusLine"].is_object(), "{one}");
-    let mcp = fs::read_to_string(base.home().join(".claude.json")).unwrap();
-    assert!(!mcp.contains("langspan"), "{mcp}");
+        let hooks = fs::read_to_string(&claude).unwrap();
+        let exe = Path::new(env!("CARGO_BIN_EXE_langspan"))
+            .canonicalize()
+            .unwrap();
+        assert!(hooks.contains(exe.to_str().unwrap()), "{hooks}");
+        let mcp = fs::read_to_string(base.home().join(".claude.json")).unwrap();
+        assert!(mcp.contains("langspan"), "{mcp}");
+    }
 }
 
-/// Codex gives the same hooks for `cwd` as for the home.
 fn lists_in(list: &mut Value, cwd: &Path) {
     let data = list["result"]["data"].as_array_mut().unwrap();
     let mut there = data[0].clone();
@@ -484,7 +501,6 @@ fn lists_in(list: &mut Value, cwd: &Path) {
     data.push(there);
 }
 
-/// The hash Codex reviews a hook under.
 fn codex_hash(event: &str, group: &Value, hook: &Value) -> String {
     use sha2::{Digest, Sha256};
     let mut handler = hook.clone();

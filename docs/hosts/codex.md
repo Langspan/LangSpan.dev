@@ -29,14 +29,19 @@ Status: verified on a real host, codex-cli 0.171.0
 Without a terminal, `langspan setup --yes` leaves the hooks unapproved and
 prints the command that approves the set it showed, such as
 `langspan setup --yes --trust-codex-hooks 0123456789abcdef`. If the hooks differ by then, setup
-approves none and shows the new set. LangSpan also compares Codex's own hash of
+changes nothing, approves none and shows the new set. LangSpan also compares Codex's own hash of
 each hook with the one it showed, and approves none when they differ.
 
-The hooks read your prompts, edits and commands. One short line of each prompt,
-with likely secrets removed, is stored on this computer and shown to the other
-agents in the same repository, which send what they see to their own model
-provider. `--prompt-summary off` stops that. They run outside Codex's sandbox,
-with your account's access to your files.
+The hooks read your prompts, edits, commands and what the commands print. The
+other agents in the same repository are shown one short line of each prompt,
+the files you name, look at and change, with line numbers and names from the
+code, which edits were refused, the results of checks, and the start of a shell
+command that changed a file. They send what they see to their own model
+provider. LangSpan saves all of that on this computer, and copies of files being
+changed for up to a week. It removes secrets it recognizes from prompt lines and
+commands, not from those copies. `--prompt-summary off` leaves out the prompt
+line. The hooks run outside Codex's sandbox, with your account's access to your
+files.
 
 Codex keeps its own record of an approval. `langspan uninstall` leaves it, so
 installing the same hooks again needs no new yes. To have Codex ask again,

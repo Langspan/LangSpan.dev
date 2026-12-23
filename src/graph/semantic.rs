@@ -1,11 +1,11 @@
 use super::{Failure, Index};
 use crate::ids::registration::Registration;
-use std::{cell::Cell, path::Path};
+use std::{cell::Cell, path::Path, time::Instant};
 
 impl Index {
     pub(crate) fn built_for(&self, of: &Registration) -> Result<bool, Failure> {
         Ok(self.indexed_as(&of.workspace_id, &of.root, of.revision)?
-            && self.has_parsed(&of.workspace_id)?)
+            && self.is_marked_built(&of.workspace_id)?)
     }
 
     pub(crate) fn public_symbol(
@@ -28,6 +28,7 @@ impl Index {
         module: &str,
         symbol: &str,
         requester: &str,
+        deadline: Instant,
     ) -> Result<bool, Failure> {
         let snapshot = self.connection.unchecked_transaction()?;
         let ws = &of.workspace_id;
@@ -35,7 +36,7 @@ impl Index {
             && self.usable_version(ws, module)?.is_some()
             && self.usable_version(ws, requester)?.is_some()
             && self.names(ws, requester, symbol)?
-            && self.imports_from(ws, module, symbol, requester)?;
+            && self.imports_from(ws, module, symbol, requester, deadline)?;
         snapshot.commit()?;
         Ok(found)
     }
@@ -46,6 +47,7 @@ impl Index {
         module: &str,
         symbol: &str,
         path: &str,
+        deadline: Instant,
     ) -> Result<bool, Failure> {
         if module == path {
             return Ok(false);
@@ -61,6 +63,9 @@ impl Index {
         let mut root_item = false;
         let mut whole_module = false;
         for target in &targets {
+            if Instant::now() >= deadline {
+                return Err("the time for this admission's questions is over".into());
+            }
             match langspan_graph::resolve_direct_import(path, target, exists) {
                 Some(found) => whole_module |= found == module,
                 None => root_item |= imports_root_item(path, target, module, symbol, exists),

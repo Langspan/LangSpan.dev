@@ -23,8 +23,6 @@ fn old_hook(host: Retired, input: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Runs one event's hook. The plugin's hook leaves the event to setup's own
-/// hooks where those are installed too, so that each runs once.
 pub(crate) fn event(input: Vec<String>) -> ExitCode {
     if std::env::var_os("LANGSPAN_PLUGIN").is_some()
         && UserHome::new(None).is_ok_and(|home| claude_hooks_installed(&home))

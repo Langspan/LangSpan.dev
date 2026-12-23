@@ -227,6 +227,8 @@ mod unix {
         pub swarm: Option<OsString>,
         /// A home to inspect instead of `HOME` and `CLAUDE_CONFIG_DIR`.
         pub home: Option<PathBuf>,
+        /// Only read files: no tool starts, as each writes files of its own.
+        pub look: bool,
     }
 
     impl Env {
@@ -235,6 +237,7 @@ mod unix {
                 tmux: TmuxEnv::current(),
                 swarm: std::env::var_os(SWARM_ENV),
                 home: None,
+                look: false,
             }
         }
     }
@@ -326,7 +329,7 @@ mod unix {
         let mut programs = std::collections::BTreeMap::new();
         let mut unmet = Vec::new();
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)
-            .map_err(|error| unmet.push(("tmux", tmux_missing(error))));
+            .map_err(|error| unmet.push(("tmux", tmux_missing(error, env.tmux.path.as_deref()))));
         for &host in &hosts {
             if programs.contains_key(host.id) || unmet.iter().any(|(id, _)| *id == host.id) {
                 continue;
@@ -353,7 +356,9 @@ mod unix {
                     continue;
                 }
             };
-            notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
+            if !env.look {
+                notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
+            }
             programs.insert(host.id, program);
         }
         match tmux {
@@ -381,7 +386,7 @@ mod unix {
         ))
     }
 
-    fn tmux_missing(error: crate::tmux::TmuxError) -> Requirement {
+    fn tmux_missing(error: crate::tmux::TmuxError, path: Option<&std::ffi::OsStr>) -> Requirement {
         use crate::tmux::TmuxError::{Missing, UnsupportedVersion};
         let why = match &error {
             Missing { .. } => "tmux is required to start a swarm.".to_owned(),
@@ -391,7 +396,19 @@ mod unix {
             _ => return Requirement::of(error.into()),
         };
         match crate::tmux::install_command() {
-            command if command.starts_with("http") => Requirement::of(error.into()),
+            page if page.starts_with("http") => Requirement {
+                why,
+                fix: Fix::Page(page),
+            },
+            command
+                if command.starts_with("brew ")
+                    && crate::tmux::resolve_program("brew", path).is_none() =>
+            {
+                Requirement {
+                    why: format!("{why} Homebrew installs it, and is not on PATH either."),
+                    fix: Fix::Page("https://brew.sh"),
+                }
+            }
             command => Requirement {
                 why,
                 fix: Fix::Run(command.to_owned()),
@@ -1226,8 +1243,7 @@ mod unix {
                 install::parse_user_hook(vendor, h)
                     .is_some_and(|hook| runnable(&hook.executable, &hook.state_dir))
             })
-        }) || detect::plugin_enabled(&[&local.1, &shared.1, &user.1])
-        {
+        }) {
             return Ok(());
         }
         let report = detect::inspect(vendor, &home, state_dir);

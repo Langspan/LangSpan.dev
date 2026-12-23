@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const PROMPTS_OFF: &str = "--prompt-summary off";
+const SHOWN: &str = "the files you name, look at and change, with line numbers and names from the code, which edits were refused, the results of checks, and the start of a shell command that changed a file. They send what they see to their own model provider.";
+const SAVED: &str = "All of that is saved on this computer, and for up to a week copies of files being changed, so that LangSpan can tell whose lines are whose. Secrets it recognizes are removed from prompt lines and commands, not from the file copies. LangSpan sends nothing to another computer unless you turn that on.";
 const CAN_DO: &str = "They can make an edit wait or refuse it while another agent changes the same code, hold a commit that would take another agent's work, and stop a push that should go through landing.";
 const SANDBOX: &str = "They run outside Codex's sandbox: like any program you start yourself, they can reach all your files, not only the ones Codex may change.";
 
@@ -24,8 +26,6 @@ pub(crate) struct HookSet {
 }
 
 impl HookSet {
-    /// The set in `settings`, the hooks file as it is or as setup will write
-    /// it; none when it holds none of this program's hooks.
     pub(crate) fn of(
         settings: &Value,
         home: &detect::UserHome,
@@ -39,7 +39,10 @@ impl HookSet {
             executable: executable.to_owned(),
             state_dir: state_dir.to_owned(),
             hooks: Vec::new(),
-            command: detect::install_command(Vendor::Codex, home, state_dir),
+            command: format!(
+                "langspan setup --hosts codex --yes{}",
+                detect::scope(home, state_dir)
+            ),
         };
         let set = Self::from(settings, set);
         (!set.hooks.is_empty()).then_some(set)
@@ -50,7 +53,6 @@ impl HookSet {
         set
     }
 
-    /// Whether Codex's record lacks a review of any of them as they are now.
     pub(crate) fn unreviewed(&self) -> bool {
         let file = install::resolved(&self.file);
         let recorded = recorded(&self.config_dir.join("config.toml")).unwrap_or_default();
@@ -59,15 +61,12 @@ impl HookSet {
         })
     }
 
-    /// The set as the hooks file holds it now, when that differs.
     pub(crate) fn reread(&self) -> Result<Option<Self>, crate::Error> {
         let settings = install::read(&self.file)?.unwrap_or_default();
         let now = Self::from(&settings, self.clone());
         Ok((now != *self).then_some(now))
     }
 
-    /// A short name for exactly this set: it changes with the file's place, an
-    /// event, a matcher, a command or any other part Codex reviews.
     pub(crate) fn digest(&self) -> String {
         let mut parts: Vec<&str> = self.hooks.iter().map(|hook| hook.hash.as_str()).collect();
         parts.sort_unstable();
@@ -77,18 +76,15 @@ impl HookSet {
         hex
     }
 
-    /// What the person is asked to approve: what the hooks do, then every part
-    /// of each one that the digest covers.
     pub(crate) fn describe(&self) -> String {
         let count = self.hooks.len();
         let shares = !(self.hooks.iter()).all(|hook| hook.command.contains(PROMPTS_OFF));
-        let prompts = if shares {
-            "They read your prompts, edits and commands. One short line of each prompt, with likely secrets removed, is saved on this computer and shown to the other agents working in the same repository. Those agents send what they see to their own model provider. LangSpan itself sends nothing to another computer unless you turn that on."
-        } else {
-            "They read your prompts, edits and commands. No text from your prompts is saved or shown to other agents."
+        let prompts = match shares {
+            true => "one short line of each prompt, ",
+            false => "",
         };
         let mut text = format!(
-            "Codex hasn't approved LangSpan's hooks yet. These {count} hooks run LangSpan while Codex works:\n\n- {prompts}\n- {CAN_DO}\n- {SANDBOX}\n\nYour other hooks stay as they are.\n\nIn {}:",
+            "Codex hasn't approved LangSpan's hooks yet. These {count} hooks run LangSpan while Codex works:\n\n- They read your prompts, edits, commands and what the commands print.\n- The other agents in the same repository are shown {prompts}{SHOWN}\n- {SAVED}\n- {CAN_DO}\n- {SANDBOX}\n\nYour other hooks stay as they are.\n\nIn {}:",
             plain(&self.file.to_string_lossy())
         );
         let mut commands: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -107,13 +103,10 @@ impl HookSet {
         text
     }
 
-    /// The command that installs these hooks where they are missing and
-    /// approves exactly this set.
     pub(crate) fn command(&self) -> String {
         format!("{} --trust-codex-hooks {}", self.command, self.digest())
     }
 
-    /// How to approve it without a terminal.
     pub(crate) fn how_to_approve(&self) -> String {
         format!(
             "To approve exactly these hooks, run:\n  {}\nOr open Codex and review them with /hooks.",
@@ -122,7 +115,6 @@ impl HookSet {
     }
 }
 
-/// Text from a file on one line, with control characters shown.
 pub(crate) fn plain(text: &str) -> String {
     text.chars()
         .flat_map(|ch| match ch {
@@ -132,7 +124,6 @@ pub(crate) fn plain(text: &str) -> String {
         .collect()
 }
 
-/// Whether `hook` runs this program for this state directory.
 pub(super) fn own(hook: &Value, executable: &Path, state_dir: &Path) -> bool {
     install::parse_user_hook(Vendor::Codex, hook).is_some_and(|found| {
         install::same_directory(&found.executable, executable)

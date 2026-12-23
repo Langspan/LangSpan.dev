@@ -19,6 +19,8 @@ const PAGE_BYTES: i64 = 8192;
 const CACHE_KIB: i64 = 32 * 1024;
 const MANY_FILES: usize = 100;
 
+/// The `retries` stage, under an empty path, of a workspace with a committed pass.
+pub(super) const BUILT: &str = "built";
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
@@ -258,9 +260,16 @@ impl Index {
                     clear_baseline.execute([&workspace_id, &path])?;
                 }
             }
+            tx.execute("DELETE FROM retries WHERE stage = ?1", [BUILT])?;
             tx.execute("DELETE FROM extractor", [])?;
             tx.execute("INSERT INTO extractor (revision) VALUES (?1)", [EXTRACTOR])?;
         }
+        tx.execute(
+            "INSERT OR IGNORE INTO retries
+             SELECT workspace_id, '', ?1, '', 0, 0 FROM roots r WHERE EXISTS (
+                 SELECT 1 FROM files f WHERE f.workspace_id = r.workspace_id AND digest IS NOT NULL)",
+            [BUILT],
+        )?;
         tx.commit()?;
         Ok(Self {
             connection,
@@ -847,11 +856,18 @@ impl Index {
             }
         }
         if apply {
+            mark_built(&tx, ws)?;
             tx.commit()?;
             self.checkpoint_after_batch();
         }
         Ok(counts)
     }
+}
+
+pub(super) fn mark_built(tx: &Connection, workspace_id: &str) -> Result<(), Failure> {
+    tx.prepare_cached("INSERT OR IGNORE INTO retries VALUES (?1, '', ?2, '', 0, 0)")?
+        .execute([workspace_id, BUILT])?;
+    Ok(())
 }
 
 /// For each call, in the same order, the name of the innermost definition

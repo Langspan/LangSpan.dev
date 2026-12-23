@@ -291,9 +291,11 @@ Usage: langspan --help
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
   land-queue WORKSPACE --onto BRANCH
-                                 Who holds BRANCH's push turn and who waits for it
+                                 Who holds BRANCH's push turn and who waits for it,
+                                 and landings an earlier version left held
   land-cancel WORKSPACE --onto BRANCH --request-id ID
-                                 Stop the waiting landing ID; it pushes nothing
+                                 Stop the waiting landing ID; it pushes nothing.
+                                 Clears a landing an earlier version left held
   graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
@@ -718,7 +720,6 @@ Usage: langspan --help
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
-          [--trust-codex-hooks SET]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -742,8 +743,6 @@ Usage: langspan --help
                                  writes `mcp --accept-push on` for Claude Code, which
                                  shows a pushed message only when started with its
                                  development channel for server:langspan enabled.
-                                 --trust-codex-hooks approves the Codex hooks shown
-                                 under that name, as for setup
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and

@@ -697,9 +697,6 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
     );
 }
 
-/// An agent's `swarm message` is that agent's, however it was typed. One that
-/// no hook could name, from a process under an agent, is refused: it is never
-/// the owner's.
 #[test]
 fn a_swarm_message_from_an_agents_shell_names_that_agent() {
     let f = Fixture::new();

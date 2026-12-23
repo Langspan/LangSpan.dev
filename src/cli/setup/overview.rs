@@ -59,7 +59,6 @@ langspan --help      Every command\n"
     print(&mut std::io::stdout(), &lines.join("\n")).map(|_| 0)
 }
 
-/// Whether `text` was read. A reader that has gone is not an error.
 fn print(out: &mut impl Write, text: &str) -> Result<bool, crate::Error> {
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => Ok(true),
@@ -73,11 +72,8 @@ fn print(out: &mut impl Write, text: &str) -> Result<bool, crate::Error> {
     }
 }
 
-/// EIO: what a write to a terminal that has closed returns.
 const HUNG_UP: i32 = 5;
 
-/// What `langspan setup` would do, or why it cannot. A reader that has gone
-/// ends it quietly.
 fn plan(home: &UserHome, found: &[String]) -> Result<u8, crate::Error> {
     let mut head =
         "LangSpan is not set up yet. This is what `langspan setup` would do:\n\n".to_owned();
@@ -93,8 +89,6 @@ fn plan(home: &UserHome, found: &[String]) -> Result<u8, crate::Error> {
     })
 }
 
-/// The tools on this computer that report to this coordinator, and those
-/// that do not yet.
 fn tools(home: &UserHome, state: &Path) -> (Vec<String>, Vec<String>) {
     let (mut connected, mut missing) = (Vec::new(), Vec::new());
     for vendor in Vendor::ALL {
@@ -132,8 +126,6 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
         .all(|event| !grok::supports_event(event))
 }
 
-/// One line for each swarm this workspace can return to, then the recent
-/// refusals.
 #[cfg(unix)]
 fn activity(
     state: &Path,
