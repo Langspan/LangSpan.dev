@@ -107,7 +107,6 @@ impl BootMs {
     }
 }
 
-/// Debug builds only: what the file `LANGSPAN_TEST_CLOCK_AHEAD` names holds.
 #[cfg(all(unix, debug_assertions))]
 fn test_ahead_ms() -> u64 {
     std::env::var_os("LANGSPAN_TEST_CLOCK_AHEAD")

@@ -479,8 +479,6 @@ impl LinkEpochs {
     }
 }
 
-/// Debug builds only: with `LANGSPAN_TEST_REMOTE_HOLD`, while that file exists
-/// and no longer.
 fn attempt_due(backoff: &crate::git::remote::Backoff) -> bool {
     #[cfg(debug_assertions)]
     if let Some(hold) = std::env::var_os("LANGSPAN_TEST_REMOTE_HOLD") {

@@ -1234,3 +1234,82 @@ fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
         "let binary = {built}; {copy}(home.join(\"binary\"), &to).unwrap();"
     )));
 }
+
+fn in_a_release_build(source: &str) -> String {
+    let mut kept = String::new();
+    let mut lines = source.lines().map(str::trim);
+    while let Some(line) = lines.next() {
+        let debug_only = line.starts_with("#[cfg(")
+            && !line.contains("not(debug_assertions)")
+            && (line.contains("debug_assertions") || line.contains("(test"));
+        if !debug_only {
+            if !line.starts_with("//") {
+                kept.push_str(line);
+                kept.push('\n');
+            }
+            continue;
+        }
+        let mut depth = 0i64;
+        for line in lines.by_ref() {
+            let code: String = line.split('"').step_by(2).collect();
+            for c in code.chars() {
+                depth += i64::from("([{".contains(c)) - i64::from(")]}".contains(c));
+            }
+            if depth <= 0 && !line.starts_with("#[") && line.ends_with(['}', ';', ',']) {
+                break;
+            }
+        }
+    }
+    kept
+}
+
+const TEST_SETTINGS_A_RELEASE_STILL_READS: [&str; 17] = [
+    "CHECK_MINE_TREE",
+    "COMMIT_STEP_MS",
+    "COMPACT_GATE",
+    "HOOK_QUIET_MS",
+    "HOST_PID",
+    "INDEX_FILES_PER_PASS",
+    "INDEX_OPEN_GATE",
+    "INDEX_REPORT_GATE",
+    "MANUAL_LIVENESS",
+    "PUSH_BUDGET_MS",
+    "REFUSAL_WINDOW_MS",
+    "SCAN_EVERY_MS",
+    "SEMANTIC_BLOCKING_OFF",
+    "SYMBOL_BUDGET_MS",
+    "TURN_TTL_MS",
+    "WATCH_GRACE_MS",
+    "WORKSPACE_READER_GATE",
+];
+
+#[test]
+fn a_release_build_reads_no_new_test_setting() {
+    let setting = concat!("LANGSPAN", "_TEST_");
+    let gated = format!(
+        "#[cfg(debug_assertions)]\nif let Some(x) = var(\"{setting}A\") {{\n return x;\n}}\nlet y = var(\"{setting}B\");"
+    );
+    let left = in_a_release_build(&gated);
+    assert!(!left.contains(&format!("{setting}A")) && left.contains(&format!("{setting}B")));
+    let mut found = Vec::new();
+    test_sources(Path::new("src"), &mut found);
+    let mut read = BTreeSet::new();
+    for path in found {
+        if path.ends_with("option_matrix.rs") || path.to_str().unwrap().ends_with("_tests.rs") {
+            continue;
+        }
+        let source = in_a_release_build(&fs::read_to_string(&path).unwrap());
+        for name in source.split(setting).skip(1) {
+            let end = name.find(|c: char| !c.is_ascii_uppercase() && c != '_');
+            read.insert(name[..end.unwrap()].to_owned());
+        }
+    }
+    let known: BTreeSet<_> = TEST_SETTINGS_A_RELEASE_STILL_READS
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        read, known,
+        "put `#[cfg(debug_assertions)]` on what reads a new setting, and drop from the list one that has gone"
+    );
+}
