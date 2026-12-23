@@ -21,27 +21,46 @@ pub(super) struct ScanResult {
 /// `MEMO_FOR` was removed or retired.
 #[cfg(unix)]
 #[derive(Default)]
-struct Memos(std::collections::HashMap<std::path::PathBuf, (Instant, observer::memo::Memo)>);
+struct Memos(std::collections::HashMap<std::path::PathBuf, Kept>);
+
+#[cfg(unix)]
+struct Kept {
+    used: Instant,
+    memo: observer::memo::Memo,
+    /// How long a scan may take. It doubles while Git needs longer for one
+    /// answer, on a busy machine or in a very large repository.
+    patience: Duration,
+}
 
 #[cfg(unix)]
 const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
+const PATIENCE: Duration = Duration::from_secs(4);
+#[cfg(unix)]
+const MOST_PATIENCE: Duration = Duration::from_secs(32);
+/// The longest one scan reads files: the next goes on, and another checkout
+/// need not wait for all of a large one.
+#[cfg(unix)]
+const SLICE: Duration = Duration::from_millis(500);
 
 #[cfg(unix)]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
-        self.0.retain(|_, (used, _)| used.elapsed() < MEMO_FOR);
-        let (used, memo) = self
-            .0
-            .entry(root.to_path_buf())
-            .or_insert_with(|| (Instant::now(), observer::memo::Memo::default()));
-        *used = Instant::now();
-        memo.begin(crate::store::wall_now_ms());
-        Ok(observer::scan_with_memo(
-            root,
-            deadline,
-            observer::Limits::default(),
-            memo,
-        )?)
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Snapshot> {
+        self.0.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
+        let kept = self.0.entry(root.to_path_buf()).or_insert_with(|| Kept {
+            used: Instant::now(),
+            memo: observer::memo::Memo::sliced(SLICE),
+            patience: PATIENCE,
+        });
+        kept.used = Instant::now();
+        kept.memo.begin(crate::store::wall_now_ms());
+        let limits = observer::Limits::default();
+        let deadline = Instant::now() + kept.patience;
+        let scanned = observer::scan_with_memo(root, deadline, limits, &mut kept.memo);
+        kept.patience = match scanned {
+            Err(_) if Instant::now() >= deadline => (kept.patience * 2).min(MOST_PATIENCE),
+            _ => PATIENCE,
+        };
+        Ok(std::sync::Arc::unwrap_or_clone(scanned?))
     }
 }
 
@@ -51,8 +70,8 @@ struct Memos;
 
 #[cfg(not(unix))]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
-        Ok(observer::scan(root, deadline)?)
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Snapshot> {
+        Ok(observer::scan(root, Instant::now() + PATIENCE)?)
     }
 }
 
@@ -62,7 +81,7 @@ pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanR
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let mut snapshot = memos.scan(&of.root, Instant::now() + Duration::from_secs(2))?;
+            let mut snapshot = memos.scan(&of.root)?;
             snapshot.scanned_from_ms = Some(from);
             let baseline = VerifiedBaseline::check(&of.root, previous, &snapshot)?;
             Ok((snapshot, baseline))

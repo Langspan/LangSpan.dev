@@ -233,9 +233,7 @@ impl Store {
         snapshot: &Snapshot,
         now_ms: u64,
     ) -> StoreResult<(Branches, String)> {
-        let limits = Limits::default();
-        if snapshot.files.len() > limits.max_files || snapshot.branches.len() > limits.max_branches
-        {
+        if snapshot.branches.len() > Limits::default().max_branches {
             return Err("complete scan exceeds the persistence bounds".into());
         }
         for (path, version) in &snapshot.files {
@@ -259,9 +257,6 @@ impl Store {
             }
         }
         let snapshot_json = serde_json::to_string(snapshot)?;
-        if snapshot_json.len() > 4 * 1024 * 1024 {
-            return Err("serialized Git snapshot exceeds 4 MiB".into());
-        }
         Ok((branches, snapshot_json))
     }
 

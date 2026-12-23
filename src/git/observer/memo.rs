@@ -1,17 +1,29 @@
 //! What the last scan of one checkout read, so the next reads only what moved.
 //!
-//! A scan of an idle checkout used to read and hash every file and run Git
-//! some twenty times to learn that nothing had changed. A `Memo` keeps each
-//! answer with the file-system stamps of everything it was read from. While
-//! every stamp is the same, so is the answer. As in Git's own index, a stamp
-//! is trusted only once it is older than the read by `SETTLE`: a write in the
-//! same clock tick as the read would otherwise leave no trace.
+//! A `Memo` keeps each answer with the file-system stamps of what it was read
+//! from. While a stamp is the same, so is the answer. As in Git's own index, a
+//! stamp is trusted only once it is older than the scan by `SETTLE`: a write
+//! in the same clock tick as the read would otherwise leave no trace. A stamp
+//! is taken before the question it belongs to is asked, so whatever moves
+//! meanwhile shows at the next look.
+//!
+//! What moved is asked about by itself: a file is read again, the names that
+//! came or went in a directory are asked of Git, and a commit or a staged
+//! file asks for the index. Only a changed ignore rule or configuration, or
+//! another repository inside, lists the whole tree again. A scan that runs
+//! out of time leaves everything it read here, and the next goes on from it.
 
-use super::{FileKind, Limits, Listing, Observed};
+use super::{
+    Candidates, Content, Limits, Listing, Snapshot, Unread, observe_file, open_root,
+    rules::{behind_links, configuration, of_repository, repository},
+    tree::{Asker, Tree, parent},
+};
+use crate::git::GitError;
+use rustix::fd::OwnedFd;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
-    rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -22,141 +34,137 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// no stamp shows: a system configuration file where there was none before, or
 /// a write through a memory map that is still open.
 const AUDIT_EVERY: Duration = Duration::from_secs(30 * 60);
-/// A checkout with more directories or refs than this is listed by Git on
-/// every scan.
-const MAX_STAMPS: usize = 32 * 1024;
 
 /// What `lstat` says of a path. Equal stamps mean the same, unchanged file.
-/// Every field is wide enough for its type on any platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Stamp {
-    device: i128,
-    inode: i128,
-    links: i128,
-    mode: i128,
-    size: i128,
-    modified: (i128, i128),
-    changed: (i128, i128),
+    device: u64,
+    inode: u64,
+    links: u64,
+    mode: u64,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
 }
 
-fn wide(field: impl TryInto<i128>) -> i128 {
-    field.try_into().unwrap_or(i128::MAX)
+/// The bits of a field of any integer type a platform gives it.
+fn bits(field: impl TryInto<i128>) -> u64 {
+    let wide: i128 = field.try_into().unwrap_or(i128::MAX);
+    u64::try_from(wide & i128::from(u64::MAX)).unwrap_or(u64::MAX)
+}
+
+fn time(field: impl TryInto<i64>) -> i64 {
+    field.try_into().unwrap_or(i64::MAX)
 }
 
 impl Stamp {
     fn of(stat: &rustix::fs::Stat) -> Self {
         Self {
-            device: wide(stat.st_dev),
-            inode: wide(stat.st_ino),
-            links: wide(stat.st_nlink),
-            mode: wide(stat.st_mode),
-            size: wide(stat.st_size),
-            modified: (wide(stat.st_mtime), wide(stat.st_mtime_nsec)),
-            changed: (wide(stat.st_ctime), wide(stat.st_ctime_nsec)),
+            device: bits(stat.st_dev),
+            inode: bits(stat.st_ino),
+            links: bits(stat.st_nlink),
+            mode: bits(stat.st_mode),
+            size: bits(stat.st_size),
+            modified: (time(stat.st_mtime), time(stat.st_mtime_nsec)),
+            changed: (time(stat.st_ctime), time(stat.st_ctime_nsec)),
         }
     }
 
-    /// Whether the last change was more than `settle` before `now_ms`.
+    /// Whether the last change was more than `settle` before `now_ms`. Some
+    /// file systems keep no times for a directory (the root of an exFAT
+    /// volume): such a stamp shows nothing.
     fn settled(&self, now_ms: u64, settle: Duration) -> bool {
-        let limit = i128::from(now_ms) - wide(settle.as_millis());
+        let limit = time(now_ms).saturating_sub(time(settle.as_millis()));
         let limit = (limit.div_euclid(1000), limit.rem_euclid(1000) * 1_000_000);
-        self.modified < limit && self.changed < limit
+        self.modified < limit && self.changed < limit && self.changed.0 != 0
+    }
+
+    pub(super) fn is_directory(&self) -> bool {
+        rustix::fs::RawMode::try_from(self.mode)
+            .is_ok_and(|mode| rustix::fs::FileType::from_raw_mode(mode).is_dir())
     }
 }
 
-struct KeptFile {
-    stamp: Stamp,
-    digest: String,
-    kind: FileKind,
-    executable: bool,
-    /// The blob ID, for object IDs of its own length.
-    blob: Option<String>,
+/// What was at a path, and whether finding the same there again proves that
+/// nothing changed.
+#[derive(Clone, Copy)]
+pub(super) struct Seen {
+    stamp: Option<Stamp>,
+    trusted: bool,
 }
 
-struct KeptListing {
-    stamps: Stamps,
+impl Seen {
+    pub(super) fn still(&self, now: Option<Stamp>) -> bool {
+        self.trusted && self.stamp == now
+    }
+}
+
+/// Paths looked at by name, each with what was there.
+pub(super) type Watched = Vec<(PathBuf, Seen)>;
+
+pub(super) fn unmoved(watched: &Watched) -> bool {
+    watched
+        .iter()
+        .all(|(path, seen)| seen.still(stamp_of(path)))
+}
+
+/// Whether everything is where it was, trusted or not.
+fn same(watched: &Watched) -> bool {
+    watched
+        .iter()
+        .all(|(path, seen)| stamp_of(path) == seen.stamp)
+}
+
+/// A path that counts as moved every time.
+pub(super) fn never(path: &Path) -> (PathBuf, Seen) {
+    let seen = Seen {
+        stamp: None,
+        trusted: false,
+    };
+    (path.to_path_buf(), seen)
+}
+
+/// The checkout, and every file that decides how Git reads it.
+struct Rules {
     identity: crate::git::Identity,
-    listing: Rc<Listing>,
+    watched: Watched,
     asked: Instant,
 }
 
-/// The directories leading to the file last looked at, held open because the
-/// next file, in path order, is most often beside it.
-#[derive(Default)]
-pub(super) struct Near(Vec<(String, rustix::fd::OwnedFd)>);
-
-impl Near {
-    /// `directory` below `root`, reached without following a link.
-    fn open<'a>(
-        &'a mut self,
-        root: &'a rustix::fd::OwnedFd,
-        directory: &str,
-    ) -> Option<&'a rustix::fd::OwnedFd> {
-        use rustix::fs::{Mode, OFlags};
-        let names = || directory.split('/').filter(|name| !name.is_empty());
-        let shared = self
-            .0
-            .iter()
-            .zip(names())
-            .take_while(|((held, _), name)| held == name)
-            .count();
-        self.0.truncate(shared);
-        for name in names().skip(shared) {
-            let next = rustix::fs::openat(
-                self.0.last().map_or(root, |(_, held)| held),
-                name,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .ok()?;
-            self.0.push((name.to_owned(), next));
-        }
-        Some(self.0.last().map_or(root, |(_, held)| held))
-    }
-
-    /// `path` below `root` itself, not what it links to.
-    fn stat(&mut self, root: &rustix::fd::OwnedFd, path: &str) -> Option<rustix::fs::Stat> {
-        let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-        rustix::fs::statat(
-            self.open(root, directory)?,
-            name,
-            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
-        )
-        .ok()
-    }
+struct Refs {
+    listing: Listing,
+    /// `None` when these refs cannot be stamped: they are asked every time.
+    watched: Option<Watched>,
 }
 
-/// The last whole scan of a remembered listing, and what was at every path it
-/// names. Belongs to that listing, and goes with it.
-struct KeptScan {
-    paths: Vec<(String, Option<Stamp>)>,
-    limits: Limits,
-    snapshot: super::Snapshot,
+struct KeptFile {
+    seen: Seen,
+    content: Content,
+    /// The audit it was last read in.
+    audit: u32,
 }
-
-/// What was at every path of a listing when a scan of it began.
-pub(super) struct Began {
-    paths: Vec<(String, Option<Stamp>)>,
-    settled: bool,
-}
-
-/// Every path a listing depends on, with what was there.
-type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 
 pub(crate) struct Memo {
+    limits: Limits,
+    rules: Option<Rules>,
+    refs: Option<Refs>,
+    tree: Option<Tree>,
+    candidates: Option<Candidates>,
+    /// Directories that hold a candidate and are not in `Tree::directories`:
+    /// ignored ones with tracked files, links and missing ones.
+    apart: Vec<String>,
     files: HashMap<String, KeptFile>,
-    listing: Option<KeptListing>,
-    scan: Option<KeptScan>,
-    /// What Git said last time. A checkout is stamped only once two scans in
-    /// a row say the same, so one that keeps moving pays nothing for it.
-    last: Option<Rc<Listing>>,
-    /// When stamping this checkout last proved impossible.
-    refused: Option<Instant>,
+    /// The last snapshot given, and whether the listing is another one since.
+    published: Option<Arc<Snapshot>>,
+    relisted: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
-    /// stamp, so nothing is kept.
+    /// stamp.
     now_ms: u64,
-    /// When everything here was last read afresh.
+    audit: u32,
+    /// When the last audit began.
     since: Instant,
+    /// The longest a scan reads files. Without one, half of its deadline.
+    slice: Option<Duration>,
     /// `SETTLE`, except where a test sets another.
     settle: Duration,
 }
@@ -164,240 +172,451 @@ pub(crate) struct Memo {
 impl Default for Memo {
     fn default() -> Self {
         Self {
+            limits: Limits::default(),
+            rules: None,
+            refs: None,
+            tree: None,
+            candidates: None,
+            apart: Vec::new(),
             files: HashMap::new(),
-            listing: None,
-            scan: None,
-            last: None,
-            refused: None,
+            published: None,
+            relisted: true,
             now_ms: 0,
+            audit: 0,
             since: Instant::now(),
+            slice: None,
             settle: SETTLE,
         }
     }
 }
 
+/// A path a scan has to read, with what is there now.
+struct Waiting<'a> {
+    rank: Rank,
+    path: &'a String,
+    stamp: Option<Stamp>,
+}
+
+/// What a scan reads first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Changed,
+    Unread,
+    /// Read before and unmoved since: only an audit reads it again.
+    Audited,
+}
+
 impl Memo {
-    /// Start a scan at `now_ms` on the wall clock, from nothing when the last
-    /// fresh one is too long ago.
+    /// A memo whose scans each read files for at most `slice`.
+    pub(crate) fn sliced(slice: Duration) -> Self {
+        Self {
+            slice: Some(slice),
+            ..Self::default()
+        }
+    }
+
+    /// Start a scan at `now_ms` on the wall clock. When the last audit is too
+    /// long ago the listing is asked afresh, and every file is read again as
+    /// time allows; until then it counts as its stamp shows it.
     pub(crate) fn begin(&mut self, now_ms: u64) {
         if self.since.elapsed() >= AUDIT_EVERY {
-            *self = Self {
-                settle: self.settle,
-                ..Self::default()
-            };
+            self.audit = self.audit.wrapping_add(1);
+            self.since = Instant::now();
+            self.rules = None;
         }
         self.now_ms = now_ms;
     }
 
-    /// The file at `path` as last read, if it is still the file `stamp` shows.
-    fn file(&self, path: &str, stamp: Stamp, object_length: Option<usize>) -> Option<Observed> {
-        let kept = self.files.get(path)?;
-        if kept.stamp != stamp
-            || object_length.is_some() && kept.blob.as_ref().map(String::len) != object_length
-        {
-            return None;
+    /// Scan within `limits` from now on. What a bound on files or bytes leaves
+    /// out depends on everything else, so such a scan starts from nothing.
+    pub(super) fn limit(&mut self, limits: Limits) {
+        let bounded = limits.max_files != usize::MAX || limits.max_total_bytes != u64::MAX;
+        if bounded || self.limits != limits {
+            *self = Self {
+                limits,
+                now_ms: self.now_ms,
+                slice: self.slice,
+                settle: self.settle,
+                ..Self::default()
+            };
         }
-        Some(Observed {
-            version: super::FileVersion {
-                digest: Some(kept.digest.clone()),
-                kind: kept.kind,
-                dirty: false,
-                conflicted: false,
-            },
-            bytes: Vec::new(),
-            executable: kept.executable,
-            blob: object_length.and_then(|_| kept.blob.clone()),
-        })
     }
 
-    /// The file at `path` and its size, if it is still as last read. `None`
-    /// says nothing about the file: a held directory may have been replaced,
-    /// so anything but the very same file is for a walk from the root to tell.
-    pub(super) fn unchanged(
-        &self,
-        near: &mut Near,
-        root: &rustix::fd::OwnedFd,
-        path: &str,
-        object_length: Option<usize>,
-    ) -> Option<(Observed, u64)> {
-        if !self.files.contains_key(path) {
-            return None;
+    pub(super) fn seen(&self, stamp: Option<Stamp>) -> Seen {
+        Seen {
+            stamp,
+            trusted: stamp.is_none_or(|stamp| stamp.settled(self.now_ms, self.settle)),
         }
-        let stamp = Stamp::of(&near.stat(root, path)?);
-        let size = u64::try_from(stamp.size).ok()?;
-        Some((self.file(path, stamp, object_length)?, size))
     }
 
-    /// Keep what a read found, when `before` and `after` it the file was the
-    /// same and had been for a while.
-    pub(super) fn keep_file(
-        &mut self,
-        path: &str,
-        observed: &Observed,
-        before: Option<Stamp>,
-        after: Option<Stamp>,
-    ) {
-        match (&observed.version.digest, before) {
-            (Some(digest), Some(stamp))
-                if before == after && stamp.settled(self.now_ms, self.settle) =>
-            {
-                self.files.insert(
-                    path.to_owned(),
-                    KeptFile {
-                        stamp,
-                        digest: digest.clone(),
-                        kind: observed.version.kind,
-                        executable: observed.executable,
-                        blob: observed.blob.clone(),
-                    },
-                );
+    pub(super) fn watch(&self, paths: Vec<PathBuf>) -> Watched {
+        paths
+            .into_iter()
+            .map(|path| {
+                let mut seen = self.seen(stamp_of(&path));
+                seen.trusted |= self.now_ms != 0
+                    && path.ends_with(".git")
+                    && seen.stamp.is_some_and(|stamp| stamp.is_directory());
+                (path, seen)
+            })
+            .collect()
+    }
+
+    /// Bring the listing up to date with the checkout at `root`. `false` when
+    /// it moved meanwhile.
+    pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<bool, GitError> {
+        let canonical = std::fs::canonicalize(root).ok();
+        let held = self.rules.as_ref().is_some_and(|rules| {
+            canonical.as_ref() == Some(&rules.identity.root)
+                && rules.asked.elapsed() < AUDIT_EVERY
+                && unmoved(&rules.watched)
+        });
+        if !held {
+            self.rules = None;
+            self.tree = None;
+            let identity = crate::git::identity(root, deadline)?;
+            let registered = std::fs::canonicalize(root)
+                .map_err(|error| format!("cannot resolve observed workspace: {error}"))?;
+            if registered != identity.root {
+                return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
             }
-            _ => {
+            let mut paths = of_repository(&identity);
+            let known = configuration(&identity.root, deadline, self.limits, &mut paths)?.is_some();
+            paths.extend(behind_links(&paths));
+            let mut watched = self.watch(paths);
+            watched.extend((!known).then(|| never(&identity.root)));
+            self.refs = None;
+            self.rules = Some(Rules {
+                identity,
+                watched,
+                asked: Instant::now(),
+            });
+        }
+        let Some(identity) = self.rules.as_ref().map(|rules| rules.identity.clone()) else {
+            return Ok(false);
+        };
+        if !self.ask_refs(&identity, deadline)? {
+            return Ok(false);
+        }
+        self.ask_tree(&identity.root, deadline)?;
+        self.list();
+        Ok(true)
+    }
+
+    fn ask_refs(
+        &mut self,
+        identity: &crate::git::Identity,
+        deadline: Instant,
+    ) -> Result<bool, GitError> {
+        let watched = self.refs.as_ref().and_then(|refs| refs.watched.as_ref());
+        if watched.is_some_and(unmoved) {
+            return Ok(true);
+        }
+        let watched = repository(identity, deadline).map(|mut paths| {
+            paths.extend(behind_links(&paths));
+            self.watch(paths)
+        });
+        let listing = super::listing(&identity.root, deadline, self.limits)?;
+        if watched.as_ref().is_some_and(|watched| !same(watched)) {
+            return Ok(false);
+        }
+        let old = self.refs.as_ref().map(|refs| &refs.listing);
+        if old != Some(&listing) {
+            let kept = match (old, &mut self.tree) {
+                (Some(old), Some(tree)) => tree.reindex(old, &listing),
+                _ => false,
+            };
+            if !kept {
+                self.tree = None;
+            }
+            self.relisted = true;
+            self.candidates = None;
+        }
+        self.refs = Some(Refs { listing, watched });
+        Ok(true)
+    }
+
+    fn ask_tree(&mut self, root: &Path, deadline: Instant) -> Result<(), GitError> {
+        let folder = open_root(root)?;
+        let asker = Asker {
+            root,
+            folder: &folder,
+            deadline,
+            limits: self.limits,
+        };
+        let held = self.tree.take().filter(Tree::holds);
+        if let (Some(mut tree), Some(refs)) = (held, &self.refs) {
+            let refreshed = tree.refresh(self, &refs.listing, &asker);
+            if !matches!(refreshed, Ok(Some(false))) {
+                self.relisted = true;
+                self.candidates = None;
+            }
+            if !matches!(refreshed, Ok(None)) {
+                self.tree = Some(tree);
+                return refreshed.map(|_| ());
+            }
+        }
+        self.relisted = true;
+        self.candidates = None;
+        self.tree = Some(Tree::whole(self, &asker)?);
+        Ok(())
+    }
+
+    /// Work out what to look at, when the listing is another one.
+    fn list(&mut self) {
+        let (None, Some(refs), Some(tree)) = (&self.candidates, &self.refs, &self.tree) else {
+            return;
+        };
+        let candidates = refs.listing.candidates(&tree.untracked);
+        let mut apart = BTreeSet::new();
+        let mut last = "";
+        for path in &candidates.paths {
+            let mut above = parent(path);
+            if above == last {
+                continue;
+            }
+            last = above;
+            while !above.is_empty()
+                && !tree.directories.contains_key(above)
+                && apart.insert(above.to_owned())
+            {
+                above = parent(above);
+            }
+        }
+        if self.files.len() > candidates.paths.len() {
+            let listed: HashSet<&String> = candidates.paths.iter().collect();
+            self.files.retain(|path, _| listed.contains(path));
+        }
+        let listing = &refs.listing;
+        for path in listing.head_files.keys() {
+            if !listing.index.contains_key(path) && !tree.untracked.contains(path) {
                 self.files.remove(path);
             }
         }
+        self.apart = apart.into_iter().collect();
+        self.candidates = Some(candidates);
     }
 
-    /// Forget the files a finished scan no longer lists.
-    pub(super) fn keep_only(&mut self, files: &BTreeMap<String, super::FileVersion>) {
-        if self.files.len() > files.len() {
-            self.files.retain(|path, _| files.contains_key(path));
-        }
-    }
-
-    /// The last listing of `root`, if everything it was read from is as it was.
-    pub(super) fn listing(&self, root: &Path) -> Option<(crate::git::Identity, Rc<Listing>)> {
-        let kept = self.listing.as_ref()?;
-        (kept.identity.root == root && kept.asked.elapsed() < AUDIT_EVERY && self.unmoved())
-            .then(|| (kept.identity.clone(), kept.listing.clone()))
-    }
-
-    /// The last whole scan of the remembered listing, if every file it names
-    /// is as it was. The listing's stamps, just compared, show that no
-    /// directory on the way was replaced, so each path can be looked up whole.
-    pub(super) fn whole(
-        &self,
-        root: &rustix::fd::OwnedFd,
-        limits: Limits,
-    ) -> Option<super::Snapshot> {
-        let kept = self.scan.as_ref()?;
-        (kept.limits == limits
-            && kept
-                .paths
-                .iter()
-                .all(|(path, stamp)| stamp_below(root, path) == *stamp))
-        .then(|| kept.snapshot.clone())
-    }
-
-    /// Note what is at each of `paths`, all those a remembered listing names,
-    /// before they are read.
-    pub(super) fn began<'a>(
-        &self,
-        root: &rustix::fd::OwnedFd,
-        paths: impl Iterator<Item = &'a String>,
-    ) -> Began {
-        let paths: Vec<_> = paths
-            .map(|path| (path.clone(), stamp_below(root, path)))
-            .collect();
-        let settled = paths
+    /// Forget the files whose directory is no longer one: what is reached
+    /// through a link is not in this checkout.
+    fn forget_astray(&mut self, folder: &OwnedFd) {
+        let astray: Vec<_> = self
+            .apart
             .iter()
-            .filter_map(|(_, stamp)| stamp.as_ref())
-            .all(|stamp| stamp.settled(self.now_ms, self.settle));
-        Began { paths, settled }
-    }
-
-    /// Keep `snapshot` when nothing it was read from moved since `began`.
-    pub(super) fn keep_whole(
-        &mut self,
-        root: &rustix::fd::OwnedFd,
-        began: Began,
-        limits: Limits,
-        snapshot: &super::Snapshot,
-    ) {
-        let still = began.settled
-            && began
-                .paths
-                .iter()
-                .all(|(path, stamp)| stamp_below(root, path) == *stamp);
-        self.scan = still.then(|| KeptScan {
-            paths: began.paths,
-            limits,
-            snapshot: snapshot.clone(),
-        });
-    }
-
-    /// Whether everything the kept listing was read from is as it was.
-    pub(super) fn unmoved(&self) -> bool {
-        self.listing.as_ref().is_some_and(|kept| {
-            kept.stamps
-                .iter()
-                .all(|(path, stamp)| stamp_of(path) == *stamp)
-        })
-    }
-
-    /// Whether `again`, Git's answer after the scan, is still `listing`. Keeps
-    /// it when nothing it was read from moved meanwhile.
-    pub(super) fn confirm(
-        &mut self,
-        identity: &crate::git::Identity,
-        listing: &Rc<Listing>,
-        again: &Listing,
-        deadline: Instant,
-        limits: Limits,
-    ) -> bool {
-        self.listing = None;
-        self.scan = None;
-        let twice = self.last.as_ref().is_some_and(|last| last == listing)
-            && self.refused.is_none_or(|at| at.elapsed() >= AUDIT_EVERY);
-        self.last = Some(listing.clone());
-        if **listing != *again {
-            return false;
+            .filter(|path| !stamp_below(folder, path).is_some_and(|stamp| stamp.is_directory()))
+            .map(|path| format!("{path}/"))
+            .collect();
+        if !astray.is_empty() {
+            self.files
+                .retain(|path, _| !astray.iter().any(|above| path.starts_with(above)));
         }
-        if twice {
-            self.stamp(identity, listing, deadline, limits);
-        }
-        true
     }
 
-    /// Stamp what `listing` was read from, then ask Git once more: an answer
-    /// given between two equal sets of stamps belongs to them. The scan itself
-    /// is complete, so this takes only half of the time it has left.
-    fn stamp(
-        &mut self,
-        identity: &crate::git::Identity,
-        listing: &Rc<Listing>,
-        deadline: Instant,
-        limits: Limits,
-    ) {
+    /// Read what moved, then what was never read, until the slice is over.
+    /// `None` when everything is as it was published.
+    pub(super) fn read(&mut self, deadline: Instant) -> Result<Option<Snapshot>, GitError> {
         let now = Instant::now();
-        let deadline = now + deadline.saturating_duration_since(now) / 2;
-        let Some(stamps) = stamps_of(identity, deadline, limits) else {
-            self.refused = Some(now);
-            return;
+        let half = deadline.saturating_duration_since(now) / 2;
+        let until = now + self.slice.unwrap_or(half).min(half);
+        let unlisted = || GitError::from("Git listing is missing; observation is incomplete");
+        let folder = open_root(&self.rules.as_ref().ok_or_else(unlisted)?.identity.root)?;
+        self.forget_astray(&folder);
+        let candidates = self.candidates.take().ok_or_else(unlisted)?;
+        let waiting = self.waiting(&folder, &candidates);
+        let done = if waiting.is_empty() && !self.relisted && self.published.is_some() {
+            Ok(None)
+        } else {
+            self.read_waiting(&folder, &candidates, waiting, until, deadline)
+                .and_then(|left| self.assemble(&candidates, &left).map(Some))
         };
-        let settled = stamps
-            .values()
-            .flatten()
-            .all(|stamp| stamp.settled(self.now_ms, self.settle));
-        if !settled {
-            return;
+        self.candidates = Some(candidates);
+        done
+    }
+
+    /// What has to be read, in the order to read it.
+    fn waiting<'a>(&self, folder: &OwnedFd, candidates: &'a Candidates) -> Vec<Waiting<'a>> {
+        let (Some(refs), Some(tree)) = (&self.refs, &self.tree) else {
+            return Vec::new();
+        };
+        let mut waiting = Vec::new();
+        for path in &candidates.paths {
+            let indexed = refs.listing.index.contains_key(path);
+            if !indexed && !tree.untracked.contains(path) {
+                continue;
+            }
+            let stamp = stamp_below(folder, path);
+            let rank = match self.files.get(path) {
+                Some(kept) if !kept.seen.still(stamp) => Rank::Changed,
+                Some(KeptFile {
+                    content: Content::Read(read),
+                    ..
+                }) if indexed && read.blob.is_none() => Rank::Changed,
+                Some(kept) if kept.audit == self.audit => continue,
+                Some(_) => Rank::Audited,
+                None if refs.listing.changed(path) || tree.reported.contains(path) => Rank::Changed,
+                None => Rank::Unread,
+            };
+            waiting.push(Waiting { rank, path, stamp });
         }
-        let same =
-            super::listing(&identity.root, deadline, limits).is_ok_and(|now| now == **listing);
-        self.listing = same.then(|| KeptListing {
-            stamps,
-            identity: identity.clone(),
-            listing: listing.clone(),
-            asked: Instant::now(),
+        waiting.sort_by_key(|file| file.rank);
+        waiting
+    }
+
+    /// Read `waiting` in order, and say which of them are left unread. One
+    /// file is read however late it is, so that every scan gets further.
+    fn read_waiting<'a>(
+        &mut self,
+        folder: &OwnedFd,
+        candidates: &Candidates,
+        waiting: Vec<Waiting<'a>>,
+        until: Instant,
+        deadline: Instant,
+    ) -> Result<HashSet<&'a String>, GitError> {
+        let object_length = self.refs.as_ref().and_then(|refs| {
+            let first = refs.listing.index.values().next();
+            first.map(|indexed| indexed.entry.object.len()).or(refs
+                .listing
+                .head
+                .as_ref()
+                .map(String::len))
         });
-        if !self.unmoved() {
-            self.listing = None;
+        let limits = self.limits;
+        let mut versioned = candidates.paths.len() - waiting.len();
+        let mut total = 0;
+        let mut bytes = Vec::new();
+        let mut left = HashSet::new();
+        let mut ends = deadline;
+        let mut over = false;
+        for file in waiting {
+            let size = file.stamp.map_or(0, |stamp| stamp.size);
+            over = over
+                || Instant::now() >= ends
+                || versioned >= limits.max_files
+                || size <= limits.max_file_bytes as u64
+                    && size > limits.max_total_bytes.saturating_sub(total);
+            ends = until;
+            let content = if over {
+                None
+            } else {
+                match observe_file(
+                    folder,
+                    file.path,
+                    deadline,
+                    limits,
+                    object_length,
+                    &mut bytes,
+                ) {
+                    Err(_) if Instant::now() >= deadline => None,
+                    read => read?,
+                }
+            };
+            let Some(content) = content else {
+                if file.rank != Rank::Audited {
+                    left.insert(file.path);
+                }
+                continue;
+            };
+            versioned += usize::from(!matches!(content, Content::TooLarge));
+            total += bytes.len() as u64;
+            let mut seen = self.seen(file.stamp);
+            seen.trusted &= stamp_below(folder, file.path) == file.stamp;
+            let kept = KeptFile {
+                seen,
+                content,
+                audit: self.audit,
+            };
+            self.files.insert(file.path.clone(), kept);
         }
+        Ok(left)
+    }
+
+    /// The snapshot these files make, all but those `left` unread.
+    fn assemble(
+        &self,
+        candidates: &Candidates,
+        left: &HashSet<&String>,
+    ) -> Result<Snapshot, GitError> {
+        let (Some(rules), Some(refs)) = (&self.rules, &self.refs) else {
+            return Err("Git listing is missing; observation is incomplete".into());
+        };
+        let text = |path: &Path, error: &'static str| path.to_str().map(str::to_owned).ok_or(error);
+        let (identity, listing) = (&rules.identity, &refs.listing);
+        let mut snapshot = Snapshot {
+            root: text(&identity.root, "workspace root is not UTF-8")?,
+            common_dir: text(&identity.common_dir, "Git common directory is not UTF-8")?,
+            head: listing.head.clone(),
+            head_tree: listing.head_tree.clone(),
+            branch: listing.branch.clone(),
+            branches: listing.branches.clone(),
+            coverage: candidates.coverage.clone(),
+            unobserved: candidates.unobserved.clone(),
+            ..Snapshot::default()
+        };
+        for path in &candidates.paths {
+            let content = self.files.get(path).map(|kept| &kept.content);
+            let reason = if left.contains(path) {
+                snapshot.coverage.omitted += 1;
+                Unread::Omitted
+            } else if let Some(Content::TooLarge) = content {
+                snapshot.coverage.too_large += 1;
+                if snapshot.coverage.too_large_paths.len() < langspan_core::COVERAGE_PATHS {
+                    snapshot.coverage.too_large_paths.push(path.clone());
+                }
+                Unread::TooLarge
+            } else {
+                let read = match content {
+                    Some(Content::Read(read)) => Some(read),
+                    _ => None,
+                };
+                let (version, object) = listing.version(path, read);
+                snapshot
+                    .head_objects
+                    .extend(object.map(|object| (path.clone(), object)));
+                snapshot.files.insert(path.clone(), version);
+                continue;
+            };
+            snapshot.unread.insert(path.clone(), reason);
+            snapshot.unobserved.insert(path.clone());
+        }
+        Ok(snapshot)
+    }
+
+    /// Whether the refs and index are still the ones this scan began with.
+    /// File contents are point-in-time reads, not an atomic tree.
+    pub(super) fn still(&self, deadline: Instant) -> Result<bool, GitError> {
+        let (Some(rules), Some(refs)) = (&self.rules, &self.refs) else {
+            return Ok(false);
+        };
+        match &refs.watched {
+            Some(watched) => Ok(same(watched)),
+            None => {
+                let again = super::listing(&rules.identity.root, deadline, self.limits)?;
+                Ok(again == refs.listing)
+            }
+        }
+    }
+
+    /// Give out `snapshot`, or the last one again when nothing in it differs.
+    pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {
+        self.relisted = false;
+        let given = match (self.published.take(), snapshot) {
+            (Some(last), Some(new)) if *last != new => Arc::new(new),
+            (Some(last), _) => last,
+            (None, new) => Arc::new(new.unwrap_or_default()),
+        };
+        if let Some(tree) = &mut self.tree
+            && given.coverage.omitted == 0
+        {
+            tree.reported = BTreeSet::new();
+        }
+        self.published = Some(given.clone());
+        given
     }
 }
 
 /// What is at `path` below `root`, not what it links to.
-pub(super) fn stamp_below(root: &rustix::fd::OwnedFd, path: &str) -> Option<Stamp> {
+pub(super) fn stamp_below(root: &OwnedFd, path: &str) -> Option<Stamp> {
+    let path = if path.is_empty() { "." } else { path };
     rustix::fs::statat(root, path, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
         .ok()
         .as_ref()
@@ -409,277 +628,11 @@ pub(super) fn stamp_below(root: &rustix::fd::OwnedFd, path: &str) -> Option<Stam
 fn stamp_of(path: &Path) -> Option<Stamp> {
     let stat = rustix::fs::lstat(path).ok()?;
     let mut stamp = Stamp::of(&stat);
-    if path.file_name().is_some_and(|name| name == ".git")
-        && rustix::fs::FileType::from_raw_mode(stat.st_mode).is_dir()
-    {
+    if path.ends_with(".git") && stamp.is_directory() {
         (stamp.links, stamp.size) = (0, 0);
         (stamp.modified, stamp.changed) = ((0, 0), (0, 0));
     }
     Some(stamp)
-}
-
-/// Some file systems keep no times for a directory (the root of an exFAT
-/// volume), so nothing would show a file added to it.
-fn timeless((path, stamp): (&PathBuf, &Option<Stamp>)) -> bool {
-    stamp.is_some_and(|stamp| stamp.changed.0 == 0) && !path.ends_with(".git")
-}
-
-/// A link's own stamp says nothing of the file it leads to.
-fn behind_links(paths: &[PathBuf]) -> Vec<PathBuf> {
-    paths
-        .iter()
-        .filter(|path| path.is_symlink() || path.parent().is_some_and(Path::is_symlink))
-        .filter_map(|path| std::fs::canonicalize(path).ok())
-        .collect()
-}
-
-/// The stamps of everything a listing is about to be read from. `None` when
-/// something about the checkout cannot be stamped; Git is then asked on every
-/// scan.
-fn stamps_of(identity: &crate::git::Identity, deadline: Instant, limits: Limits) -> Option<Stamps> {
-    let mut paths = Vec::new();
-    configuration(&identity.root, deadline, limits, &mut paths)?;
-    repository(identity, deadline, &mut paths)?;
-    let targets = behind_links(&paths);
-    paths.extend(targets);
-    directories(&identity.root, deadline, limits, &mut paths)?;
-    let stamps: Stamps = paths
-        .into_iter()
-        .map(|path| {
-            let stamp = stamp_of(&path);
-            (path, stamp)
-        })
-        .collect();
-    (!stamps.iter().any(timeless)).then_some(stamps)
-}
-
-/// The files the configuration includes: one that is missing or empty is no
-/// origin of a setting, yet matters once it is written.
-fn included(
-    root: &Path,
-    deadline: Instant,
-    limits: Limits,
-    paths: &mut Vec<PathBuf>,
-) -> Option<()> {
-    let arguments = [
-        "config",
-        "--show-origin",
-        "--type=path",
-        "-z",
-        "--get-regexp",
-        r"^include(if\..*)?\.path$",
-    ];
-    let (_, includes) =
-        crate::git::run_with_env(root, &arguments, &[], deadline, limits.max_git_output_bytes)
-            .ok()?;
-    let mut records = includes.split(|byte| *byte == 0);
-    while let (Some(origin), Some(entry)) = (records.next(), records.next()) {
-        let Some((_, file)) = std::str::from_utf8(entry).ok()?.split_once('\n') else {
-            continue;
-        };
-        let origin = std::str::from_utf8(origin).ok()?.strip_prefix("file:");
-        let beside = root.join(origin.unwrap_or_default());
-        paths.push(beside.parent().unwrap_or(root).join(file));
-    }
-    Some(())
-}
-
-/// Every configuration file Git reads here, those it would read if they
-/// existed, and the ignore and attributes files they name.
-fn configuration(
-    root: &Path,
-    deadline: Instant,
-    limits: Limits,
-    paths: &mut Vec<PathBuf>,
-) -> Option<()> {
-    let ask = |args: &[&str]| {
-        crate::git::run_with_env(root, args, &[], deadline, limits.max_git_output_bytes).ok()
-    };
-    let (status, origins) = ask(&["config", "--list", "--show-origin", "--name-only", "-z"])?;
-    if !status.success() {
-        return None;
-    }
-    for origin in origins
-        .split(|byte| *byte == 0)
-        .filter_map(|record| record.strip_prefix(b"file:"))
-    {
-        let path = root.join(std::str::from_utf8(origin).ok()?);
-        if paths.last() != Some(&path) {
-            paths.push(path);
-        }
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let user = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|home| home.join(".config")));
-    paths.push("/etc/gitconfig".into());
-    paths.extend(home.map(|home| home.join(".gitconfig")));
-    paths.extend(user.iter().map(|user| user.join("git/config")));
-    for name in ["git/ignore", "git/attributes"] {
-        paths.extend(user.iter().map(|user| user.join(name)));
-    }
-    for name in ["core.excludesFile", "core.attributesFile"] {
-        let (_, file) = ask(&["config", "--type=path", "-z", "--get", name])?;
-        if let Some(file) = file.strip_suffix(b"\0").filter(|path| !path.is_empty()) {
-            paths.push(root.join(std::str::from_utf8(file).ok()?));
-        }
-    }
-    included(root, deadline, limits, paths)
-}
-
-/// Where Git keeps this checkout's HEAD, index and branches, and the object
-/// store, without which it reads nothing. A branch that names another ref
-/// moves when that one does, so it cannot be stamped.
-fn repository(
-    identity: &crate::git::Identity,
-    deadline: Instant,
-    paths: &mut Vec<PathBuf>,
-) -> Option<()> {
-    let dot_git = identity.root.join(".git");
-    let git_dir = if dot_git.is_dir() {
-        std::fs::canonicalize(&dot_git).ok()?
-    } else {
-        let link = std::fs::read_to_string(&dot_git).ok()?;
-        std::fs::canonicalize(
-            identity
-                .root
-                .join(link.strip_prefix("gitdir:")?.trim_matches([' ', '\n'])),
-        )
-        .ok()?
-    };
-    paths.push(dot_git);
-    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    if head
-        .strip_prefix("ref:")
-        .is_some_and(|name| !name.trim().starts_with("refs/heads/"))
-    {
-        return None;
-    }
-    for name in [
-        "HEAD",
-        "index",
-        "commondir",
-        "config.worktree",
-        "info/sparse-checkout",
-        "reftable/tables.list",
-    ] {
-        paths.push(git_dir.join(name));
-    }
-    let common = &identity.common_dir;
-    for name in [
-        "config",
-        "packed-refs",
-        "info",
-        "info/exclude",
-        "info/attributes",
-        "objects/info",
-        "reftable",
-        "reftable/tables.list",
-    ] {
-        paths.push(common.join(name));
-    }
-    let mut waiting = vec![common.join("refs/heads")];
-    while let Some(directory) = waiting.pop() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            paths.push(directory);
-            continue;
-        };
-        paths.push(directory);
-        for entry in entries {
-            within(paths, deadline)?;
-            let entry = entry.ok()?;
-            if entry.file_type().ok()?.is_dir() {
-                waiting.push(entry.path());
-            } else {
-                let mut start = [0_u8; 4];
-                let mut file = std::fs::File::from(
-                    rustix::fs::open(
-                        entry.path(),
-                        rustix::fs::OFlags::RDONLY
-                            | rustix::fs::OFlags::NONBLOCK
-                            | rustix::fs::OFlags::CLOEXEC,
-                        rustix::fs::Mode::empty(),
-                    )
-                    .ok()?,
-                );
-                std::io::Read::read_exact(&mut file, &mut start).ok()?;
-                if start == *b"ref:" {
-                    return None;
-                }
-                paths.push(entry.path());
-            }
-        }
-    }
-    Some(())
-}
-
-/// Every directory Git looks in for untracked files: a file that appears or
-/// goes changes its directory's stamp. Ignored directories are left out, but
-/// not one that is not ignored and holds only ignored files, which `ls-files
-/// --ignored --directory` would name too. Another repository inside is walked
-/// as well: whether Git looks there depends on that repository being whole.
-fn directories(
-    root: &Path,
-    deadline: Instant,
-    limits: Limits,
-    paths: &mut Vec<PathBuf>,
-) -> Option<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let overrides = crate::git::filter_overrides(root, deadline).ok()?;
-    let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
-    arguments.extend([
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--ignored=matching",
-        "--ignore-submodules=all",
-        "--no-renames",
-    ]);
-    let report = super::git_output(root, &arguments, deadline, limits.max_git_output_bytes).ok()?;
-    let ignored: std::collections::HashSet<&[u8]> = report
-        .split(|byte| *byte == 0)
-        .filter_map(|record| record.strip_prefix(b"!! ")?.strip_suffix(b"/"))
-        .collect();
-    let mut waiting = vec![root.to_path_buf()];
-    while let Some(directory) = waiting.pop() {
-        within(paths, deadline)?;
-        for entry in std::fs::read_dir(&directory).ok()? {
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            if name == ".git" {
-                if directory != root {
-                    paths.extend(nested(&entry.path()));
-                }
-            } else if name == ".gitignore" {
-                paths.push(entry.path());
-            } else if entry.file_type().ok()?.is_dir() {
-                let path = entry.path();
-                let relative = path.strip_prefix(root).ok()?.as_os_str().as_bytes();
-                if !ignored.contains(relative) {
-                    waiting.push(path);
-                }
-            }
-        }
-        paths.push(directory);
-    }
-    Some(())
-}
-
-/// What makes `dot_git` a repository of its own, or not: itself and the `HEAD`
-/// of the directory it is or names.
-fn nested(dot_git: &Path) -> [PathBuf; 2] {
-    let named = std::fs::read_to_string(dot_git).unwrap_or_default();
-    let head = match (named.strip_prefix("gitdir:"), dot_git.parent()) {
-        (Some(target), Some(beside)) => beside.join(target.trim()).join("HEAD"),
-        _ => dot_git.join("HEAD"),
-    };
-    [dot_git.to_path_buf(), head]
-}
-
-fn within(paths: &[PathBuf], deadline: Instant) -> Option<()> {
-    (paths.len() < MAX_STAMPS && Instant::now() < deadline).then_some(())
 }
 
 #[cfg(test)]

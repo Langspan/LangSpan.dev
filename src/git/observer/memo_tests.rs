@@ -58,6 +58,16 @@ impl Repo {
         );
     }
 
+    fn fails(&self, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&self.root)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "git {args:?} succeeded");
+    }
+
     fn commit(&self, message: &str) {
         self.git(&["commit", "-q", "--allow-empty", "-m", message]);
     }
@@ -78,17 +88,15 @@ impl Repo {
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms());
-        scan_with_memo(&self.root, far(), self.limits, memo)
+        scan_with_memo(&self.root, far(), self.limits, memo).map(Arc::unwrap_or_clone)
     }
 
     /// Scan until Git's listing and every file are remembered.
     fn warm(&self, memo: &mut Memo) {
         for _ in 0..100 {
             std::thread::sleep(Duration::from_millis(15));
-            let snapshot = self.remembering(memo);
-            let present = |file: &&crate::git::observer::FileVersion| file.digest.is_some();
-            let files = snapshot.files.values().filter(present).count();
-            if memo.scan.is_some() && memo.files.len() >= files {
+            self.remembering(memo);
+            if remembered(memo) {
                 return;
             }
         }
@@ -101,6 +109,20 @@ fn quick() -> Memo {
         settle: Duration::from_millis(5),
         ..Memo::default()
     }
+}
+
+/// Whether the next scan would ask nothing, were nothing to move.
+fn remembered(memo: &Memo) -> bool {
+    let listing = |refs: &Refs| refs.watched.as_ref().is_some_and(unmoved);
+    memo.rules
+        .as_ref()
+        .is_some_and(|rules| unmoved(&rules.watched))
+        && memo.refs.as_ref().is_some_and(listing)
+        && memo
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.holds() && tree.directories.values().all(|seen| seen.trusted))
+        && memo.files.values().all(|file| file.seen.trusted)
 }
 
 type Step = (&'static str, bool, fn(&Repo));
@@ -241,6 +263,61 @@ const STEPS: &[Step] = &[
     ("restore everything", true, |r| {
         r.git(&["checkout", "-q", "--", "."])
     }),
+    ("add untracked directories", true, |r| {
+        r.write("fresh/one/a.rs", "fn a() {}\n");
+        r.write("fresh/two/b[1].rs", "fn b() {}\n");
+        r.write("fresh/two/skip.log", "noise\n");
+    }),
+    ("rename an untracked directory", true, |r| {
+        fs::rename(r.root.join("fresh/two"), r.root.join("fresh/three")).unwrap();
+    }),
+    ("turn a directory into a file", true, |r| {
+        fs::remove_dir_all(r.root.join("fresh/one")).unwrap();
+        r.write("fresh/one", "text\n");
+    }),
+    ("turn it into a directory again", true, |r| {
+        fs::remove_file(r.root.join("fresh/one")).unwrap();
+        r.write("fresh/one/a.rs", "fn a() {}\n");
+    }),
+    ("take away a whole untracked tree", true, |r| {
+        fs::remove_dir_all(r.root.join("fresh")).unwrap();
+    }),
+    ("stop tracking a file", true, |r| {
+        r.git(&["rm", "-q", "--cached", "src/b.rs"]);
+    }),
+    ("ignore it", true, |r| {
+        r.write(".git/info/exclude", "*.log\nb.rs\n")
+    }),
+    ("track it all the same", true, |r| {
+        r.git(&["add", "-f", "src/b.rs"]);
+    }),
+    ("say that a file will be added", true, |r| {
+        r.write("later.rs", "fn later() {}\n");
+        r.git(&["add", "-N", "later.rs"]);
+    }),
+    ("move a tracked directory", true, |r| {
+        r.git(&["mv", "src", "lib"]);
+    }),
+    ("commit all of it", true, |r| {
+        r.git(&["add", "."]);
+        r.commit("four");
+    }),
+    ("stop on a conflict", true, |r| {
+        r.git(&["switch", "-q", "-c", "mine"]);
+        r.write("lib/a.rs", "pub fn mine() {}\n");
+        r.git(&["commit", "-qam", "mine"]);
+        r.git(&["switch", "-q", "-c", "theirs", "HEAD~1"]);
+        r.write("lib/a.rs", "pub fn theirs() {}\n");
+        r.git(&["commit", "-qam", "theirs"]);
+        r.fails(&["merge", "-q", "mine"]);
+    }),
+    ("give up the merge", true, |r| r.git(&["merge", "--abort"])),
+    ("leave files out of the checkout", true, |r| {
+        r.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/lib/a.rs"]);
+    }),
+    ("bring them back", true, |r| {
+        r.git(&["sparse-checkout", "disable"]);
+    }),
 ];
 
 #[test]
@@ -264,19 +341,14 @@ fn a_remembering_scan_equals_a_fresh_one_after_every_kind_of_change() {
 }
 
 /// Past `max_files` a scan reads what Git reports as changed first, so what
-/// it covers follows that report.
+/// it covers follows that report, not what it read before.
 #[test]
-fn a_scan_over_its_bound_is_remembered_until_something_moves() {
+fn a_scan_over_its_bound_covers_what_a_fresh_one_does() {
     let mut repo = Repo::new("bound");
-    repo.limits.max_files = 2;
     let mut memo = quick();
+    repo.remembering(&mut memo);
+    repo.limits.max_files = 2;
     for (what, _, change) in STEPS {
-        repo.warm(&mut memo);
-        assert_eq!(
-            repo.remembering(&mut memo),
-            repo.fresh(),
-            "idle before: {what}"
-        );
         change(&repo);
         assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{what}");
     }
@@ -307,8 +379,15 @@ fn a_change_as_young_as_the_read_is_not_remembered() {
     for _ in 0..3 {
         repo.remembering(&mut memo);
     }
-    assert!(memo.files.is_empty(), "files written just now were kept");
-    assert!(memo.listing.is_none(), "a listing read just now was kept");
+    assert!(
+        memo.files.values().all(|file| !file.seen.trusted),
+        "files written just now were trusted"
+    );
+    let refs = memo.refs.as_ref().unwrap();
+    assert!(
+        !unmoved(refs.watched.as_ref().unwrap()),
+        "a listing read just now was trusted"
+    );
 }
 
 #[test]
@@ -321,7 +400,7 @@ fn a_branch_that_names_another_ref_is_asked_of_git_every_time() {
         std::thread::sleep(Duration::from_millis(15));
         repo.remembering(&mut memo);
     }
-    assert!(memo.listing.is_none());
+    assert!(memo.refs.as_ref().unwrap().watched.is_none());
     assert_eq!(memo.files.len(), repo.fresh().files.len());
 }
 
@@ -362,7 +441,41 @@ fn everything_is_read_again_once_the_memo_is_old() {
     let repo = Repo::new("old");
     let mut memo = quick();
     repo.warm(&mut memo);
+    let forget = |memo: &mut Memo| {
+        for file in memo.files.values_mut() {
+            if let Content::Read(read) = &mut file.content {
+                read.digest = [0; 32];
+            }
+        }
+    };
+    forget(&mut memo);
+    memo.relisted = true;
+    assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
     memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-    memo.begin(crate::store::wall_now_ms());
-    assert!(memo.files.is_empty() && memo.listing.is_none() && memo.scan.is_none());
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+/// A first scan that is out of time names what it left, and the next ones go
+/// on from there.
+#[test]
+fn a_scan_out_of_time_goes_on_where_it_stopped() {
+    let repo = Repo::new("slices");
+    let mut memo = Memo {
+        slice: Some(Duration::ZERO),
+        ..quick()
+    };
+    let whole = repo.fresh();
+    let mut omitted = whole.files.len() as u64;
+    while omitted > 0 {
+        let part = repo.remembering(&mut memo);
+        assert!(part.coverage.omitted < omitted, "no file was read");
+        omitted = part.coverage.omitted;
+        assert_eq!(part.unobserved.len() as u64, omitted);
+        assert!(
+            part.files
+                .iter()
+                .all(|(path, file)| whole.files[path] == *file)
+        );
+    }
+    assert_eq!(repo.remembering(&mut memo), whole);
 }

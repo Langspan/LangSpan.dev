@@ -238,11 +238,11 @@ fn disk_paths(events: &[Event]) -> Vec<String> {
         .collect()
 }
 
-/// Item 1: more files than the scan's 4,096-file bound and one over 4 MiB,
-/// with the daemon's own bounds and its two-second scan deadline, whichever
-/// of them stops the scan.
+/// Item 1: thousands of files and one over 4 MiB, with the daemon's own
+/// bounds and scan deadline. However many scans it takes, every file but the
+/// large one is versioned.
 #[test]
-fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
+fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     let w = World::new(|work| {
         fs::create_dir_all(work.join("a")).unwrap();
         fs::write(work.join("a/lib.rs"), "pub fn coverage_marker() {}\n").unwrap();
@@ -278,33 +278,20 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     w.wait("the coverage in state", || {
         w.state().scan_coverage().get("work").cloned()
     });
-    // The counts of one scan. The daemon's scan stops at the file-count
-    // bound, or, on a slow or loaded machine, at its time bound: clean
-    // files are versioned only in the first half of the two-second
-    // deadline. Either way it is partial, says so and accounts for every
-    // file. The exact count at the file bound is held by
-    // `the_default_file_bound_versions_exactly_4096_files` in
-    // tests/git_observer.rs, with a deadline that cannot stop it first.
-    let scan = w.changes().1.unwrap();
+    let scan = w.wait("every file to be read", || {
+        w.changes().1.filter(|scan| {
+            let coverage = scan.coverage.clone().unwrap_or_default();
+            assert_eq!(
+                scan.file_count + coverage.too_large + coverage.omitted,
+                4202,
+                "a scan accounts for every file: {scan:?}"
+            );
+            coverage.omitted == 0
+        })
+    });
     let coverage = scan.coverage.clone().unwrap_or_default();
-    let bound = if scan.file_count == 4096 {
-        "the file-count bound"
-    } else {
-        "the time bound"
-    };
-    let seen = format!(
-        "{bound} stopped the scan: {} files versioned, coverage {coverage:?}",
-        scan.file_count
-    );
-    eprintln!("{seen}");
-    assert!(coverage.is_partial(), "{seen}");
-    assert_eq!(coverage.too_large_paths, ["big.bin"], "{seen}");
-    assert_eq!(
-        scan.file_count + coverage.too_large + coverage.omitted,
-        4202,
-        "{seen}"
-    );
-    assert!(scan.file_count <= 4096, "{seen}");
+    assert_eq!(scan.file_count, 4201, "{coverage:?}");
+    assert_eq!(coverage.too_large_paths, ["big.bin"], "{coverage:?}");
 
     let (_, recap) = w.cli(&["recap", "work"]);
     assert!(recap.contains("The last scan was partial"), "{recap}");

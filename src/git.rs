@@ -99,7 +99,7 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
         )));
     }
     if !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
     identity_from(cwd, root, deadline).map(Some)
 }
@@ -199,11 +199,22 @@ pub fn output_with_env(
     if status.success() {
         return Ok(bytes);
     }
-    // Repository-controlled stderr can contain private values; do not relay it.
-    Err(GitError::Failed(format!(
+    Err(unanswered(args, status))
+}
+
+/// Repository-controlled stderr can contain private values; it is not relayed.
+fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
+    GitError::Failed(format!(
         "read-only Git operation `git {}` failed ({status}); check repository state",
         args.first().copied().unwrap_or_default()
-    )))
+    ))
+}
+
+fn warned() -> GitError {
+    GitError::Failed(
+        "read-only Git operation emitted a warning; observation is incomplete, check repository state"
+            .into(),
+    )
 }
 
 /// Run Git and return its exit status with its bounded standard output, for
@@ -218,7 +229,7 @@ pub fn run_with_env(
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
     let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, limit)?;
     if status.success() && !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
     Ok((status, bytes))
 }
@@ -579,10 +590,16 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
-    use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
-    if Instant::now() >= deadline {
-        return Err(GitError::TimedOut);
-    }
+    use crate::process::bounded::{self, Capture};
+    finished(bounded::run(
+        &mut command(cwd, args, env),
+        deadline,
+        Capture::Complete(limit),
+        Capture::Tail(8192),
+    ))
+}
+
+fn command(cwd: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)]) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--no-optional-locks")
@@ -592,12 +609,14 @@ fn run(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
-    match bounded::run(
-        &mut command,
-        deadline,
-        Capture::Complete(limit),
-        Capture::Tail(8192),
-    ) {
+    command
+}
+
+fn finished(
+    ran: Result<crate::process::bounded::BoundedOutput, crate::process::bounded::RunError>,
+) -> Result<Ran, GitError> {
+    use crate::process::bounded::{BoundedOutput, RunError};
+    match ran {
         Ok(BoundedOutput::Exited {
             status,
             stdout,
@@ -607,11 +626,61 @@ fn run(
         Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
             "cannot start read-only Git operation: {e}"
         ))),
-        Err(RunError::Overflow) => Err(corrupt(
-            "Git output exceeded its size bound; observation is incomplete",
-        )),
+        Err(RunError::Overflow) => Err(over_bound()),
         Err(RunError::Read(e)) => Err(GitError::Io(format!("cannot read Git output: {e}"))),
         Err(RunError::Wait(e)) => Err(GitError::Io(e.to_string())),
+    }
+}
+
+fn over_bound() -> GitError {
+    corrupt("Git output exceeded its size bound; observation is incomplete")
+}
+
+/// Hand each NUL-ended record of Git's answer to `each` as it is read. An
+/// answer may be of any length; one record is at most `longest` bytes.
+pub(crate) fn records(
+    cwd: &Path,
+    args: &[&str],
+    deadline: Instant,
+    longest: usize,
+    mut each: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), GitError> {
+    use crate::process::bounded::{self, Capture};
+    let mut begun = Vec::new();
+    let mut read = Ok(());
+    let ran = bounded::stream(
+        &mut command(cwd, args, &[]),
+        deadline,
+        Capture::Tail(8192),
+        |part| {
+            for piece in part.split_inclusive(|byte| *byte == 0) {
+                if read.is_err() {
+                    return;
+                }
+                if begun.len() + piece.len() > longest {
+                    read = Err(over_bound());
+                } else if let Some(end) = piece.strip_suffix(b"\0") {
+                    begun.extend_from_slice(end);
+                    read = each(&begun).map_err(GitError::Corrupt);
+                    begun.clear();
+                } else {
+                    begun.extend_from_slice(piece);
+                }
+            }
+        },
+    );
+    let (status, _, errors) = finished(ran)?;
+    if !status.success() {
+        return Err(unanswered(args, status));
+    }
+    if !errors.is_empty() {
+        return Err(warned());
+    }
+    read?;
+    if begun.is_empty() {
+        Ok(())
+    } else {
+        Err(corrupt("Git NUL enumeration is incomplete"))
     }
 }
 

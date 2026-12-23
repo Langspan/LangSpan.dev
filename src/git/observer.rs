@@ -2,6 +2,10 @@
 
 #[cfg(unix)]
 pub(crate) mod memo;
+#[cfg(unix)]
+mod rules;
+#[cfg(unix)]
+mod tree;
 
 use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
@@ -46,7 +50,7 @@ pub struct Snapshot {
 pub enum Unread {
     /// Over the scan's per-file byte bound.
     TooLarge,
-    /// Past the scan's file, byte or time bound.
+    /// Not read yet, or past the scan's file or byte bound.
     Omitted,
 }
 
@@ -91,15 +95,18 @@ pub struct Change {
 }
 
 /// The first three bound what a scan versions: past them it is partial and
-/// says so. The last two bound what it lists: past them it fails.
+/// says so. The last two bound what it lists: past them it fails. A project
+/// may have any number of files and bytes: by default a scan is bounded in
+/// time alone, and the next one goes on where it stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Files versioned per scan, changed ones first.
     pub max_files: usize,
     /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
-    /// Content read per scan; clean files may use half of it.
+    /// Content read per scan.
     pub max_total_bytes: u64,
+    /// The longest record of a Git listing, and the most of any other answer.
     pub max_git_output_bytes: usize,
     pub max_branches: usize,
 }
@@ -107,9 +114,9 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_files: 4096,
+            max_files: usize::MAX,
             max_file_bytes: 4 * 1024 * 1024,
-            max_total_bytes: 64 * 1024 * 1024,
+            max_total_bytes: u64::MAX,
             max_git_output_bytes: 4 * 1024 * 1024,
             max_branches: 1024,
         }
@@ -188,100 +195,98 @@ pub fn scan_with_limits(
         Err("Git observer requires Unix".into())
     }
     #[cfg(unix)]
-    Ok(scan_with_memo(
-        root,
-        deadline,
-        limits,
-        &mut memo::Memo::default(),
-    )?)
-}
-
-/// What Git's index, `HEAD` and untracked list name.
-#[cfg(unix)]
-struct Listed {
-    index: BTreeMap<String, Indexed>,
-    head_files: BTreeMap<String, Entry>,
-    untracked: BTreeSet<String>,
-}
-
-#[cfg(unix)]
-impl Listed {
-    fn of(listing: &Listing) -> Result<Self, crate::git::GitError> {
-        Ok(Self {
-            index: parse_index(&listing.index)?,
-            head_files: parse_tree(&listing.tree)?,
-            untracked: parse_paths(&listing.untracked)?,
-        })
+    {
+        let snapshot = scan_with_memo(root, deadline, limits, &mut memo::Memo::default())?;
+        Ok(std::sync::Arc::unwrap_or_clone(snapshot))
     }
+}
 
-    /// The paths a scan reads, in order. Submodules and sparse files are
-    /// counted in `coverage` and named in `unobserved` instead.
-    fn candidates(
-        &self,
-        coverage: &mut langspan_core::ScanCoverage,
-        unobserved: &mut BTreeSet<String>,
-    ) -> Vec<String> {
-        let mut candidates = Vec::new();
-        for path in self
-            .index
-            .keys()
-            .chain(self.head_files.keys())
-            .chain(self.untracked.iter())
-            .collect::<BTreeSet<_>>()
-        {
-            let indexed = self.index.get(path);
-            if indexed.is_some_and(|indexed| indexed.entry.gitlink)
-                || self.head_files.get(path).is_some_and(|head| head.gitlink)
+/// The paths a scan looks at, in order, and what it lists without looking.
+#[cfg(unix)]
+struct Candidates {
+    paths: Vec<String>,
+    coverage: langspan_core::ScanCoverage,
+    /// Submodules and sparse files.
+    unobserved: BTreeSet<String>,
+}
+
+#[cfg(unix)]
+impl Listing {
+    fn candidates(&self, untracked: &BTreeSet<String>) -> Candidates {
+        let mut found = Candidates {
+            paths: Vec::with_capacity(self.index.len() + untracked.len()),
+            coverage: langspan_core::ScanCoverage::default(),
+            unobserved: BTreeSet::new(),
+        };
+        let mut others: BTreeSet<&String> = untracked.iter().collect();
+        others.extend(self.head_files.keys());
+        let mut others = others.into_iter().peekable();
+        let mut indexed = self.index.keys().peekable();
+        while let Some(path) = match (indexed.peek(), others.peek()) {
+            (Some(a), Some(b)) => Some(*a.min(b)),
+            (a, b) => a.or(b).copied(),
+        } {
+            indexed.next_if_eq(&path);
+            others.next_if_eq(&path);
+            let entry = self.index.get(path);
+            let head = self.head_files.get(path).and_then(Option::as_ref);
+            if entry
+                .map(|indexed| &indexed.entry)
+                .into_iter()
+                .chain(head)
+                .any(|entry| entry.mode == Mode::Gitlink)
             {
-                coverage.submodules += 1;
-                if coverage.submodule_paths.len() < langspan_core::COVERAGE_PATHS {
-                    coverage.submodule_paths.push(path.clone());
+                found.coverage.submodules += 1;
+                if found.coverage.submodule_paths.len() < langspan_core::COVERAGE_PATHS {
+                    found.coverage.submodule_paths.push(path.clone());
                 }
-                unobserved.insert(path.clone());
-                continue;
+                found.unobserved.insert(path.clone());
+            } else if entry.is_some_and(|indexed| indexed.skip_worktree) {
+                found.coverage.skip_worktree += 1;
+                found.unobserved.insert(path.clone());
+            } else {
+                found.paths.push(path.clone());
             }
-            if indexed.is_some_and(|indexed| indexed.skip_worktree) {
-                coverage.skip_worktree += 1;
-                unobserved.insert(path.clone());
-                continue;
-            }
-            candidates.push(path.clone());
         }
-        candidates
+        found
     }
 
     /// Whether the index alone shows `path` as different from `HEAD`.
     fn changed(&self, path: &str) -> bool {
-        self.index.get(path).is_none_or(|indexed| {
-            indexed.conflicted
-                || self
-                    .head_files
-                    .get(path)
-                    .is_none_or(|head| head != &indexed.entry)
-        })
+        self.head_files.contains_key(path) || !self.index.contains_key(path)
     }
 
     /// What was read at `path` as a scan reports it, and the blob `HEAD` has
     /// there when a regular file differs from it.
-    fn version(&self, path: &str, observed: Observed) -> (FileVersion, Option<String>) {
+    fn version(&self, path: &str, read: Option<&ReadFile>) -> (FileVersion, Option<String>) {
         let indexed = self.index.get(path);
-        let mut version = observed.version;
-        version.dirty = version.kind == FileKind::Missing || indexed.is_none();
-        if let Some(indexed) = indexed {
-            version.dirty |= self.changed(path)
-                || version.kind != indexed.entry.kind
-                || version.kind == FileKind::Regular
-                    && observed.executable != (indexed.entry.mode == "100755")
-                || observed.blob.as_deref() != Some(&indexed.entry.object);
-            version.conflicted = indexed.conflicted;
-        }
-        let head = self.head_files.get(path).filter(|head| {
-            version.dirty
-                && version.kind == FileKind::Regular
-                && head.kind == FileKind::Regular
-                && !head.gitlink
-        });
-        let object = head.map(|head| head.object.clone());
+        let clean = |read: &ReadFile| {
+            indexed.is_some_and(|indexed| {
+                let entry = &indexed.entry;
+                !self.changed(path)
+                    && read.kind == entry.kind()
+                    && (read.kind != FileKind::Regular
+                        || read.executable == (entry.mode == Mode::Executable))
+                    && read.blob.as_deref() == Some(&*entry.object)
+            })
+        };
+        let version = FileVersion {
+            digest: read.map(|read| crate::ids::sha256::hex(&read.digest)),
+            kind: read.map_or(FileKind::Missing, |read| read.kind),
+            dirty: !read.is_some_and(clean),
+            conflicted: indexed.is_some_and(|indexed| indexed.conflicted),
+        };
+        let head = match self.head_files.get(path) {
+            Some(head) => head.as_ref(),
+            None => indexed.map(|indexed| &indexed.entry),
+        };
+        let object = head
+            .filter(|head| {
+                version.dirty
+                    && version.kind == FileKind::Regular
+                    && matches!(head.mode, Mode::File | Mode::Executable)
+            })
+            .map(|head| head.object.to_string());
         (version, object)
     }
 }
@@ -297,207 +302,36 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     .map_err(|error| format!("cannot open physical workspace: {error}"))?)
 }
 
-/// The checkout at `root`, with its listing when `memo` still holds it.
+/// How often a scan looks again when Git's own files move under it.
 #[cfg(unix)]
-fn checkout(
-    root: &Path,
-    deadline: Instant,
-    memo: &memo::Memo,
-) -> Result<(crate::git::Identity, Option<std::rc::Rc<Listing>>), crate::git::GitError> {
-    let kept = std::fs::canonicalize(root)
-        .ok()
-        .and_then(|root| memo.listing(&root));
-    let (identity, kept) = match kept {
-        Some((identity, listing)) => (identity, Some(listing)),
-        None => (crate::git::identity(root, deadline)?, None),
-    };
-    let registered = std::fs::canonicalize(root)
-        .map_err(|error| format!("cannot resolve observed workspace: {error}"))?;
-    if registered != identity.root {
-        return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
-    }
-    Ok((identity, kept))
-}
-
-/// What is at `path`, from `memo` when it is the very file last read. That
-/// counts as read too, so a scan's bounds fall where they would without it.
-#[cfg(unix)]
-fn recall_or_read(
-    memo: &mut memo::Memo,
-    near: &mut memo::Near,
-    (root, path): (&rustix::fd::OwnedFd, &str),
-    deadline: Instant,
-    (limits, budget): (Limits, u64),
-    object_length: Option<usize>,
-    total: &mut u64,
-) -> Result<Reading, crate::git::GitError> {
-    if let Some((observed, size)) = memo
-        .unchanged(near, root, path, object_length)
-        .filter(|(_, size)| *size <= budget.min(limits.max_file_bytes as u64))
-    {
-        add_bytes(total, size as usize, limits)?;
-        return Ok(Reading::File(observed));
-    }
-    let before = memo::stamp_below(root, path);
-    let reading = observe_file(root, path, deadline, limits, budget, object_length, total)?;
-    if let Reading::File(observed) = &reading {
-        memo.keep_file(path, observed, before, memo::stamp_below(root, path));
-    }
-    Ok(reading)
-}
+const LOOKS: usize = 3;
 
 /// `scan_with_limits`, reading only what changed since the scan that last
-/// used `memo`. Its answer is the one a scan without a memo gives.
+/// used `memo`. Once every file has been read its answer is the one a scan
+/// without a memo gives; until then it names what is still unread. What a
+/// scan that fails has learnt is kept for the next.
 #[cfg(unix)]
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
     limits: Limits,
     memo: &mut memo::Memo,
-) -> Result<Snapshot, crate::git::GitError> {
+) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
-    let (identity, kept) = checkout(root, deadline, memo)?;
-    let remembered = kept.is_some();
-    let root_text = identity
-        .root
-        .to_str()
-        .ok_or("workspace root is not UTF-8")?;
-    let common_dir = identity
-        .common_dir
-        .to_str()
-        .ok_or("Git common directory is not UTF-8")?;
-    let started = Instant::now();
-    let clean_until = started + deadline.saturating_duration_since(started) / 2;
-    let listing = match kept {
-        Some(listing) => listing,
-        None => std::rc::Rc::new(listing(&identity.root, deadline, limits)?),
-    };
-    let root_fd = open_root(&identity.root)?;
-    if remembered && let Some(snapshot) = memo.whole(&root_fd, limits) {
-        return Ok(snapshot);
-    }
-    let listed = Listed::of(&listing)?;
-    let mut coverage = langspan_core::ScanCoverage::default();
-    let mut unobserved = BTreeSet::new();
-    let mut candidates = listed.candidates(&mut coverage, &mut unobserved);
-    let began = remembered
-        .then(|| memo.began(&root_fd, listed.index.keys().chain(listed.untracked.iter())));
-    let mut changed: Option<BTreeSet<String>> = None;
-    if candidates.len() > limits.max_files {
-        let reported = changed_paths(&identity.root, deadline, limits)?;
-        candidates.sort_by_key(|path| !(listed.changed(path) || reported.contains(path)));
-        changed = Some(reported);
-    }
-    let mut near = memo::Near::default();
-    let mut total_bytes = 0;
-    let mut clean_bytes = 0;
-    let mut skip_clean = false;
-    let mut ran_late = false;
-    let mut files = BTreeMap::new();
-    let mut unread = BTreeMap::new();
-    let mut head_objects = BTreeMap::new();
-    for path in candidates {
-        let indexed = listed.index.get(&path);
-        let mut too_large = false;
-        let observed = loop {
-            check_deadline(deadline)?;
-            if !skip_clean && Instant::now() >= clean_until {
-                skip_clean = true;
-                ran_late = true;
-            }
-            if skip_clean && changed.is_none() {
-                changed = Some(changed_paths(&identity.root, deadline, limits)?);
-            }
-            let is_changed = listed.changed(&path)
-                || changed.as_ref().map(|changed| changed.contains(&path)) != Some(false);
-            if files.len() >= limits.max_files || skip_clean && !is_changed {
-                break None;
-            }
-            if indexed.is_none() && !listed.untracked.contains(&path) {
-                break Some(Observed::missing());
-            }
-            let maybe_clean = !is_changed || changed.is_none() && !listed.changed(&path);
-            let mut budget = limits.max_total_bytes.saturating_sub(total_bytes);
-            if maybe_clean {
-                budget = budget.min((limits.max_total_bytes / 2).saturating_sub(clean_bytes));
-            }
-            let before = total_bytes;
-            let object_length = indexed.map(|indexed| indexed.entry.object.len());
-            let reading = recall_or_read(
-                memo,
-                &mut near,
-                (&root_fd, &path),
-                deadline,
-                (limits, budget),
-                object_length,
-                &mut total_bytes,
-            )?;
-            match reading {
-                Reading::File(observed) => {
-                    if maybe_clean {
-                        clean_bytes += total_bytes - before;
-                    }
-                    break Some(observed);
-                }
-                Reading::TooLarge => {
-                    too_large = true;
-                    coverage.too_large += 1;
-                    if coverage.too_large_paths.len() < langspan_core::COVERAGE_PATHS {
-                        coverage.too_large_paths.push(path.clone());
-                    }
-                    break None;
-                }
-                Reading::OverBudget if changed.is_none() => skip_clean = true,
-                Reading::OverBudget => {
-                    skip_clean = true;
-                    break None;
-                }
-            }
-        };
-        let Some(observed) = observed else {
-            let reason = if too_large {
-                Unread::TooLarge
-            } else {
-                coverage.omitted += 1;
-                Unread::Omitted
-            };
-            unread.insert(path.clone(), reason);
-            unobserved.insert(path);
+    memo.limit(limits);
+    for _ in 0..LOOKS {
+        if !memo.look(root, deadline)? {
             continue;
-        };
-        let (version, head_object) = listed.version(&path, observed);
-        head_objects.extend(head_object.map(|object| (path.clone(), object)));
-        files.insert(path, version);
-    }
-    // Do not turn partial enumeration or index/ref movement into deletions.
-    // Working file contents are point-in-time reads, not an atomic tree.
-    let still = remembered && memo.unmoved();
-    if !still {
-        let again = self::listing(&identity.root, deadline, limits)?;
-        if !memo.confirm(&identity, &listing, &again, deadline, limits) {
-            return Err("Git repository metadata changed during observation; observation is incomplete; retry".into());
+        }
+        let snapshot = memo.read(deadline)?;
+        if memo.still(deadline)? {
+            return Ok(memo.publish(snapshot));
         }
     }
-    check_deadline(deadline)?;
-    memo.keep_only(&files);
-    let snapshot = Snapshot {
-        root: root_text.into(),
-        common_dir: common_dir.into(),
-        head: listing.head.clone(),
-        head_tree: listing.head_tree.clone(),
-        branch: listing.branch.clone(),
-        files,
-        branches: listing.branches.clone(),
-        coverage,
-        unobserved,
-        unread,
-        head_objects,
-        scanned_from_ms: None,
-    };
-    if let Some(began) = began.filter(|_| still && !ran_late) {
-        memo.keep_whole(&root_fd, began, limits, &snapshot);
-    }
-    Ok(snapshot)
+    Err(
+        "Git repository metadata changed during observation; observation is incomplete; retry"
+            .into(),
+    )
 }
 
 #[cfg(unix)]
@@ -507,26 +341,20 @@ pub(crate) fn regular_content(
     max: usize,
     deadline: Instant,
 ) -> Option<(String, Vec<u8>)> {
-    use rustix::fs::{Mode, OFlags, open};
     path_text(path.as_bytes()).ok()?;
-    let directory = open(
-        root,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .ok()?;
+    let directory = open_root(root).ok()?;
     let limits = Limits {
         max_file_bytes: max,
         ..Limits::default()
     };
-    match observe_file(&directory, path, deadline, limits, max as u64, None, &mut 0).ok()? {
-        Reading::File(file) if file.version.kind == FileKind::Regular => {
-            Some((file.version.digest?, file.bytes))
+    let mut bytes = Vec::new();
+    match observe_file(&directory, path, deadline, limits, None, &mut bytes).ok()?? {
+        Content::Read(read) if read.kind == FileKind::Regular => {
+            Some((crate::ids::sha256::hex(&read.digest), bytes))
         }
         _ => None,
     }
 }
-
 #[cfg(not(unix))]
 pub(crate) fn regular_content(
     _root: &Path,
@@ -558,7 +386,25 @@ fn changed_paths(
     root: &Path,
     deadline: Instant,
     limits: Limits,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<BTreeSet<String>, crate::git::GitError> {
+    let mut changed = BTreeSet::new();
+    status(root, &[], &[], deadline, limits, |_, path| {
+        changed.insert(path_text(path)?);
+        Ok(())
+    })?;
+    Ok(changed)
+}
+
+/// Each path `git status` names, with its two letters: of everything, or of
+/// what is at or below `only`.
+fn status(
+    root: &Path,
+    options: &[&str],
+    only: &[&str],
+    deadline: Instant,
+    limits: Limits,
+    mut each: impl FnMut(&[u8], &[u8]) -> Result<(), String>,
+) -> Result<(), crate::git::GitError> {
     let overrides = crate::git::filter_overrides(root, deadline)?;
     let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
     arguments.extend([
@@ -569,15 +415,17 @@ fn changed_paths(
         "--ignore-submodules=all",
         "--no-renames",
     ]);
-    let bytes = git_output(root, &arguments, deadline, limits.max_git_output_bytes)?;
-    nul_records(&bytes)?
-        .map(|record| {
-            if record.len() < 4 || record[2] != b' ' {
-                return Err("Git status enumeration is malformed".to_owned());
+    arguments.extend(options);
+    arguments.push("--");
+    arguments.extend(only);
+    git_records(root, &arguments, deadline, limits, |record| {
+        match record.split_at_checked(3) {
+            Some((letters, path)) if letters.ends_with(b" ") && !path.is_empty() => {
+                each(letters, path)
             }
-            path_text(&record[3..])
-        })
-        .collect()
+            _ => Err("Git status enumeration is malformed".into()),
+        }
+    })
 }
 
 /// Content observations carry no author. A hook can be related evidence only;
@@ -598,32 +446,39 @@ pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
             })
             .collect();
     };
-    let paths: BTreeSet<_> = previous.files.keys().chain(current.files.keys()).collect();
     let previous_partial = previous.coverage.is_partial();
-    paths
-        .into_iter()
-        .filter_map(|path| {
-            let before = previous.files.get(path);
-            let after = current.files.get(path);
-            match (before, after) {
-                (Some(_), None) if current.unobserved.contains(path) => None,
-                (None, Some(after)) if previous_partial => {
-                    (after.dirty || after.kind == FileKind::Missing).then(|| Change {
-                        path: path.clone(),
-                        before: None,
-                        after: Some(after.clone()),
-                        before_unknown: true,
-                    })
-                }
-                _ => (content_identity(before) != content_identity(after)).then(|| Change {
-                    path: path.clone(),
-                    before: before.cloned(),
-                    after: after.cloned(),
-                    before_unknown: false,
-                }),
-            }
-        })
-        .collect()
+    let (mut old, mut new) = (
+        previous.files.iter().peekable(),
+        current.files.iter().peekable(),
+    );
+    let mut changes = Vec::new();
+    loop {
+        let path = match (old.peek(), new.peek()) {
+            (Some((a, _)), Some((b, _))) => *a.min(b),
+            (Some((path, _)), None) | (None, Some((path, _))) => *path,
+            (None, None) => return changes,
+        };
+        let before = old
+            .next_if(|(at, _)| *at == path)
+            .map(|(_, version)| version);
+        let after = new
+            .next_if(|(at, _)| *at == path)
+            .map(|(_, version)| version);
+        let before_unknown = before.is_none() && previous_partial;
+        let changed = match after {
+            None => before.is_some() && !current.unobserved.contains(path),
+            Some(after) if before_unknown => after.dirty || after.kind == FileKind::Missing,
+            Some(_) => true,
+        };
+        if changed && (before_unknown || content_identity(before) != content_identity(after)) {
+            changes.push(Change {
+                path: path.clone(),
+                before: before.cloned(),
+                after: after.cloned(),
+                before_unknown,
+            });
+        }
+    }
 }
 
 fn content_identity(version: Option<&FileVersion>) -> Option<(FileKind, Option<&str>)> {
@@ -640,22 +495,16 @@ fn check_deadline(deadline: Instant) -> Result<(), String> {
     }
 }
 
-fn content_digest(bytes: &[u8], deadline: Instant) -> Result<String, String> {
-    check_deadline(deadline)?;
-    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(bytes));
-    check_deadline(deadline)?;
-    Ok(digest)
-}
-
-fn add_bytes(total: &mut u64, count: usize, limits: Limits) -> Result<(), String> {
-    *total = total
-        .checked_add(count as u64)
-        .ok_or("Git observation byte bound exceeded")?;
-    if *total > limits.max_total_bytes {
-        return Err("Git observation total-byte bound exceeded; observation is incomplete".into());
-    }
-    Ok(())
-}
+/// Repository configuration must not execute fsmonitor or clean filters, and
+/// raw objects are read, never through a filter or a replacement.
+const SAFE: [&str; 6] = [
+    "--no-replace-objects",
+    "--literal-pathspecs",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.untrackedCache=false",
+];
 
 fn git_output(
     root: &Path,
@@ -663,28 +512,35 @@ fn git_output(
     deadline: Instant,
     limit: usize,
 ) -> Result<Vec<u8>, String> {
-    // Repository configuration must not execute fsmonitor or clean filters.
-    // cat-file below reads raw blobs, never --filters/--textconv.
-    let mut safe_args = vec![
-        "--no-replace-objects",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.untrackedCache=false",
-    ];
-    safe_args.extend_from_slice(args);
-    crate::git::output(root, &safe_args, deadline, limit).map_err(String::from)
+    crate::git::output(root, &[&SAFE, args].concat(), deadline, limit).map_err(String::from)
 }
 
+fn git_records(
+    root: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limits: Limits,
+    each: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), crate::git::GitError> {
+    crate::git::records(
+        root,
+        &[&SAFE, args].concat(),
+        deadline,
+        limits.max_git_output_bytes,
+        each,
+    )
+}
+
+/// What Git's index and refs say.
 #[derive(PartialEq, Eq)]
 struct Listing {
     head: Option<String>,
     head_tree: Option<String>,
     branch: Option<String>,
-    index: Vec<u8>,
-    tree: Vec<u8>,
-    untracked: Vec<u8>,
     branches: Vec<BranchRecord>,
+    index: BTreeMap<String, Indexed>,
+    /// What `HEAD` holds at each path where the index does not hold the same.
+    head_files: BTreeMap<String, Option<Entry>>,
 }
 
 fn listing(root: &Path, deadline: Instant, limits: Limits) -> Result<Listing, String> {
@@ -715,20 +571,18 @@ fn listing(root: &Path, deadline: Instant, limits: Limits) -> Result<Listing, St
         ])?,
         limits.max_branches,
     )?;
-    let index = output(&["ls-files", "--cached", "--stage", "-t", "-z"])?;
-    let untracked = output(&["ls-files", "--others", "--exclude-standard", "-z"])?;
-    let tree = match &head {
-        Some(head) => output(&["ls-tree", "-r", "-z", head])?,
-        None => Vec::new(),
+    let index = index(root, deadline, limits)?;
+    let head_files = match &head {
+        Some(head) => staged(root, head, &index, deadline, limits)?,
+        None => index.keys().map(|path| (path.clone(), None)).collect(),
     };
     Ok(Listing {
         head,
         head_tree,
         branch,
-        index,
-        tree,
-        untracked,
         branches,
+        index,
+        head_files,
     })
 }
 
@@ -769,28 +623,50 @@ fn path_text(bytes: &[u8]) -> Result<String, String> {
     Ok(path.into())
 }
 
-fn nul_records(bytes: &[u8]) -> Result<impl Iterator<Item = &[u8]>, String> {
-    if !bytes.is_empty() && bytes.last() != Some(&0) {
-        return Err("Git NUL enumeration is incomplete".into());
-    }
-    Ok(bytes
-        .split(|byte| *byte == 0)
-        .filter(|record| !record.is_empty()))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    File,
+    Executable,
+    Symlink,
+    /// A submodule commit.
+    Gitlink,
 }
 
-fn parse_paths(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
-    nul_records(bytes)?.map(path_text).collect()
+#[derive(Clone, PartialEq, Eq)]
+struct Entry {
+    object: Box<str>,
+    mode: Mode,
+}
+
+impl Entry {
+    fn new(mode: &str, object: &str) -> Result<Self, String> {
+        validate_object(object)?;
+        let mode = match mode {
+            "100644" => Mode::File,
+            "100755" => Mode::Executable,
+            "120000" => Mode::Symlink,
+            "160000" => Mode::Gitlink,
+            _ => {
+                return Err(
+                    "Git index entry type is unsupported; observation is incomplete".into(),
+                );
+            }
+        };
+        Ok(Self {
+            object: object.into(),
+            mode,
+        })
+    }
+
+    fn kind(&self) -> FileKind {
+        match self.mode {
+            Mode::Symlink => FileKind::Symlink,
+            Mode::File | Mode::Executable | Mode::Gitlink => FileKind::Regular,
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
-struct Entry {
-    object: String,
-    mode: String,
-    kind: FileKind,
-    /// A submodule commit (mode 160000). `kind` means nothing for it.
-    gitlink: bool,
-}
-
 struct Indexed {
     entry: Entry,
     conflicted: bool,
@@ -798,77 +674,128 @@ struct Indexed {
     skip_worktree: bool,
 }
 
-fn entry(mode: &str, object: &str) -> Result<Entry, String> {
-    validate_object(object)?;
-    let kind = match mode {
-        "100644" | "100755" | "160000" => FileKind::Regular,
-        "120000" => FileKind::Symlink,
-        _ => {
-            return Err("Git index entry type is unsupported; observation is incomplete".into());
-        }
-    };
-    Ok(Entry {
-        object: object.into(),
-        mode: mode.into(),
-        kind,
-        gitlink: mode == "160000",
-    })
+/// The space-separated fields of a record and the path after its tab.
+fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
+    let malformed = "Git enumeration is malformed";
+    let tab = record
+        .iter()
+        .position(|byte| *byte == b'\t')
+        .ok_or(malformed)?;
+    let (metadata, path) = record.split_at(tab);
+    let metadata = std::str::from_utf8(metadata).map_err(|_| malformed)?;
+    Ok((
+        metadata.split_ascii_whitespace().collect(),
+        path.strip_prefix(b"\t").unwrap_or(path),
+    ))
 }
 
-fn parse_index(bytes: &[u8]) -> Result<BTreeMap<String, Indexed>, String> {
+fn index(
+    root: &Path,
+    deadline: Instant,
+    limits: Limits,
+) -> Result<BTreeMap<String, Indexed>, crate::git::GitError> {
     let mut entries: BTreeMap<String, Indexed> = BTreeMap::new();
-    for record in nul_records(bytes)? {
-        let tab = record
-            .iter()
-            .position(|byte| *byte == b'\t')
-            .ok_or("Git index enumeration is malformed")?;
-        let metadata =
-            std::str::from_utf8(&record[..tab]).map_err(|_| "Git index metadata is malformed")?;
-        let fields: Vec<_> = metadata.split_ascii_whitespace().collect();
-        if fields.len() != 4 || !matches!(fields[3], "0" | "1" | "2" | "3") {
+    let arguments = ["ls-files", "--cached", "--stage", "-t", "-z"];
+    git_records(root, &arguments, deadline, limits, |record| {
+        let (fields, path) = fields(record)?;
+        let [status, mode, object, stage @ ("0" | "1" | "2" | "3")] = fields[..] else {
             return Err("Git index enumeration is malformed".into());
-        }
-        if !matches!(fields[0], "H" | "M" | "S") {
+        };
+        if !matches!(status, "H" | "M" | "S") {
             return Err("Git index entry status is unsupported; observation is incomplete".into());
         }
-        let path = path_text(&record[tab + 1..])?;
-        let entry = entry(fields[1], fields[2])?;
-        match entries.get_mut(&path) {
-            Some(existing) => existing.conflicted = true,
-            None => {
-                entries.insert(
-                    path,
-                    Indexed {
-                        entry,
-                        conflicted: fields[3] != "0",
-                        skip_worktree: fields[0] == "S",
-                    },
-                );
-            }
-        }
-    }
+        let entry = Entry::new(mode, object)?;
+        entries
+            .entry(path_text(path)?)
+            .and_modify(|existing| existing.conflicted = true)
+            .or_insert(Indexed {
+                entry,
+                conflicted: stage != "0",
+                skip_worktree: status == "S",
+            });
+        Ok(())
+    })?;
     Ok(entries)
 }
 
-fn parse_tree(bytes: &[u8]) -> Result<BTreeMap<String, Entry>, String> {
-    let mut entries = BTreeMap::new();
-    for record in nul_records(bytes)? {
-        let tab = record
-            .iter()
-            .position(|byte| *byte == b'\t')
-            .ok_or("Git tree enumeration is malformed")?;
-        let metadata =
-            std::str::from_utf8(&record[..tab]).map_err(|_| "Git tree metadata is malformed")?;
-        let fields: Vec<_> = metadata.split_ascii_whitespace().collect();
-        let gitlink = fields.len() == 3 && fields[0] == "160000" && fields[1] == "commit";
-        if fields.len() != 3 || !(fields[1] == "blob" || gitlink) {
-            return Err("Git tree entry type is unsupported; observation is incomplete".into());
-        }
-        let path = path_text(&record[tab + 1..])?;
-        if entries.insert(path, entry(fields[0], fields[2])?).is_some() {
-            return Err("Git tree contains duplicate paths; observation is incomplete".into());
+/// What `head` holds at each path where `index` does not hold the same.
+fn staged(
+    root: &Path,
+    head: &str,
+    index: &BTreeMap<String, Indexed>,
+    deadline: Instant,
+    limits: Limits,
+) -> Result<BTreeMap<String, Option<Entry>>, crate::git::GitError> {
+    let mut differs = BTreeMap::new();
+    let mut entry = None;
+    let arguments = [
+        "diff-index",
+        "--cached",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--no-abbrev",
+        "--ita-visible-in-index",
+        "--ignore-submodules=none",
+        head,
+        "--",
+    ];
+    git_records(root, &arguments, deadline, limits, |record| {
+        let Some(old) = entry.take() else {
+            let malformed = "Git index comparison is malformed";
+            let text = std::str::from_utf8(record).map_err(|_| malformed)?;
+            let fields: Vec<_> = text.split_ascii_whitespace().collect();
+            let [mode, _, object, _, _] = fields[..] else {
+                return Err(malformed.into());
+            };
+            entry = Some(match mode {
+                ":000000" => None,
+                _ => Some(Entry::new(mode.trim_start_matches(':'), object)?),
+            });
+            return Ok(());
+        };
+        differs.insert(path_text(record)?, old);
+        Ok(())
+    })?;
+    let conflicted: Vec<_> = index
+        .iter()
+        .filter(|(_, indexed)| indexed.conflicted)
+        .map(|(path, _)| path.as_str())
+        .collect();
+    differs.extend(conflicted.iter().map(|path| ((*path).to_owned(), None)));
+    for paths in conflicted.chunks(NAMES_PER_CALL) {
+        for (path, entry) in tree_entries(root, head, paths, deadline, limits)? {
+            differs.insert(path, Some(entry));
         }
     }
+    Ok(differs)
+}
+
+/// Paths named to one Git process.
+const NAMES_PER_CALL: usize = 256;
+
+/// What `tree` holds at each of `paths`, where it holds a file.
+fn tree_entries(
+    root: &Path,
+    tree: &str,
+    paths: &[&str],
+    deadline: Instant,
+    limits: Limits,
+) -> Result<Vec<(String, Entry)>, crate::git::GitError> {
+    let mut entries = Vec::new();
+    let mut arguments = vec!["ls-tree", "-z", "--full-tree", tree, "--"];
+    arguments.extend(paths);
+    git_records(root, &arguments, deadline, limits, |record| {
+        let (fields, path) = fields(record)?;
+        match fields[..] {
+            [mode, "blob" | "commit", object] => {
+                entries.push((path_text(path)?, Entry::new(mode, object)?));
+                Ok(())
+            }
+            [_, "tree", _] => Ok(()),
+            _ => Err("Git tree enumeration is malformed".into()),
+        }
+    })?;
     Ok(entries)
 }
 
@@ -909,23 +836,22 @@ fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, Strin
     Ok(branches)
 }
 
+/// What a scan found at a path.
 #[cfg(unix)]
-struct Observed {
-    version: FileVersion,
-    bytes: Vec<u8>,
-    executable: bool,
-    /// The bytes as a Git blob ID, when the caller asked for one.
-    blob: Option<String>,
+enum Content {
+    Missing,
+    /// Over the per-file bound: not read.
+    TooLarge,
+    Read(ReadFile),
 }
 
 #[cfg(unix)]
-enum Reading {
-    File(Observed),
-    /// Over the per-file bound: not read.
-    TooLarge,
-    /// Within the per-file bound, but more than the scan's remaining byte
-    /// budget: not read.
-    OverBudget,
+struct ReadFile {
+    digest: [u8; 32],
+    kind: FileKind,
+    executable: bool,
+    /// The bytes as a Git blob ID, when the caller asked for one.
+    blob: Option<Box<str>>,
 }
 
 /// The Git blob ID of `bytes` in a repository whose object IDs have
@@ -948,35 +874,20 @@ pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     }
 }
 
-#[cfg(unix)]
-impl Observed {
-    fn missing() -> Self {
-        Self {
-            bytes: Vec::new(),
-            version: FileVersion {
-                digest: None,
-                kind: FileKind::Missing,
-                dirty: true,
-                conflicted: false,
-            },
-            executable: false,
-            blob: None,
-        }
-    }
-}
-
+/// What is at `path` now, its content left in `bytes`; `None` when it changed
+/// while it was read.
 #[cfg(unix)]
 fn observe_file(
     root_fd: &rustix::fd::OwnedFd,
     path: &str,
     deadline: Instant,
     limits: Limits,
-    budget: u64,
     blob_object_length: Option<usize>,
-    total: &mut u64,
-) -> Result<Reading, String> {
+    bytes: &mut Vec<u8>,
+) -> Result<Option<Content>, String> {
     use rustix::fs::{AtFlags, FileType, Mode, OFlags, openat, readlinkat_raw, statat};
     use std::{fs, io::Read, os::unix::fs::MetadataExt};
+    bytes.clear();
     let mut components: Vec<_> = Path::new(path).components().collect();
     let name = components.pop().ok_or("empty observed path")?.as_os_str();
     let mut directory = rustix::io::dup(root_fd)
@@ -990,7 +901,7 @@ fn observe_file(
             Mode::empty(),
         ) {
             Ok(directory) => directory,
-            Err(rustix::io::Errno::NOENT) => return Ok(Reading::File(Observed::missing())),
+            Err(rustix::io::Errno::NOENT) => return Ok(Some(Content::Missing)),
             Err(error) => {
                 return Err(format!(
                     "cannot traverse observed path ancestor without following symlinks: {error}; observation is incomplete"
@@ -1000,66 +911,64 @@ fn observe_file(
     }
     let before = match statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
-        Err(rustix::io::Errno::NOENT) => return Ok(Reading::File(Observed::missing())),
+        Err(rustix::io::Errno::NOENT) => return Ok(Some(Content::Missing)),
         Err(error) => return Err(format!("cannot inspect observed file: {error}")),
     };
     if before.st_size < 0 {
         return Err("observed file has a negative size; observation is incomplete".into());
     }
-    let size = before.st_size as u64;
-    if size > limits.max_file_bytes as u64 {
-        return Ok(Reading::TooLarge);
+    if before.st_size as u64 > limits.max_file_bytes as u64 {
+        return Ok(Some(Content::TooLarge));
     }
-    if size > budget {
-        return Ok(Reading::OverBudget);
-    }
-    let observed = |bytes: Vec<u8>, kind, executable| {
-        Ok(Reading::File(Observed {
-            version: FileVersion {
-                digest: Some(content_digest(&bytes, deadline)?),
-                kind,
-                dirty: false,
-                conflicted: false,
-            },
+    let content = |bytes: &[u8], kind, executable| {
+        check_deadline(deadline)?;
+        Ok(Some(Content::Read(ReadFile {
+            digest: crate::ids::sha256::digest(bytes),
+            kind,
             executable,
-            blob: blob_object_length.and_then(|length| blob_id(&bytes, length)),
-            bytes,
-        }))
+            blob: blob_object_length
+                .and_then(|length| blob_id(bytes, length))
+                .map(Into::into),
+        })))
     };
-    let kind = FileType::from_raw_mode(before.st_mode);
-    match kind {
+    match FileType::from_raw_mode(before.st_mode) {
         FileType::Symlink => {
-            let mut buffer = vec![0_u8; limits.max_file_bytes.saturating_add(1).min(8192)];
-            let length = readlinkat_raw(&directory, name, &mut buffer[..])
+            bytes.resize(limits.max_file_bytes.saturating_add(1).min(8192), 0);
+            let length = readlinkat_raw(&directory, name, &mut bytes[..])
                 .map_err(|error| format!("cannot read observed symlink text: {error}"))?;
-            if length == buffer.len() || length > limits.max_file_bytes {
+            if length == bytes.len() || length > limits.max_file_bytes {
                 return Err(
                     "Git observation symlink byte bound exceeded; observation is incomplete".into(),
                 );
             }
-            buffer.truncate(length);
-            add_bytes(total, length, limits)?;
-            let after = statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| "symlink changed during observation; observation is incomplete")?;
-            if before.st_dev != after.st_dev
-                || before.st_ino != after.st_ino
-                || before.st_size != after.st_size
-                || before.st_mode != after.st_mode
-            {
-                return Err("symlink changed during observation; observation is incomplete".into());
+            bytes.truncate(length);
+            match statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(after)
+                    if before.st_dev == after.st_dev
+                        && before.st_ino == after.st_ino
+                        && before.st_size == after.st_size
+                        && before.st_mode == after.st_mode =>
+                {
+                    content(bytes, FileKind::Symlink, false)
+                }
+                _ => Ok(None),
             }
-            observed(buffer, FileKind::Symlink, false)
         }
         FileType::RegularFile => {
-            let fd = openat(
+            let fd = match openat(
                 &directory,
                 name,
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
-            )
-            .map_err(|error| {
-                format!("cannot open observed file without following symlinks: {error}")
-            })?;
+            ) {
+                Ok(fd) => fd,
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                Err(error) => {
+                    return Err(format!(
+                        "cannot open observed file without following symlinks: {error}"
+                    ));
+                }
+            };
             let mut file = fs::File::from(fd);
             let initial = file
                 .metadata()
@@ -1068,13 +977,12 @@ fn observe_file(
                 || initial.dev() != stat_device(&before)
                 || initial.ino() != before.st_ino
             {
-                return Err("file changed during observation; observation is incomplete".into());
+                return Ok(None);
             }
             if initial.nlink() != 1 {
                 return Err("hard-linked file is unsupported; observation is incomplete".into());
             }
-            let mut bytes = Vec::new();
-            let mut chunk = [0_u8; 8192];
+            let mut chunk = [0_u8; 64 * 1024];
             loop {
                 check_deadline(deadline)?;
                 let count = match file.read(&mut chunk) {
@@ -1086,31 +994,27 @@ fn observe_file(
                     break;
                 }
                 if bytes.len().saturating_add(count) > limits.max_file_bytes {
-                    return Err(
-                        "Git observation per-file byte bound exceeded; observation is incomplete"
-                            .into(),
-                    );
+                    return Ok(None);
                 }
-                add_bytes(total, count, limits)?;
                 bytes.extend_from_slice(&chunk[..count]);
             }
             let after = file
                 .metadata()
                 .map_err(|error| format!("cannot recheck observed file: {error}"))?;
-            let current_path = statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| "file changed during observation; observation is incomplete")?;
+            let same = |now: &rustix::fs::Stat| {
+                initial.dev() == stat_device(now) && initial.ino() == now.st_ino
+            };
             if initial.len() != after.len()
                 || initial.mtime() != after.mtime()
                 || initial.mtime_nsec() != after.mtime_nsec()
                 || initial.ctime() != after.ctime()
                 || initial.ctime_nsec() != after.ctime_nsec()
                 || initial.mode() != after.mode()
-                || initial.dev() != stat_device(&current_path)
-                || initial.ino() != current_path.st_ino
+                || !statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|now| same(&now))
             {
-                return Err("file changed during observation; observation is incomplete".into());
+                return Ok(None);
             }
-            observed(bytes, FileKind::Regular, initial.mode() & 0o111 != 0)
+            content(bytes, FileKind::Regular, initial.mode() & 0o111 != 0)
         }
         _ => Err("special file is unsupported; observation is incomplete".into()),
     }
