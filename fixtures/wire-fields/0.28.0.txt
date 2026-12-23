@@ -1,8 +1,0 @@
-base 0.27.0
-called
-commit_override
-gh
-head_ref_name
-pull
-push
-tip
