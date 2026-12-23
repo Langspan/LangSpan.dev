@@ -849,6 +849,20 @@ mod option_tests {
     }
 
     #[test]
+    fn a_repeated_path_is_refused_as_a_duplicate() {
+        for command in [
+            &["graph", "history", "w", "name"][..],
+            &["recall", "w", "x"],
+        ] {
+            let args = command.iter().chain(&["--path", "one", "--path", "two"]);
+            let error = super::parse_options(args.map(|word| (*word).into()).collect())
+                .err()
+                .expect("duplicate --path must fail");
+            assert_eq!(error.to_string(), "duplicate option --path");
+        }
+    }
+
+    #[test]
     fn state_dir_falls_back_through_options_and_environment() {
         fn lookup<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
             move |name: &str| {

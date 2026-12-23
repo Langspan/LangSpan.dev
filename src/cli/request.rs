@@ -385,9 +385,6 @@ pub(crate) fn request(
             },
             ["graph", "history", workspace, name] => {
                 let path = options.remove("--path");
-                if path.as_deref().is_some_and(|p| p.contains('\n')) {
-                    return Err("duplicate option --path".into());
-                }
                 Command::History {
                     workspace_id: (*workspace).into(),
                     name: (*name).into(),
@@ -442,9 +439,6 @@ pub(crate) fn request(
             },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
-                if path.as_deref().is_some_and(|p| p.contains('\n')) {
-                    return Err("duplicate option --path".into());
-                }
                 Command::Recall {
                     workspace_id: (*workspace).into(),
                     query: query.join(" "),
