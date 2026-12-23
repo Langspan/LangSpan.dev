@@ -11,15 +11,15 @@ use serde_json::json;
 use std::{path::Path, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ShellContext {
-    pub mid_turn_context: bool,
+pub(crate) struct ShellContext {
+    pub(crate) mid_turn_context: bool,
     /// The host gives the model context from the pre-tool reply, so a break
     /// alert can reach it (ADR 0029).
-    pub pre_tool_context: bool,
+    pub(crate) pre_tool_context: bool,
 }
 
 impl ShellContext {
-    pub const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         mid_turn_context: false,
         pre_tool_context: false,
     };
@@ -30,7 +30,7 @@ impl ShellContext {
 /// parsed and every target is a file inside this workspace; otherwise there
 /// is no decision before it, and what it changed is compared after.
 #[allow(clippy::too_many_arguments)]
-pub fn shell_operation(
+pub(crate) fn shell_operation(
     source: &str,
     host_session: &str,
     parent: Option<String>,
