@@ -31,6 +31,8 @@ fn run_live(
     langspan::cli::live::run(state_dir)
 }
 
+const PROMOTE_REMOVED: &str = "promote was removed: LangSpan no longer promotes an integration branch. In .langspan/land.json set \"promote\" to false and \"onto\" to the branch to land on, then use `langspan land`; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`";
+
 fn retired_dashboard(
     mut options: std::collections::BTreeMap<String, String>,
     json: bool,
@@ -308,7 +310,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
-        ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
+        ["promote", ..] => return Err(PROMOTE_REMOVED.into()),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);

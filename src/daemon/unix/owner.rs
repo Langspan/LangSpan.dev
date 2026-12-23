@@ -34,7 +34,6 @@ pub(super) struct Parts {
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
-    pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
     pub(super) wakes: Wakes,
     pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
     pub(super) asked_to_stop: AskedToStop,
@@ -79,7 +78,7 @@ pub(super) struct Owner {
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
-    next_liveness: Instant,
+    pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
     previous_session: Option<String>,
     scan_errors: BTreeMap<String, String>,
@@ -194,7 +193,6 @@ impl Owner {
             parts
                 .liveness_worker
                 .poll_periodic(parts.store.state(), &mut self.previous_session);
-            let _ = parts.promotion_tick.send(());
             parts.wakes.tick(parts.store.state());
             for notice in
                 self.handoffs

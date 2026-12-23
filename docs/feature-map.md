@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -505,7 +505,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`
 - **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/landing.rs`, `tests/land_gate.rs`, `tests/stop_the_line.rs`
+- **Tests:** `tests/landing.rs`, `tests/land_gate.rs`
 - **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
 
 ### Ship and catch up
@@ -518,17 +518,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch), [docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request](usage/checks-and-landing.md#ship-commits-and-open-a-pull-request), [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
 - **Tests:** `tests/ship.rs`, `tests/catch_up.rs`
 - **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict
-
-### Promotion
-
-`promotion`: Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.
-
-- **Status:** released
-- **Where you meet it:** `langspan promote [--merge | --dry-run | --follow]`
-- **Code:** `src/checks/landing/promote.rs`, `src/checks/landing/follow.rs`
-- **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
-- **Tests:** `tests/promote.rs`, `tests/promote_merge_back.rs`, `tests/promote_repair.rs`
-- **Verify:** langspan promote --dry-run says what the pull request would carry
 
 ### Releases
 

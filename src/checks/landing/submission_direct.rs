@@ -243,7 +243,7 @@ impl Direct {
         let deadline = Instant::now() + GIT_BUDGET;
         let tip = integrate::remote_tip(root, &target.remote, &target.onto, deadline)?;
         if integrate::is_ancestor(root, commit_oid, &tip, deadline)? {
-            let (landing, _) = pending.push.confirm(state, root)?;
+            let landing = pending.push.confirm(state)?;
             self.recorded();
             return Ok(Some(Landed::Landed {
                 landing,

@@ -19,6 +19,8 @@ mod checkout;
 mod direct;
 #[path = "land_gate/land_json.rs"]
 mod land_json;
+#[path = "land_gate/promotion.rs"]
+mod promotion;
 #[path = "land_gate/ready.rs"]
 mod ready;
 #[path = "land_gate/submission.rs"]
@@ -571,53 +573,6 @@ fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
     let refused = w.land_cli(&["land", &broken], &[("CLOSED", &closed)]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     assert!(!closed.exists(), "{}", text(&refused));
-}
-
-/// With `"promote": true`, a pushed landing starts `promote --follow` in the
-/// background and names its log. Here the remote is not on GitHub, so the
-/// follower's run fails: the landing still stands, and a refused landing
-/// starts nothing.
-#[test]
-fn with_promote_a_landing_starts_a_follower_once_pushed_and_a_failed_promotion_leaves_it_landed() {
-    let w = World::new();
-    let work = w.work();
-    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "promote": true}"#;
-    fs::write(work.join(".langspan/land.json"), config).unwrap();
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-q", "-m", "promote after landing"]);
-    git(&work, &["push", "-q", "origin", "trunk"]);
-    let mine = w.commit("Alice", "mine.txt", "mine\n");
-    let landed = w.land_cli(&["land", &mine, "--json"], &[]);
-    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
-    let said: serde_json::Value = serde_json::from_slice(&landed.stdout).unwrap();
-    assert_eq!(said["landing"]["result"], "landed", "{said}");
-    assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
-    let log = said["promotion"]["following"]["log"]
-        .as_str()
-        .unwrap_or_else(|| panic!("no follower was started: {said}"));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let ran = loop {
-        let ran = fs::read_to_string(log).unwrap_or_default();
-        if ran.contains(r#""level":"error""#) || std::time::Instant::now() > deadline {
-            break ran;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
-    assert!(ran.contains("nothing was shipped"), "{ran}");
-    assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
-    let next = w.commit("Alice", "next.txt", "next\n");
-    let printed = w.land_cli(&["land", &next], &[]);
-    let said = text(&printed);
-    assert_eq!(printed.status.code(), Some(0), "{said}");
-    assert!(
-        said.contains("Promotion follows in the background"),
-        "{said}"
-    );
-    let broken = w.commit("Alice", "fail.txt", "broken\n");
-    let refused = w.land_cli(&["land", &broken, "--json"], &[]);
-    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
-    let said: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
-    assert!(said.get("promotion").is_none(), "{said}");
 }
 
 #[test]

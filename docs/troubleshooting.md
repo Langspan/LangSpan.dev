@@ -219,9 +219,8 @@ lists them.
 | --- | --- | --- |
 | `land` prints the end of the gate's output and exits 1 | The repository's gate failed on the combined result. Nothing was pushed. | Fix the failure and land again. The full output is in `STATE_DIR/land-gate-WORKSPACE.log`. |
 | `land` exits 2 and prints hunks | Your commits conflict with the integration branch. | Edit the files so your change fits the branch, commit with `commit --mine`, and land again. |
-| `land` exits 7 and names a red commit | The line is stopped: a check failed on the integration branch. | Land a fix whose message ends `Fixes-promotion: COMMIT`, or wait until a later head passes. See [stop the line](concepts/land-and-promote.md#stop-the-line). |
-| `land` exits 7 without a red commit | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
-| `origin is not a github.com remote; promote opens its pull request on GitHub through gh` | `promote` works only with a `github.com` remote. | Promote from a checkout whose `origin` is on GitHub. |
+| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. See [promotion was removed](usage/checks-and-landing.md#promotion-was-removed). |
+| `land` exits 7 | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
 
 ## Still stuck
 

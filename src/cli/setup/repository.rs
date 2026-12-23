@@ -296,7 +296,6 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     );
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
     quarantine_line(&config);
-    println!("  Auto-promote   Off");
     if yes("Create this landing policy? [y/N] ")? {
         create::policy(root, &bytes)
             .map_err(|error| format!("Could not create {POLICY}. {error}"))?;

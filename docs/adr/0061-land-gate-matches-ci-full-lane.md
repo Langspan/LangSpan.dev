@@ -4,7 +4,9 @@
 4 December 2026, in part: the build, six local shards and pull request checks
 before the push, the ban on the fast lane and the 1–2 minute target. These
 run after each trunk push, and main needs their full results. Build-once
-sharding where measured and the existing benchmark triggers stand.
+sharding where measured and the existing benchmark triggers stand. Promotion
+was removed on 23 December 2026
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
 Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (repository
 gate) and [ADR 0060](0060-land-throughput-under-a-fat-gate.md) (exact-tree gate

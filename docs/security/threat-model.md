@@ -891,13 +891,6 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
-**Promoting after a landing.** With `"promote": true`, the landing that
-pushed a batch runs the same `promote --merge` a person would, with the same
-`gh` sign-in, pins and checks, so it opens or merges nothing that a manual
-run would not. Whoever can change `.langspan/land.json` on the integration
-branch can turn it on, as they can change the gate. Its failure is reported
-and leaves the landing as it is.
-
 **The session's unlanded commits.** With no commits named, `land` reads
 `HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
 (at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
@@ -935,73 +928,15 @@ input is that file, written by the gate, and a second gate run on the base.
 | Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
 | Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
 
-### Promoting the integration branch
-
-`langspan promote` (issue #727,
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion))
-opens, edits and with `--merge` asks GitHub to merge one pull request from
-the integration branch to the default branch. **The new boundary is writing
-to GitHub through the owner's `gh`**, run from the CLI when a person or
-their loop runs the command; the dashboard's `gh` stays read-only.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | `gh` is found on `PATH` and run by its path with fixed argument lists and no shell, as for the [Value view](#value-view-data-and-github-through-gh). The repository is `OWNER/NAME` from the configured remote's `github.com` URL, never the URL itself. A same-user process can put another `gh` first on `PATH`. |
-| Tampering | Commit messages are repository text. In the body, each subject is one line of at most 150 characters with control characters replaced, indented as a code block so it renders as no markdown and mentions no one; only the digits after a closing keyword become a `Fixes #N` line, at most 100. The pull request's title, body, head and checks are parsed into typed fields. The merge is asked only when GitHub's head for it is the integration branch's commit just fetched and every check on it completed with success, skipped or neutral (none at all is not a pass), with `--match-head-commit`, so a commit that landed later is not merged unchecked. While a required check runs, the merge is asked with `--auto` and the same pin, so GitHub merges only once its rules' required checks pass on that head; with the rules unread, nothing is asked. |
-| Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
-| Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
-| Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
-| Elevation of privilege | Without `snapshot`, nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
-
-**Snapshot branches** (issue #877). With `"snapshot": true` in `land.json`,
-`promote` pushes one branch, `promote/` and the first 12 digits of the
-integration branch's head, with the owner's Git credentials, and opens the
-pull request from it; it closes a failed one with its branch through `gh`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The branch name is built from a commit ID Git gave, never from repository text. Any open pull request into the default branch from a `promote/` branch counts as the snapshot; a person or tool that opens one there is trusted as the owner's. |
-| Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
-| Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
-| Information disclosure | The branch carries only commits already on the pushed integration branch. |
-| Denial of service | A new snapshot can replace a failed one. It can also replace a conflicting snapshot whose name matches its commit once the new integration head contains the fetched default branch. Closing or merging deletes the spent branch. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
-
-**Merging the default branch back** (issue #877). When the integration
-branch lacks the default branch's head, `promote` merges it in, in the
-object database under the push turn, and pushes the merge to the integration
-branch with the owner's Git credentials.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
-| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. A merge whose tree differs from the integration branch's is pushed only after the gate in `land.json` on the integration branch passed on exactly that merge, in a temporary checkout. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
-| Repudiation | The merge commit names both parents; Git and the remote record the push. |
-| Information disclosure | The merge carries only commits both branches already hold on the remote. Each merge-back gate writes an owner-only run log under the workspace's gate-log retention limits. |
-| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
-
-**Routing promotion failures and focused repair verification** (issue #1044). When a required check fails, `promote` reads the failing job's failed step logs through `gh run view --job ID --log-failed`, attributes the commits to a live session or falls back to the landing owner, keeps bounded repair state under `STATE_DIR/promote-repair/`, and runs any matching `repair_checks` command from `.langspan/land.json` in a temporary checkout of the repaired candidate without holding the push turn.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Job IDs are parsed strictly as ASCII digits from validated HTTP(S) Actions job URLs. Commit-to-session attribution is written locally by `land` in owner-only files (`0600`) and checked against live registered sessions in the coordinator; ended or ambiguous sessions fall back to the owner. |
-| Tampering | CI job logs are untrusted data. `promote` scans at most 512 KiB, strips ANSI escapes and control characters, redacts secrets, checks every extracted source path against the candidate commit's Git tree (`git cat-file -e`), labels the bounded excerpt as `log data`, and fits every coordinator notice within 400 bytes. `repair_checks` commands are parsed with the same word, byte, and NUL bounds as `gate` and run without a shell. |
-| Repudiation | Each repair notice uses a deterministic request ID keyed by workspace, candidate commit, and failing job, so coordinator receipts and local state deduplicate retries and follower restarts. Elapsed times start at the CI job's reported completion and end at the local delivery or verification timestamp. A missing completion time leaves the duration unknown. |
-| Information disclosure | State files and verification logs live under `STATE_DIR/promote-repair/` with owner-only modes (`0700`/`0600`). An owner fallback writes the notice to the owner-only file for that repository and integration branch. Redaction runs before truncation. |
-| Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
-| Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
-
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. Two
-readers compare the listed paths, `.langspan/promotion.json` itself and the
+on `main` stops automatic delivery until the owner has reviewed it. One
+reader compares the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
 | Reader | What a changed path does |
 | --- | --- |
-| `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
 Nothing in the list stops a landing on `main`: the landing gate does that,
@@ -1074,7 +1009,7 @@ promoted, and what could switch that off:
   every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification `langspan promote` requires, run from the tree of `main`, and
+  verification, run from the tree of `main`, and
   the gate it runs, which runs `check.sh`.
 
 The rest of CI is not listed and lands like any other change. A change there
@@ -1101,7 +1036,7 @@ client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary, and `promote` does not accept it as proof. A change that made it pass without its tests would drop the
+holds a Windows binary. A change that made it pass without its tests would drop the
 Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.

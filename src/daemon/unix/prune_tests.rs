@@ -63,7 +63,6 @@ struct Harness {
     _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     transfer_sender: mpsc::SyncSender<Transfer>,
-    _promotion: tokio::sync::watch::Receiver<()>,
     _reports: mpsc::Receiver<crate::daemon::report_worker::ReportJob>,
     _checks: mpsc::Receiver<auto_check::Message>,
     _notices: mpsc::Receiver<notify::Notice>,
@@ -100,7 +99,6 @@ impl Harness {
         let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
-        let (promotion_tick, promotion) = tokio::sync::watch::channel(());
         let (transfer_sender, transfer_rx) = mpsc::sync_channel(1);
         let (report_sender, reports) = mpsc::sync_channel(1);
         let (check_sender, checks) = mpsc::sync_channel(256);
@@ -133,7 +131,6 @@ impl Harness {
             scan_sender,
             scan_results: scan_results_rx,
             index_sender,
-            promotion_tick,
             notice_sender,
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor_path).unwrap(),
@@ -159,7 +156,6 @@ impl Harness {
                 _scan_jobs: scan_jobs,
                 scan_results,
                 transfer_sender,
-                _promotion: promotion,
                 _reports: reports,
                 _checks: checks,
                 _notices: notices,
