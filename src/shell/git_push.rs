@@ -46,8 +46,8 @@ pub(crate) struct Found {
 /// The options a hooked push may have. None takes a separate value or undoes
 /// `--dry-run`, so none can turn the dry run into a push. `-q`, which would
 /// hide the ref list, and `-n`, which pushes nothing, are read apart.
-const FLAGS: &str = "-u --set-upstream -v --verbose -f --force --force-with-lease --force-if-includes --no-force-if-includes -d --delete --tags --follow-tags --no-follow-tags --all --branches --mirror --prune --atomic --no-atomic --progress --no-progress";
-const ALLOWED: &str = "-u, -q, -v, -f, -d, -n, --force-with-lease[=…], --tags, --[no-]follow-tags, --all, --mirror, --prune, --[no-]atomic, --[no-]progress";
+const FLAGS: &str = "-u --set-upstream -v --verbose --tags --follow-tags --no-follow-tags --atomic --progress --no-progress";
+const ALLOWED: &str = "-u, -q, -v, -n, --tags, --[no-]follow-tags, --atomic, --[no-]progress";
 
 const SHELLS: &str = "sh ash bash dash zsh ksh mksh fish";
 /// Programs that run the command in their arguments. Its first word is
@@ -63,7 +63,37 @@ const SHELL_TEXT: &str = "the text a shell runs it from holds an expansion whose
 const INPUT: &str = "`xargs` or `parallel` adds words to it that LangSpan cannot see; run `git push` as a command of its own";
 const BRANCH: &str = "it names no branch and runs after a command that changes the branch or the settings it depends on; name the branch, as in `git push origin BRANCH`";
 const ENVIRONMENT: &str = "a `GIT_…` variable set for it changes the repository or the settings, which the dry run would not repeat; leave it out, or use `git -C DIR`";
-const NO_VERIFY: &str = "`--no-verify` skips the repository's own check of a push; leave it out";
+/// The options refused wherever the push goes, and why.
+const REFUSED: [(&str, &str); 7] = [
+    (
+        "--no-verify",
+        "skips the repository's own check of a push; leave it out",
+    ),
+    (
+        "-f --force",
+        "overwrites the remote's branch, with any commits others put there; push without it, and ask the owner when the remote refuses",
+    ),
+    (
+        "--force-with-lease",
+        "still overwrites the remote's branch, and a fetch made since makes its check pass for commits nobody looked at; push without it, and ask the owner when the remote refuses",
+    ),
+    (
+        "-d --delete",
+        "deletes the branches it names from the remote, for everyone; ask the owner to delete them",
+    ),
+    (
+        "--all --branches",
+        "pushes every local branch, other sessions' unfinished ones too; name the branch to push",
+    ),
+    (
+        "--mirror",
+        "makes the remote a copy of this repository, overwriting and deleting its other branches and tags; name the branch to push",
+    ),
+    (
+        "--prune",
+        "deletes remote branches that have no local branch here; name the branch to push",
+    ),
+];
 const CONFIG_PUSH: &str = "this `git` command sets an alias or a command that pushes, through `-c`, `--config-env` or `GIT_CONFIG_*`; run `git push` as a command of its own";
 const RUNS_A_COMMAND: &str = "`git` runs it for each step (`submodule foreach`, `rebase --exec`, `bisect run`, `filter-branch` or `difftool --extcmd`), where LangSpan cannot check it; run `git push` as a command of its own";
 const ALIAS_PUSH: &str =
@@ -151,7 +181,7 @@ impl Place {
 enum Runs {
     Text(Word),
     Input,
-    File,
+    File(Word),
 }
 
 fn shell_runs(args: &[Word]) -> Runs {
@@ -164,7 +194,7 @@ fn shell_runs(args: &[Word]) -> Runs {
                 return match (code, input) {
                     (true, _) => Runs::Text(word.clone()),
                     (_, true) => Runs::Input,
-                    _ => Runs::File,
+                    _ => Runs::File(word.clone()),
                 };
             }
             "-" => input = true,
@@ -330,7 +360,7 @@ impl Reader {
                         self.line(input, &mut place.clone(), nesting + 1);
                     }
                 }
-                Runs::File => {}
+                Runs::File(_) => {}
             },
             wrapper if listed(WRAPPERS, wrapper) => self.wrapped(args, input, place, nesting),
             option if option.starts_with(|c: char| c == '-' || c.is_ascii_digit()) => {
@@ -465,6 +495,15 @@ impl Reader {
             ..GitPush::default()
         };
         let mut pushes = true;
+        let mut refused = None;
+        let mut refuse = |option: &str| {
+            let named = option.split('=').next().unwrap_or_default();
+            let why = REFUSED.iter().find(|(options, _)| listed(options, named));
+            refused = refused
+                .take()
+                .or(why.map(|(_, why)| format!("`{named}` {why}")));
+            why.is_some()
+        };
         for word in args {
             let arg = word.literal().ok_or(EXPANSION)?;
             let short = arg
@@ -472,28 +511,34 @@ impl Reader {
                 .filter(|rest| !rest.is_empty() && rest.chars().all(|c| "uqvfdn".contains(c)));
             if let Some(letters) = short {
                 pushes &= !letters.contains('n');
-                let kept = letters.chars().filter(|c| !matches!(c, 'q' | 'n'));
-                push.flags.extend(kept.map(|c| format!("-{c}")));
+                for option in letters.chars().map(|c| format!("-{c}")) {
+                    if !refuse(&option) && matches!(option.as_str(), "-u" | "-v") {
+                        push.flags.push(option);
+                    }
+                }
             } else if matches!(arg, "--quiet" | "--dry-run" | "-h" | "--help") {
                 pushes &= arg == "--quiet";
-            } else if listed(FLAGS, arg) || arg.starts_with("--force-with-lease=") {
+            } else if listed(FLAGS, arg) {
                 push.flags.push(arg.to_owned());
-            } else if arg == "--no-verify" {
-                return Err(NO_VERIFY.into());
-            } else if arg.starts_with('-') {
+            } else if arg.starts_with('-') && !refuse(arg) {
                 return Err(format!(
                     "this push has `{arg}`, and LangSpan runs a dry run of every push before it runs, which accepts only remote names, refspecs and the options {ALLOWED}; run the push without it, and name a ref that starts with `-` as `refs/heads/NAME`"
                 ));
+            } else if arg.starts_with('-') {
+                continue;
             } else if push.repository.is_none() {
                 push.repository = Some(arg.to_owned());
             } else {
                 push.refspecs.push(arg.to_owned());
             }
         }
+        if let Some(why) = refused.filter(|_| pushes) {
+            return Err(why);
+        }
         if let Some(branch) = self.switched.as_deref().filter(|_| pushes) {
-            let every = |flag: &String| matches!(flag.as_str(), "--tags" | "--all" | "--mirror");
             let current = |spec: &&mut String| matches!(spec.trim_start_matches('+'), "HEAD" | "@");
-            let unnamed = push.refspecs.is_empty() && !push.flags.iter().any(every);
+            let unnamed =
+                push.refspecs.is_empty() && !push.flags.iter().any(|flag| flag == "--tags");
             for spec in push.refspecs.iter_mut().filter(current) {
                 *spec = spec.replace("HEAD", branch).replace('@', branch);
             }
@@ -613,6 +658,9 @@ fn runs_a_step(args: &[Word], nesting: usize) -> bool {
         !inner.found.is_empty() || runs_a_push(value.unwrap_or(text), nesting)
     })
 }
+
+mod unseen;
+pub(crate) use unseen::may_hide_a_push;
 
 #[cfg(test)]
 #[path = "../../tests/properties/shell.rs"]

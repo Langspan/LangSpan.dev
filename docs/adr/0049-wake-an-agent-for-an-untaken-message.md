@@ -141,8 +141,10 @@ Its work waits on its branch. Three things hold it there: the prompt says so;
 the host's own unattended permissions apply; and LangSpan's PreToolUse hook
 refuses, in any session whose environment carries `LANGSPAN_WAKE_ID`, every
 shell command that runs `git push` (as the push routing of
-[ADR 0007](0007-check-evidence-integration-and-landing.md) reads it, so one its
-text does not show, as in a script file, is not seen) and every `langspan land`, `langspan ship` or
+[ADR 0007](0007-check-evidence-integration-and-landing.md) reads it), every one
+holding text LangSpan cannot read that may push (a command in a variable, code
+of another language, text piped into a shell; script files aside), and every
+`langspan land`, `langspan ship` or
 `langspan integrate`. The refusal says the work waits on the branch for the
 owner.
 

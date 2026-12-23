@@ -504,6 +504,8 @@ pub(super) struct Command {
     pub(super) opened: usize,
     /// The text of its last heredoc or literal here-string.
     pub(super) input: Option<String>,
+    /// The shell puts values of its own into that text.
+    pub(super) input_expands: bool,
 }
 
 pub(super) struct Lexer {
@@ -613,8 +615,9 @@ impl Lexer {
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
-                        for (reader, body) in readers.drain(..).zip(bodies) {
+                        for (reader, (body, quoted)) in readers.drain(..).zip(bodies) {
                             if let Some(command) = segments.get_mut(reader) {
+                                command.input_expands = !quoted && body.contains(['$', '`']);
                                 command.input = Some(body);
                             }
                         }
@@ -1043,8 +1046,8 @@ impl Lexer {
 
     /// At the start of a line: skip the bodies of the heredocs begun on the
     /// line before, keeping the substitutions of an unquoted one. Gives the
-    /// bodies.
-    fn skip_heredoc_bodies(&mut self) -> Result<Vec<String>, &'static str> {
+    /// bodies, and whether each was quoted.
+    fn skip_heredoc_bodies(&mut self) -> Result<Vec<(String, bool)>, &'static str> {
         let mut bodies = Vec::new();
         for (delimiter, strip_tabs, quoted) in std::mem::take(&mut self.pending) {
             let mut body = String::new();
@@ -1073,7 +1076,7 @@ impl Lexer {
             if !quoted && self.depth == 0 {
                 self.substituted.extend(Self::heredoc_substitutions(&body)?);
             }
-            bodies.push(body);
+            bodies.push((body, quoted));
         }
         Ok(bodies)
     }

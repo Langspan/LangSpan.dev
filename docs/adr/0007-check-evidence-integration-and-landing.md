@@ -369,11 +369,14 @@ rounds of review on PR #576), and Git already has the answer:
   alias.x=push x`, `alias g=git; g push`, `git config alias.p push && git
   p`); and a push that Git runs for each step (`submodule foreach`, `rebase
   -x`, `bisect run`, `filter-branch`, `difftool -x`).
-- Its options are those the dry run can repeat, none of which takes a separate
-  value or undoes `--dry-run`: `-u`, `-q`, `-v`, `-f`, `-d`,
-  `--force-with-lease[=…]`, `--tags`, `--[no-]follow-tags`, `--all`,
-  `--mirror`, `--prune`, `--[no-]atomic` and `--[no-]progress`, with their
-  long forms. Any other option, an abbreviation or `--` is refused by name.
+- An option that overwrites, deletes or publishes more than the push names is
+  refused wherever the push goes, with a sentence of its own: `-f`/`--force`,
+  `--force-with-lease`, `-d`/`--delete`, `--all`/`--branches`, `--mirror` and
+  `--prune`.
+- The options that pass are those the dry run can repeat, none of which takes
+  a value or undoes `--dry-run`: `-u`, `-q`, `-v`, `--tags`,
+  `--[no-]follow-tags`, `--atomic` and `--[no-]progress`, with their long
+  forms. Any other option, an abbreviation or `--` is refused by name.
   Refusing options one by one missed some in every round of review
   (`--no-dry-run`, `--no-porcelain`, a trailing `--repo` that took the dry
   run's `--dry-run` as its value), so the list says what passes. A push that
@@ -439,9 +442,22 @@ checkout other than the workspace's (the landing command lands from the
 workspace's root), a push to a URL no configured remote has, and no
 `REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it).
 
-Routing is cooperative, and text that cannot be read passes. Each row was
-refused until 23 December 2026. The last column says whether a `pre-push`
-hook, described below, would see the push:
+*For the owner: an inconsistency kept from before.* The refspec forms do what
+two refused options do:
+
+| Push to another branch | Answer | The same as an option |
+| --- | --- | --- |
+| `git push origin +feat` | passes | `git push -f origin feat` is refused |
+| `git push origin :feat` | passes | `git push --delete origin feat` is refused |
+
+To the default branch, `+feat:main` and `:main` are refused too.
+
+Routing is cooperative, and text that cannot be read passes, except in a
+session LangSpan woke: nobody watches it, so there each row is still refused
+(`src/shell/git_push/unseen.rs`), while words in data pass. Each row was
+refused in every session until 23 December 2026. No reading of the text can
+settle one; only a check inside Git can. The last column says whether a
+`pre-push` hook, described below, would see the push:
 
 | Passes now | Example | Git's hook would see it |
 | --- | --- | --- |
@@ -524,7 +540,8 @@ stale lease.
 | a checkout other than the session's workspace | pass | same |
 | everything up to date | pass | same |
 | no landing configured | routed with a placeholder check | same |
-| `-f`, `--force-with-lease`, `--delete`, `-n`, `cd x &&`, `bash -c`, a prefix | by destination | same; a stale lease is the first differing row |
+| `cd x &&`, `bash -c`, a prefix | by destination | same |
+| `-f`, `--force-with-lease`, `--delete`, `--all`, `--mirror`, `--prune` | refused | the shell hook's rule: Git tells its hook the refs, not the options |
 | a woken session | every push refused | same, where the hook is installed |
 | **a repository without the hook** | checked | **not checked**, unless the shell hook keeps a rule |
 | `--no-verify`, `-c core.hooksPath`, `send-pack` | refused | the shell hook's rule |

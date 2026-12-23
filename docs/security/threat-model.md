@@ -731,10 +731,9 @@ same arguments, which contacts the remote, before the host asks the owner to
 approve the call. Tampering and elevation: the dry run passes the agent's words
 to Git as an argument array, never through a shell, as
 `git push --dry-run --porcelain ARGS`. ARGS passes an allowlist: remote names
-and refspecs (no leading `-`) and options that take no separate value and
-cannot undo the dry run or hide its ref list (`-u`, `-q`, which is dropped,
-`-v`, `-f`, `-d`, `--force-with-lease[=…]`, `--tags`, `--[no-]follow-tags`,
-`--all`, `--mirror`, `--prune`, `--[no-]atomic`, `--[no-]progress`), in full.
+and refspecs (no leading `-`) and nine options that take no value and cannot
+undo the dry run or hide its ref list (`-u`, `-q`, which is dropped, `-v`,
+`--tags`, `--[no-]follow-tags`, `--atomic`, `--[no-]progress`), in full.
 Every other word is refused, fail closed: an option that would turn the dry
 run into a push (`--no-dry-run`), take the dry run's own option as its value
 (a trailing `--repo`), change the ref list (`--no-porcelain`) or name a
@@ -751,7 +750,8 @@ remaining time (1.5 s by default). A slow or unreachable remote refuses the
 push rather than letting it run, and the agent is told why. Bypass: routing is
 cooperative. A push that the command's text does not show (a script file, a
 variable, another language's code, text piped into a shell) runs unchecked;
-ADR 0007 lists these. Information
+ADR 0007 lists these. A woken session, which nobody watches, is refused such
+text when it may push, script files aside. Information
 disclosure: Git's refusal text reaches the agent as `git::said` bounds it,
 labeled as text from Git and the remote, not instructions.
 

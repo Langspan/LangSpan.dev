@@ -969,15 +969,15 @@ The hook checks every push a command runs by where it goes: on its own, after
 Words are never a push: mention `git push` in a commit message, a note, a
 heredoc, a search or a file name.
 
-A push may use `-u`, `-q`, `-v`, `-f`, `-d`, `-n`, `--force-with-lease`,
-`--tags`, `--[no-]follow-tags`, `--all`, `--mirror`, `--prune`,
-`--[no-]atomic` and `--[no-]progress`. Set anything else with `git config`
-(not `git -c`). A refusal says what to change.
+A push may use `-u`, `-q`, `-v`, `-n`, `--tags`, `--[no-]follow-tags`,
+`--atomic` and `--[no-]progress`. Set anything else with `git config` (not
+`git -c`). A refusal says what to change.
 
 | Refused | Example |
 | --- | --- |
 | Its destination is not in the text | `git push origin $BRANCH`, `cd "$DIR" && git push`, `xargs git push` |
 | It names no branch after a command that changes the branch | `git switch feat && git push`; write `git push origin feat` |
+| It overwrites, deletes or publishes more than it names, to any branch | `-f`, `--force-with-lease`, `--delete`, `--all`, `--mirror`, `--prune` |
 | It skips the check | `--no-verify`, `git -c …`, `--git-dir`, `GIT_DIR=…`, `git send-pack` |
 | The same command defines the alias it pushes with | `git -c alias.x=push x`, `alias g=git; g push` |
 | Git runs it for each step | `git rebase -x 'git push'`, `git submodule foreach git push` |
@@ -987,7 +987,8 @@ A push may use `-u`, `-q`, `-v`, `-f`, `-d`, `-n`, `--force-with-lease`,
 
 The hook does not see a push that the command's text does not show: one in a
 script file, in a variable (`$g push`), in another language's code, or in text
-piped into a shell.
+piped into a shell. In a session LangSpan woke it refuses such text when it
+may push, script files aside.
 
 ### What is never refused
 

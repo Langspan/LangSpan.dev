@@ -53,77 +53,85 @@ fn each(cases: &[(&str, &str)]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+const DATA: &[&str] = &[
+    "cat git/notes.md push/notes.md",
+    "echo \"git push\"",
+    "echo 'run git push after review'",
+    "printf '%s\\n' 'git push origin trunk'",
+    "printf '%s\\n' 'LangSpan: git push refused.'",
+    "grep -rn 'git push' docs",
+    "git log --grep=push",
+    "git log --grep push --oneline",
+    "git log --grep push && git status",
+    "git commit -m 'git push later'",
+    "git commit -m 'then push'",
+    "git show HEAD:scripts/push.sh",
+    "ls scripts/git-push-notes.md",
+    "sh scripts/push-check.sh git",
+    "bash scripts/check.sh docs/git-push.md",
+    "cargo test --test git_push",
+    "cargo nextest run -E 'test(/git_push/)'",
+    "cd push && git status",
+    "git status; echo push",
+    "echo pushed by git",
+    "gitk --all; pushd x",
+    "git fetch origin && echo pushed",
+    "git -C push status",
+    "git -C x log --grep=push | head",
+    "ls git push",
+    "touch git push",
+    "mkdir -p git push",
+    "python3 -I -B scripts/push-notes.py --repo git",
+    "python3 scripts/trunk-hold.py --log docs/git-push.md",
+    "sed -i '' 's/git push/git land/' docs/a.md",
+    "sed 's/one/two/' src/shell/git_push.rs",
+    "awk '/git push/ {print}' log",
+    "python3 - <<'E'\ns=open('src/git_push.rs').read()\nopen('x','w').write(s.replace('git push', '`git` $x'))\nE",
+    "rg -l 'git push' | xargs wc -l",
+    "rg -l 'git push' | xargs sed -i '' 's/a/b/'",
+    "sh -c 'git commit -m \"git push\"'",
+    "timeout 60 git commit -m 'git push'",
+    "ssh host 'git status' # push",
+    "sed -n '40,$p' src/shell/git_push.rs src/hook/push_route.rs",
+    "nl -ba src/shell/git_push.rs | head -400",
+    "rg -n 'git_push' src/shell",
+    "awk '{print $1}' src/shell/git_push.rs",
+    "git commit -F - <<'MSG'\ndocument git push\nMSG",
+    "python3 -c 'print(\"LangSpan: git push refused.\")'",
+    "python3 - <<'PY'\nprint('release-pr-fixtures-push')\nPY\ngit diff",
+    "cat > src/example.rs <<'RS'\nfn git() { names.push(value); }\nRS",
+    "cat > run.sh <<'EOF'\ngit push origin main\nEOF\nchmod +x run.sh",
+    "git commit -m 'g\"\"it push later'",
+    "git commit -m \"don't git pu''sh yet\"",
+    "git commit -m \"docs: explain git -c alias.x=push x\"",
+    "git commit -m 'run git rebase -x \"git push\" by hand'",
+    "git commit -m \"$MSG\" --author \"$AUTHOR\" # push",
+    "git log \"$RANGE\" --grep=push",
+    "git diff \"$BASE\"...HEAD -- src/shell/git_push.rs",
+    "git -c user.name=\"$NAME\" commit -m push",
+    "git -c core.pager=cat log --grep=push",
+    "git -c push.default=current status",
+    "git config push.default current",
+    "git config --get alias.co",
+    "git config alias.co checkout",
+    "git submodule foreach git status # push",
+    "git rebase -x 'cargo test' main # push",
+    "git bisect run cargo test --test git_push",
+    "gh pr comment 1 --body 'g\"\"it push failed'",
+    "gh issue comment 1412 --body \"git rebase -x 'git push' now refused\"",
+    "echo \"git $'push'\"",
+    "printf '%s\\n' \"alias g=git; g push\"",
+    "rg -n 'send-pack' src/git",
+];
+
 #[test]
-fn words_in_data_are_no_push() {
-    all(
-        "",
-        &[
-            "cat git/notes.md push/notes.md",
-            "echo \"git push\"",
-            "echo 'run git push after review'",
-            "printf '%s\\n' 'git push origin trunk'",
-            "printf '%s\\n' 'LangSpan: git push refused.'",
-            "grep -rn 'git push' docs",
-            "git log --grep=push",
-            "git log --grep push --oneline",
-            "git log --grep push && git status",
-            "git commit -m 'git push later'",
-            "git commit -m 'then push'",
-            "git show HEAD:scripts/push.sh",
-            "ls scripts/git-push-notes.md",
-            "sh scripts/push-check.sh git",
-            "bash scripts/check.sh docs/git-push.md",
-            "cargo test --test git_push",
-            "cargo nextest run -E 'test(/git_push/)'",
-            "cd push && git status",
-            "git status; echo push",
-            "echo pushed by git",
-            "gitk --all; pushd x",
-            "git fetch origin && echo pushed",
-            "git -C push status",
-            "git -C x log --grep=push | head",
-            "ls git push",
-            "touch git push",
-            "mkdir -p git push",
-            "python3 -I -B scripts/push-notes.py --repo git",
-            "python3 scripts/trunk-hold.py --log docs/git-push.md",
-            "sed -n '40,$p' src/shell/git_push.rs src/hook/push_route.rs",
-            "nl -ba src/shell/git_push.rs | head -400",
-            "rg -n 'git_push' src/shell",
-            "awk '{print $1}' src/shell/git_push.rs",
-            "git commit -F - <<'MSG'\ndocument git push\nMSG",
-            "python3 -c 'print(\"LangSpan: git push refused.\")'",
-            "python3 - <<'PY'\nprint('release-pr-fixtures-push')\nPY\ngit diff",
-            "cat > src/example.rs <<'RS'\nfn git() { names.push(value); }\nRS",
-            "cat > run.sh <<'EOF'\ngit push origin main\nEOF\nchmod +x run.sh",
-            "ssh host <<'EOF'\ngit push\nEOF",
-            "git commit -m 'g\"\"it push later'",
-            "git commit -m \"don't git pu''sh yet\"",
-            "git commit -m \"docs: explain git -c alias.x=push x\"",
-            "git commit -m 'run git rebase -x \"git push\" by hand'",
-            "git commit -m \"$MSG\" --author \"$AUTHOR\" # push",
-            "git log \"$RANGE\" --grep=push",
-            "git diff \"$BASE\"...HEAD -- src/shell/git_push.rs",
-            "git -c user.name=\"$NAME\" commit -m push",
-            "git -c core.pager=cat log --grep=push",
-            "git -c push.default=current status",
-            "git config push.default current",
-            "git config --get alias.co",
-            "git config alias.co checkout",
-            "git submodule foreach git status # push",
-            "git rebase -x 'cargo test' main # push",
-            "git bisect run cargo test --test git_push",
-            "gh pr comment 1 --body 'g\"\"it push failed'",
-            "gh issue comment 1412 --body \"git rebase -x 'git push' now refused\"",
-            "echo \"git $'push'\"",
-            "printf '%s\\n' \"alias g=git; g push\"",
-            "rg -n 'send-pack' src/git",
-            "alias g=git; g log --grep pushes",
-            "git push --dry-run origin main",
-            "git push -n origin main",
-            "git push --help",
-        ],
-    );
+fn words_in_data_are_no_push_in_a_woken_session_either() {
+    all("", DATA);
+    let held: Vec<_> = DATA
+        .iter()
+        .filter(|command| may_hide_a_push(command))
+        .collect();
+    assert!(held.is_empty(), "{held:#?}");
 }
 
 /// The three commands the check refused while this reader was written, on
@@ -131,69 +139,153 @@ fn words_in_data_are_no_push() {
 /// `git -c` values are variables.
 #[test]
 fn the_commands_wrongly_refused_on_23_december_2026_pass() {
-    all(
-        "",
-        &[
-            "cd /w && sed -n 330,460p docs/adr/0007*; rg -n \"git_push|push_route|GitPush|woken\\(\" src --glob '*.rs' | grep -v '^src/shell/git_push.rs\\|^src/hook/push_route.rs'",
-            "cd /w && python3 - <<'E'\np='src/hook/push_route.rs'\ns=open(p).read()\nanchor=\"    /// Issue #610: `git log\"\nE\ncargo test --lib hook::push_route",
-            "cd /w && cargo fmt --check && echo fmt ok\nexport GIT_AUTHOR_NAME= ; unset GIT_AUTHOR_NAME\nP=/tmp/probe\nA=\"user.name=a[bot]\"; E=\"user.email=a[bot]@example.invalid\"\ngit -c \"$A\" -c \"$E\" commit -q -F $P/m1.txt -- src/hook/push_route.rs\ngit log -2 --format='%h %an %s'; git status --short",
-        ],
+    let commands = [
+        "cd /w && sed -n 330,460p docs/adr/0007*; rg -n \"git_push|push_route|GitPush|woken\\(\" src --glob '*.rs' | grep -v '^src/shell/git_push.rs\\|^src/hook/push_route.rs'",
+        "cd /w && python3 - <<'E'\np='src/hook/push_route.rs'\ns=open(p).read()\nanchor=\"    /// Issue #610: `git log\"\nE\ncargo test --lib hook::push_route",
+        "cd /w && cargo fmt --check && echo fmt ok\nexport GIT_AUTHOR_NAME= ; unset GIT_AUTHOR_NAME\nP=/tmp/probe\nA=\"user.name=a[bot]\"; E=\"user.email=a[bot]@example.invalid\"\ngit -c \"$A\" -c \"$E\" commit -q -F $P/m1.txt -- src/hook/push_route.rs\ngit log -2 --format='%h %an %s'; git status --short",
+    ];
+    all("", &commands);
+    let woken = commands.map(may_hide_a_push);
+    assert_eq!(
+        woken,
+        [false, false, true],
+        "`git -c \"$A\"` may set an alias"
     );
 }
 
-/// A push LangSpan cannot see in the text, or only guess at, is not held.
-/// Each was refused before; ADR 0007 lists them.
-#[test]
-fn what_cannot_be_read_passes() {
-    all(
-        "",
+/// Each of these was refused before 23 December 2026 and now runs: the text
+/// does not show the push. No reading of the text can settle them, so only a
+/// check inside Git, its `pre-push` hook, can catch the push they may make.
+/// A woken session, which nobody watches, still has each refused.
+const ONLY_GIT_CAN_CATCH: &[(&str, &[&str])] = &[
+    (
+        "issue 1412: a subcommand that is an expansion",
         &[
-            "bash -c \"$CMD\" # git push",
-            "sh -c 'IFS=_; x=git_push; $x'",
-            "x=_git; ${x#_} push",
-            "g=git; $g push origin main",
             "p=push; git $p",
+            "git $p origin main",
             "git \"$P\" # push",
             "git `echo pu`sh",
+            "git $'pu\\x73h'",
             "git $(echo push)",
             "P=push; strace git \"$P\"",
             "stdbuf -oL git $OPT push",
-            "f() { git \"$@\"; }; f push",
-            "(echo 'git push --dry-run') | sh",
-            "echo 'git push' | bash",
-            "python3 -c 'print(\"git push\")' | sh",
-            "sed -n 1,9p src/shell/git_push.rs | sh",
-            "source <(echo 'git push')",
-            ". <(echo 'git push')",
-            "sh -c git_push",
-            "xargs git_push",
-            "find . -exec git_push {} ;",
-            "sed '1e git push' notes",
-            "sed -n -f git_push.sed notes",
+        ],
+    ),
+    (
+        "issue 1412: an unknown command Git runs for each step",
+        &[
+            "git rebase -x \"$CMD\" HEAD~1",
+            "git rebase --exec=\"$CMD\" HEAD~1",
+            "git submodule foreach \"$CMD\"",
+            "git bisect run \"$CMD\"",
+        ],
+    ),
+    (
+        "issue 1412: a function that passes its arguments to Git",
+        &["f() { git \"$@\"; }; f push"],
+    ),
+    (
+        "issue 1412: an alias that is defined and not used",
+        &[
+            "git config alias.p push",
+            "git config --global alias.p '!git push'",
+            "git config set alias.p push",
+            "git -c alias.x=push status",
+            "alias g=git",
+        ],
+    ),
+    (
+        "PR 576: code of another language",
+        &[
             "node --eval=\"require('child_process').execSync('git push')\"",
+            "node -e \"require('child_process').execSync('git push')\"",
             "php -r 'system(\"git push\");'",
+            "php -B 'system(\"git push\");' -R 1",
             "bun exec 'git push'",
             "deno eval 'git push'",
             "ruby -e 'system(\"git push\")'",
             "perl -E 'system qw(git push)'",
             "python3 -c 'import os; os.system(\"git push\")'",
+            "python3.12 -Ic 'import os; os.system(\"git push\")'",
+            "nohup python3 -c 'import os; os.system(\"git push\")'",
             "python3 - <<EOF\nimport os; os.system('git push')\nEOF",
+            "python3 <<'EOF'\nimport os; os.system('git push')\nEOF",
             "awk 'BEGIN{system(\"git push\")}'",
             "lua -e 'os.execute(\"git push\")'",
             "osascript -e 'do shell script \"git push\"'",
             "pwsh -Command 'git push'",
-            "ssh host git push",
-            "su -c 'git push origin main'",
-            "S=push; bash \"$S\" git",
-            "bash -- -c 'git push'",
-            "git rebase -x \"$CMD\" HEAD~1 # push",
-            "git submodule foreach \"$CMD\" # push",
-            "git config --global alias.p '!git push'",
-            "git push 'unterminated",
+            "sed '1e git push' notes",
+            "sed -n 's/x/git push/ep' notes",
+            "sed -n -e 1,9p -e 1e src/shell/git_push.rs",
+            "sed -n \"$S\" src/shell/git_push.rs",
+            "sed -n -f git_push.sed notes",
         ],
-    );
+    ),
+    (
+        "PR 576: text printed into a shell or sourced",
+        &[
+            "(echo 'git push --dry-run') | sh",
+            "echo 'git push' | bash",
+            "echo 'git push' | (cd x; sh)",
+            "echo git_push | tr _ ' ' | sh",
+            "python3 -c 'print(\"git push\")' | sh",
+            "awk '{print $1}' git_push.rs | sh",
+            "sed -n 1,9p src/shell/git_push.rs | sh",
+            "echo 'git push' | sh /dev/stdin",
+            "source <(echo 'git push')",
+            ". <(echo 'git push')",
+            "printf x | xargs -I{} sh -c '{}' # git push",
+            "echo push | xargs git",
+        ],
+    ),
+    (
+        "a command or its text held in an expansion",
+        &[
+            "g=git; $g push origin main",
+            "x=_git; ${x#_} push",
+            "IFS=_; x=git_push; $x",
+            "bash -c \"$CMD\" # git push",
+            "sh -c 'IFS=_; x=git_push; $x'",
+            "S=push; bash \"$S\" git",
+            "git -c \"$A\" x",
+        ],
+    ),
+    (
+        "a program named for a push, and one that runs its text",
+        &[
+            "sh -c git_push",
+            "xargs git_push",
+            "find . -exec git_push {} ;",
+            "find . --exec=git_push",
+            "su -c 'git push origin main'",
+            "ssh host git push",
+            "ssh host 'git push'",
+            "ssh host <<'EOF'\ngit push\nEOF",
+            "trap 'git push' EXIT",
+            "env -S 'git push'",
+        ],
+    ),
+    ("a line LangSpan does not read", &["git push 'unterminated"]),
+];
+
+#[test]
+fn what_only_git_can_catch_runs_but_not_in_a_woken_session() {
+    let mut wrong = Vec::new();
+    for (kind, commands) in ONLY_GIT_CAN_CATCH {
+        for command in *commands {
+            if !none(command) {
+                wrong.push(format!("{kind}: held: {command}"));
+            }
+            if !may_hide_a_push(command) {
+                wrong.push(format!("{kind}: runs when woken: {command}"));
+            }
+        }
+    }
     let long = format!("git push origin {}", "a".repeat(MAX_GIT_COMMAND_BYTES));
-    assert!(none(&long));
+    assert!(none(&long) && may_hide_a_push(&long));
+    let deep = format!("{}x; $g push git", "sh ".repeat(400));
+    assert!(may_hide_a_push(&deep));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -504,12 +596,16 @@ fn a_push_after_a_branch_change_is_read_by_the_branch_it_names() {
 /// reaches it, and the refusal names the word.
 #[test]
 fn only_options_the_dry_run_can_repeat_are_read() {
-    let every = "-u --set-upstream -v --verbose -f --force --force-with-lease --force-with-lease=main:abc -d --delete --tags --follow-tags --no-follow-tags --all --mirror --prune --atomic --progress --no-progress origin";
+    let every = "-u --set-upstream -v --verbose --tags --follow-tags --no-follow-tags --atomic --progress --no-progress origin";
     assert_eq!(read(&format!("git push {every}")), every);
     each(&[
         ("git push -q origin main", "origin main"),
         ("git push origin main --quiet", "origin main"),
         ("git push -qu origin main", "-u origin main"),
+        ("git push --dry-run origin main", ""),
+        ("git push -n origin main", ""),
+        ("git push --help", ""),
+        ("alias g=git; g log --grep pushes", ""),
         (
             "git push -u origin +feat:main --tags :old",
             "-u --tags origin +feat:main :old",
@@ -541,6 +637,30 @@ fn only_options_the_dry_run_can_repeat_are_read() {
         let why = why(command);
         assert!(why.contains(&format!("has `{word}`,")), "{command}: {why}");
         assert!(why.contains("--[no-]follow-tags"), "{command}: {why}");
+    }
+    for (option, says) in [
+        ("-f", "overwrites the remote's branch"),
+        ("--force", "overwrites the remote's branch"),
+        ("-uf", "`-f` overwrites the remote's branch"),
+        ("--force-with-lease", "still overwrites"),
+        ("--force-with-lease=main:abc", "`--force-with-lease` still"),
+        ("--delete", "deletes the branches it names"),
+        ("-d", "deletes the branches it names"),
+        ("--all", "every local branch"),
+        ("--mirror", "a copy of this repository"),
+        ("--prune", "no local branch here"),
+        ("--no-verify", "own check"),
+    ] {
+        for command in [
+            format!("git push {option} origin feat"),
+            format!("cd x && git push origin feat {option}"),
+            format!("bash -c 'git push {option} origin feat'"),
+        ] {
+            let why = why(&command);
+            assert!(why.contains(says), "{command}: {why}");
+            let named = option.split('=').next().unwrap().replace("-uf", "-f");
+            assert!(why.starts_with(&format!("`{named}` ")), "{command}: {why}");
+        }
     }
     let named = why("git -c push.default=matching push");
     assert!(named.contains("has `-c` before `push`"), "{named}");

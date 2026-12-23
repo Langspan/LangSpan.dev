@@ -497,11 +497,16 @@ fn quote(text: &str) -> String {
 
 /// A session the coordinator's wake started never pushes or lands (ADR
 /// 0049): its work waits on its branch for the owner, whatever the host's
-/// own settings allow. Any command that runs `git push`, and any `langspan land`, `ship` or
+/// own settings allow. Any command that runs `git push`, or that holds text
+/// LangSpan cannot read that may (nobody watches a woken session), and any `langspan land`, `ship` or
 /// `integrate` is refused. `None` outside a woken session.
 pub(crate) fn woken(call: &ShellCall) -> Option<Reply> {
-    let wake_id = crate::hosts::wake::wake_id()?;
-    let pushes = !crate::shell::git_pushes(&call.command).is_empty();
+    woken_by(&crate::hosts::wake::wake_id()?, call)
+}
+
+fn woken_by(wake_id: &str, call: &ShellCall) -> Option<Reply> {
+    let pushes = !crate::shell::git_pushes(&call.command).is_empty()
+        || crate::shell::may_hide_a_push(&call.command);
     let mut words = call
         .command
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
@@ -510,7 +515,7 @@ pub(crate) fn woken(call: &ShellCall) -> Option<Reply> {
     (pushes || lands).then(|| {
         deny(
             format!(
-                "{PUSH_REFUSED} LangSpan woke this session (wake {wake_id}): it never pushes or lands. Commit your work on branch langspan/wake/{wake_id}; it waits there for the owner."
+                "{PUSH_REFUSED} LangSpan woke this session (wake {wake_id}): it never pushes or lands, and a command that may push where LangSpan cannot read it is refused too. Commit your work on branch langspan/wake/{wake_id}; it waits there for the owner."
             ),
             "a woken session's push or landing, refused".into(),
         )
@@ -1007,6 +1012,13 @@ mod tests {
             ("git push --qui origin main", "--qui"),
             ("git push origin -- main", "--"),
             ("git push origin main -o", "-o"),
+            (
+                "git push --prune origin 'refs/heads/*:refs/heads/*'",
+                "--prune",
+            ),
+            ("git push --all origin", "--all"),
+            ("git push --mirror origin", "--mirror"),
+            ("git push -f origin main", "-f"),
             ("git -c remote.--dry-run.url=../origin.git push", "-c"),
         ] {
             let reason = refused(&repo, command);
@@ -1019,9 +1031,6 @@ mod tests {
             "git push -u --set-upstream -v --verbose origin main",
             "git push --tags --follow-tags --atomic --progress origin main",
             "git push --no-follow-tags --no-progress origin main",
-            "git push --prune origin 'refs/heads/*:refs/heads/*'",
-            "git push --all origin",
-            "git push --mirror origin",
         ] {
             assert!(routed(&repo, command).contains(&lands("main")), "{command}");
             assert_eq!(remote_main(), before, "{command} pushed");
@@ -1046,14 +1055,48 @@ mod tests {
         let delete = routed(&repo, "git push origin :main");
         assert!(delete.contains("would delete main"), "{delete}");
         assert!(!delete.contains("land "), "{delete}");
-        for command in [
-            "git push -f origin feat:main",
-            "git push --force-with-lease origin feat:main",
+        assert_eq!(passed(&repo, "git push origin +feat"), NOT_DEFAULT);
+        assert_eq!(passed(&repo, "git push origin :feat"), NOT_DEFAULT);
+        for (command, says) in [
+            ("git push -f origin feat:main", "`-f` overwrites"),
+            ("git push -f origin feat", "`-f` overwrites"),
+            (
+                "git push --force-with-lease origin feat:main",
+                "`--force-with-lease` still overwrites",
+            ),
+            ("git push origin --delete main", "`--delete` deletes"),
+            ("git push origin --delete feat", "`--delete` deletes"),
         ] {
-            assert_eq!(routed(&repo, command), forced, "{command}");
+            let reason = refused(&repo, command);
+            assert!(reason.contains(says), "{command}: {reason}");
         }
-        assert_eq!(routed(&repo, "git push origin --delete main"), delete);
-        assert_eq!(passed(&repo, "git push -f origin feat"), NOT_DEFAULT);
+    }
+
+    /// Nobody watches a woken session, so it is also refused what LangSpan
+    /// cannot read. Words in data pass.
+    #[test]
+    fn a_woken_session_is_refused_a_push_and_text_that_may_hide_one() {
+        let held = |command: &str| {
+            let command = command.into();
+            woken_by("w1", &ShellCall { command, cwd: None }).is_some()
+        };
+        for command in [
+            "git push origin feat",
+            "cd x && git push",
+            "git push --no-verify",
+            "g=git; $g push",
+            "echo 'git push' | sh",
+            "langspan land app",
+        ] {
+            assert!(held(command), "{command}");
+        }
+        for command in [
+            "git commit -m 'explain git push'",
+            "cat > note.md <<'EOF'\ngit push\nEOF",
+            "rg -n 'git push' docs/git-push.md",
+        ] {
+            assert!(!held(command), "{command}");
+        }
     }
 
     /// Review of PR #576: a push combined with other commands was read in
