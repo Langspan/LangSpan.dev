@@ -277,13 +277,31 @@ impl Store {
     }
 }
 
-/// Whether two scans found the same, whenever each began.
-fn same_scan(left: &Snapshot, right: &Snapshot) -> bool {
-    let began = |scan: &Snapshot| Snapshot {
-        scanned_from_ms: None,
-        ..scan.clone()
-    };
-    left.files == right.files && began(left) == began(right)
+/// Whether a scan found all that `stored` holds. What a snapshot does not
+/// persist is absent from a stored one, so it is not compared.
+fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
+    let Snapshot {
+        root,
+        common_dir,
+        head,
+        head_tree,
+        branch,
+        files,
+        branches,
+        coverage,
+        unobserved: _,
+        unread: _,
+        head_objects: _,
+        scanned_from_ms: _,
+    } = found;
+    stored.root == *root
+        && stored.common_dir == *common_dir
+        && stored.head == *head
+        && stored.head_tree == *head_tree
+        && stored.branch == *branch
+        && stored.files == *files
+        && stored.branches == *branches
+        && stored.coverage == *coverage
 }
 
 fn branch_ref(name: &Option<String>) -> Option<String> {
@@ -466,6 +484,9 @@ mod tests {
             head_tree: Some("2".repeat(40)),
             branch: Some("main".into()),
             scanned_from_ms: Some(1),
+            head_objects: BTreeMap::from([("edited.rs".into(), "4".repeat(40))]),
+            unobserved: BTreeSet::from(["large.bin".into()]),
+            unread: BTreeMap::from([("large.bin".into(), crate::git::observer::Unread::TooLarge)]),
             ..Snapshot::default()
         };
         store.record_scan("w1", &scan, 1).expect("first scan");

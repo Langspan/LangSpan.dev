@@ -477,7 +477,14 @@ impl Store {
         from_ms: u64,
         wall_ms: u64,
     ) -> StoreResult<Outcome> {
-        let (events, anchor, earlier) = Self::newest_events(connection, today_events)?;
+        let (mut events, anchor, earlier) = Self::newest_events(connection, today_events)?;
+        events.retain(|recorded| {
+            recorded.seq > snapshot_seq
+                || matches!(
+                    recorded.event,
+                    Event::Booted { .. } | Event::ClockAnchored { .. }
+                )
+        });
         let retained_from_ms = retention::since_ms(connection)?;
         let (open_intents, session_workspaces, known) = Self::report_history_before(
             connection,

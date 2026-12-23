@@ -465,7 +465,8 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
 /// The chain's link of each event of `outcome`'s page, for a client
 /// granted `chained_events` (ADR 0043, "The audit log"), read beside the
 /// state owner as a subscription's events are: a row is never changed once
-/// chained, so a read after the page's sees the same links.
+/// chained, so a read after the page's sees the same links, but for the rows
+/// a compaction deleted in between, which have none.
 async fn chain_links(
     directory: &Path,
     granted: Capabilities,

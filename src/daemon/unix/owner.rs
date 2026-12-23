@@ -69,9 +69,11 @@ pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
     scan_pending: bool,
-    /// How long each checkout's last scan took, and when the one running began.
+    /// How long each checkout's last scan took.
     scan_took: HashMap<String, Duration>,
-    scan_began: Instant,
+    /// When the last scan in turn began, and whether an urgent one came after.
+    turn_began: Instant,
+    was_urgent: bool,
     graph_reader: Option<crate::graph::Index>,
     scan_every: Duration,
     urgent_after: Duration,
@@ -122,7 +124,8 @@ impl Owner {
             handoffs,
             scan_pending: false,
             scan_took: HashMap::new(),
-            scan_began: next_scan,
+            turn_began: next_scan,
+            was_urgent: false,
             graph_reader: None,
             scan_every,
             urgent_after,
@@ -176,7 +179,7 @@ impl Owner {
         self.take_prune_result(clock);
         let now = clock.now_ms();
         self.maintain(now);
-        self.take_scan(clock, now);
+        self.take_scan(now);
         let parts = &mut self.parts;
         if let Some(days) = parts.retention_days
             && parts
@@ -361,16 +364,17 @@ impl Owner {
         }
     }
 
-    fn take_scan(&mut self, clock: &impl Clock, now: u64) {
+    fn take_scan(&mut self, now: u64) {
         let parts = &mut self.parts;
         let store = &mut parts.store;
-        let Ok(ScanResult { of, snapshot }) = parts.scan_results.try_recv() else {
+        let Ok(ScanResult { of, snapshot, took }) = parts.scan_results.try_recv() else {
             return;
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
-        let took = clock.instant().saturating_duration_since(self.scan_began);
-        self.next_scan = clock.instant() + rest_after(took, 50, self.scan_every);
+        if !self.was_urgent {
+            self.next_scan = self.turn_began + rest_after(took, 50, self.scan_every);
+        }
         self.scan_took.insert(workspace_id.clone(), took);
         let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
         let recorded = if of.is_current(store.state()) && !retired_scan {
@@ -452,16 +456,23 @@ impl Owner {
         if !scan_due(now, self.next_scan, self.scan_pending, urgent_due) {
             return;
         }
-        let ready: BTreeSet<String> = self.urgent.iter().filter(|id| due(id)).cloned().collect();
+        let turn_waits = self.was_urgent && now >= self.next_scan;
+        let ready: BTreeSet<String> = if turn_waits {
+            BTreeSet::new()
+        } else {
+            self.urgent.iter().filter(|id| due(id)).cloned().collect()
+        };
         self.check_retired_workspaces();
         let store = &mut self.parts.store;
         let due = |id: &String| ready.contains(id);
         let urgent = &mut self.urgent;
         let previous_workspace = &mut self.previous_workspace;
+        let mut in_turn = false;
         let workspace =
             std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
                 .find_map(|id| Registration::of(store.state(), &id).filter(|of| of.root.is_dir()))
                 .or_else(|| {
+                    in_turn = true;
                     let next = next_workspace(store.state(), previous_workspace.as_deref())
                         .and_then(|(id, _)| Registration::of(store.state(), &id));
                     if let Some(of) = &next {
@@ -483,8 +494,11 @@ impl Owner {
                 ),
             }
         }
-        self.scan_began = clock.instant();
-        self.next_scan = clock.instant() + self.scan_every;
+        self.was_urgent = !in_turn;
+        if in_turn {
+            self.turn_began = clock.instant();
+            self.next_scan = self.turn_began + self.scan_every;
+        }
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
