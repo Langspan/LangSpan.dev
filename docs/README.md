@@ -155,6 +155,7 @@ use it.
 | [Positioning](positioning.md) | The public message and its claim boundaries |
 | [Engineering practice](engineering.md) and [the engineering standard](engineering-standard.md) | Commands, design rules and the check behind each |
 | [Product factory](factory/README.md) | Refine a raw idea, prepare GitHub work and trace releases to supported claims |
+| [Agent runs and pull requests](agent-runs.md) | The owner's rules for starting agents and opening pull requests |
 | [Development process](development-process.md) | Labels, review, integration, releases and metrics |
 | [Writing style](writing-style.md) | How to write docs, messages and commits |
 | [Implementation status](IMPLEMENTATION_STATUS.md) | What is built and what evidence is retained |

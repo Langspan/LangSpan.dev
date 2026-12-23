@@ -1,7 +1,7 @@
 # LangSpan
 
 ## Branches
-In shared checkouts, use `langspan commit --mine -m MESSAGE`. Open a PR with `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. [Queue it](docs/development-process.md#integration).
+In shared checkouts, use `langspan commit --mine -m MESSAGE`. PR: `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. [Queue it](docs/development-process.md#integration).
 
 ## Constraints
 - One local domain shares one daemon and state dir; each worktree is its own admission domain.
@@ -15,5 +15,5 @@ In shared checkouts, use `langspan commit --mine -m MESSAGE`. Open a PR with `la
 Order: correctness, security, integrity, authorization, privacy, supported behavior > independent checks, honest tests, observed evidence > authorized scope and budget. Agent agreement isn't proof or approval.
 
 - Load [routed skills](docs/engineering/catalog.md#routing) before planning; baseline first, freeze criteria, keep failures, record owner contract decisions, scope stretch prompts.
-- `roadmap` issues are specs. Update ADRs in the same PR. Use the `Closes-after-green: #N` trailer to close after green main CI, or `Refs #N` for related work.
-- [Checks, not approvals](docs/engineering.md#gates).
+- `roadmap` issues are specs. Update ADRs in the same PR. Trailers: `Closes-after-green: #N` closes after green main CI; `Refs #N` relates.
+- [Checks, not approvals](docs/engineering.md#gates). Runs, PRs: @docs/agent-runs.md
