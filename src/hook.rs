@@ -403,3 +403,11 @@ mod code_briefing_text;
 /// is among the keys the hook has forgotten.
 #[cfg(test)]
 mod placed_briefing;
+
+#[cfg(test)]
+#[path = "../tests/properties/hosts_hooks.rs"]
+mod properties;
+
+#[cfg(test)]
+#[path = "../tests/properties/hosts_support.rs"]
+pub(crate) mod hosts_support;

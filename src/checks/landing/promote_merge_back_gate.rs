@@ -350,3 +350,7 @@ mod tests {
         assert_eq!(named("x: No such file or directory: 'a b'"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/landing_steps.rs"]
+mod landing_properties;

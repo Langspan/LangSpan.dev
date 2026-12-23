@@ -878,7 +878,7 @@ fn called_names(calls: &Result<Vec<langspan_core::CallSite>, String>) -> Vec<Str
 
 /// Paths a write replaces whole: `Edit::Write`, or a Codex add/delete in
 /// `contents`. Marked on `AdmitTool` so an unread present file is refused.
-fn whole_file_paths(
+pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
 ) -> Vec<String> {

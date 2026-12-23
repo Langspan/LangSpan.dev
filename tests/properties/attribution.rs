@@ -16,10 +16,9 @@ use super::*;
 use crate::regions::line_keys::{Lines, line_key};
 use proptest::prelude::*;
 
-// Each property module of the library loads its own copy.
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "generators.rs"]
-mod generators;
+pub(crate) mod generators;
 
 use generators as g;
 

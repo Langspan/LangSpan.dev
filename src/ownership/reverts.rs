@@ -381,3 +381,7 @@ mod tests {
         assert!(found.iter().all(|r| r.lines == "line 2"), "{found:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/landing_reverts.rs"]
+mod landing_properties;

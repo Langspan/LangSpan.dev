@@ -1549,3 +1549,7 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/landing_commit.rs"]
+mod landing_properties;

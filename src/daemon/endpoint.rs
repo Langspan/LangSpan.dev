@@ -139,3 +139,7 @@ fn remove_own_socket(path: &Path) -> Result<(), crate::Error> {
         Err(error) => Err(error.into()),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/properties/core_endpoint.rs"]
+mod core_properties;

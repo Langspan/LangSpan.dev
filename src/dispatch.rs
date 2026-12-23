@@ -1281,6 +1281,10 @@ fn worker_commit_status(
 }
 
 #[cfg(test)]
+#[path = "../tests/properties/terminal/dispatch.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

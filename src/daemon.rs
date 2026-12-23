@@ -1407,6 +1407,9 @@ mod unix {
 
     #[cfg(test)]
     mod capability_tests;
+    #[cfg(all(test, unix))]
+    #[path = "../../../tests/properties/core_scan.rs"]
+    mod core_properties;
     #[cfg(test)]
     mod event_paging_tests;
     #[cfg(test)]
@@ -1421,6 +1424,10 @@ mod unix {
     mod registration_tests;
     #[cfg(test)]
     mod retire_tests;
+
+    #[cfg(all(test, unix))]
+    #[path = "../../../tests/properties/terminal/state_anchor.rs"]
+    mod properties;
 
     #[cfg(test)]
     mod log_line_tests {

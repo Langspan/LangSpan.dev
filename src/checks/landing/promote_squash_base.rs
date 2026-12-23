@@ -66,3 +66,7 @@ pub(super) fn from_github(
     .ok()?;
     promoted_commit_tip_lacks_back(root, tip, main, onto, &merged, deadline)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/landing_squash.rs"]
+mod landing_properties;

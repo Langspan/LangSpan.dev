@@ -728,3 +728,7 @@ fn a_refused_file_key_is_named() {
     let error = file_key(&root, "", false).unwrap_err().to_string();
     assert!(error.starts_with("file key \"\" is not"), "{error}");
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/properties/core_register.rs"]
+mod core_properties;

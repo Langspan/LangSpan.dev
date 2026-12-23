@@ -8,6 +8,9 @@ pub(crate) mod exit_signals;
 pub(crate) mod group;
 pub(crate) mod replay;
 pub(crate) mod terminal;
+#[cfg(test)]
+#[path = "../tests/properties/terminal/scratch.rs"]
+pub(crate) mod terminal_scratch;
 
 pub use bounded::wait_for_deadline_async;
 

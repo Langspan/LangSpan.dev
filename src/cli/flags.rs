@@ -1001,3 +1001,11 @@ mod option_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/landing_cli.rs"]
+mod landing_properties;
+
+#[cfg(test)]
+#[path = "../../tests/properties/hosts_cli.rs"]
+mod properties;

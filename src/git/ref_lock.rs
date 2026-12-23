@@ -234,3 +234,7 @@ mod local {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[path = "../../tests/properties/core_ref_lock.rs"]
+mod core_properties;

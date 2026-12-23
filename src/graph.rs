@@ -2008,3 +2008,7 @@ mod review_regressions {
         assert!(pass(&dir, &mut index, &[CALLER]).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/properties/core_graph.rs"]
+mod core_properties;

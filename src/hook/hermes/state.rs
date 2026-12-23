@@ -149,3 +149,7 @@ mod tests {
         assert!(directory_in(&path, "a").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/hosts_hermes.rs"]
+mod properties;

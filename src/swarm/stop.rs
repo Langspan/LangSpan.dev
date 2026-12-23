@@ -320,6 +320,10 @@ pub(super) fn close_control(
 }
 
 #[cfg(test)]
+#[path = "../../tests/properties/terminal/pane_lock.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

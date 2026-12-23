@@ -1020,3 +1020,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/core_remote.rs"]
+mod core_properties;

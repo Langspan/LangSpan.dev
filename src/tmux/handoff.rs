@@ -213,6 +213,10 @@ impl Tmux {
 }
 
 #[cfg(test)]
+#[path = "../../tests/properties/terminal/panes.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};

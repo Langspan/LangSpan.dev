@@ -480,3 +480,7 @@ mod newer_tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/properties/landing_submission.rs"]
+mod landing_properties;
