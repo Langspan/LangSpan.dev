@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.70.0](https://github.com/Langspan/LangSpan.dev/compare/v0.69.0...v0.70.0) (2026-12-23)
+
+
+### Features
+
+* **land:** land ready handoffs in one batch; refuse a lone land while they wait ([#1939](https://github.com/Langspan/LangSpan.dev/issues/1939)) ([28a929e](https://github.com/Langspan/LangSpan.dev/commit/28a929e3e87a8dae2a43b15722ade77ac53acd91))
+
+
+### Bug fixes
+
+* **hook:** end only a finished host session's own sessions ([#1943](https://github.com/Langspan/LangSpan.dev/issues/1943)) ([5bf5002](https://github.com/Langspan/LangSpan.dev/commit/5bf5002940944bf83c735ee200336ff717f7a304)), Refs [#1451](https://github.com/Langspan/LangSpan.dev/issues/1451)
+* **npm:** forward a signal that arrives as the binary starts ([#1946](https://github.com/Langspan/LangSpan.dev/issues/1946)) ([4165d26](https://github.com/Langspan/LangSpan.dev/commit/4165d261a77b0d7eb70fa23d4256dad7f0f04cd8))
+
 ## [0.69.0](https://github.com/Langspan/LangSpan.dev/compare/v0.68.1...v0.69.0) (2026-12-21)
 
 
