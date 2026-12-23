@@ -177,7 +177,9 @@ capability names them.
 
 **Field names (issue #412).** `fixtures/wire-fields/<release>.txt` holds every
 field name the release's source declares (written from its tag by
-`gate-checks wire-fields`, with the `Outcome` types it has). A test encodes
+`gate-checks wire-fields`, with the `Outcome` types it has). A file that
+starts with `base <earlier release>` holds only the names added since that
+release and, after a `-`, the ones removed. A test encodes
 every response, outcome and event vector for each release's requests and
 fails on a field name the release does not declare, unless
 `fixtures/wire-fields/known-gaps.txt` lists it. That list is the debt: briefing
