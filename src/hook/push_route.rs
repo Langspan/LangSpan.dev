@@ -110,11 +110,8 @@ pub fn pre_push(
         Ok(None) => return None,
         Ok(Some(Hit::Default(hit))) => {
             let named = crate::hook_workspace::resolve_swarm_workspace_at(state_dir, root);
-            let config = named.unwrap_or_else(|_| {
-                let vendor = crate::hosts::vendor::Vendor::ClaudeCode;
-                Config::new(state_dir.into(), "WORKSPACE", root.into(), vendor)
-            });
-            denied(&config, &hit, until)
+            let workspace = named.map_or_else(|_| "WORKSPACE".into(), |named| named.workspace_id);
+            denied((state_dir, &workspace, root), &hit, until)
         }
         Ok(Some(Hit::Deletes(name))) => refused(&format!(
             "it deletes {name} on the remote, where others may still use it; ask the owner to delete it"
@@ -275,7 +272,7 @@ pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Opt
     let dir = call.cwd.as_deref().map_or(config.root.as_path(), Path::new);
     let why = match found.round {
         Some(why) => why.to_owned(),
-        None if crate::ownership::commit::git_hook::judges_pushes(dir, deadline) => return None,
+        None if judges_pushes(dir, deadline) => return None,
         None => format!(
             "Git's check of a push is not set up here, so nothing would look at where this one goes. Run `{} git-hook install pre-push --apply` once, then push again",
             executable()
@@ -315,7 +312,42 @@ fn executable() -> String {
         .unwrap_or_else(|_| "langspan".into())
 }
 
-fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> String {
+/// Whether an agent's push from `dir` is judged: Git lists the hook as one it
+/// runs, or the repository has the file.
+fn judges_pushes(dir: &Path, until: Instant) -> bool {
+    let listed = crate::git::run_with_env(dir, &["hook", "list", "pre-push"], &[], until, 65536);
+    let configured = listed.is_ok_and(|(status, out)| {
+        status.success()
+            && out
+                .split(|byte| *byte == b'\n')
+                .any(|name| name == b"langspan")
+    });
+    configured || calls_the_check(dir, until)
+}
+
+/// Whether the repository's own `pre-push` file runs the check, and the
+/// setting that turns it off is not on.
+fn calls_the_check(dir: &Path, until: Instant) -> bool {
+    let read = |args: &[&str]| {
+        let read = crate::git::run_with_env(dir, args, &[], until, 65536);
+        read.map(|(_, out)| String::from_utf8_lossy(&out).trim().to_owned())
+    };
+    let file = read(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "hooks/pre-push",
+    ]);
+    file.is_ok_and(|file| {
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains("git-hook run pre-push"))
+    }) && read(&["config", "--get", "hook.langspan.enabled"]).is_ok_and(|set| set != "false")
+}
+
+fn denied(
+    (state_dir, workspace, root): (&Path, &str, &Path),
+    hit: &ToDefault,
+    deadline: Instant,
+) -> String {
     let name =
         |text: &str, placeholder: &str| if plain(text) { text } else { placeholder }.to_owned();
     let onto = name(&hit.onto, "DEFAULT_BRANCH");
@@ -330,11 +362,11 @@ fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> String {
     };
     let command = format!(
         "{executable} --state-dir {} land {} --onto {onto}{remote} --name CHECK {source} --apply --rebase --check-again -- TEST_COMMAND",
-        quote(&config.state_dir.to_string_lossy()),
-        quote(&config.workspace_id),
+        quote(&state_dir.to_string_lossy()),
+        quote(workspace),
     );
     let policy = match crate::git::output(
-        &config.root,
+        root,
         &[
             "ls-tree",
             "HEAD",
@@ -345,7 +377,7 @@ fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> String {
         4096,
     ) {
         Ok(bytes) if bytes.is_empty() => None,
-        Ok(_) => match crate::git::landing_policy::File::read(&config.root, "HEAD", deadline) {
+        Ok(_) => match crate::git::landing_policy::File::read(root, "HEAD", deadline) {
             Ok(policy) => Some(policy),
             Err(e) => return refused(&format!("unreadable landing policy: {e}")),
         },

@@ -456,7 +456,7 @@ mod host_name_tests {
 /// never inspected. A test names the host it simulates in
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
 /// a real host's session does not find that host (issue #1145).
-pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
+pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
     parent_named(8, |name| is_host(source, name))
 }
 

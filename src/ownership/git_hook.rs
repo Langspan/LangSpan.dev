@@ -105,50 +105,20 @@ fn hook_text(name: &str, binary: &Path, state_dir: &Path) -> String {
 
 const PRE_PUSH: &str = "pre-push";
 const SECTION: &str = "hook.langspan";
+const UNCHANGED: &str = "the pre-push hook in your Git settings is already as asked";
 const CONFIG_TIME: Duration = Duration::from_secs(10);
 
-pub fn git_is_installed() -> bool {
+pub(crate) fn git_is_installed() -> bool {
     let until = Instant::now() + CONFIG_TIME;
     crate::git::run_with_env(Path::new("/"), &["version"], &[], until, 4096).is_ok()
 }
 
 /// Whether this Git runs hooks named in its settings (2.54 and later).
-pub fn runs_configured_hooks() -> bool {
+pub(crate) fn runs_configured_hooks() -> bool {
     let until = Instant::now() + CONFIG_TIME;
     let args = ["hook", "list", PRE_PUSH];
     let listed = crate::git::run_with_env(Path::new("."), &args, &[], until, 65536);
     listed.is_ok_and(|(status, _)| matches!(status.code(), Some(0 | 1)))
-}
-
-/// Whether an agent's push from `dir` is judged: Git lists the hook as one it
-/// runs, or the repository has the file.
-pub(crate) fn judges_pushes(dir: &Path, until: Instant) -> bool {
-    let listed = crate::git::run_with_env(dir, &["hook", "list", PRE_PUSH], &[], until, 65536);
-    let configured = listed.is_ok_and(|(status, out)| {
-        status.success()
-            && out
-                .split(|byte| *byte == b'\n')
-                .any(|name| name == b"langspan")
-    });
-    configured || calls_the_check(dir, until)
-}
-
-/// Whether the repository's own `pre-push` file runs the check, and the
-/// setting that turns it off is not on.
-fn calls_the_check(dir: &Path, until: Instant) -> bool {
-    let read = |args: &[&str]| {
-        let read = crate::git::run_with_env(dir, args, &[], until, 65536);
-        read.map(|(_, out)| String::from_utf8_lossy(&out).trim().to_owned())
-    };
-    let file = read(&[
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "hooks/pre-push",
-    ]);
-    file.is_ok_and(|file| {
-        fs::read_to_string(file).is_ok_and(|text| text.contains("git-hook run pre-push"))
-    }) && read(&["config", "--get", "hook.langspan.enabled"]).is_ok_and(|set| set != "false")
 }
 
 /// The paths of the `pre-push` files written, one a line, for `uninstall`.
@@ -174,7 +144,10 @@ fn remember(state_dir: &Path, path: &Path) -> Result<(), crate::Error> {
 }
 
 /// Remove every `pre-push` file LangSpan wrote and still owns.
-pub fn remove_push_files(state_dir: &Path, apply: bool) -> Result<Vec<HookChange>, crate::Error> {
+pub(crate) fn remove_push_files(
+    state_dir: &Path,
+    apply: bool,
+) -> Result<Vec<HookChange>, crate::Error> {
     let mut changes = Vec::new();
     for path in written(state_dir).into_iter().filter(|path| ours(path)) {
         if apply {
@@ -199,7 +172,7 @@ fn ours(path: &Path) -> bool {
 /// Set the `pre-push` hook in the person's Git settings to run `binary`, or
 /// remove it with none. `settings` names the file for another home than this
 /// person's. `None` when nothing has to change.
-pub fn configure_push_hook(
+pub(crate) fn configure_push_hook(
     settings: Option<&Path>,
     binary: Option<(&Path, &Path)>,
     apply: bool,
@@ -280,6 +253,10 @@ pub fn install(
     state_dir: &Path,
     apply: bool,
 ) -> Result<HookChange, crate::Error> {
+    if name == PRE_PUSH && runs_configured_hooks() {
+        let change = configure_push_hook(None, Some((binary, state_dir)), apply)?;
+        return Ok(change.ok_or(UNCHANGED)?);
+    }
     let path = hook_path(root, name)?;
     if path.exists() && !ours(&path) {
         return Err(format!(
@@ -313,6 +290,9 @@ pub fn install(
 
 /// Remove the hook `name` LangSpan wrote; leaves any other alone.
 pub fn remove(root: &Path, name: &str, apply: bool) -> Result<HookChange, crate::Error> {
+    if name == PRE_PUSH && runs_configured_hooks() {
+        return Ok(configure_push_hook(None, None, apply)?.ok_or(UNCHANGED)?);
+    }
     let path = hook_path(root, name)?;
     match fs::read_to_string(&path) {
         Ok(existing) if existing.contains(MARKER) => {

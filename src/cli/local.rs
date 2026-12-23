@@ -232,18 +232,7 @@ fn git_hook(
     };
     let binary = langspan::install::installed_executable(&std::env::current_exe()?)?;
     let absolute = std::path::absolute(state_dir)?;
-    let configured = || name == "pre-push" && hook::runs_configured_hooks();
-    let unchanged = "the pre-push hook in your Git settings is already as asked";
     let (change, installed) = match (action, words.get(3..).unwrap_or_default()) {
-        ("install", []) if configured() => {
-            let program = Some((binary.as_path(), absolute.as_path()));
-            let change = hook::configure_push_hook(None, program, apply)?;
-            (change.ok_or(unchanged)?, true)
-        }
-        ("remove", []) if configured() => {
-            let change = hook::configure_push_hook(None, None, apply)?;
-            (change.ok_or(unchanged)?, false)
-        }
         ("install", []) => (hook::install(&root, name, &binary, &absolute, apply)?, true),
         ("remove", []) => (hook::remove(&root, name, apply)?, false),
         ("run", []) if name == "pre-commit" => {

@@ -9,7 +9,6 @@ mod support;
 use serde_json::json;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -33,11 +32,6 @@ enum By {
 
 fn said(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn executable(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl Fixture {
@@ -315,7 +309,7 @@ fn the_hook_covers_worktrees_and_clones_beside_a_repositorys_own() {
     }
     let ran = f.base.join("own-ran");
     let own = format!("#!/bin/sh\ntouch '{}'\n", ran.display());
-    executable(&f.work().join(".git/hooks/pre-push"), &own);
+    support::write_prewarmed_executable(f.work().join(".git/hooks/pre-push"), &own);
     git(&f.work(), &["worktree", "add", "-q", "../tree", "old"]);
     git(&f.base, &["clone", "-q", "origin.git", "clone"]);
     for dir in ["work", "tree", "clone"] {
@@ -343,7 +337,7 @@ fn the_hook_covers_worktrees_and_clones_beside_a_repositorys_own() {
     );
     let refused = f.push(By::Agent, &["-n", "origin", "feat:main"]);
     assert!(said(&refused).contains(ROUTED), "{}", said(&refused));
-    executable(&husky.join("pre-push"), "#!/bin/sh\nexit 1\n");
+    support::write_prewarmed_executable(husky.join("pre-push"), "#!/bin/sh\nexit 1\n");
     let own_says_no = f.push(By::Agent, &["-n", "origin", "feat"]);
     assert!(
         !own_says_no.status.success(),
@@ -459,9 +453,10 @@ fn the_shell_hook_refuses_a_push_only_while_nothing_would_judge_it() {
 fn an_own_hook_file_is_never_replaced() {
     let f = Fixture::without_hook();
     let own = f.work().join(".git/hooks/pre-push");
-    executable(&own, "#!/bin/sh\nexit 0\n");
+    support::write_prewarmed_executable(&own, "#!/bin/sh\nexit 0\n");
+    let before = fs::read_to_string(&own).unwrap();
     let output = f.langspan(&["git-hook", "install", "pre-push", "--apply"]);
-    assert_eq!(fs::read_to_string(&own).unwrap(), "#!/bin/sh\nexit 0\n");
+    assert_eq!(fs::read_to_string(&own).unwrap(), before);
     if f.configured() {
         return;
     }
@@ -470,7 +465,7 @@ fn an_own_hook_file_is_never_replaced() {
         !output.status.success() && text.contains("git-hook run pre-push"),
         "{text}"
     );
-    executable(&own, "#!/bin/sh\nlangspan git-hook run pre-push \"$@\"\n");
+    support::write_prewarmed_executable(&own, "#!/bin/sh\nlangspan git-hook run pre-push \"$@\"\n");
     assert!(
         !f.shell_hook("git push").contains("\"deny\""),
         "it calls the check"

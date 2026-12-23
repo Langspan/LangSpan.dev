@@ -850,18 +850,9 @@ pub fn user_install(
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
-    let still_used = || {
-        Vendor::ALL.into_iter().any(|vendor| {
-            let left = user_install::detect::inspect(vendor, &home, &state_dir).user_install;
-            !vendors.contains(&vendor) && left != user_install::detect::UserInstall::None
-        })
-    };
-    if install || every_host || (!only_retired && !still_used()) {
-        changed += push_hook(&home, &executable, install, &state_dir, apply)?;
-    }
-    if !install && !only_retired {
-        changed += remove_service(&home, apply)?;
-        changed += stop_coordinator(&state_dir, apply)?;
+    if !only_retired {
+        let named = (!every_host).then_some(vendors.as_slice());
+        changed += shared_parts(&home, &executable, &state_dir, named, (install, apply))?;
     }
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
@@ -1310,6 +1301,41 @@ fn install_service(
         ));
     }
     Ok(())
+}
+
+/// What every host shares: Git's push check, the login service and the
+/// coordinator. An uninstall of the `named` hosts leaves the push check while
+/// another host still has LangSpan.
+fn shared_parts(
+    home: &UserHome,
+    executable: &std::path::Path,
+    state_dir: &std::path::Path,
+    named: Option<&[crate::install::Vendor]>,
+    (install, apply): (bool, bool),
+) -> Result<usize, crate::Error> {
+    use crate::install::{Vendor, user_install::detect};
+    let in_use = |vendor| {
+        let left = detect::inspect(vendor, home, state_dir).user_install;
+        matches!(
+            left,
+            detect::UserInstall::Current | detect::UserInstall::Outdated
+        )
+    };
+    let others = |named: &[Vendor]| {
+        let mut others = Vendor::ALL
+            .into_iter()
+            .filter(|vendor| !named.contains(vendor));
+        others.any(in_use)
+    };
+    let mut changed = 0;
+    if install || !named.is_some_and(others) {
+        changed += push_hook(home, executable, install, state_dir, apply)?;
+    }
+    if !install {
+        changed += remove_service(home, apply)?;
+        changed += stop_coordinator(state_dir, apply)?;
+    }
+    Ok(changed)
 }
 
 /// The entry in the person's Git settings that judges an agent's push, set or
