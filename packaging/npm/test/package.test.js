@@ -145,6 +145,38 @@ test('signals sent to the launcher terminate its child and determine its exit st
   }
 });
 
+test('a signal that arrives as the binary starts still ends it', async () => {
+  const root = staged('early-signal');
+  fs.mkdirSync(path.join(root, 'vendor'));
+  fs.writeFileSync(path.join(root, 'vendor', 'langspan'), '#!/bin/sh\necho $$\nexec sleep 10\n', { mode: 0o755 });
+  // Holds the launcher just after it starts the binary, where the signal lands.
+  const hold = path.join(root, 'hold.js');
+  fs.writeFileSync(hold, `const cp = require('node:child_process');
+const { spawn } = cp;
+cp.spawn = (...args) => {
+  const child = spawn(...args);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  return child;
+};
+`);
+  const shim = spawn(process.execPath, ['--require', hold, path.join(root, 'bin', 'langspan.js')]);
+  const exited = once(shim, 'exit');
+  const { value: ready } = await shim.stdout[Symbol.asyncIterator]().next();
+  const pid = Number(ready?.toString().trim());
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  try {
+    assert.ok(shim.kill('SIGTERM'));
+    assert.deepEqual(await exited, [null, 'SIGTERM']);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'child survived the launcher');
+  } finally {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (cleanupError) {
+      if (cleanupError.code !== 'ESRCH') throw cleanupError;
+    }
+  }
+});
+
 test('the launcher runs the real binary with its output and exit status', { skip: !process.env.LANGSPAN_BIN && 'LANGSPAN_BIN is not set' }, async () => {
   const root = staged('real');
   fs.mkdirSync(path.join(root, 'vendor'));
