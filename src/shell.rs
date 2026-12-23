@@ -1690,9 +1690,6 @@ mod diff {
         assert!(changed(&before, &after, |_| None).is_err());
     }
 
-    /// The marks a shell run is compared with are incomplete when an edit
-    /// went unmarked at the cap within a shell call's lifetime of the run,
-    /// or the directory holds more marks than a listing reads.
     /// What a power loss can leave of files that are not synced: nothing,
     /// zeros, or a part. None of it reads as "no other command ran".
     fn torn_files_are_incomplete(state: &Path, run: &Record) {
@@ -1798,6 +1795,9 @@ mod diff {
         fs::remove_dir_all(&state).unwrap();
     }
 
+    /// The marks a shell run is compared with are incomplete when an edit
+    /// went unmarked at the cap within a shell call's lifetime of the run,
+    /// or the directory holds more marks than a listing reads.
     #[test]
     fn overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(
