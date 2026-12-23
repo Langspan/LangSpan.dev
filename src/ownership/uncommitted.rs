@@ -108,7 +108,9 @@ pub(crate) fn sessions_with_changes(
                     break;
                 }
                 let lines = match committed.get(*path) {
-                    Some(before) => journal::lines_since(root, path, before),
+                    Some(before) => before
+                        .as_ref()
+                        .and_then(|before| journal::lines_since(root, path, before)),
                     None => journal::uncommitted_lines(root, path, head.as_deref(), deadline),
                 };
                 changes.insert(path, lines);

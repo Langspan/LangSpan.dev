@@ -10,49 +10,55 @@ use std::{
     time::Instant,
 };
 
+/// Each file's content, `None` when it is over the journal's bound.
+type Contents = BTreeMap<String, Option<Vec<u8>>>;
+
 /// Each of `paths` answered, with its content in `head`, empty when `head`
-/// does not have it. A directory asked for along with a file in it is not
+/// does not have it. A file over the bound is known by its listed size, and
+/// not read. A directory asked for along with a file in it is not
 /// listed itself, so it is not answered.
-pub(super) fn contents(
-    root: &Path,
-    paths: &[&str],
-    head: &str,
-    deadline: Instant,
-) -> BTreeMap<String, Vec<u8>> {
+pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Contents {
     if paths.len() < 2 {
         return BTreeMap::new();
     }
     blobs(root, paths, head, deadline).unwrap_or_default()
 }
 
-fn blobs(
-    root: &Path,
-    paths: &[&str],
-    head: &str,
-    deadline: Instant,
-) -> Option<BTreeMap<String, Vec<u8>>> {
-    let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", head, "--"];
+fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<Contents> {
+    let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", "-l", head, "--"];
     args.extend(paths);
     let listed = crate::git::output(root, &args, deadline, 256 * 1024).ok()?;
     let holds_another = |path: &str| {
         let inside = |other: &&str| other.strip_prefix(path).is_some_and(|p| p.starts_with('/'));
         paths.iter().any(inside)
     };
-    let mut found: BTreeMap<String, Vec<u8>> = paths
+    let mut found: Contents = paths
         .iter()
         .filter(|path| !holds_another(path))
-        .map(|path| ((*path).to_owned(), Vec::new()))
+        .map(|path| ((*path).to_owned(), Some(Vec::new())))
         .collect();
     let mut wanted = Vec::new();
     for line in listed.split(|byte| *byte == 0).filter(|l| !l.is_empty()) {
         let (meta, path) = std::str::from_utf8(line).ok()?.split_once('\t')?;
         paths.contains(&path).then(|| found.remove(path))?;
-        let mut fields = meta.split(' ').skip(1);
-        if fields.next()? == "blob" {
-            wanted.push((path.to_owned(), fields.next()?.to_owned()));
+        let mut fields = meta.split_ascii_whitespace().skip(1);
+        let (kind, oid, size) = (fields.next()?, fields.next()?, fields.next()?);
+        if kind != "blob" {
+            continue;
+        }
+        match size.parse::<u64>() {
+            Ok(size) if size > MAX_FILE_BYTES => {
+                found.insert(path.to_owned(), None);
+            }
+            Ok(_) => wanted.push((path.to_owned(), oid.to_owned())),
+            Err(_) => {}
         }
     }
-    found.extend(read(root, wanted, deadline)?);
+    let read = read(root, wanted, deadline)?;
+    found.extend(
+        read.into_iter()
+            .map(|(path, content)| (path, Some(content))),
+    );
     Some(found)
 }
 
@@ -86,13 +92,11 @@ fn read(
                     continue;
                 };
                 let size: u64 = size.parse()?;
-                let mut content = Vec::new();
-                let mut blob = answers.by_ref().take(size + 1);
                 if size > MAX_FILE_BYTES {
-                    std::io::copy(&mut blob, &mut std::io::sink())?;
-                    continue;
+                    return Err("Git gave a file of another size than it listed".into());
                 }
-                blob.read_to_end(&mut content)?;
+                let mut content = Vec::new();
+                answers.by_ref().take(size + 1).read_to_end(&mut content)?;
                 if content.len() as u64 != size + 1 {
                     return Err("Git gave less of a file than it said".into());
                 }
@@ -132,12 +136,14 @@ mod tests {
         };
         git(&["init", "-q"]);
         let large = vec![b'x'; MAX_FILE_BYTES as usize + 1];
+        let limit = &large[1..];
         for (path, content) in [
             ("plain", &b"one\ntwo\n"[..]),
             ("no newline", b"one"),
             ("empty", b""),
             ("binary é", b"\0\n\xff blob 3\n"),
             ("large", &large),
+            ("at the limit", limit),
             ("sub/dir/deep", b"deep\n"),
         ] {
             fs::write(root.join(path), content).unwrap();
@@ -150,6 +156,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         let paths = [
             "plain",
+            "at the limit",
             "no newline",
             "empty",
             "binary é",
@@ -168,11 +175,44 @@ mod tests {
             for path in paths {
                 let alone =
                     super::super::journal::head_content(&root, path, Some("HEAD"), deadline);
-                assert_eq!(found.get(*path), alone.as_ref(), "{path}");
+                assert_eq!(found.get(*path).cloned().flatten(), alone, "{path}");
             }
         }
         assert!(contents(&root, &paths, "nowhere", deadline).is_empty());
         assert!(contents(&root, &paths, "HEAD", Instant::now()).is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Only the start of the large file's object is left: its size can still
+    /// be listed, and reading it would fail the whole run.
+    #[test]
+    fn a_file_over_the_bound_is_never_read() {
+        let base = std::env::temp_dir().join(format!("ls-head-large-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let root = fs::canonicalize(&base).unwrap();
+        let git = |args: &[&str]| {
+            let mut command = std::process::Command::new("git");
+            command.arg("-C").arg(&root).args(["-c", "user.name=t"]);
+            command.args(["-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]);
+            let output = command.args(args).output().unwrap();
+            assert!(output.status.success(), "{args:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        let large: String = (0..MAX_FILE_BYTES / 4).map(|n| format!("{n}\n")).collect();
+        fs::write(root.join("large"), large).unwrap();
+        fs::write(root.join("small"), "small\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "one"]);
+        let oid = git(&["rev-parse", "HEAD:large"]);
+        let object = root.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
+        let start = fs::read(&object).unwrap()[..4096].to_vec();
+        fs::remove_file(&object).unwrap();
+        fs::write(&object, start).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let found = contents(&root, &["large", "small"], "HEAD", deadline);
+        assert_eq!(found.get("large"), Some(&None));
+        assert_eq!(found.get("small"), Some(&Some(b"small\n".to_vec())));
         fs::remove_dir_all(&root).unwrap();
     }
 }
