@@ -59,11 +59,9 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `work_mix` | issue-area cache and repository work-mix policy |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `usage` | transcript reading and per-turn offsets |
-| | `dashboard` | the HTTP server and embedded browser assets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `hermes`, `between_steps`, `spool`, `wait` |
 | | `refactor` | coordinated refactoring |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
-| | `tui` | the terminal user interface |
 | | `cli` | the CLI, `demo`, `skill`, `task_skills` |

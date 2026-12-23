@@ -163,7 +163,6 @@ linux	langspan::daemon	*	1.1	10
 linux	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.1	1
 linux	langspan::daemon_contract	*	1.1	6
 linux	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	4.8	1
-linux	langspan::dashboard	*	0.5	5
 linux	langspan::demo	*	0.5	4
 linux	langspan::doctor_library	*	0.0	1
 linux	langspan::event_vectors	*	0.0	1
@@ -470,7 +469,6 @@ macos	langspan::daemon	*	2.1	10
 macos	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.3	1
 macos	langspan::daemon_contract	*	1.7	6
 macos	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	5.0	1
-macos	langspan::dashboard	*	1.3	5
 macos	langspan::demo	*	0.8	4
 macos	langspan::doctor_library	*	0.1	1
 macos	langspan::event_vectors	*	0.1	1

@@ -131,8 +131,8 @@ run either: the hook refuses it and names the landing command to run instead
 4. Ask each agent to run `langspan land` to put its commits on the integration
    branch. [Land and promote](land-and-promote.md) shows what happens next.
 
-Run `langspan` to follow the sessions in the
-[terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal).
+Run `langspan watch` to follow the sessions in the
+[terminal](../usage/the-live-dashboard.md#watch-from-a-terminal).
 
 ## Limits
 

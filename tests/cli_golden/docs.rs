@@ -1064,14 +1064,14 @@ fn alignment(readme: &str, npm: &str, root: &Path) -> Vec<Finding> {
         }
         if let Some(sentence) = paragraphs(text).iter().find_map(|(n, p)| {
             p.split_inclusive(['.', '!', '?'])
-                .find(|s| s.contains("`langspan` opens"))
+                .find(|s| s.contains("`langspan` prints"))
                 .map(|s| (*n, s.trim().to_owned()))
         }) {
             sentences.push(sentence)
         } else {
             report(
                 1,
-                "missing sentence describing what `langspan` opens".into(),
+                "missing sentence describing what `langspan` prints".into(),
             )
         }
     }
@@ -1738,7 +1738,7 @@ fn docs_anchor_links_resolve_punctuation_in_headings() {
 }
 
 #[test]
-fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
+fn docs_live_dashboard_url_is_a_stub_for_the_plain_commands() {
     let root = Path::new(ROOT);
     let page = "docs/usage/the-live-dashboard.md";
     let text = read(root, page);
@@ -1757,8 +1757,8 @@ fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("? for shortcuts") && text.contains("`/swarm <goal>`"),
-        "{page} must name the one TUI"
+        text.contains("`langspan watch`") && text.contains("`langspan` prints a short status"),
+        "{page} must name what replaced the screens"
     );
     let anchors = slugs(&text);
     assert!(anchors.contains("watch-from-a-terminal"), "{anchors:?}");
@@ -1801,15 +1801,11 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
     let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
     assert!(readme_start.contains("a lead agent plus up to three others"));
     for section in [readme_start, connect, &setup] {
-        let goal = section.find("Start a swarm on").expect("goal question");
-        let hosts = section
-            .find("Found Claude Code and Codex")
-            .expect("detected hosts");
-        let choice = section.find("Yes, both").expect("connect choice");
         assert!(
-            goal < hosts && hosts < choice,
-            "goal question, then detected hosts, then Yes, both"
+            section.contains("langspan setup"),
+            "names the one setup command"
         );
+        assert!(section.contains("asks once") || section.contains("answer yes"));
     }
     assert!(connect.contains("langspan setup repository"));
     for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
@@ -1818,75 +1814,28 @@ fn docs_swarm_steps_follow_the_shipped_flow() {
     let common = read(root, "docs/common-tasks.md");
     let common_start = slice_between(&common, "## Start a swarm", "## Return to or stop a swarm");
     for section in [readme_start, start, swarm, common_start] {
-        let (_, launched) = section.split_once("/swarm ").expect("start with a goal");
-        assert!(
-            launched.contains("langspan swarm attach"),
-            "attach after launch"
-        );
+        assert!(section.contains("langspan swarm start --lead claude-code --with"));
+        assert!(section.contains("--goal"), "start with a goal");
+    }
+    let common_return = slice_between(&common, "## Return to or stop a swarm", "## Commit only");
+    for section in [readme_start, start, common_return] {
+        assert!(section.contains("langspan swarm attach"), "how to return");
     }
     for page in [&readme, &quick, &guide, &common] {
         assert!(!page.contains("Space to pick") && !page.contains("Space to switch"));
     }
     for section in [readme_start, start] {
-        assert!(section.contains("/swarm Fix the failing parser test"));
+        assert!(section.contains("Fix the failing parser test"));
     }
-    for page in [readme_start, &quick] {
-        assert!(page.find("Yes, both").unwrap() < page.find("/swarm ").unwrap());
-    }
-    let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
-    let (_, picker) = flat
-        .split_once("`langspan swarm view` still opens")
-        .expect("compatibility scope");
-    assert!(picker.contains("Space switches its host"));
-}
-
-#[test]
-fn docs_bold_ui_labels_in_the_walkthroughs_exist_in_source() {
-    let root = Path::new(ROOT);
-    let renderers = [
-        read(root, "src/tui/shell.rs"),
-        read(root, "src/cli/swarm_control/start.rs"),
-        read(root, "src/cli/swarm_control/swarm.rs"),
-    ];
-    for (page, start, end) in [
-        ("README.md", "## Start a swarm", "## Hosts"),
-        (
-            "docs/usage/start-a-swarm.md",
-            "## Restart a member",
-            "## Return to a swarm",
-        ),
-        (
-            "docs/usage/the-live-dashboard.md",
-            "# The live dashboard",
-            "## Watch from a terminal",
-        ),
-        (
-            "docs/quickstart.md",
-            "## 2. Connect your agent",
-            "## Optional example",
-        ),
-        ("docs/common-tasks.md", "## Start a swarm", "## Commit only"),
-        (
-            "docs/usage/set-up-in-one-command.md",
-            "### Use TUI onboarding",
-            "## Run setup",
-        ),
-        (
-            "docs/usage/start-a-swarm.md",
-            "## Start from your checkout",
-            "### Grok Build members",
-        ),
-    ] {
-        let markdown = read(root, page);
-        for label in slice_between(&markdown, start, end)
-            .split("**")
-            .skip(1)
-            .step_by(2)
-        {
-            assert!(
-                renderers.iter().any(|source| source.contains(label)),
-                "{page}: unknown UI label {label:?}"
-            );
+    for page in [&readme, &quick, &guide, &common] {
+        for gone in [
+            "Yes, both",
+            "`/swarm",
+            "Press `n`",
+            "press `w`",
+            "? for shortcuts",
+        ] {
+            assert!(!page.contains(gone), "a page still says {gone}");
         }
     }
 }
@@ -1897,7 +1846,7 @@ fn docs_swarm_controls_and_workspace_have_distinct_guides() {
     let page = read(root, "docs/usage/the-live-dashboard.md");
     let watch = slice_between(&page, "## Watch from a terminal", "## Swarm control pane");
     let controls = slice_between(&page, "## Swarm control pane", "## Replay");
-    assert!(watch.contains("one TUI"), "{watch}");
+    assert!(watch.contains("`langspan status`"), "{watch}");
     assert!(!watch.contains("swarm view"), "{watch}");
     for retired in [
         "Overview",
@@ -1913,16 +1862,10 @@ fn docs_swarm_controls_and_workspace_have_distinct_guides() {
     }
     for control in [
         "`langspan swarm view [SWARM]`",
-        "Enter to focus",
-        "`w` to focus",
-        "`M` to write",
-        "`E` to end",
-        "`X` to stop",
-        "`n` to pick hosts",
-        "`?` for keys",
-        "`p` to pause",
-        "`y` to copy",
-        "`Y` to copy",
+        "`--follow`",
+        "`langspan swarm attach`",
+        "`langspan swarm end`",
+        "`langspan swarm stop`",
     ] {
         assert!(
             controls.contains(control),

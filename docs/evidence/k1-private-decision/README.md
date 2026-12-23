@@ -151,7 +151,8 @@ Coordination Protocol and that the README links to it.
 cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'
 ```
 
-`readme-story-recording` reads the committed recording's tape, scripts and GIF
+`readme-story-recording` was retired with the full-screen terminal view, on
+23 December 2026. It read the committed recording's tape, scripts and GIF
 and checks, in order, that the tape runs the real binary through connect,
 `/swarm`, a refused write, `/why`, a recorded check and a landing, that no
 hand-built frames remain and that the GIF is under 3 MB. It also runs the

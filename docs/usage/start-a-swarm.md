@@ -32,17 +32,9 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-Open `langspan` in your checkout and enter `/swarm <goal>`, replacing
-`<goal>` with the task for the connected agents. From another terminal in
-the same checkout, run `langspan swarm attach` to open their panes.
-
-`langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
-switches its host, and left and right add or remove members. That screen
-shows **How far: until checks pass** and **Mode: Your settings**. The next
-start remembers your last successful choice. It does not take the goal; give
-the task to the lead in its pane.
-
-From the command line, run:
+Run `langspan swarm start` in your checkout and name each agent's tool. With
+`--goal`, the lead starts on the task. Without it, give the task to the lead
+in its pane.
 
 ```sh
 langspan swarm start --lead claude-code --with claude-code --goal "Fix the failing parser tests"
@@ -55,7 +47,7 @@ langspan swarm start --lead claude-code --with grok
 
 ### Grok Build members
 
-The start screen lists Grok Build when `grok` is on `PATH`. LangSpan records
+LangSpan records
 Grok sessions as Claude Code ([ADR 0066](../adr/0066-grok-build-native-hooks.md),
 issue #1201), so the roster and control pane show a Grok member as a Claude
 Code session named `grok-N`. Each Grok pane starts `grok` with no arguments
@@ -67,8 +59,7 @@ LangSpan's imported Claude hooks.
 
 What is verified: unit tests cover the launch command, the pane's
 `GROK_HOME`, the hook-file check (every event Grok supports must reach this
-coordinator, with the tool matcher this version writes) and the start-screen
-listing. A test runs the real native hook command in a checkout with a
+coordinator, with the tool matcher this version writes). A test runs the real native hook command in a checkout with a
 project Claude hook and a recorded pane, and the member joins and gets its
 brief. Known gap: messages sent to a Grok member's reserved session ID are
 not routed, and the lead gets no "joined as" notice when the member binds its
@@ -156,11 +147,11 @@ nothing merits keeping.
 Each agent runs under its host's permission settings. Joining a swarm grants
 no permission to commit. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
-or an idle prompt), press `w` in the control pane to focus the flagged
-member. Answer in the agent's own pane. On the private server, press
-Ctrl-b followed by ↑ to return to the control pane. In your own tmux
-session, use your usual pane navigation. Select a member and press Enter
-to focus it, or press `M` to write a message and Tab to change its recipients.
+or an idle prompt), the control pane and the window's title name it.
+`langspan swarm attach` focuses that agent's pane; answer it there. In the
+private server, Ctrl-b and an arrow key move between panes. To write to a
+member from any terminal, run `langspan message WORKSPACE TEXT --to SESSION`;
+without `--to`, every session in the workspace gets it.
 
 ## Task ledger
 
@@ -203,7 +194,7 @@ toward the limit of 16 members over the run.
 Closing a member's pane returns its claimed and blocked tasks to the open
 list. The same happens when its process exits and tmux keeps the pane for
 review. Keep the control pane running so it can observe either change.
-If the lead leaves, the control pane flags **The lead has left**.
+If the lead leaves, the control pane says so.
 
 The lead's next briefing reports closed panes, requests that did not open
 and waits for held edits that expired. A notice that does not fit waits
@@ -236,22 +227,23 @@ From the joined lead's pane, run `langspan swarm end --session LEAD --request-id
 Add `--summary TEXT` to leave a labeled note of up to 400 bytes in the run view.
 Finish or release claimed and blocked tasks first. Retry the same request with the same ID and arguments.
 
-From the control pane, press **E**, then **y** to end the selected run, even with tasks outstanding.
-The lanes stay open for review. They show who ended the run and record later exits.
+As the owner, run `langspan swarm end` from your own terminal to end the run, even with tasks outstanding.
+It asks once; without a terminal it needs `--yes`. LangSpan refuses an agent's session.
+The panes stay open for review. The control pane shows who ended the run and records later exits.
 If every member leaves, the run ends automatically. You can start another swarm in the workspace
 and return to the earlier panes with `langspan swarm attach SWARM`.
 
 ## Stop the swarm
 
-To stop a running swarm and end its agent panes, press `X` and then `y` in the
-control pane. From another terminal in the same checkout, run:
+To stop a running swarm and end its agent panes, run this from your own
+terminal in the same checkout:
 
 ```sh
 langspan swarm stop
 ```
 
 To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
-Run Stop from your own terminal or the control pane. LangSpan refuses a member pane or a caller identified as an agent session.
+LangSpan refuses a member pane or a caller identified as an agent session.
 If the control pane is opening a pane at that moment, Stop waits up to five seconds for it to finish.
 If it is still busy then, Stop changes nothing and names the role and process ID of the process holding the pane lock, and how long it has held it.
 Stop sends `SIGTERM` to each verified agent process group, including background children in that group.

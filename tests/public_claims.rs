@@ -344,7 +344,7 @@ fn readme_headless_sentences_have_claim_entries() {
 const STORY_SENTENCES: &[&str] = &[
     "**Put several coding agents on one feature. Get one working change.**",
     "Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build.",
-    "docs/assets/recordings/story.gif",
+    "docs/assets/recordings/claude-code-statusline.gif",
     "combined builds passed with LangSpan.",
     "passed with separate clones. [The study](docs/evidence/k1-private-decision/README.md)",
 ];

@@ -25,8 +25,6 @@ homepage.workspace = true
 description = "Local cooperative coordination for AI coding agents"
 
 [dependencies]
-ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
-crossterm = { version = "=0.29.0", features = ["use-dev-tty"] }
 langspan-core = { path = "crates/langspan-core" }
 langspan-graph = { path = "crates/langspan-graph" }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -47,7 +45,6 @@ langspan-windows = { workspace = true }
 
 [dev-dependencies]
 release-smoke = { path = "tools/release-smoke" }
-vt100 = "=0.16.2"
 rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 rustix = { version = "=1.1.6", features = ["pty"] }

@@ -72,7 +72,6 @@ src/daemon/index_queries.rs	91.5
 src/daemon/index_worker.rs	86.3
 src/daemon/prepare.rs	92.6
 src/daemon/remote_worker.rs	93.3
-src/dashboard.rs	82.9
 src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
 src/git.rs	95.0

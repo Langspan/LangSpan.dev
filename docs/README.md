@@ -91,7 +91,7 @@ take over an ended session's work.
 
 | Question | Guide |
 | --- | --- |
-| What are my agents doing right now? | [The terminal](usage/the-live-dashboard.md) |
+| What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
 | What happened today? | [The day so far](usage/the-day-so-far.md) |
 | Which edits were refused this month? | [Refusals this month](usage/refusals-this-month.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |

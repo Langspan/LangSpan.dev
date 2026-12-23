@@ -20,49 +20,7 @@ fn read(relative: &str) -> String {
 
 #[cfg(unix)]
 #[test]
-fn recording_path_resolves_launchctl_to_the_logging_shim() {
-    let demo = read("docs/assets/recordings/demo.sh");
-    let setup = &demo[demo.find("home=\"$base/home\"").unwrap()..demo.find("git init").unwrap()];
-    let probe = r#"
-set -eu
-repo=$PWD
-base=$(mktemp -d)
-trap 'rm -rf "$base"' EXIT
-target=$base
-tmux_bin=/bin/sh
-"#
-    .to_owned()
-        + setup
-        + r#"
-resolved=$(command -v launchctl || true)
-if [[ "$resolved" != "$base/bin/launchctl" ]]; then
-    echo "recording PATH resolved launchctl to '${resolved:-missing}'" >&2
-    exit 1
-fi
-cmp "$resolved" "$repo/docs/assets/recordings/launchctl.sh"
-for op in bootstrap bootout kickstart enable; do
-    launchctl "$op" demo
-    printf '%s demo\n' "$op" >> "$base/expected"
-done
-if launchctl print demo; then exit 1; fi
-printf 'print demo\n' >> "$base/expected"
-diff "$base/expected" "$HOME/launchctl.log"
-"#;
-    let output = Command::new("bash")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-c", &probe])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn recording_launchctl_print_reports_the_missing_agent_like_launchctl() {
+fn stand_in_launchctl_print_reports_the_missing_agent_like_launchctl() {
     let probe = r#"
 set -u
 HOME=$(mktemp -d)
@@ -84,7 +42,7 @@ sh docs/assets/recordings/launchctl.sh print gui/501/dev.langspan.coordinator
 
 #[cfg(unix)]
 #[test]
-fn recording_launchctl_print_of_gui_names_the_user_gui_domain() {
+fn stand_in_launchctl_print_of_gui_names_the_user_gui_domain() {
     let gui = r#"
 set -u
 HOME=$(mktemp -d)

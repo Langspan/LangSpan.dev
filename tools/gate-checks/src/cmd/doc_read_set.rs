@@ -63,9 +63,7 @@ fn required(reader: &str) -> Option<Vec<&'static str>> {
         ],
         "langspan::readme_and_agent_docs" => vec![
             "README.md",
-            "docs/assets/recordings/demo.sh",
             "docs/assets/recordings/launchctl.sh",
-            "docs/assets/recordings/stand-in.sh",
             "docs/install.md",
             "docs/usage/set-up-in-one-command.md",
         ],
@@ -112,7 +110,7 @@ fn members(reader: &str) -> &'static [&'static str] {
             r"[.]agents/skills/[^/]+/SKILL[.]md",
             r"[.]claude/skills/[^/]+",
         ],
-        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md", r"src/tui([.]rs|/.+[.]rs)"],
+        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md"],
         "langspan::versions_in_docs" => &[r"docs/(security/threat-model|usage)(/[^/]+[.]md)?"],
         _ => &[],
     }

@@ -140,7 +140,7 @@ Fixes-promotion: 3f9c2a1
 ```
 
 The hold lifts when `promote` finds every check passed on a later head. Open the
-[terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal) with
+[short status](../usage/the-live-dashboard.md#watch-from-a-terminal) with
 `langspan` to see what needs your attention. For options, exit codes and examples, see
 [checks and landing](../usage/checks-and-landing.md#promote-the-integration-branch-with-one-pull-request).
 

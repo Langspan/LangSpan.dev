@@ -16,6 +16,12 @@ agents through fixed host command lines),
 interface). The swarm launcher, its autonomy modes and its run view are
 planned, in the slices below; slice 1 is issue #1144.
 
+**Amended 23 December 2026.** The terminal interface and its interactive
+control pane are gone. `langspan swarm start --goal` starts a run, the top
+pane runs `langspan swarm view --follow`, `langspan swarm attach` goes to the
+waiting agent, and `langspan swarm end` and `langspan swarm stop` end it. The
+items below that describe keys, the start screen or motion are history.
+
 **Amended 4 December 2026.** The launcher and task ledger are on `trunk`. Use
 *terminal interface* for the screen and keep `langspan live` as its alias.
 Additional hosts, lifecycle actions and run limits retain proposed status until

@@ -1,5 +1,8 @@
 # Plan: the terminal experience, from first run to Live
 
+**Superseded on 23 December 2026.** LangSpan no longer has a terminal
+interface; see [ADR 0040](../adr/0040-one-command-setup.md).
+
 Refs #1064 (`fix/onboarding-monochrome-logo`). Builds on the inline setup menus
 and `langspan live` in that pull request. This is a design plan with
 wireframes; it changes no code. Each slice below is a separate pull request.

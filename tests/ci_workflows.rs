@@ -2272,7 +2272,7 @@ report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
 mkdir -p "$report"
 cat > "$report/junit.xml" <<XML
 <testsuites>
-  <testsuite name="langspan::live_terminal"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
+  <testsuite name="langspan::swarm_control"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -2308,7 +2308,7 @@ case " $* " in
 esac
 echo '{"rust-suites":{
   "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
-  "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
+  "langspan::swarm_control":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
   "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
   "langspan::empty":{"testcases":{}}
@@ -2345,8 +2345,8 @@ exit "${result:-0}"
 
 #[test]
 fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
-    for id in ["other::live_terminal", "langspan::ignored"] {
-        let ids = format!("langspan::live_terminal {id}");
+    for id in ["other::swarm_control", "langspan::ignored"] {
+        let ids = format!("langspan::swarm_control {id}");
         let (out, _) = run_fast_check("empty-changed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         let message = format!("changed test binary {id} selected but 0 tests run");
@@ -2398,7 +2398,7 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
         &[
             (
                 "LANGSPAN_CHANGED_BINARIES",
-                "langspan::live_terminal langspan::slow_only",
+                "langspan::swarm_control langspan::slow_only",
             ),
             ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
         ],
@@ -2418,7 +2418,7 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
 #[test]
 fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
     for (id, list_exit) in [
-        ("langspan::live_terminal", "0"),
+        ("langspan::swarm_control", "0"),
         ("langspan::empty", "0"),
         ("langspan::mixed", "0"),
         ("langspan::claude_wake", "1"),
@@ -2451,16 +2451,16 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn changed_live_terminal_runs_even_outside_the_fast_profile() {
+fn a_changed_test_runs_even_outside_the_fast_profile() {
     let repo = Repo::new();
-    repo.commit("tests/live_terminal.rs");
+    repo.commit("tests/swarm_control.rs");
     fs::write(
-        repo.0.join("tests/live_terminal.rs"),
+        repo.0.join("tests/swarm_control.rs"),
         "#[test] fn added_on_this_branch() {}\n",
     )
     .unwrap();
     support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("live_terminal"));
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
     let args = check_sh_fast_args(
@@ -2474,7 +2474,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
     );
     assert!(
         args.windows(2)
-            .any(|pair| pair == ["--test", "live_terminal"])
+            .any(|pair| pair == ["--test", "swarm_control"])
     );
     assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
     let filters: Vec<_> = args
@@ -2487,7 +2487,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
             .iter()
             .any(|f| f.contains("default()") && f.contains("ratchets"))
     );
-    assert!(filters.contains(&"binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)"));
+    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
             .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
@@ -2497,16 +2497,16 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
 #[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
-    let base = repo.commit("tests/live_terminal.rs");
+    let base = repo.commit("tests/swarm_control.rs");
     support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
-    repo.commit("tests/live_terminal/keys.rs");
+    repo.commit("tests/swarm_control/keys.rs");
     repo.commit("crates/langspan-core/tests/report.rs");
     let head = repo.commit("src/lib.rs");
     repo.decide("land", &base, &head);
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
     assert_eq!(changes_value(&output, "select_mode"), "full");
     let ids = changes_value(&output, "changed_binaries");
-    assert_eq!(ids, "langspan-core::report langspan::live_terminal");
+    assert_eq!(ids, "langspan-core::report langspan::swarm_control");
     let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
     for expected in [
         ["--ignore-default-filter", "-E"],
@@ -2516,10 +2516,10 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
             "-E",
             "binary_id(=langspan-core::report) - test(/(^|::)slow_/)",
         ],
-        ["--test", "live_terminal"],
+        ["--test", "swarm_control"],
         [
             "-E",
-            "binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)",
+            "binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)",
         ],
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
@@ -2530,7 +2530,7 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
 fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
     let slow = "- test(/(^|::)slow_/)";
     assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::live_terminal";
+    let ids = "langspan-core::report langspan::swarm_control";
     let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
     for id in ids.split(' ') {
         let expected = format!("binary_id(={id}) {slow}");
@@ -2615,8 +2615,7 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
-    let tui = tui_pr_repo();
-    let git_dir = tui.0.join(".git");
+    let git_dir = repo.0.join(".git");
     let full = check_sh_fast_args(
         "check-fast-full",
         &[
@@ -2627,15 +2626,8 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ],
     );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets_for(&pull_request, &tui));
+    expected_full.extend(fast_targets_for(&pull_request, &repo));
     assert_eq!(full, expected_full);
-}
-
-fn tui_pr_repo() -> Repo {
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/tui/x.rs");
-    repo
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -2654,132 +2646,6 @@ fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
         .lines()
         .map(str::to_owned)
         .collect()
-}
-
-#[test]
-fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
-    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
-    let default_filter = ci_fast_default_filter();
-    let docs = Repo::new();
-    docs.commit("README.md");
-    docs.commit("docs/only.md");
-    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    let plain = fast_targets_for(&pull_request, &docs);
-    for name in names {
-        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
-        assert!(!default_filter.contains(&format!("langspan::{name})")));
-    }
-    assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
-
-    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
-    let widened_filter =
-        default_filter
-            .replace(' ', "")
-            .replacen(")-test(", &format!("|{fragment})-test("), 1);
-    assert!(widened_filter.contains(fragment), "{widened_filter}");
-    let mut widened = plain.clone();
-    widened.extend(
-        [
-            "--test",
-            "daemon",
-            "--test",
-            "live_terminal",
-            "--test",
-            "swarm_launch",
-            "--test",
-            "tui_matrix",
-            "--ignore-default-filter",
-            "-E",
-        ]
-        .map(str::to_owned),
-    );
-    widened.push(widened_filter);
-
-    for path in [
-        "src/tui/x.rs",
-        "src/tui.rs",
-        "src/dashboard.rs",
-        "src/person/watch.rs",
-    ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
-        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
-        assert_eq!(
-            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
-            plain,
-            "{path}, merge group"
-        );
-        assert_eq!(
-            fast_targets_for(
-                &[
-                    ("GITHUB_EVENT_NAME", "pull_request"),
-                    ("EVENT", "pull_request")
-                ],
-                &repo
-            ),
-            plain,
-            "{path}, under ci-changes.sh's setup lane"
-        );
-    }
-    let other = Repo::new();
-    other.commit("README.md");
-    other.commit("src/mcp.rs");
-    assert_eq!(fast_targets_for(&pull_request, &other), plain);
-
-    let tui = Repo::new();
-    tui.commit("README.md");
-    tui.commit("src/tui/x.rs");
-    let git_dir = tui.0.join(".git");
-    let through_check = check_sh_fast_args(
-        "check-fast-tui",
-        &[
-            ("LANGSPAN_SELECT_MODE", "full"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("EVENT", ""),
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-        ],
-    );
-    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected.extend(widened);
-    assert_eq!(through_check, expected);
-}
-
-#[test]
-fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
-    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    for path in ["src/tui/launch.rs", "src/cli/setup/front.rs"] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        let args = fast_targets_for(&pull_request, &repo);
-        for name in ["setup", "tui_matrix"] {
-            let tests = args
-                .windows(2)
-                .filter(|pair| pair[0] == "--test" && pair[1] == name)
-                .count();
-            assert_eq!(tests, 1, "{path} must build {name} once: {args:?}");
-        }
-        let filter = args
-            .iter()
-            .position(|arg| arg == "-E")
-            .and_then(|at| args.get(at + 1))
-            .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
-        for id in [
-            "binary_id(langspan::setup)",
-            "binary_id(langspan::tui_matrix)",
-        ] {
-            assert!(filter.contains(id), "{path}: {id} missing from {filter}");
-        }
-        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
-        assert!(
-            !fast_targets_for(&[], &repo)
-                .iter()
-                .any(|arg| arg == "setup"),
-            "{path}, local run"
-        );
-    }
 }
 
 #[test]
@@ -3391,7 +3257,9 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let repo = tui_pr_repo();
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
     for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
         assert_fast_targets_built(&fast_targets_for(env, &repo));
     }
