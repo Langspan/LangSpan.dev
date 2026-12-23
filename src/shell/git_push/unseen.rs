@@ -1,21 +1,12 @@
-//! Whether a line holds something LangSpan cannot read that may push. Only a
-//! woken session asks, since nobody watches it: for the rest such a line runs
-//! (ADR 0007). Words in data are still no push: a note, a heredoc written to
-//! a file, a message, a pattern, a file name.
-//!
-//! Nothing else uses this file. If wake goes, it goes with
+//! Only a woken session asks this. If wake goes, this file goes with
 //! `push_route::woken` and `Command::input_expands`.
 
 use super::*;
 
-/// Programs that never run their arguments or their input.
 const DATA: &str = "echo printf grep egrep fgrep rg codex ls cat wc diff cmp touch mkdir rmdir rm cp mv ln head tail less more file stat du tree chmod sort uniq cut tee readlink realpath basename dirname cd pushd popd which";
-/// Programs that run text among their arguments, some of it from elsewhere.
 const TEXT: &str = "ssh su trap watch parallel xargs script";
-/// Languages whose code comes as an argument or on standard input.
 const CODE: &str =
     "python perl ruby node php lua awk gawk sed osascript pwsh powershell deno bun csh tcsh";
-/// Options whose value a program runs.
 const EXECUTES: &str = "-c -e -x -exec -execdir -ok --exec --eval --extcmd --pre";
 
 pub(crate) fn may_hide_a_push(command: &str) -> bool {
@@ -29,8 +20,6 @@ fn names(text: &str) -> bool {
     named(text) || named(&unquoted(text))
 }
 
-/// Whether `text`, run by a shell, may push unseen. `named`: the words are in
-/// the line it is part of.
 fn text_hides(text: &str, named: bool, nesting: usize) -> bool {
     let joined = text.replace("\\\n", "");
     let plain = unquoted(&joined);
@@ -57,8 +46,6 @@ fn text_hides(text: &str, named: bool, nesting: usize) -> bool {
     })
 }
 
-/// Text given to something that runs it: a push, a program named for one, or
-/// text that may push unseen.
 fn run_text_hides(text: &str, named: bool, nesting: usize) -> bool {
     runs_a_push(text, nesting)
         || text.split_whitespace().next().is_some_and(names)
@@ -133,7 +120,6 @@ fn command_hides(command: &Command, named: bool, nesting: usize) -> bool {
     }
 }
 
-/// `ssh`, `xargs` and the like: their text, and the input they run.
 fn text_program_hides(
     called: &str,
     args: &[Word],
@@ -166,8 +152,6 @@ fn family(program: &Word) -> &str {
     name(program).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
 }
 
-/// The program `words` start with, at the start of a command or after a
-/// program that may run its arguments.
 fn program_hides(words: &[Word], command: &Command, named: bool, nesting: usize) -> bool {
     let [program, args @ ..] = words else {
         return false;
@@ -196,7 +180,6 @@ fn program_hides(words: &[Word], command: &Command, named: bool, nesting: usize)
     }
 }
 
-/// `git ARGS`, other than a push the reader sees.
 fn git_hides(args: &[Word], named: bool, nesting: usize) -> bool {
     let mut words = args.iter();
     let subcommand = loop {
@@ -258,8 +241,6 @@ fn git_hides(args: &[Word], named: bool, nesting: usize) -> bool {
     }
 }
 
-/// `sed` or `awk`: a script that can run a command, in a line that names a
-/// push. Reading or changing a file named for one is not enough.
 fn script_hides(language: &str, args: &[Word]) -> bool {
     let sed = language == "sed";
     let runs = |script: &Word| {
@@ -303,7 +284,6 @@ fn script_hides(language: &str, args: &[Word]) -> bool {
     false
 }
 
-/// Whether a `sed` script has the `e` command or `s///e`.
 fn sed_runs(script: &str) -> bool {
     script.split([';', '\n', '{', '}']).any(|part| {
         let address = |c: char| c.is_ascii_digit() || " ,$!~+".contains(c);
@@ -316,8 +296,6 @@ fn sed_runs(script: &str) -> bool {
     })
 }
 
-/// Code of another language, given as an argument or as input, that names a
-/// push. Python that can start no program is data.
 fn code_hides(language: &str, args: &[Word], command: &Command, named: bool) -> bool {
     let python = language == "python";
     let gives_code = |word: &Word| {

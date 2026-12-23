@@ -502,20 +502,14 @@ pub(super) struct Command {
     /// The subshells that end, then begin, before it.
     pub(super) closed: usize,
     pub(super) opened: usize,
-    /// The text of its last heredoc or literal here-string.
     pub(super) input: Option<String>,
-    /// The shell puts values of its own into that text.
     pub(super) input_expands: bool,
-    /// It runs whatever became of the command before it: only `&&` says
-    /// that one worked.
     pub(super) loose: bool,
-    /// The line may go on without it: it comes after `||` or `|`.
     pub(super) skipped: bool,
     /// Nothing but line ends since `&&`, `||` or `|`, which they continue.
     joined: bool,
 }
 
-/// End the last command at the separator `c`, `doubled` for `&&` and `||`.
 fn separate(commands: &mut Vec<Command>, c: char, doubled: bool) {
     let ended = commands.last().is_some_and(|last| !last.words.is_empty());
     if ended {
@@ -1077,8 +1071,7 @@ impl Lexer {
     }
 
     /// At the start of a line: skip the bodies of the heredocs begun on the
-    /// line before, keeping the substitutions of an unquoted one. Gives the
-    /// bodies, and whether each was quoted.
+    /// line before, keeping the substitutions of an unquoted one.
     fn skip_heredoc_bodies(&mut self) -> Result<Vec<(String, bool)>, &'static str> {
         let mut bodies = Vec::new();
         for (delimiter, strip_tabs, quoted) in std::mem::take(&mut self.pending) {

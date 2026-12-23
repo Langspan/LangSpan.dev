@@ -1,6 +1,5 @@
-//! What each command line runs, as text: `DIR> ARGS` for each push that gets
-//! a dry run (`after` when another command runs before it), `refused` for one
-//! that gets none, and nothing for a line that runs no push LangSpan sees.
+//! `read` gives `DIR> ARGS` for each push that gets a dry run, after `after`
+//! when another command runs first, and `refused` for one that gets none.
 
 use super::*;
 
@@ -21,7 +20,8 @@ fn read(command: &str) -> String {
 fn why(command: &str) -> String {
     let refused = git_pushes(command)
         .into_iter()
-        .find_map(|found| found.push.err());
+        .find_map(|found| found.push.err())
+        .map(|why| why.0);
     refused.unwrap_or_else(|| panic!("not refused: {command}"))
 }
 
@@ -134,9 +134,6 @@ fn words_in_data_are_no_push_in_a_woken_session_either() {
     assert!(held.is_empty(), "{held:#?}");
 }
 
-/// The three commands the check refused while this reader was written, on
-/// 23 December 2026: a search, a script that edits a file, and a commit whose
-/// `git -c` values are variables.
 #[test]
 fn the_commands_wrongly_refused_on_23_december_2026_pass() {
     let commands = [
@@ -153,10 +150,6 @@ fn the_commands_wrongly_refused_on_23_december_2026_pass() {
     );
 }
 
-/// Each of these was refused before 23 December 2026 and now runs: the text
-/// does not show the push. No reading of the text can settle them, so only a
-/// check inside Git, its `pre-push` hook, can catch the push they may make.
-/// A woken session, which nobody watches, still has each refused.
 const ONLY_GIT_CAN_CATCH: &[(&str, &[&str])] = &[
     (
         "issue 1412: a subcommand that is an expansion",
@@ -403,7 +396,6 @@ fn literal_text_a_shell_runs_is_read() {
     assert_eq!(read(&chain), "after o");
 }
 
-/// Issue #610: a push in a substitution inside another command's own words.
 #[test]
 fn a_push_in_a_substitution_is_read() {
     let hidden = [
@@ -463,7 +455,6 @@ fn a_push_in_a_substitution_is_read() {
     assert_eq!(read(&deep), "refused");
 }
 
-/// Issue #625: each runs a push after a quote Bash pairs in its own way.
 #[test]
 fn a_push_after_quotes_in_a_parameter_is_seen() {
     for command in [
@@ -477,7 +468,6 @@ fn a_push_after_quotes_in_a_parameter_is_seen() {
     }
 }
 
-/// Issue #1412, and a backslash-newline from the review of PR #576.
 #[test]
 fn a_push_split_by_quotes_or_line_ends_is_read_as_the_push_it_runs() {
     all(
@@ -542,7 +532,6 @@ fn a_push_that_goes_around_the_check_is_refused() {
     );
 }
 
-/// Issue #1412: Git subcommands that run the command they are given.
 #[test]
 fn a_push_git_runs_for_each_step_is_refused() {
     all(
@@ -634,8 +623,6 @@ fn a_push_after_a_branch_change_is_read_by_the_branch_it_names() {
     ]);
 }
 
-/// Review of PR #576: no option that takes a value or undoes the dry run
-/// reaches it, and the refusal names the word.
 #[test]
 fn only_options_the_dry_run_can_repeat_are_read() {
     let every = "-u --set-upstream -v --verbose --tags --follow-tags --no-follow-tags --atomic --progress --no-progress origin";
@@ -708,7 +695,6 @@ fn only_options_the_dry_run_can_repeat_are_read() {
     assert!(named.contains("has `-c` before `push`"), "{named}");
 }
 
-/// Security review of 23 December 2026: a branch LangSpan is not sure of.
 #[test]
 fn head_after_a_switch_that_is_not_certain_is_refused() {
     for switch in [

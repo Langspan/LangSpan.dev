@@ -27,7 +27,6 @@ pub(crate) const DIRECT_SETTING: &str = "langspan.defaultBranchPush";
 const GIT_LIMIT: usize = 4096;
 /// Bytes read from the dry run's ref list.
 const DRY_RUN_LIMIT: usize = 256 * 1024;
-/// Added to the refusal of a push after a `cd` that may fail.
 const UNSURE: &str = ". A `cd` before it may fail, so the push is checked in each directory it may then run in; join them with `&&` to have it checked in one";
 /// Remotes whose URLs are read.
 const MAX_REMOTES: usize = 32;
@@ -44,8 +43,7 @@ pub(crate) enum Routed {
 enum Unread {
     /// The repository allows direct pushes (`DIRECT_SETTING`).
     Direct,
-    /// The push runs in a repository other than the workspace's. A second
-    /// worktree of the workspace's repository is the same one.
+    /// The push runs in a repository other than the workspace's.
     OtherRepository,
     /// The push goes to a URL that no configured remote has.
     NotNamed,
@@ -61,8 +59,6 @@ enum Unread {
     Unresolved(String),
     /// Git refused the dry run; its words, as `git::said` gives them.
     DryRun(String),
-    /// Settings may send a branch a command before the push makes or changes
-    /// to one of another name, which the dry run does not see.
     Mapped,
     /// The dry run passed without a readable list of the refs it updates.
     NoRefList(String),
@@ -167,7 +163,7 @@ pub(crate) fn route(config: &Config, call: &ShellCall, deadline: Instant) -> Rou
         let dir = cwd.map_or_else(|| start.clone(), |cwd| start.join(cwd));
         let why = match (direct(&dir, until), push) {
             (Err(why), _) if why.passes() => why.to_string(),
-            (_, Err(why)) => return refused(&why),
+            (_, Err(why)) => return refused(&why.0),
             (Err(why), _) => return refused(&why.to_string()),
             (Ok(()), Ok(push)) => match to_default(config, &dir, &push, until) {
                 Ok(Some(hit)) => return Routed::Denied(denied(config, &hit, unsure, deadline)),
@@ -190,9 +186,7 @@ fn direct(dir: &Path, until: Instant) -> Result<(), Unread> {
 }
 
 /// The landing command lands from the workspace's root, so a push from
-/// another repository (`git -C OTHER push`) is not routed there. Worktrees
-/// share their branches, so one of the same repository is: what is compared
-/// is the directory Git keeps them in.
+/// another repository (`git -C OTHER push`) is not routed there.
 fn in_workspace(config: &Config, dir: &Path, until: Instant) -> Result<(), Unread> {
     let shared = |dir: &Path| {
         let shared = git(dir, &["rev-parse", "--git-common-dir"], until)?;
@@ -301,8 +295,6 @@ fn to_default(
     }
 }
 
-/// An error when settings may send a branch to one of another name: a push to
-/// its upstream, or refspecs of the remote's own.
 fn not_mapped(dir: &Path, until: Instant) -> Result<(), Unread> {
     let keys = r"^(push\.default|remote\..*\.push)$";
     let set = git(dir, &["config", "--get-regexp", keys], until)?.unwrap_or_default();
@@ -316,9 +308,6 @@ fn not_mapped(dir: &Path, until: Instant) -> Result<(), Unread> {
     Ok(())
 }
 
-/// The updates the refspecs of a push spell out, for one whose dry run fails
-/// before the commands ahead of it have run (`git switch -c feat && git push
-/// origin feat`). `None` when Git alone knows them.
 fn spelled_out(push: &GitPush) -> Option<Vec<Update>> {
     let read = |spec: &String| {
         let refs = spec.trim_start_matches('+');
@@ -1107,8 +1096,6 @@ mod tests {
         }
     }
 
-    /// Nobody watches a woken session, so it is also refused what LangSpan
-    /// cannot read. Words in data pass.
     #[test]
     fn a_woken_session_is_refused_a_push_and_text_that_may_hide_one() {
         let held = |command: &str| {
@@ -1162,10 +1149,6 @@ mod tests {
         }
     }
 
-    /// The dry run comes before the whole line, so it cannot see the commit,
-    /// merge or new branch that an earlier command makes: a default branch it
-    /// calls up to date counts as pushed, and where it fails for want of the
-    /// branch, the push goes where its refspecs say.
     #[test]
     fn a_push_after_a_command_that_moves_a_branch_is_not_taken_as_up_to_date() {
         let repo = repo("follows");
@@ -1191,7 +1174,6 @@ mod tests {
         assert!(nowhere.contains("which branch it updates"), "{nowhere}");
     }
 
-    /// `main` as the bare remote has it.
     fn remote_main(repo: &Repo) -> String {
         let out = Command::new("git")
             .args(["rev-parse", "main"])
@@ -1203,9 +1185,6 @@ mod tests {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// Security review of 23 December 2026: `git switch -` was read as a
-    /// branch named `-`, and the push that followed updated `main`. Each line
-    /// is refused, and then run in a shell to show that it does push `main`.
     #[test]
     fn a_push_after_a_switch_langspan_is_not_sure_of_is_refused() {
         for (at, command) in [
@@ -1242,8 +1221,6 @@ mod tests {
         }
     }
 
-    /// Only `&&` says that the switch worked: when it fails, the push is of
-    /// the branch before, here `main`.
     #[test]
     fn a_push_after_a_switch_that_may_fail_is_refused_and_after_and_it_is_read() {
         let repo = repo("may-fail");
@@ -1279,8 +1256,6 @@ mod tests {
         }
     }
 
-    /// Git sends a refspec without `:` to the branch's upstream, or where the
-    /// remote's own refspecs say, and a line can change both.
     #[test]
     fn a_new_branch_that_settings_send_elsewhere_must_name_both_sides() {
         let repo = repo("mapped");
@@ -1294,8 +1269,6 @@ mod tests {
         assert_eq!(passed(&repo, "git push origin feat"), NOT_DEFAULT);
     }
 
-    /// Security review of 23 December 2026: agents work in worktrees of one
-    /// repository, and a push from one that is not the workspace passed.
     #[test]
     fn a_push_in_a_second_worktree_is_routed_and_one_in_a_clone_passes() {
         let repo = repo("worktrees");
@@ -1332,8 +1305,6 @@ mod tests {
         assert!(detail.contains("another repository"), "{detail}");
     }
 
-    /// A `cd` that may fail leaves the push in the directory before it, so
-    /// both are checked. A switch in another repository says nothing here.
     #[test]
     fn a_push_after_a_cd_that_may_fail_is_checked_in_both_directories() {
         let repo = repo("both");
@@ -1375,8 +1346,6 @@ mod tests {
         }
     }
 
-    /// The rows of ADR 0007's table where Git itself would reject the update
-    /// of the default branch, which its `pre-push` hook is not always told of.
     #[test]
     fn a_push_git_would_reject_is_routed_with_the_landing_command() {
         let repo = repo("rejected");
