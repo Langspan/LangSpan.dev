@@ -104,6 +104,8 @@ role	person::git_trouble	module
 role	person::tokens	module
 role	person::usage_report	module
 namespace	usage	application
+namespace	work_mix	application
+role	work_mix::issue_areas	module
 role	person::report	module
 role	person::diagnostics	module
 role	person::status_line	module
@@ -157,6 +159,7 @@ allow	hook	briefing
 allow	hook	hook::spool
 allow	hook	hook::wait
 allow	hook	usage
+allow	hook	work_mix::issue_areas
 allow	refactor	hook
 allow	refactor	checks::landing
 allow	refactor	checks::rewrite

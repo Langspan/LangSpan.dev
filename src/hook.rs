@@ -42,6 +42,7 @@ pub(crate) mod swarm;
 mod tool_call;
 mod usage;
 mod wait;
+mod wip_limit;
 mod workspace;
 use crate::briefing::context;
 use crate::briefing::context::fits_whole;

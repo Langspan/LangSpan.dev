@@ -327,6 +327,7 @@ fn lifecycle(
     }
     let join_event = super::swarm::join_event(&kind, source, event_name);
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
+    let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
             let now = Instant::now();
@@ -350,6 +351,7 @@ fn lifecycle(
             };
         }
         LifecycleKind::Prompt { prompt } => {
+            prompt_text = prompt.clone();
             let (lines, ask) = prompt_parts(prompt.as_deref(), config);
             let recorded = lines.is_some();
             if let Some(lines) = lines
@@ -486,6 +488,9 @@ fn lifecycle(
     let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
         .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
     let context = joined(context, offer);
+    let wip_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
+    let wip = super::wip_limit::notice(&step, config, &ids.session_id, prompt_text.as_deref());
+    let context = joined(context, wip.filter(|text| text.len() <= wip_room));
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
