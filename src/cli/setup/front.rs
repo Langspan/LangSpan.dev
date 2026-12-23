@@ -488,15 +488,14 @@ fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> 
         || report.user_install == detect::UserInstall::Current
 }
 
-fn detected(home: &UserHome, state: &Path) -> [bool; 5] {
+fn detected(home: &UserHome, state: &Path) -> [bool; 4] {
     let seen = |vendor: Vendor| detect::inspect(vendor, home, state).present == Some(true);
     let grok = home.detected_grok_home().is_some();
     std::array::from_fn(|slot| match slot {
         0 => seen(Vendor::ClaudeCode),
         1 => seen(Vendor::Codex),
         2 => grok,
-        3 => seen(Vendor::Antigravity),
-        _ => seen(Vendor::Cursor),
+        _ => seen(Vendor::Antigravity),
     })
 }
 
@@ -554,7 +553,7 @@ fn install_options(
         "--grok".to_owned(),
         if grok_on { "yes" } else { "no" }.to_owned(),
     );
-    if chosen.iter().any(|tool| matches!(tool, 0 | 2 | 4)) {
+    if chosen.iter().any(|tool| matches!(tool, 0 | 2)) {
         options.insert("--statusline".to_owned(), "on".to_owned());
     }
     Ok(options)
@@ -579,7 +578,6 @@ fn vendor_of(tool: usize) -> Option<Vendor> {
         0 => Some(Vendor::ClaudeCode),
         1 => Some(Vendor::Codex),
         3 => Some(Vendor::Antigravity),
-        4 => Some(Vendor::Cursor),
         _ => None,
     }
 }
@@ -590,7 +588,6 @@ fn tool_name(tool: usize) -> Option<&'static str> {
         1 => Some("Codex"),
         2 => Some("Grok Build"),
         3 => Some("Antigravity"),
-        4 => Some("Legacy CLI"),
         _ => None,
     }
 }
@@ -719,7 +716,7 @@ mod tests {
     #[test]
     fn prompt_follows_short_transcript() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
-        let session = Session::open(None, [false; 5]);
+        let session = Session::open(None, [false; 4]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         assert_prompt(&terminal, 39);
         assert!(
@@ -733,7 +730,7 @@ mod tests {
     #[test]
     fn launch_terminal_without_a_folder_omits_the_folder_row_from_the_welcome_card() {
         let mut terminal = launch_terminal(TestBackend::new(80, 24)).unwrap();
-        let mut session = Session::open(None, [false; 5]);
+        let mut session = Session::open(None, [false; 4]);
         session.app.palette = crate::tui::motion::Palette::color();
         let mut history = History::for_session(&session);
         history.draw(&mut terminal, &session).unwrap();
@@ -772,7 +769,7 @@ mod tests {
 
     #[test]
     fn partially_scrolled_welcome_reflows_at_the_new_size() {
-        let mut session = Session::open(None, [false; 5]);
+        let mut session = Session::open(None, [false; 4]);
         session.app.palette = crate::tui::motion::Palette::color();
         for width in [59, 80, 96] {
             let mut history = History::for_session(&session);
@@ -804,7 +801,7 @@ mod tests {
 
     #[test]
     fn dismissing_menu_keeps_scrolled_welcome_rows_in_history() {
-        let mut session = Session::open(None, [false; 5]);
+        let mut session = Session::open(None, [false; 4]);
         session.app.palette = crate::tui::motion::Palette::color();
         let mut terminal = launch_terminal(TestBackend::new(80, 20)).unwrap();
         let mut history = History::for_session(&session);
@@ -824,7 +821,7 @@ mod tests {
 
     #[test]
     fn resizing_back_to_a_short_window_keeps_welcome_scrollback_once() {
-        let mut session = Session::open(None, [false; 5]);
+        let mut session = Session::open(None, [false; 4]);
         session.app.palette = crate::tui::motion::Palette::color();
         let mut terminal = launch_terminal(TestBackend::new(80, 14)).unwrap();
         let mut history = History::for_session(&session);
@@ -843,7 +840,7 @@ mod tests {
     #[test]
     fn history_scrolls_welcome_away_as_soon_as_swarm_launch_succeeds() {
         let mut terminal = launch_terminal(TestBackend::new(80, 24)).unwrap();
-        let mut session = Session::open(None, [true, false, false, false, false]);
+        let mut session = Session::open(None, [true, false, false, false]);
         session.app.palette = crate::tui::motion::Palette::color();
         session.app.connected[0] = true;
         session.app =
@@ -890,7 +887,7 @@ mod tests {
     #[test]
     fn inline_onboarding_pins_the_dialog_hint_to_the_last_row() {
         let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
-        let session = Session::goal_dialog([true, false, false, false, false]);
+        let session = Session::goal_dialog([true, false, false, false]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let buffer = terminal.backend().buffer();
         let status: String = (0..96).map(|x| buffer[(x, 31)].symbol()).collect();
@@ -900,7 +897,7 @@ mod tests {
     #[test]
     fn inline_prompt_follows_events_until_the_screen_fills() {
         let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
-        let session = Session::open(None, [false; 5]);
+        let session = Session::open(None, [false; 4]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         let mut transcript = Vec::new();
         for count in 1..=45 {
@@ -917,7 +914,7 @@ mod tests {
     #[test]
     fn inline_prompt_tracks_a_taller_or_narrower_terminal() {
         let mut terminal = inline_terminal(TestBackend::new(80, 24)).unwrap();
-        let session = Session::open(None, [false; 5]);
+        let session = Session::open(None, [false; 4]);
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         for (cols, rows) in [(100, 30), (80, 24)] {
             terminal.backend_mut().resize(cols, rows);
@@ -929,7 +926,7 @@ mod tests {
     #[test]
     fn a_narrower_terminal_keeps_the_whole_kept_row_in_scrollback() {
         let mut terminal = inline_terminal(TestBackend::new(60, 24)).unwrap();
-        let session = Session::open(None, [false; 5]);
+        let session = Session::open(None, [false; 4]);
         let mut transcript = Vec::new();
         for count in 1..=30 {
             transcript.push(Line::from(format!("early {count}")));
@@ -974,7 +971,7 @@ mod tests {
     #[test]
     fn inline_help_keeps_the_prompt_visible_on_a_short_screen() {
         let mut terminal = inline_terminal(TestBackend::new(80, 4)).unwrap();
-        let mut session = Session::open(None, [false; 5]);
+        let mut session = Session::open(None, [false; 4]);
         session.key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::empty()));
         draw_inline(&mut terminal, &session, &mut Vec::new()).unwrap();
         assert_prompt(&terminal, 3);
@@ -1075,7 +1072,7 @@ mod tests {
     #[test]
     fn connect_runs_inside_the_tui_and_its_steps_tick_over() {
         use crate::tui::launch::Progress;
-        let mut session = Session::goal_dialog([false, true, false, false, false]);
+        let mut session = Session::goal_dialog([false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let (gate, wait) = std::sync::mpsc::channel::<()>();
         let started = Instant::now();
@@ -1127,7 +1124,7 @@ mod tests {
 
     #[test]
     fn esc_during_connect_keeps_the_install_on_screen_until_it_finishes() {
-        let mut session = Session::goal_dialog([false, true, false, false, false]);
+        let mut session = Session::goal_dialog([false, true, false, false]);
         let gate = gated_install(&mut session);
         assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
         session.tick();
@@ -1141,7 +1138,7 @@ mod tests {
     #[test]
     fn quit_during_connect_waits_for_the_install_to_finish() {
         for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
-            let mut session = Session::goal_dialog([false, true, false, false, false]);
+            let mut session = Session::goal_dialog([false, true, false, false]);
             let gate = gated_install(&mut session);
             assert!(matches!(session.key(quit), Effect::Stay));
             assert!(matches!(session.key(quit), Effect::Stay));
@@ -1159,7 +1156,7 @@ mod tests {
     #[test]
     fn retry_after_a_sync_error_stays_connecting_until_the_retry_finishes() {
         use crate::tui::launch::Progress;
-        let mut session = Session::goal_dialog([false, true, false, false, false]);
+        let mut session = Session::goal_dialog([false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.begin_install(|progress| {
             let _ = progress.send(Progress::Saved(vec![1]));
@@ -1194,7 +1191,7 @@ mod tests {
     #[test]
     fn closing_the_session_waits_for_the_install_worker() {
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mut session = Session::goal_dialog([false, true, false, false, false]);
+        let mut session = Session::goal_dialog([false, true, false, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let flag = done.clone();
         session.begin_install(move |_| {
@@ -1210,7 +1207,7 @@ mod tests {
         let base = scratch("only");
         let home = UserHome::new(Some(base.join("home"))).unwrap();
         let state = base.join("state");
-        let mut session = Session::goal_dialog([false, false, true, false, false]);
+        let mut session = Session::goal_dialog([false, false, true, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let missing = evidence(&home, &state, &[2], true, None);
         assert_eq!(missing, vec![(2, 0)]);
@@ -1223,7 +1220,7 @@ mod tests {
         write_grok_hooks(&home.home);
         let saved = evidence(&home, &state, &[2], false, None);
         assert_eq!(saved, vec![(2, 1)]);
-        let mut session = Session::goal_dialog([false, false, true, false, false]);
+        let mut session = Session::goal_dialog([false, false, true, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(
             &saved,
@@ -1250,7 +1247,7 @@ mod tests {
         let home = UserHome::new(Some(base.join("home"))).unwrap();
         let state = base.join("state");
         let chosen = [0usize, 2];
-        let mut session = Session::goal_dialog([true, false, true, false, false]);
+        let mut session = Session::goal_dialog([true, false, true, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let missing = evidence(&home, &state, &chosen, true, None);
         assert_eq!(missing, vec![(0, 0), (2, 0)]);
@@ -1264,7 +1261,7 @@ mod tests {
         write_grok_hooks(&home.home);
         let grok_only = evidence(&home, &state, &chosen, true, None);
         assert_eq!(grok_only, vec![(0, 0), (2, 2)]);
-        let mut session = Session::goal_dialog([true, false, true, false, false]);
+        let mut session = Session::goal_dialog([true, false, true, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(&grok_only, note_for(&grok_only, &chosen, None, &home, None));
         let shown = printed(&mut session);
@@ -1316,7 +1313,7 @@ mod tests {
         let chosen = [0usize, 2];
         write_claude_plugin(&home.home);
         assert!(!home.home.join(".grok/hooks/langspan.json").is_file());
-        let mut session = Session::goal_dialog([true, false, true, false, false]);
+        let mut session = Session::goal_dialog([true, false, true, false]);
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let claude_saved = evidence(&home, &state, &chosen, true, None);
         session.installed(

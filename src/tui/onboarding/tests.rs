@@ -38,8 +38,8 @@ fn screen(setup: &Onboarding, choosing: bool) -> String {
 
 const APPROVE: [&str; 6] = [
     "Start a swarm on \"test goal\"?",
-    "Found Claude Code, Codex, Grok Build, Antigravity, and Legacy CLI",
-    "❯ 1. Yes, all 5",
+    "Found Claude Code, Codex, Grok Build, and Antigravity",
+    "❯ 1. Yes, all four",
     "2. Let me choose",
     "3. Only Claude Code",
     "Enter to confirm · Esc to go back",
@@ -47,7 +47,7 @@ const APPROVE: [&str; 6] = [
 
 #[test]
 fn one_question_asks_to_connect_every_detected_tool() {
-    let text = screen(&Onboarding::new([true; 5]), false);
+    let text = screen(&Onboarding::new([true; 4]), false);
     for expected in APPROVE {
         assert!(text.contains(expected), "{text}");
     }
@@ -55,12 +55,12 @@ fn one_question_asks_to_connect_every_detected_tool() {
 
 #[test]
 fn the_chooser_lists_only_detected_tools_and_their_ticks() {
-    let mut setup = Onboarding::new([true, false, true, false, false]);
+    let mut setup = Onboarding::new([true, false, true, false]);
     let text = screen(&setup, true);
     assert!(text.contains("❯ 1. [✓] Claude Code"), "{text}");
     assert!(text.contains("  2. [✓] Grok Build"), "{text}");
     assert!(
-        !text.contains("Codex") && !text.contains("Legacy CLI"),
+        !text.contains("Codex") && !text.contains("Antigravity"),
         "{text}"
     );
     setup.key(KeyCode::Down);
@@ -72,7 +72,7 @@ fn the_chooser_lists_only_detected_tools_and_their_ticks() {
 
 #[test]
 fn unticking_every_tool_keeps_the_question_and_says_why() {
-    let mut setup = Onboarding::new([false, true, false, false, false]);
+    let mut setup = Onboarding::new([false, true, false, false]);
     setup.key(KeyCode::Char(' '));
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Stay);
     assert_eq!(setup.phase, Phase::Approve);
@@ -85,7 +85,7 @@ fn unticking_every_tool_keeps_the_question_and_says_why() {
 
 #[test]
 fn one_tap_connects_each_tool_then_opens_the_workspace() {
-    let mut setup = Onboarding::new([true, true, false, false, false]);
+    let mut setup = Onboarding::new([true, true, false, false]);
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Stay);
     let text = screen(&setup, false);
     assert!(
@@ -105,8 +105,8 @@ fn one_tap_connects_each_tool_then_opens_the_workspace() {
 
 #[test]
 fn ticks_alone_never_report_a_tool_as_connected() {
-    let mut setup = Onboarding::new([true; 5]);
-    for key in [' ', 'j', 'j', ' ', 'j', ' ', 'j', ' '] {
+    let mut setup = Onboarding::new([true; 4]);
+    for key in [' ', 'j', 'j', ' ', 'j', ' '] {
         setup.key(KeyCode::Char(key));
     }
     assert_eq!(setup.chosen_ids(), [1]);
@@ -128,7 +128,7 @@ fn ticks_alone_never_report_a_tool_as_connected() {
 
 #[test]
 fn escape_skips_setup_before_it_finishes() {
-    let mut setup = Onboarding::new([true; 5]);
+    let mut setup = Onboarding::new([true; 4]);
     assert_eq!(setup.key(KeyCode::Esc), Outcome::Skip);
     setup.key(KeyCode::Enter);
     assert_eq!(setup.key(KeyCode::Esc), Outcome::Skip);
@@ -136,7 +136,7 @@ fn escape_skips_setup_before_it_finishes() {
 
 #[test]
 fn no_detected_tools_explains_what_to_install() {
-    let mut setup = Onboarding::new([false; 5]);
+    let mut setup = Onboarding::new([false; 4]);
     let text = screen(&setup, false);
     assert!(text.contains("◆ No AI coding tools found"), "{text}");
     assert!(
@@ -148,7 +148,7 @@ fn no_detected_tools_explains_what_to_install() {
 
 #[test]
 fn every_step_stays_in_plain_english() {
-    for detected in [[true; 5], [false; 5], [true, false, false, false, false]] {
+    for detected in [[true; 4], [false; 4], [true, false, false, false]] {
         for choosing in [false, true] {
             let mut setup = Onboarding::new(detected);
             for _ in 0..12 {
@@ -162,7 +162,7 @@ fn every_step_stays_in_plain_english() {
 
 #[test]
 fn a_finished_install_stays_openable_until_every_tool_is_ready() {
-    let mut setup = Onboarding::new([true, false, false, false, false]);
+    let mut setup = Onboarding::new([true, false, false, false]);
     setup.key(KeyCode::Enter);
     setup.finish(
         &[(0, 1)],
@@ -174,7 +174,7 @@ fn a_finished_install_stays_openable_until_every_tool_is_ready() {
 
 #[test]
 fn a_failed_install_returns_to_the_question_with_the_message() {
-    let mut setup = Onboarding::new([true, false, false, false, false]);
+    let mut setup = Onboarding::new([true, false, false, false]);
     setup.key(KeyCode::Enter);
     setup.fail("Claude Code was not saved.".into());
     assert_eq!(setup.phase, Phase::Approve);

@@ -504,9 +504,10 @@ It was one of the largest parts of the landing code.
   without the key that ran the command by hand keeps landing on its branch,
   and must bring that branch to the default one itself.
 - A `promotion` check record an earlier version kept stays readable and holds
-  nothing. The next landing takes each queued landing off `land-queue/` once
-  its session was told, or the person landing was shown it, and lands none of
-  them. `promote-follow/` and `promote-repair/` are left alone.
+  nothing. A queued landing's file in `land-queue/` is its record: nothing
+  runs it, no session is messaged, and it goes only when a person clears it
+  with `land-cancel`, landed or not. `doctor` and a landing
+  by hand say how many are left; `land-queue` lists them. `promote-follow/` and `promote-repair/` are left alone.
 - `ship BRANCH --sync` still counts from the commit a squash merge carried.
   The full verifier in `.langspan/promotion.json` still explains a landing's
   failed tests.

@@ -27,6 +27,10 @@ tasks with the skill alone, five with visible checkpoints and six with enforced
 checkpoints. All 48 agents passed the final independent checks.
 [Trial and results](../../benchmarks/skills/outcomes/README.md)
 
+**Amended 23 December 2026.** Cursor support was removed
+([ADR 0032](0032-cursor-adapter.md)), and with it the project rule
+`.cursor/rules/langspan.mdc`; `langspan hooks remove cursor` still takes one out.
+
 ## Context
 
 An agent that meets LangSpan for the first time sees its briefings, refusals

@@ -118,12 +118,9 @@ impl Fixture {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
             reason: reply.and_then(|reply| {
-                [
-                    &reply["hookSpecificOutput"]["permissionDecisionReason"],
-                    &reply["agent_message"],
-                ]
-                .into_iter()
-                .find_map(|value| value.as_str().map(str::to_owned))
+                reply["hookSpecificOutput"]["permissionDecisionReason"]
+                    .as_str()
+                    .map(str::to_owned)
             }),
         }
     }
@@ -134,13 +131,6 @@ impl Fixture {
         let work = self.base.join("work");
         let call = self.call();
         let mut event = match vendor {
-            "cursor" => json!({
-                "conversation_id": session, "session_id": session,
-                "generation_id": "00000000-0000-4000-8000-0000000000e1",
-                "hook_event_name": "preToolUse", "cursor_version": "1.7.2",
-                "workspace_roots": [work], "tool_name": "Shell", "tool_use_id": call,
-                "tool_input": {"command": command, "cwd": work}, "cwd": work,
-            }),
             "codex" => json!({
                 "session_id": session, "turn_id": "turn", "cwd": work,
                 "hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -164,7 +154,6 @@ impl Fixture {
             .unwrap();
         assert!(status.success(), "{command}");
         match vendor {
-            "cursor" => event["hook_event_name"] = json!("postToolUse"),
             "codex" => {
                 event["hook_event_name"] = json!("PostToolUse");
                 event["tool_response"] = json!("");
@@ -179,40 +168,6 @@ impl Fixture {
             post.coverage.starts_with("shell_") || post.coverage == "contested",
             "{post:?}"
         );
-        pre
-    }
-    /// A completed Cursor `Read` of the file under edit.
-    fn cursor_read(&self, session: &str) -> Run {
-        let work = self.base.join("work");
-        self.run(
-            "cursor",
-            &json!({
-                "conversation_id": session, "session_id": session,
-                "generation_id": "00000000-0000-4000-8000-0000000000e1",
-                "hook_event_name": "postToolUse", "cursor_version": "1.7.2",
-                "workspace_roots": [work], "tool_name": "Read", "tool_use_id": self.call(),
-                "tool_input": {"file_path": self.path()}, "cwd": work,
-            }),
-        )
-    }
-    /// A complete Cursor `Write` of the whole file, in its constructed event
-    /// shape (`fixtures/cursor-constructed/pre-write.json`).
-    fn cursor_write(&self, session: &str, content: &str) -> Run {
-        let work = self.base.join("work");
-        let mut event = json!({
-            "conversation_id": session, "session_id": session,
-            "generation_id": "00000000-0000-4000-8000-0000000000e1",
-            "hook_event_name": "preToolUse", "cursor_version": "1.7.2",
-            "workspace_roots": [work], "tool_name": "Write", "tool_use_id": self.call(),
-            "tool_input": {"file_path": self.path(), "content": content}, "cwd": work,
-        });
-        let pre = self.run("cursor", &event);
-        if pre.coverage != "admitted" {
-            return pre;
-        }
-        fs::write(self.path(), content).unwrap();
-        event["hook_event_name"] = json!("postToolUse");
-        assert_eq!(self.run("cursor", &event).coverage, "observed");
         pre
     }
     /// Every line journal entry under the state directory made `ms` older,
@@ -515,7 +470,7 @@ fn a_shell_overwrite_of_a_peers_fresh_line_is_refused_once_naming_the_writer() {
     assert_eq!(f.content(), "bob\n");
 }
 
-/// The other shell forms on the other hosts: `tee` (Cursor `Shell`) and
+/// The other shell forms on each host: `tee` (Claude Code `Bash`) and
 /// `sed -i` (Codex `Bash`) may change any line, so every recent line of the
 /// peer is named; a Claude Code `Bash` session is refused for `>` too.
 #[test]
@@ -524,7 +479,7 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
     assert_eq!(f.edit(ALICE, "line 5", "alice 5").coverage, "admitted");
     for (vendor, session, command) in [
-        ("cursor", CAROL, "printf 'x\\n' | tee a.txt"),
+        ("claude-code", CAROL, "printf 'x\\n' | tee a.txt"),
         ("codex", BOB, "sed -i.bak 's/line 1/one/' a.txt"),
         ("claude-code", ERIN, "printf 'x\\n' > a.txt"),
     ] {
@@ -547,7 +502,7 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
 #[test]
 fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision() {
     let f = Fixture::new();
-    for vendor in ["claude-code", "codex", "cursor"] {
+    for vendor in ["claude-code", "codex"] {
         fs::write(f.path(), FILE).unwrap();
         assert_eq!(f.read(ALICE).coverage, "read_recorded");
         assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
@@ -573,21 +528,21 @@ fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decis
     assert!(run.detail.contains("write set unknown"), "{run:?}");
 }
 
-/// Cursor `Write` states the whole new content: one that keeps another
+/// `Write` states the whole new content: one that keeps another
 /// session's lines and only appends changes none of them.
 #[test]
-fn a_cursor_write_that_keeps_a_peers_lines_and_appends_is_admitted() {
+fn a_write_that_keeps_a_peers_lines_and_appends_is_admitted() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    assert_eq!(f.cursor_read(CAROL).coverage, "read_recorded");
-    let appended = format!("{}cursor 7\n", f.content());
-    let run = f.cursor_write(CAROL, &appended);
+    assert_eq!(f.read(CAROL).coverage, "read_recorded");
+    let appended = format!("{}carol 7\n", f.content());
+    let run = f.write(CAROL, &appended);
     assert_eq!(run.coverage, "admitted", "{run:?}");
     assert_eq!(f.content(), appended);
-    let stale = f.cursor_write(DAVE, "dave's file\n");
+    let stale = f.write(DAVE, "dave's file\n");
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(f.content().contains("alice 3"));
-    let overwriting = f.cursor_write(DAVE, "dave's file\n");
+    let overwriting = f.write(DAVE, "dave's file\n");
     assert_eq!(overwriting.coverage, "admitted", "{overwriting:?}");
     assert_eq!(f.content(), "dave's file\n");
 }

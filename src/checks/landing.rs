@@ -15,6 +15,7 @@ pub mod commit_gate;
 mod deferred;
 mod full_result;
 mod turn;
+pub use deferred::{Held, held, held_notice};
 pub use turn::QueueView;
 use turn::with_turn;
 use turn::{Run, Waiter, land_batched};
@@ -1213,6 +1214,7 @@ pub fn queue(state_dir: &Path, workspace_id: &str, onto: &str) -> Result<QueueVi
                 &gate_log::latest(state_dir, workspace_id),
                 onto,
             )?,
+            held: Vec::new(),
         }),
         _ => Err("unexpected reply to reading the landing queue".into()),
     }
@@ -1291,7 +1293,7 @@ fn attempt(
             });
         }
         let commit = Some(merged.commit.clone());
-        let policy = gate::for_attempt(root, &tip, check_again)?;
+        let policy = gate::for_attempt(root, &tip, &merged.commit, check_again)?;
         let check_again = policy.as_ref().or(check_again);
         let check = match (
             gate::current_proof(state_dir, root, target, &merged, policy.as_ref())?,

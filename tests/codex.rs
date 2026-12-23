@@ -217,6 +217,45 @@ fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
     );
 }
 
+/// A patch that moves and deletes admits every path it names, and a
+/// malformed one admits none.
+#[test]
+fn a_patch_that_moves_or_deletes_admits_each_path_and_a_malformed_one_none() {
+    for (body, paths) in [
+        (
+            "*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** Add File: new.txt\n+created\n*** End Patch",
+            &["a.txt", "new.txt"][..],
+        ),
+        (
+            "*** Begin Patch\n*** Update File: old\n*** Move to: new\n-a\n+b\n*** Delete File: gone\n*** End Patch",
+            &["gone", "new", "old"][..],
+        ),
+        (
+            "*** Begin Patch\n*** Delete File: gone\n*** Move to: new\n*** End Patch",
+            &[][..],
+        ),
+    ] {
+        let mut f = Fixture::new();
+        f.start();
+        let (result, _) = f.hook("codex", &f.codex("PreToolUse", "patch-1", body));
+        let state = client::full_state(&f.state_dir()).unwrap();
+        let leases: Vec<_> = state.leases().values().map(|lease| &lease.paths).collect();
+        if paths.is_empty() {
+            assert_eq!(result["coverage"], "unsupported", "{result}");
+            let detail = result["detail"].as_str().unwrap();
+            assert!(
+                detail.contains("apply_patch move must precede the update body"),
+                "{detail}"
+            );
+            assert!(leases.is_empty(), "{leases:?}");
+        } else {
+            assert_eq!(result["coverage"], "admitted", "{result}");
+            assert_eq!(leases.len(), 1, "{leases:?}");
+            assert_eq!(leases[0], paths);
+        }
+    }
+}
+
 #[test]
 fn claude_conflict_denies_the_whole_codex_patch_and_unrelated_work_proceeds() {
     let mut f = Fixture::new();
@@ -634,11 +673,9 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
 #[cfg(target_os = "linux")]
 #[test]
 fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let executable = f.base.join("codex");
-    fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    support::link_program(&std::env::current_exe().unwrap(), &executable);
     let output = support::output_once_not_busy(|| {
         let mut command = Process::new(&executable);
         command

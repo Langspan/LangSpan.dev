@@ -17,14 +17,12 @@ mod baseline;
 pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
-pub mod cursor;
 mod decision_hold;
 mod deny;
 mod ended_workers;
 mod example_offer;
 mod git_trouble;
 mod held_once;
-pub mod hermes;
 mod lifecycle;
 mod main_moved;
 mod message_output;
@@ -89,8 +87,9 @@ pub use prompt::{
 };
 pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
+pub use shell_hooks::SHELL_TOOL;
 use shell_hooks::shell_looked_at;
-pub use shell_hooks::{SHELL_TOOL, shell_operation};
+pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
 

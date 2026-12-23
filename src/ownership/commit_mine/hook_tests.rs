@@ -1,7 +1,7 @@
 use super::*;
+use crate::fs::linked_exec::write_script;
 use std::{
     io::Write,
-    os::unix::fs::PermissionsExt,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -39,22 +39,12 @@ fn each_hook_gets_a_fresh_deadline() {
         .collect();
     for name in names {
         let hook = dir.join(name);
-        fs::write(
+        write_script(
             &hook,
-            format!(
-                "#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\nset -e\n: > started-{name}.tmp\nmv started-{name}.tmp started-{name}\nread _ < go-{name}\necho '{name}' \"$@\" >> invoked\n"
+            &format!(
+                "#!/bin/sh\nset -e\n: > started-{name}.tmp\nmv started-{name}.tmp started-{name}\nread _ < go-{name}\necho '{name}' \"$@\" >> invoked\n"
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-        let warmed = std::process::Command::new(&hook)
-            .arg("--prewarm")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .expect("pre-warm commit hook");
-        assert!(warmed.success(), "pre-warm {name} hook failed: {warmed}");
+        );
     }
     let timeout = Duration::from_secs(10);
     let step = Duration::from_secs(4);
@@ -145,8 +135,7 @@ fn hook_timeout_message_names_the_real_deadline() {
     let dir = std::env::temp_dir().join(private_name());
     fs::create_dir(&dir).unwrap();
     let hook = dir.join("pre-commit");
-    fs::write(&hook, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&hook, "#!/bin/sh\nexec sleep 30\n");
     let error = Hooks::Directory(dir.clone())
         .run(
             &dir,
@@ -203,25 +192,12 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
     let dir = root.join(".git/hooks");
     git(&["config", "core.hooksPath", dir.to_str().unwrap()]);
     let script = dir.join("pre-commit");
-    fs::write(
+    write_script(
         &script,
-        format!(
-            "#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\nset -e\ntest \"$GIT_EDITOR\" = :\ntest \"$GIT_INDEX_FILE\" = '{}'\ngit update-ref HEAD {new} {old}\nsleep 60 &\nprintf '%s %s\\n' \"$$\" \"$!\" > pids.tmp\nmv pids.tmp pids\nwait\n",
+        &format!(
+            "#!/bin/sh\nset -e\ntest \"$GIT_EDITOR\" = :\ntest \"$GIT_INDEX_FILE\" = '{}'\ngit update-ref HEAD {new} {old}\nsleep 60 &\nprintf '%s %s\\n' \"$$\" \"$!\" > pids.tmp\nmv pids.tmp pids\nwait\n",
             index.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let warmed = std::process::Command::new(&script)
-        .arg("--prewarm")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("pre-warm pre-commit hook");
-    assert!(
-        warmed.success(),
-        "pre-warm pre-commit hook failed: {warmed}"
     );
     let timeout = Duration::from_secs(10);
     let pids_path = root.join("pids");

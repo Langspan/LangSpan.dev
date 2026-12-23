@@ -4,9 +4,8 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	31
+ceiling	28
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
-scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
 scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml

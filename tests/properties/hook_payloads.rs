@@ -1,6 +1,6 @@
 use crate::generators as g;
 use crate::hosts::Scratch;
-use langspan::hook::{Config, Reply, claude_code, codex, cursor};
+use langspan::hook::{Config, Reply, claude_code, codex};
 use langspan::install::Vendor;
 use proptest::prelude::*;
 use serde_json::Value;
@@ -21,21 +21,12 @@ const CODEX: [&str; 3] = [
     include_str!("../../fixtures/codex-contract/post-apply-patch.json"),
     include_str!("../../fixtures/codex-0.172.0/post-apply-patch-mid-turn.json"),
 ];
-const CURSOR: [&str; 6] = [
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/pre-write.json"),
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/post-write.json"),
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/post-read.json"),
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/post-failure-write.json"),
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/session-start.json"),
-    include_str!("../../fixtures/cursor-cli-2026.12.01-2cce722/session-end.json"),
-];
 
 #[derive(Debug, Clone, Copy)]
 enum Host {
     ClaudeCode,
     Grok,
     Codex,
-    Cursor,
 }
 
 impl Host {
@@ -43,7 +34,6 @@ impl Host {
         match self {
             Self::ClaudeCode | Self::Grok => &CLAUDE_CODE,
             Self::Codex => &CODEX,
-            Self::Cursor => &CURSOR,
         }
     }
 
@@ -61,7 +51,6 @@ impl Host {
                 claude_code::run_until(payload, &config, deadline)
             }
             Self::Codex => codex::run_until(payload, &scratch.config(Vendor::Codex), deadline),
-            Self::Cursor => cursor::run_until(payload, &scratch.config(Vendor::Cursor), deadline),
         }
     }
 }
@@ -203,7 +192,7 @@ fn defined(reply: &Reply) -> Result<(), TestCaseError> {
 
 #[test]
 fn every_recorded_payload_parses_as_a_supported_event() {
-    for host in [Host::ClaudeCode, Host::Grok, Host::Codex, Host::Cursor] {
+    for host in [Host::ClaudeCode, Host::Grok, Host::Codex] {
         for seed in host.seeds() {
             let scratch = Scratch::new();
             let root = scratch.root.to_string_lossy().into_owned();
@@ -219,7 +208,7 @@ fn a_root_that_needs_escaping_keeps_every_recorded_payload_json() {
     let root = r#"C:\Users\a "quoted" dir"#;
     let escaped = serde_json::to_string(root).unwrap();
     let escaped = &escaped[1..escaped.len() - 1];
-    for host in [Host::ClaudeCode, Host::Codex, Host::Cursor] {
+    for host in [Host::ClaudeCode, Host::Codex] {
         for seed in host.seeds() {
             let text = String::from_utf8(mutated(seed, root, &Mutation::Keep)).unwrap();
             let value: Value = serde_json::from_str(&text).expect("still JSON");
@@ -234,12 +223,7 @@ fn a_root_that_needs_escaping_keeps_every_recorded_payload_json() {
 }
 
 fn host() -> impl Strategy<Value = Host> {
-    prop::sample::select(vec![
-        Host::ClaudeCode,
-        Host::Grok,
-        Host::Codex,
-        Host::Cursor,
-    ])
+    prop::sample::select(vec![Host::ClaudeCode, Host::Grok, Host::Codex])
 }
 
 proptest! {

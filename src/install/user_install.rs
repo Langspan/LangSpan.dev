@@ -3,13 +3,13 @@
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
 //! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, and Cursor's and
-//! Antigravity's MCP files) and by marker comments
-//! around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
+//! tolerance of unknown keys is not documented, and Antigravity's MCP file)
+//! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
+pub(crate) mod retired;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -53,17 +53,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // <https://cursor.com/docs/agent/hooks> ("User") and
-        // <https://cursor.com/docs/context/mcp> ("Global"). Cursor documents
-        // no variable that relocates them.
-        Vendor::Cursor => {
-            let config_dir = home.join(".cursor");
-            HostFiles {
-                hooks: config_dir.join("hooks.json"),
-                mcp: config_dir.join("mcp.json"),
-                config_dir,
-            }
-        }
         // <https://antigravity.google/docs/hooks/> and
         // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
         // documents no variable that relocates them.
@@ -72,14 +61,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
             HostFiles {
                 hooks: config_dir.join("hooks.json"),
                 mcp: config_dir.join("mcp_config.json"),
-                config_dir,
-            }
-        }
-        Vendor::Hermes => {
-            let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
-            HostFiles {
-                hooks: config_dir.join("config.yaml"),
-                mcp: config_dir.join("config.yaml"),
                 config_dir,
             }
         }
@@ -246,10 +227,8 @@ pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
 }
 
 /// Return an `mcpServers` configuration with LangSpan's server set
-/// (install) or removed: Claude Code's `~/.claude.json`, or Cursor's
-/// `mcp.json`, which documents the same stdio entry shape
-/// (<https://cursor.com/docs/context/mcp>). Other servers and every other
-/// key keep their place.
+/// (install) or removed: Claude Code's `~/.claude.json`. Other servers and
+/// every other key keep their place.
 pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     plan_json(Vendor::ClaudeCode, existing, server)
 }
@@ -739,7 +718,7 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
     match vendor {
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+        Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
             .ok()
             .flatten()
             .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
@@ -750,7 +729,6 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
                 server.names_default(true) && text.contains(&server.toml_args(true))
             })
         }),
-        Vendor::Hermes => false,
     }
 }
 

@@ -24,7 +24,7 @@ struct Pending {
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
-    detected: [bool; 5],
+    detected: [bool; 4],
     choosing: bool,
     install: Option<SetupRunner>,
     output: Vec<String>,
@@ -92,7 +92,7 @@ pub(crate) enum Effect {
 impl Session {
     pub(crate) fn open(
         live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
-        detected: [bool; 5],
+        detected: [bool; 4],
     ) -> Self {
         let mut session = Self {
             app: App::workspace_live(live),
@@ -125,7 +125,7 @@ impl Session {
     }
 
     #[cfg(test)]
-    pub(crate) fn goal_dialog(detected: [bool; 5]) -> Self {
+    pub(crate) fn goal_dialog(detected: [bool; 4]) -> Self {
         let mut session = Self::open(None, detected);
         session.input = "test goal".into();
         session.submit();
@@ -133,7 +133,7 @@ impl Session {
     }
 
     pub(crate) fn with_app(app: App) -> Self {
-        let mut session = Self::open(None, [false; 5]);
+        let mut session = Self::open(None, [false; 4]);
         session.app = app;
         session.observe();
         session

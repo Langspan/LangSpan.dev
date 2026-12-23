@@ -3,6 +3,9 @@
 use std::io::Write;
 
 #[cfg(unix)]
+#[path = "linked_exec.rs"]
+mod linked_exec;
+#[cfg(unix)]
 #[path = "stand_in.rs"]
 pub mod stand_in;
 #[cfg(unix)]
@@ -12,7 +15,7 @@ pub mod terminal;
 /// Points `command` at `home` as its user home, with every host location
 /// LangSpan reads inside it (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 /// `GEMINI_CLI_HOME`) and no state-directory default from the environment.
-/// Cursor's location follows `HOME`. A test that runs `doctor` or a
+/// A test that runs `doctor` or a
 /// user-level command through this sees only what it put in `home`, never
 /// the machine's own install (issue #108), nor its agents: `PATH` is
 /// [`path_without_agents`]. `home` need not exist.
@@ -26,6 +29,7 @@ pub fn in_home<'a>(
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
         .env("GEMINI_CLI_HOME", home)
+        .env_remove("HERMES_HOME")
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
@@ -36,12 +40,10 @@ pub fn in_home<'a>(
 pub fn path_without_agents() -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let kept = std::env::split_paths(&path).filter(|dir| {
-        !["claude", "codex", "grok", "cursor-agent", "agy"]
-            .iter()
-            .any(|agent| {
-                dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
-                    .exists()
-            })
+        !["claude", "codex", "grok", "agy"].iter().any(|agent| {
+            dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
+                .exists()
+        })
     });
     std::env::join_paths(kept.collect::<Vec<_>>()).unwrap()
 }
@@ -114,15 +116,27 @@ pub fn langspan_executable() -> std::path::PathBuf {
         .into()
 }
 
+/// Puts the shell script `body` at `path` as a program, without a new
+/// executable file for macOS to check (see `linked_exec`).
 #[track_caller]
-pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
-    let path = path.as_ref();
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_dir() => std::fs::remove_file(path).unwrap(),
-        Ok(_) => panic!("refusing to overwrite directory {}", path.display()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => panic!("stat {}: {error}", path.display()),
+pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>) {
+    let (path, body) = (path.as_ref(), body.as_ref());
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) {
+        panic!("refusing to overwrite directory {}", path.display());
     }
+    #[cfg(unix)]
+    if linked_exec::link_script(path, body) {
+        return;
+    }
+    write_new_executable(path, body);
+}
+
+/// Writes a new executable file, which macOS checks at its first run: for a
+/// program that is tracked in a repository or moved without its text.
+#[track_caller]
+pub fn write_new_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    let _ = std::fs::remove_file(path);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -144,9 +158,16 @@ pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]
     }
 }
 
+/// As [`write_executable`], for a program that must answer within a time
+/// limit: a stand-in that is a new file, because its launcher is on another
+/// volume, is run once here first.
 #[track_caller]
 pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>) {
     let (path, body) = (path.as_ref(), body.as_ref());
+    #[cfg(unix)]
+    if linked_exec::link_script(path, body) {
+        return;
+    }
     let body = match body.strip_prefix("#!/bin/sh\n") {
         Some(rest) if !body.contains("--prewarm") => {
             format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{rest}")
@@ -160,7 +181,7 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
             body.to_owned()
         }
     };
-    write_executable(path, body);
+    write_new_executable(path, body);
     #[cfg(unix)]
     {
         let warmed = std::process::Command::new(path)
@@ -173,6 +194,36 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
         assert!(warmed.success(), "pre-warm {}: {warmed}", path.display());
     }
 }
+
+/// Puts the program `from` at `to` as a hard link to a read-only copy that
+/// every test shares, so a test that writes over it fails instead of
+/// breaking the build. Replace the file to change it.
+#[cfg(unix)]
+#[track_caller]
+pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
+    use std::os::unix::fs::MetadataExt;
+    let name = from.file_name().unwrap().to_str().unwrap();
+    let built = std::fs::metadata(from).unwrap();
+    let version = format!("{name}@{}.{}", built.mtime(), built.mtime_nsec());
+    let shared = linked_exec::prepared(&version, |fresh| {
+        for old in std::fs::read_dir(linked_exec::shared_dir()).unwrap() {
+            let old = old.unwrap();
+            if old
+                .file_name()
+                .to_str()
+                .unwrap()
+                .starts_with(&format!("{name}@"))
+            {
+                std::fs::remove_file(old.path()).unwrap();
+            }
+        }
+        std::fs::copy(from, fresh).unwrap();
+    });
+    if !linked_exec::link(&shared, to) {
+        std::fs::copy(from, to).unwrap();
+    }
+}
+
 pub fn gate_checks() -> &'static std::path::Path {
     static BINARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     BINARY.get_or_init(|| {

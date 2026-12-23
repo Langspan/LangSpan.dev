@@ -409,7 +409,7 @@ fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Va
     let bin = f.base.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let copy = bin.join(name);
-    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    support::link_program(&std::env::current_exe().unwrap(), &copy);
     let file = f.base.join(format!("{name}.json"));
     fs::write(&file, event.to_string()).unwrap();
     let hook = support::hook_command(&f.state_dir(), vendor, "work", &f.root(), extra);

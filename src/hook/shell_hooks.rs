@@ -11,13 +11,15 @@ use serde_json::json;
 use std::{path::Path, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ShellContext {
-    pub(super) mid_turn_context: bool,
-    pub(super) pre_tool_context: bool,
+pub(crate) struct ShellContext {
+    pub(crate) mid_turn_context: bool,
+    /// The host gives the model context from the pre-tool reply, so a break
+    /// alert can reach it (ADR 0029).
+    pub(crate) pre_tool_context: bool,
 }
 
 impl ShellContext {
-    pub(super) const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         mid_turn_context: false,
         pre_tool_context: false,
     };
@@ -27,41 +29,8 @@ impl ShellContext {
 /// runs, the files it will write are named only when the whole command
 /// parsed and every target is a file inside this workspace; otherwise there
 /// is no decision before it, and what it changed is compared after.
-/// `pre_tool_context`: the host gives the model context from the pre-tool
-/// reply, so a break alert can reach it (ADR 0029).
 #[allow(clippy::too_many_arguments)]
-pub fn shell_operation(
-    source: &str,
-    host_session: &str,
-    parent: Option<String>,
-    tool_use_id: &str,
-    command: &str,
-    cwd: Option<&str>,
-    pre: bool,
-    background: bool,
-    root: &Path,
-    mid_turn_context: bool,
-    pre_tool_context: bool,
-) -> Operation {
-    shell_operation_with_context(
-        source,
-        host_session,
-        parent,
-        tool_use_id,
-        command,
-        cwd,
-        pre,
-        background,
-        root,
-        ShellContext {
-            mid_turn_context,
-            pre_tool_context,
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn shell_operation_with_context(
+pub(crate) fn shell_operation(
     source: &str,
     host_session: &str,
     parent: Option<String>,

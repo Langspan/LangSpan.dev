@@ -152,8 +152,8 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `cli/render` | `wake.rs`, `workspaces.rs` | CLI | Settled |
 | `cli/review` | `git_delta.rs`, `render.rs`, `store.rs` | CLI | Settled |
 | `cli/run` | `option_matrix.rs`, `option_table.rs` | CLI | Settled |
-| `cli/setup` | `brand.rs`, `dashboard_offer.rs`, `guide.rs`, `hermes_guide.rs`, `inline.rs`, `native.rs`, `pace.rs`, `plan.rs`, `repo_create.rs`, `repo_inspect.rs` | CLI | Settled |
-| `cli/setup` | `repo_tests.rs`, `repository.rs` | CLI | Settled |
+| `cli/setup` | `brand.rs`, `dashboard_offer.rs`, `guide.rs`, `inline.rs`, `native.rs`, `pace.rs`, `plan.rs`, `repo_create.rs`, `repo_inspect.rs` | CLI | Settled |
+| `cli/setup` | `repo_tests.rs`, `repository.rs`, `retired.rs` | CLI | Settled |
 | `client` | `setup_connection.rs` | Guided setup | Decision · Connection evidence |
 | `daemon` | `connection.rs`, `endpoint.rs`, `example_lookup.rs`, `index_queries.rs`, `index_worker.rs`, `plan_query.rs`, `prepare.rs`, `refusals.rs`, `remote_worker.rs`, `report_worker.rs` | Coordinator daemon | Settled |
 | `daemon` | `repository.rs`, `request_id.rs`, `scan_worker.rs`, `seen.rs`, `subscriptions.rs`, `symbol_message.rs`, `typed_mentions.rs`, `wake_worker.rs`, `websocket.rs`, `workspace_reader.rs` | Coordinator daemon | Settled |
@@ -168,16 +168,15 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `fs` | `file_state.rs`, `identity.rs`, `input.rs`, `local.rs`, `settings_file.rs` | Filesystem | Settled |
 | `git` | `landing_policy.rs`, `observer.rs`, `ref_lock.rs`, `sha1.rs` | Git | Settled |
 | `graph` | `compact.rs`, `head.rs`, `index_file.rs`, `query.rs`, `write.rs` | Source index | Settled |
-| `hook` | `admit.rs`, `antigravity.rs`, `briefing_text.rs`, `claude_code.rs`, `code_briefing_text.rs`, `codex.rs`, `cursor.rs`, `decision_hold.rs`, `deny.rs`, `example_offer.rs` | Host hooks | Settled |
-| `hook` | `git_trouble.rs`, `held_once.rs`, `hermes.rs`, `lifecycle.rs`, `main_moved.rs`, `message_output.rs`, `observe.rs`, `placed_briefing.rs`, `prompt.rs` | Host hooks | Settled |
+| `hook` | `admit.rs`, `antigravity.rs`, `briefing_text.rs`, `claude_code.rs`, `code_briefing_text.rs`, `codex.rs`, `decision_hold.rs`, `deny.rs`, `example_offer.rs` | Host hooks | Settled |
+| `hook` | `git_trouble.rs`, `held_once.rs`, `lifecycle.rs`, `main_moved.rs`, `message_output.rs`, `observe.rs`, `placed_briefing.rs`, `prompt.rs` | Host hooks | Settled |
 | `hook` | `push_route.rs`, `reads.rs`, `rename_hold.rs`, `search_context.rs`, `shell_hooks.rs`, `shell_overwrite.rs`, `spool.rs`, `swarm.rs`, `tool_call.rs`, `usage.rs` | Host hooks | Settled |
 | `hook` | `wait.rs`, `wip_limit.rs`, `workspace.rs` | Host hooks | Settled |
 | `hook_workspace` | `deadline.rs` | Hook workspace resolution | Decision · Workspace resolution |
-| `hook/hermes` | `state.rs` | Host hooks | Settled |
 | `hook/tool_call` | `edit_mark.rs` | Host hooks | Settled |
 | `hosts` | `home.rs`, `port.rs`, `tool_names.rs`, `vendor.rs`, `wake.rs` | Host catalog | Settled |
 | `ids` | `registration.rs`, `sha256.rs` | Identifiers | Settled |
-| `install` | `binary_version.rs`, `guidance.rs`, `hermes_profile.rs`, `plan.rs`, `service.rs`, `settings.rs` | Host installation | Settled |
+| `install` | `binary_version.rs`, `guidance.rs`, `plan.rs`, `service.rs`, `settings.rs` | Host installation | Settled |
 | `integrate` | `catch_up.rs`, `pick.rs`, `ship.rs`, `transport.rs` | Checks and integration | Decision · Integration and landing |
 | `ipc` | `autostart.rs`, `mod.rs` | IPC | Settled |
 | `landing` | `baseline.rs`, `batch.rs`, `checkout.rs`, `deferred.rs`, `full_result.rs`, `gate.rs`, `gate_log.rs`, `hold.rs` | Checks and landing | Decision · Integration and landing |

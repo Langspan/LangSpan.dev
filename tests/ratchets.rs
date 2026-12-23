@@ -1221,7 +1221,12 @@ fn write_executable_replaces_symlink_without_touching_target() {
     fs::create_dir(dir.join("tools")).unwrap();
 
     let real_tool = dir.join("real-tool");
-    let original = b"#!/bin/sh\necho real-tool-original\n";
+    let says = |path: &Path| {
+        let output = Command::new(path).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let original = "#!/bin/sh\necho real-tool-original\n";
     support::write_executable(&real_tool, original);
 
     let middle = dir.join("tools/tmux");
@@ -1229,20 +1234,20 @@ fn write_executable_replaces_symlink_without_touching_target() {
     symlink(&real_tool, &middle).unwrap();
     symlink(&middle, &link).unwrap();
 
-    let stub = b"#!/bin/sh\necho fake-wrapper\n";
+    let stub = "#!/bin/sh\necho fake-wrapper\n";
     support::write_executable(&link, stub);
 
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&real_tool), "real-tool-original\n");
     let meta = fs::symlink_metadata(&link).unwrap();
     assert!(!meta.file_type().is_symlink());
     assert!(meta.file_type().is_file());
-    assert_eq!(meta.permissions().mode() & 0o777, 0o755);
-    assert_eq!(fs::read(&link).unwrap(), stub);
+    assert_eq!(meta.permissions().mode() & 0o111, 0o111);
+    assert_eq!(says(&link), "fake-wrapper\n");
 
-    let replaced = b"#!/bin/sh\necho second-wrapper\n";
+    let replaced = "#!/bin/sh\necho second-wrapper\n";
     support::write_executable(&link, replaced);
-    assert_eq!(fs::read(&link).unwrap(), replaced);
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&link), "second-wrapper\n");
+    assert_eq!(says(&real_tool), "real-tool-original\n");
 
     let missing_target = dir.join("does-not-exist");
     let dangling = dir.join("bin/dangling");
@@ -1255,5 +1260,89 @@ fn write_executable_replaces_symlink_without_touching_target() {
             .is_symlink()
     );
     assert!(!missing_target.exists());
-    assert_eq!(fs::read(&dangling).unwrap(), stub);
+    assert_eq!(says(&dangling), "fake-wrapper\n");
+}
+
+/// A new executable file is checked by macOS at its first run, behind every
+/// other one on the machine, so stand-ins share one file. The stand-in's own
+/// process must still be the one that runs, with everything it was given.
+#[cfg(unix)]
+#[test]
+fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
+    use std::io::Write;
+    use std::os::unix::{fs::MetadataExt, process::ExitStatusExt};
+
+    let dir = support::scratch_dir("ls-link");
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    support::write_executable(
+        &one,
+        "#!/bin/sh\nread -r line\nprintf '%s|' \"$0\" \"$$\" \"$#\" \"$@\" \"$FROM_ENV\" \"$line\"\nexit 7\n",
+    );
+    support::write_executable(&two, "#!/bin/sh\nkill -TERM $$\n");
+    let file = |path: &Path| fs::metadata(path).unwrap();
+    if file(&one).dev() == file(&std::env::current_exe().unwrap()).dev() {
+        assert_eq!(
+            file(&one).ino(),
+            file(&two).ino(),
+            "each stand-in is the same file"
+        );
+    }
+
+    let mut child = Command::new(&one)
+        .args(["a b", "", "*"])
+        .env("FROM_ENV", "given")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.stdin.take().unwrap().write_all(b"typed\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(7));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{}|{pid}|3|a b||*|given|typed|", one.display())
+    );
+    assert_eq!(Command::new(&two).status().unwrap().signal(), Some(15));
+
+    let alias = dir.join("alias");
+    std::os::unix::fs::symlink(&one, &alias).unwrap();
+    let output = Command::new(&alias)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(7), "{output:?}");
+    assert!(
+        output
+            .stdout
+            .starts_with(alias.to_str().unwrap().as_bytes())
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Copying a program makes a new executable file (see the test above).
+/// `binary_versions` replaces a build by a different file, which a link to
+/// the same build can't stand for.
+#[test]
+fn tests_link_programs_instead_of_copying_them() {
+    let mut files = Vec::new();
+    test_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"),
+        &mut files,
+    );
+    let copy = concat!("fs::", "copy(");
+    let mut copies = Vec::new();
+    for path in files {
+        let text = fs::read_to_string(&path).unwrap();
+        for statement in text.split([';', '{']) {
+            let copies_a_program = statement.contains(copy)
+                && ["CARGO_BIN_EXE_", "current_exe()"]
+                    .iter()
+                    .any(|program| statement.contains(program));
+            if copies_a_program {
+                copies.push(path.file_name().unwrap().to_owned());
+            }
+        }
+    }
+    assert_eq!(copies, ["binary_versions.rs"], "use support::link_program");
 }

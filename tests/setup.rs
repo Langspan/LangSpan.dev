@@ -639,7 +639,7 @@ done
     );
     assert!(!bin.join("requests").exists(), "{later_yes_shown}");
 
-    support::write_executable(
+    support::write_new_executable(
         bin.join("codex"),
         r#"#!/bin/sh
 dir=$(dirname "$0")
@@ -653,6 +653,11 @@ while IFS= read -r line; do
 done
 "#,
     );
+    let checked = Process::new(bin.join("codex"))
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(checked.success(), "{checked}");
     let preview = base.run(&["setup", "--home", &home], Some(&bin));
     let preview_shown = text(&preview);
     assert!(preview.status.success(), "{preview_shown}");
@@ -1448,19 +1453,19 @@ fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
         shown.contains("Started a coordinator in the background"),
         "{shown}"
     );
-    fs::create_dir(home.join(".cursor")).unwrap();
+    fs::create_dir_all(home.join(".gemini/antigravity")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let response = client::call(&state_dir, &Request::new("read", Command::Status));
         if let Ok(response) = response
             && let Outcome::Status { state, .. } = response.outcome
-            && state.uninstalled_hosts().contains_key("cursor")
+            && state.uninstalled_hosts().contains_key("antigravity")
         {
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "the coordinator never saw Cursor in {}",
+            "the coordinator never saw Antigravity in {}",
             home.display()
         );
         std::thread::sleep(Duration::from_millis(50));

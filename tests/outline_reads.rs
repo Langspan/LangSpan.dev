@@ -146,25 +146,6 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    /// The hook of `vendor`, its stdout parsed, and its diagnostic coverage.
-    fn host(&self, vendor: &str, event: &Value) -> (Value, String) {
-        let output = support::hook_call(
-            &self.base.join("state"),
-            vendor,
-            "app",
-            &self.work(),
-            &["--outline-reads", "on"],
-            event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        (
-            serde_json::from_str(&stdout).unwrap_or(Value::Null),
-            diagnostic["coverage"].as_str().unwrap().into(),
-        )
-    }
     fn hook(&self, extra: &[&str], event: &Value) -> Run {
         let output = support::hook_call(
             &self.base.join("state"),
@@ -414,32 +395,6 @@ fn a_file_that_differs_from_its_indexed_version_is_read_without_refusal() {
         None => assert_eq!(run.coverage, "not_outlined", "{}", run.detail),
         Some(reason) => assert!(reason.contains("added_later"), "{reason}"),
     }
-}
-
-/// Cursor's `preToolUse` on `Read`, from the captured CLI fixture
-/// (`fixtures/cursor-cli-2026.12.01-2cce722/post-read.json` rewritten as a
-/// pre-tool event), answered in Cursor's `permission` shape.
-#[test]
-fn cursor_is_outlined_once_in_its_own_shape() {
-    let world = World::new();
-    let mut event: Value = serde_json::from_str(include_str!(
-        "../fixtures/cursor-cli-2026.12.01-2cce722/post-read.json"
-    ))
-    .unwrap();
-    event["hook_event_name"] = json!("preToolUse");
-    event["cwd"] = json!(world.work());
-    event["workspace_roots"] = json!([world.work()]);
-    event["tool_input"] = json!({"file_path": world.file()});
-    for field in ["tool_output", "duration"] {
-        event.as_object_mut().unwrap().remove(field);
-    }
-    let (first, coverage) = world.host("cursor", &event);
-    assert_eq!(coverage, "outlined");
-    assert_eq!(first["permission"], "deny", "{first}");
-    assert!(first["agent_message"].as_str().unwrap().ends_with(ENDING));
-    event["tool_use_id"] = json!("tool_0004");
-    let (again, coverage) = world.host("cursor", &event);
-    assert_eq!((again, coverage.as_str()), (Value::Null, "outline_shown"));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Read queries over the index: symbols, references, impact, paths
 //! between symbols and the repository map.
 
-use super::write::read_exact_version;
+use super::write::{BUILT, read_exact_version};
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use langspan_graph::{Language, MAX_SOURCE_BYTES};
@@ -16,12 +16,11 @@ use std::{
 /// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
 /// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
-    pub(super) fn has_parsed(&self, ws: &str) -> Result<bool, Failure> {
+    pub(super) fn is_marked_built(&self, ws: &str) -> Result<bool, Failure> {
         self.query_one(
-            "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL)
-             OR (NOT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1)
-                 AND EXISTS (SELECT 1 FROM passes WHERE workspace_id = ?1))",
-            [ws],
+            "SELECT EXISTS (SELECT 1 FROM retries
+             WHERE workspace_id = ?1 AND path = '' AND stage = ?2)",
+            [ws, BUILT],
             |row| row.get(0),
         )
     }

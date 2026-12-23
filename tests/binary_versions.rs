@@ -62,7 +62,7 @@ impl Fixture {
         let bin = self.base.join("keg/bin");
         fs::create_dir_all(&bin).unwrap();
         let copy = bin.join("langspan");
-        fs::copy(env!("CARGO_BIN_EXE_langspan"), &copy).unwrap();
+        support::link_program(Path::new(env!("CARGO_BIN_EXE_langspan")), &copy);
         copy
     }
     fn start(&mut self) {
@@ -138,7 +138,7 @@ fn rewrite_version(binary: &Path, to: &str) {
     bytes.extend_from_slice(b"\0trailing bytes\0");
     // A new file, as an upgrade writes one: never the inode a process maps.
     let temporary = binary.with_extension("new");
-    support::write_executable(&temporary, bytes);
+    support::write_new_executable(&temporary, bytes);
     fs::rename(temporary, binary).unwrap();
 }
 
@@ -447,7 +447,7 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
         .position(|window| window == PREFIX)
         .unwrap();
     bytes[at] = b'L';
-    fs::write(&keg, bytes).unwrap();
+    support::write_new_executable(&keg, bytes);
     let (code, findings) = fixture.doctor(&root);
     assert_eq!(code, Some(1), "{findings:#?}");
     let text = findings

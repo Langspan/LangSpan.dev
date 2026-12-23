@@ -326,7 +326,7 @@ mod filesystem {
     fn generated_command_passes_only_expected_arguments_to_the_shell() {
         let scratch = Scratch::new();
         let executable = scratch.0.join("langspan-versioned");
-        support::write_executable(&executable, b"#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        support::write_executable(&executable, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
         let registration = registration(executable.to_str().unwrap(), "/it's here");
         for (vendor, name) in [
             (install::Vendor::ClaudeCode, "claude-code"),
@@ -445,7 +445,6 @@ fn the_presence_options_are_installed_recognised_replaced_and_removed() {
     for vendor in [
         install::Vendor::ClaudeCode,
         install::Vendor::Codex,
-        install::Vendor::Cursor,
         install::Vendor::Antigravity,
     ] {
         let installed = install::plan_for(vendor, None, Some(&unseen)).unwrap();

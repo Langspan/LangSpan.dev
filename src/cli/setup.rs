@@ -10,6 +10,8 @@ mod repository;
 pub use native::open_workspace;
 pub use repository::setup_repository;
 mod inline;
+mod retired;
+pub use retired::remove_project;
 mod plan;
 mod say;
 
@@ -26,21 +28,19 @@ pub fn hooks(
     apply: bool,
 ) -> Result<u8, crate::Error> {
     use crate::install;
-    if vendor == install::Vendor::Hermes {
-        return Err(install::HERMES_PROFILE_ONLY.into());
-    }
     let root = std::fs::canonicalize(options.remove("--root").ok_or("--root DIR is required")?)
         .map_err(|e| format!("cannot resolve --root: {e}"))?;
     let settings = options
         .remove("--settings")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
+    crate::fs::settings_file::refuse_link(&settings)?;
     let registration = match install {
         true => Some(project_registration(options, &state_dir, &root)?),
         false => None,
     };
     let with_skill = options.remove("--skill").is_some();
-    let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
+    let project_skill = vendor == install::Vendor::Antigravity;
     if with_skill && !(install && project_skill) {
         return Err("--skill is valid for `hooks install antigravity`: it reads the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
@@ -68,14 +68,7 @@ pub fn hooks(
         files.push((
             root.join(mcp),
             Box::new(move |existing| {
-                if vendor == install::Vendor::Antigravity {
-                    crate::install::user_install::plan_antigravity(existing, server)
-                } else {
-                    crate::install::user_install::plan_claude(
-                        existing.unwrap_or_else(|| serde_json::json!({})),
-                        server,
-                    )
-                }
+                crate::install::user_install::plan_antigravity(existing, server)
             }),
             true,
         ));
@@ -150,11 +143,6 @@ pub fn hooks(
     }
     if changed && !apply {
         println!("Run the same command with --apply to write it.");
-    }
-    if vendor == install::Vendor::Cursor && install {
-        println!(
-            "CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Project hooks run only in a trusted workspace. These project files hold paths on this machine; keep LangSpan's entries out of a commit."
-        );
     }
     if vendor == install::Vendor::Codex && install {
         println!(
@@ -260,7 +248,6 @@ enum Planned {
 enum RemovePolicy {
     Never,
     EmptyJsonObject,
-    VendorHooks(crate::install::Vendor),
     EmptyBytes,
 }
 
@@ -268,13 +255,7 @@ impl RemovePolicy {
     fn removes(self, bytes: &[u8]) -> bool {
         match self {
             Self::Never => false,
-            Self::EmptyJsonObject => {
-                matches!(
-                    serde_json::from_slice::<serde_json::Value>(bytes),
-                    Ok(serde_json::Value::Object(map)) if map.is_empty()
-                )
-            }
-            Self::VendorHooks(vendor) => crate::install::json_left_empty(vendor, bytes),
+            Self::EmptyJsonObject => crate::install::json_left_empty(bytes),
             Self::EmptyBytes => bytes.is_empty(),
         }
     }
@@ -291,43 +272,6 @@ struct FilePlan<'a> {
     remove: RemovePolicy,
 }
 
-/// The Hermes agent's profile `config.yaml`, with LangSpan's block of
-/// hooks added (`registration`) or taken out (ADR 0053). It holds its MCP
-/// servers too, so no other plan writes it.
-fn hermes_plan<'a>(
-    files: &crate::install::user_install::HostFiles,
-    registration: Option<&'a crate::install::UserRegistration>,
-) -> Result<FilePlan<'a>, crate::Error> {
-    use crate::install::{self as hooks, hermes_profile};
-    if registration.is_some() && !files.config_dir.is_dir() {
-        return Err(format!(
-            "{} does not exist: start the agent once to create its profile, then run this again. Nothing was changed",
-            files.config_dir.display()
-        )
-        .into());
-    }
-    let path = files.hooks.clone();
-    let plan = move |now: Option<&[u8]>| -> Result<(Option<String>, String), crate::Error> {
-        let existing = hooks::parse_text(&path, now)?;
-        let planned = hermes_profile::plan(existing.as_deref(), registration)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok((existing, planned))
-    };
-    let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
-    let (existing, planned) = plan(original.as_deref())?;
-    Ok(FilePlan {
-        path: files.hooks.clone(),
-        planned: Planned::Text(existing, planned, None),
-        original,
-        replan: Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
-        remove: if registration.is_none() {
-            RemovePolicy::EmptyBytes
-        } else {
-            RemovePolicy::Never
-        },
-    })
-}
-
 /// `guidance`: print LangSpan's block for AGENTS.md and similar files, or
 /// write it into (`install`) or take it out of (`remove`) one file of the
 /// owner's repository. A dry run unless `--apply`. Needs no coordinator.
@@ -337,33 +281,27 @@ pub fn guidance(
     json: bool,
     apply: bool,
 ) -> Result<u8, crate::Error> {
-    use crate::install::guidance::{self, Format};
+    use crate::install::guidance;
     if json {
         return Err("--json is not valid for guidance; it prints text".into());
     }
     options.remove("--state-dir");
     let install = match args {
         [] => {
-            let format = match options.remove("--format") {
-                None => Format::Agents,
-                Some(name) => Format::from_name(&name)
-                    .ok_or_else(|| format!("--format {name}: expected {}", Format::USAGE))?,
-            };
+            if let Some(name) = options.remove("--format").filter(|name| name != "agents") {
+                return Err(format!("--format {name}: expected agents").into());
+            }
             no_unused_options(options)?;
             if apply {
                 return Err("--apply is valid for `guidance install` and `guidance remove`".into());
             }
-            print!("{}", guidance::render(format));
+            print!("{}", guidance::block());
             return Ok(0);
         }
         [action] if action == "install" => true,
         [action] if action == "remove" => false,
         _ => {
-            return Err(format!(
-                "usage: langspan guidance [--format {}] | guidance install --root DIR --file FILE [--create] [--apply] | guidance remove --root DIR --file FILE [--apply]",
-                Format::USAGE
-            )
-            .into());
+            return Err("usage: langspan guidance [--format agents] | guidance install --root DIR --file FILE [--create] [--apply] | guidance remove --root DIR --file FILE [--apply]".into());
         }
     };
     let root = options
@@ -575,54 +513,6 @@ fn grok_status_line<'a>(
     }))
 }
 
-fn cursor_status_line<'a>(
-    files: &crate::install::user_install::HostFiles,
-    choice: &'a crate::install::user_install::StatusLineChoice,
-    notes: &mut Vec<String>,
-) -> Result<Option<FilePlan<'a>>, crate::Error> {
-    use crate::install::{self as hooks, user_install};
-    let path = files.config_dir.join("cli-config.json");
-    let original = crate::fs::settings_file::read_bytes(&path)?;
-    let Some(existing) = hooks::parse_json(&path, original.as_deref())? else {
-        if matches!(choice, user_install::StatusLineChoice::On { .. }) {
-            notes.push(format!(
-                "{} does not exist yet, so the status line was not set up. Start the CLI once, then run this again.",
-                path.display()
-            ));
-        }
-        return Ok(None);
-    };
-    let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "The CLI")
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    notes.extend(note);
-    let shown = format!(
-        "{}\n(only this entry changes; the rest of the file is kept as it is and not shown)",
-        match planned.get("statusLine") {
-            Some(entry) => format!("  \"statusLine\": {}", serde_json::to_string(entry)?),
-            None => "  without \"statusLine\"".to_owned(),
-        }
-    );
-    let target = path.clone();
-    let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-        let existing = hooks::parse_json(&target, now)?.ok_or_else(|| {
-            format!(
-                "{} was removed while LangSpan was writing it; nothing was written",
-                target.display()
-            )
-        })?;
-        let (planned, _) = user_install::plan_status_line(existing, choice, "The CLI")
-            .map_err(|e| format!("{}: {e}", target.display()))?;
-        hooks::json_bytes(&planned)
-    };
-    Ok(Some(FilePlan {
-        path,
-        planned: Planned::Json(Some(existing), planned, Some(shown)),
-        original,
-        replan: Box::new(replan),
-        remove: RemovePolicy::Never,
-    }))
-}
-
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
@@ -637,7 +527,7 @@ pub fn user_install(
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
     let hook_options = user_hook_options(options, &state_dir)?;
-    let hosts = options.remove("--hosts");
+    let mut hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
     let with_skill = options.remove("--skill").is_some();
@@ -669,8 +559,14 @@ pub fn user_install(
     no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
     let every_host = !install && hosts.is_none();
+    let retired = if install {
+        Vec::new()
+    } else {
+        retired::named(&mut hosts)
+    };
+    let only_retired = !retired.is_empty() && hosts.as_deref() == Some("");
     let vendors: Vec<Vendor> = match hosts {
-        Some(list) if list.trim().is_empty() && grok_only => Vec::new(),
+        Some(list) if list.trim().is_empty() && (grok_only || only_retired) => Vec::new(),
         Some(list) => list
             .split(',')
             .map(|name| {
@@ -713,7 +609,9 @@ pub fn user_install(
             grok_only || (every_host && grok_flag::beside_claude(grok_choice))
         }
     });
-    if vendors.is_empty() && grok_status.is_none() {
+    let mut notes: Vec<String> = Vec::new();
+    let retired_files = retired::user_files(&home, &state_dir, &retired, every_host, &mut notes)?;
+    if vendors.is_empty() && grok_status.is_none() && retired_files.is_empty() && !only_retired {
         say::say(format!(
             "No supported coding agent found in {}. No agent files change.",
             home.home.display()
@@ -722,9 +620,7 @@ pub fn user_install(
     if status_line != user_install::StatusLineChoice::Unchanged
         && install
         && grok_status.is_none()
-        && !vendors
-            .iter()
-            .any(|vendor| matches!(vendor, Vendor::ClaudeCode | Vendor::Cursor))
+        && !vendors.contains(&Vendor::ClaudeCode)
     {
         return Err(
             "--statusline needs Claude Code (--hosts claude-code) or Grok Build (--hosts '' --grok yes)"
@@ -758,7 +654,6 @@ pub fn user_install(
         Vec::new()
     };
     let mut plans: Vec<FilePlan> = Vec::new();
-    let mut notes: Vec<String> = Vec::new();
     if hooked_tools {
         let others: Vec<&str> = vendors
             .iter()
@@ -773,12 +668,10 @@ pub fn user_install(
         }
     }
     let registration = registration.as_ref();
-    let hooks_remove = |vendor: Vendor| {
-        if install {
-            RemovePolicy::Never
-        } else {
-            RemovePolicy::VendorHooks(vendor)
-        }
+    let hooks_remove = if install {
+        RemovePolicy::Never
+    } else {
+        RemovePolicy::EmptyJsonObject
     };
     for &vendor in &vendors {
         let server = servers
@@ -786,10 +679,6 @@ pub fn user_install(
             .find(|(each, _)| *each == vendor)
             .map(|(_, server)| server);
         let files = home.files(vendor);
-        if vendor == Vendor::Hermes {
-            plans.push(hermes_plan(&files, registration)?);
-            continue;
-        }
         let native = grok
             .as_ref()
             .filter(|_| vendor == Vendor::ClaudeCode && grok_flag::beside_claude(grok_choice));
@@ -808,12 +697,9 @@ pub fn user_install(
                     Ok((planned, None))
                 }
             };
-            let (file, note) = plan::hook_file(hook_path, hooks_remove(vendor), plan_file)?;
+            let (file, note) = plan::hook_file(hook_path, hooks_remove, plan_file)?;
             plans.push(file);
             notes.extend(note);
-        }
-        if vendor == Vendor::Cursor && *status_line != user_install::StatusLineChoice::Unchanged {
-            plans.extend(cursor_status_line(&files, status_line, &mut notes)?);
         }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
@@ -860,16 +746,9 @@ pub fn user_install(
                     });
                 }
             },
-            Vendor::Cursor | Vendor::Antigravity => {
+            Vendor::Antigravity => {
                 let plan_mcp = move |existing: Option<serde_json::Value>| {
-                    if vendor == Vendor::Antigravity {
-                        user_install::plan_antigravity(existing, server)
-                    } else {
-                        user_install::plan_claude(
-                            existing.unwrap_or_else(|| serde_json::json!({})),
-                            server,
-                        )
-                    }
+                    user_install::plan_antigravity(existing, server)
                 };
                 let existing = hooks::parse_mcp_json(vendor, &files.mcp, original.as_deref())?;
                 let planned = plan_mcp(existing.clone())
@@ -892,10 +771,7 @@ pub fn user_install(
                         RemovePolicy::EmptyJsonObject
                     },
                 });
-                if install && vendor == Vendor::Cursor {
-                    notes.push("CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. The CLI asks before it first uses an MCP server; approve `langspan` there.".into());
-                }
-                if install && vendor == Vendor::Antigravity {
+                if install {
                     notes.push(format!(
                         "Antigravity: {} Its App, CLI and IDE all read these files.",
                         crate::hook::antigravity::VERIFIED
@@ -939,7 +815,6 @@ pub fn user_install(
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 }
             }
-            Vendor::Hermes => return Err("this agent has no installer here (ADR 0053)".into()),
         }
     }
     if let Some(dir) =
@@ -957,15 +832,10 @@ pub fn user_install(
         plans.push(file);
         notes.extend(note);
     }
+    plans.extend(retired_files);
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
-        if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
-            if with_skill {
-                notes.push("This tool reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
-            }
-            continue;
-        }
         if install && !with_skill {
             continue;
         }
@@ -980,7 +850,7 @@ pub fn user_install(
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
-    if !install {
+    if !install && !only_retired {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
     }
@@ -1210,6 +1080,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         return Err("`setup` always installs the skill; leave out --skill".into());
     }
     options.insert("--skill".into(), String::new());
+    retired::refuse(options.get("--hosts"))?;
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     if !options.contains_key("--hosts") {
@@ -1229,11 +1100,10 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
                 .join(","),
         );
     }
-    let takes_status_line = options.get("--hosts").is_some_and(|hosts| {
-        hosts
-            .split(',')
-            .any(|name| matches!(name.trim(), "claude-code" | "cursor"))
-    }) || options.get("--grok").is_some_and(|grok| grok == "yes");
+    let takes_status_line = options
+        .get("--hosts")
+        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"))
+        || options.get("--grok").is_some_and(|grok| grok == "yes");
     if takes_status_line {
         options
             .entry("--statusline".into())
@@ -1501,7 +1371,6 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::Vendor;
 
     #[test]
     fn remove_policy_never_keeps_empty_files() {
@@ -1510,10 +1379,9 @@ mod tests {
     }
 
     #[test]
-    fn remove_policy_empty_json_object_rejects_cursor_version_object() {
+    fn remove_policy_empty_json_object_keeps_an_object_that_holds_a_key() {
         assert!(RemovePolicy::EmptyJsonObject.removes(b"{}"));
         assert!(!RemovePolicy::EmptyJsonObject.removes(br#"{"version": 1}"#));
-        assert!(RemovePolicy::VendorHooks(Vendor::Cursor).removes(br#"{"version": 1}"#));
         assert!(RemovePolicy::EmptyBytes.removes(b""));
         assert!(!RemovePolicy::EmptyBytes.removes(b"{}"));
     }
