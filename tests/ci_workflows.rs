@@ -1,8 +1,6 @@
 #![cfg(unix)]
-//! The workflows that provide required checks also run on merge-queue
-//! commits, and scripts/ci-changes.sh, which each check.yml job runs to
-//! decide what the change touches, decides from the merge group's base
-//! there. It runs here with bash in temporary git repositories. The tests
+//! The workflows that provide required checks, and scripts/ci-changes.sh,
+//! which each check.yml job runs to decide what the change touches. It runs here with bash in temporary git repositories. The tests
 //! that run under nextest and the report of those that passed only on retry
 //! are checked here too.
 
@@ -1644,17 +1642,17 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
             step.contains("- name: Check the pull request title is a Conventional Commit\n")
         })
         .expect("Content checks the pull request title");
+    // The step ends the file, so it has lost its last newline.
+    let step = format!("{step}\n");
     for line in [
-        "if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
+        "if: github.event_name == 'pull_request'\n",
         "PR_TITLE: ${{ github.event.pull_request.title }}\n",
-        "BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
-        "HEAD_SHA: ${{ github.event.merge_group.head_sha }}\n",
-        "bash scripts/gate-checks.sh pr-title --queue --base \"$BASE_SHA\" --head \"$HEAD_SHA\"\n",
+        "BASE_SHA: ${{ github.event.pull_request.base.sha }}\n",
         "bash scripts/gate-checks.sh pr-title --title-env PR_TITLE --base \"$BASE_SHA\"\n",
     ] {
         assert!(step.contains(line), "the title step lacks {line}:\n{step}");
     }
-    let run = step.split("run: |").nth(1).unwrap();
+    let run = step.split("run: ").nth(1).unwrap();
     assert!(
         !run.contains("${{"),
         "the title reaches the shell only through the environment: {run}"
@@ -1677,27 +1675,8 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
 }
 
 #[test]
-fn required_check_workflows_run_on_merge_queue_commits() {
-    for name in ["check.yml", "content.yml", "test-integrity.yml"] {
-        let text = workflow(name);
-        let on = text
-            .split("\non:\n")
-            .nth(1)
-            .and_then(|rest| rest.split("\npermissions:").next())
-            .unwrap_or_else(|| panic!("{name} has no top-level `on:` block"));
-        assert!(
-            on.lines().any(|line| line.trim_end() == "  merge_group:"),
-            "{name} does not run on merge_group, so a merge queue would wait for its checks"
-        );
-    }
-}
-
-#[test]
 fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
-    let mut files = vec![
-        root().join(".github/desired-settings.json"),
-        root().join(".github/main-merge-queue.proposed.json"),
-    ];
+    let mut files = vec![root().join(".github/desired-settings.json")];
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         files.push(entry.unwrap().path());
     }
@@ -2086,35 +2065,6 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     }
 }
 
-#[test]
-fn a_merge_group_decides_from_its_base_not_only_head_parent() {
-    let repo = Repo::new();
-    let base = repo.commit("src/lib.rs");
-    repo.commit("benchmarks/coordination/driver.py");
-    let head = repo.commit("docs/notes.md");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "run")
-    );
-}
-
-#[test]
-fn even_a_markdown_only_merge_group_runs_the_full_suite() {
-    let repo = Repo::new();
-    let base = repo.commit("src/lib.rs");
-    repo.commit("docs/a.md");
-    let head = repo.commit("README.md");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "skip")
-    );
-    let head = repo.commit("src/cli.rs");
-    assert_eq!(
-        repo.decide("merge_group", &base, &head),
-        decided("true", "skip")
-    );
-}
-
 /// The agent instructions, the engineering knowledge and the skills are
 /// Markdown that tests read (tests/engineering_knowledge.rs,
 /// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
@@ -2129,10 +2079,10 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
         ".agents/skills/test-integrity/SKILL.md",
     ] {
         let repo = Repo::new();
-        let base = repo.commit("src/lib.rs");
+        repo.commit("src/lib.rs");
         let head = repo.commit(path);
         assert_eq!(
-            repo.decide("merge_group", &base, &head),
+            repo.decide("pull_request", "", &head),
             decided("true", "skip"),
             "{path}"
         );
@@ -2140,7 +2090,7 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
 }
 
 #[test]
-fn a_merge_group_without_a_base_runs_everything() {
+fn an_event_without_a_known_change_runs_everything() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
@@ -2961,7 +2911,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
-                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'\n".into(),
+                "macos-result" => "\n    if: always() && github.event_name != 'push'\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
@@ -3252,7 +3202,7 @@ fn profile(config: &str, name: &str) -> String {
 }
 
 #[test]
-fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
+fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let text = workflow("check.yml");
     for line in [
         "LANGSPAN_CHECK_LANE: ${{ needs.lane.outputs.fast == 'true' && 'fast' || 'build' }}",
@@ -3262,7 +3212,7 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     }
     assert!(
         job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n"
         ),
         "the linux job has no time limit by lane"
     );
@@ -3271,14 +3221,9 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
         macos.contains(
             "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
         ),
-        "the macos job must not keep an unreachable merge_group timeout branch"
+        "the macos job has no time limit by lane"
     );
-    assert!(!text.contains("macOS is optional in the merge queue"));
-    assert!(
-        macos.contains(
-            "\n    if: github.event_name != 'merge_group' && github.event_name != 'push'\n"
-        )
-    );
+    assert!(macos.contains("\n    if: github.event_name != 'push'\n"));
     assert!(macos.contains("the full macOS run happens after merge on main"));
     for step in [
         "uses: actions/checkout@",
@@ -4431,7 +4376,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     for line in [
         "\n    name: Linux lint\n",
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
-        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}\n",
+        "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
         "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
@@ -6674,36 +6619,18 @@ fn no_workflow_merges_pull_requests_and_the_train_dispatches_the_soaked_sha() {
 }
 
 #[test]
-fn main_squashes_each_pull_request_under_its_title_in_a_queue_of_up_to_three() {
+fn main_squashes_each_pull_request_under_its_title() {
     let desired: serde_json::Value =
         serde_json::from_str(&read(".github/desired-settings.json")).unwrap();
-    let proposed: serde_json::Value =
-        serde_json::from_str(&read(".github/main-merge-queue.proposed.json")).unwrap();
     assert_eq!(desired["repo"]["squash_merge_commit_title"], "PR_TITLE");
     assert_eq!(
         desired["repo"]["squash_merge_commit_message"],
         "COMMIT_MESSAGES"
     );
     let main = &desired["rulesets"]["main"]["rules"];
-    let queue = serde_json::json!({
-        "check_response_timeout_minutes": 60,
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 3,
-        "max_entries_to_merge": 3,
-        "merge_method": "SQUASH",
-        "min_entries_to_merge": 1,
-        "min_entries_to_merge_wait_minutes": 5
-    });
-    assert_eq!(main["merge_queue"], queue);
+    assert!(main["merge_queue"].is_null(), "main has no merge queue");
     assert_eq!(
         main["pull_request"]["allowed_merge_methods"],
-        serde_json::json!(["squash"])
-    );
-    let rules = proposed["rules"].as_array().unwrap();
-    let rule = |name: &str| &rules.iter().find(|r| r["type"] == name).unwrap()["parameters"];
-    assert_eq!(rule("merge_queue"), &queue);
-    assert_eq!(
-        rule("pull_request")["allowed_merge_methods"],
         serde_json::json!(["squash"])
     );
     let drift = read("tools/gate-checks/src/cmd/github_drift.rs");
@@ -6921,7 +6848,7 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
             group.contains("github.event_name")
                 && group.contains("github.sha")
                 && !group.contains("github.ref"),
-            "{file} group must separate push and merge_group runs: {group}"
+            "{file} group must separate runs by event: {group}"
         );
         let cancels_for = |event: &str| match cancel {
             "false" => false,
@@ -6935,7 +6862,6 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
         );
         for event in [
             "push",
-            "merge_group",
             "schedule",
             "workflow_call",
             "branch_protection_rule",
@@ -7693,13 +7619,7 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
             .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
     );
     let rust = read("tools/gate-checks/src/hosted/test_integrity.rs");
-    for marker in [
-        "--require-parse",
-        "--json",
-        "\"approval\"",
-        "\"merge-group-pr\"",
-        "\"fence\"",
-    ] {
+    for marker in ["--require-parse", "--json", "\"approval\"", "\"fence\""] {
         assert!(rust.contains(marker), "the Rust checker lost {marker:?}");
     }
     let tier1 = read("tools/gate-checks/src/cmd/tier1.rs");
@@ -7710,25 +7630,21 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
 }
 
 #[test]
-fn test_integrity_checks_out_the_pr_head_or_merge_group_head() {
+fn test_integrity_checks_out_the_pr_head() {
     let scan = job(&workflow("test-integrity.yml"), "test-integrity");
     let checkout = steps(&scan)
         .into_iter()
         .find(|step| step.contains("uses: actions/checkout@"))
         .unwrap();
     assert!(
-        checkout.lines().any(|line| line.trim()
-            == "ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"),
+        checkout
+            .lines()
+            .any(|line| line.trim() == "ref: ${{ github.event.pull_request.head.sha }}"),
         "{checkout}"
     );
 }
 
-fn run_test_integrity_diff_step(
-    repo: &Repo,
-    event: &str,
-    base: &str,
-    head: &str,
-) -> (bool, String) {
+fn run_test_integrity_diff_step(repo: &Repo, base: &str) -> (bool, String) {
     let text = workflow("test-integrity.yml");
     let step = steps(&job(&text, "test-integrity"))
         .into_iter()
@@ -7767,8 +7683,6 @@ echo '{"findings":[]}' > "$7"
         .arg(&script)
         .current_dir(&repo.0)
         .env("BASE_SHA", base)
-        .env("EVENT_NAME", event)
-        .env("MERGE_GROUP_HEAD_SHA", head)
         .env("ROOT", temp.join("checker"))
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_OUTPUT", temp.join("output"))
@@ -7787,66 +7701,20 @@ echo '{"findings":[]}' > "$7"
 }
 
 #[test]
-fn a_batched_merge_queue_commit_is_checked_as_the_whole_group() {
+fn test_integrity_judges_every_commit_of_a_pull_request_from_its_base() {
     let repo = Repo::new();
     fs::create_dir(repo.0.join("tests")).unwrap();
     let test = repo.0.join("tests/first.rs");
     fs::write(&test, "assert!(checked);\n").unwrap();
     let base = repo.commit("base.rs");
     fs::write(test, "").unwrap();
-    let first = repo.commit("first.rs");
-    let second = repo.commit("second.rs");
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &second);
+    repo.commit("first.rs");
+    repo.commit("second.rs");
+    let (ok, log) = run_test_integrity_diff_step(&repo, &base);
     assert!(ok, "{log}");
-    for head in [&first, &second] {
-        assert!(
-            log.contains(&format!(
-                "{head} test-integrity diff --base {base} --require-parse"
-            )),
-            "{log}"
-        );
-    }
-    for output in ["ahead=1", "count=2", "flagged=true"] {
+    for output in ["count=2", "flagged=true"] {
         assert!(log.lines().any(|line| line == output), "{log}");
     }
-    assert_eq!(
-        support::git(&repo.0, &["worktree", "list", "--porcelain"])
-            .matches("worktree ")
-            .count(),
-        1
-    );
-
-    support::git(&repo.0, &["checkout", "-q", &first]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &first);
-    assert!(ok, "{log}");
-    assert!(log.lines().any(|line| line == "ahead=0"), "{log}");
-    assert_eq!(log.matches("test-integrity diff").count(), 1, "{log}");
-    assert!(
-        log.contains(&format!(
-            "test-integrity diff --base {base} --require-parse"
-        )),
-        "{log}"
-    );
-
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &base, &second);
-    assert!(
-        !ok,
-        "a checkout other than the merge_group head must fail: {log}"
-    );
-    assert!(!log.contains("test-integrity diff"), "{log}");
-
-    support::git(&repo.0, &["checkout", "-q", &first]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "merge_group", &second, &first);
-    assert!(
-        !ok,
-        "a head whose parent is not after the base must fail: {log}"
-    );
-    assert!(!log.contains("test-integrity diff"), "{log}");
-
-    support::git(&repo.0, &["checkout", "-q", &second]);
-    let (ok, log) = run_test_integrity_diff_step(&repo, "pull_request", &base, "");
-    assert!(ok, "{log}");
-    assert!(log.lines().any(|line| line == "ahead=0"), "{log}");
     assert_eq!(log.matches("test-integrity diff").count(), 1, "{log}");
     assert!(
         log.contains(&format!(
@@ -8014,11 +7882,7 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         "{on}"
     );
     assert!(
-        on.contains("  pull_request_review:\n    types: [submitted, dismissed]\n"),
-        "{on}"
-    );
-    assert!(
-        on.lines().any(|line| line.trim_end() == "  merge_group:"),
+        on.ends_with("  pull_request_review:\n    types: [submitted, dismissed]"),
         "{on}"
     );
     assert!(text.contains("\npermissions: {}\n"));
@@ -8033,10 +7897,6 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         "check job must stay read-only:\n{check}"
     );
     assert!(check.contains("approval"), "{check}");
-    assert!(
-        check.contains("merge-group-pr \"$MERGE_GROUP_HEAD_REF\" --base"),
-        "merge_group check must validate single-PR group:\n{check}"
-    );
     assert!(check.contains("fence"), "{check}");
 
     let label = job(&text, "label");
@@ -8101,7 +7961,6 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
 }
 
 struct Approval<'a> {
-    event: &'a str,
     head_ref: String,
     head_sha: String,
     head_repo: &'a str,
@@ -8113,16 +7972,14 @@ struct Approval<'a> {
 const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
 
-fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (bool, String, String) {
-    approval_step_with_reviews(repo, base, group, a, "0", serde_json::json!([]))
+fn run_approval_step(repo: &Repo, base: &str, a: &Approval) -> (bool, String, String) {
+    approval_step_with_reviews(repo, base, a, serde_json::json!([]))
 }
 
 fn approval_step_with_reviews(
     repo: &Repo,
     base: &str,
-    group: &str,
     a: &Approval,
-    ahead: &str,
     reviews: serde_json::Value,
 ) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
@@ -8148,7 +8005,7 @@ fn approval_step_with_reviews(
     fs::write(
         root.join("scripts/gate-checks.sh"),
         format!(
-            "[ \"$1\" = test-integrity ] || exit 9\nshift\necho \"gate-checks $1\" >> '{log}'\ncase \"$1\" in\n  fence) cat \"$2\" ;;\n  merge-group-pr) echo 7 ;;\n  approval) exec \"$CHECKER\" test-integrity \"$@\" ;;\n  *) exit 9 ;;\nesac\n",
+            "[ \"$1\" = test-integrity ] || exit 9\nshift\necho \"gate-checks $1\" >> '{log}'\ncase \"$1\" in\n  fence) cat \"$2\" ;;\n  approval) exec \"$CHECKER\" test-integrity \"$@\" ;;\n  *) exit 9 ;;\nesac\n",
             log = log.display()
         ),
     )
@@ -8173,14 +8030,6 @@ fn approval_step_with_reviews(
         ),
     );
     let summary = temp.join("summary");
-    let pull_request = a.event != "merge_group";
-    let pick = |value: &str| {
-        if pull_request {
-            value.to_owned()
-        } else {
-            String::new()
-        }
-    };
     let out = Command::new("bash")
         .arg("-c")
         .arg(&script)
@@ -8192,29 +8041,14 @@ fn approval_step_with_reviews(
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GH_REPO", "acme/shop")
-        .env("EVENT_NAME", a.event)
-        .env("PR", pick("7"))
-        .env("PR_HEAD_SHA", pick(&a.head_sha))
-        .env("PR_AUTHOR", pick("owner"))
-        .env("PR_HEAD_REF", pick(&a.head_ref))
-        .env("PR_HEAD_REPO", pick(a.head_repo))
-        .env("PR_BASE_REF", pick(a.base_ref))
+        .env("PR", "7")
+        .env("PR_HEAD_SHA", &a.head_sha)
+        .env("PR_AUTHOR", "owner")
+        .env("PR_HEAD_REF", &a.head_ref)
+        .env("PR_HEAD_REPO", a.head_repo)
+        .env("PR_BASE_REF", a.base_ref)
         .env("DEFAULT_BRANCH", "main")
         .env("BASE_SHA", base)
-        .env("MERGE_GROUP_BASE_SHA", if pull_request { "" } else { base })
-        .env(
-            "MERGE_GROUP_HEAD_SHA",
-            if pull_request { "" } else { group },
-        )
-        .env(
-            "MERGE_GROUP_HEAD_REF",
-            if pull_request {
-                String::new()
-            } else {
-                format!("refs/heads/gh-readonly-queue/main/pr-7-{base}")
-            },
-        )
-        .env("AHEAD", ahead)
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
@@ -8244,7 +8078,6 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     let base = repo.commit("README");
     let head = repo.commit("tests/changed.rs");
     let plain = Approval {
-        event: "pull_request",
         head_ref: "feature".into(),
         head_sha: head.clone(),
         head_repo: "acme/shop",
@@ -8252,7 +8085,7 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
         compare: "behind",
         trunk_ref: TRUNK_BRANCH_SHA,
     };
-    let (ok, summary, calls) = run_approval_step(&repo, &base, &head, &plain);
+    let (ok, summary, calls) = run_approval_step(&repo, &base, &plain);
     assert!(!ok, "{summary}");
     assert!(
         summary.contains("failing until a collaborator"),
@@ -8270,14 +8103,8 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
     let base = repo.commit("README");
     let promoted = repo.commit("tests/landed.rs");
-    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
-    support::git(&repo.0, &["merge", "-q", "--no-ff", "--no-edit", &promoted]);
-    let group = support::git(&repo.0, &["rev-parse", "HEAD"])
-        .trim()
-        .to_owned();
     let other = repo.commit("tests/other.rs");
-    let promotion = |event, compare| Approval {
-        event,
+    let promotion = |compare| Approval {
         head_ref: format!("promote/{promoted}"),
         head_sha: promoted.clone(),
         head_repo: "acme/shop",
@@ -8287,8 +8114,7 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     };
 
     for compare in ["behind", "identical"] {
-        let (ok, summary, calls) =
-            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
         assert!(ok, "{summary}");
         assert!(summary.contains("already on `trunk`"), "{summary}");
         assert!(
@@ -8305,27 +8131,22 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     }
     let short = Approval {
         head_ref: format!("promote/{}", &promoted[..12]),
-        ..promotion("pull_request_review", "behind")
+        ..promotion("behind")
     };
-    let (ok, summary, _) = run_approval_step(&repo, &base, &group, &short);
+    let (ok, summary, _) = run_approval_step(&repo, &base, &short);
     assert!(ok, "{summary}");
-    let (ok, summary, calls) =
-        run_approval_step(&repo, &base, &group, &promotion("merge_group", "behind"));
-    assert!(ok, "{summary}{calls}");
-    assert!(summary.contains("already on `trunk`"), "{summary}");
 
     for compare in ["ahead", "diverged", ""] {
-        let (ok, summary, calls) =
-            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
         assert!(!ok, "{compare}: {summary}");
         assert!(calls.contains("/reviews"), "{calls}");
     }
     for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
         let unresolved = Approval {
             trunk_ref,
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         };
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, &unresolved);
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &unresolved);
         assert!(!ok, "{trunk_ref:?}: {summary}");
         assert!(!calls.contains("/compare/"), "{calls}");
         assert!(calls.contains("/reviews"), "{calls}");
@@ -8333,140 +8154,51 @@ fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
     let unrelated = [
         Approval {
             head_ref: format!("promote/{other}"),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_repo: "fork/shop",
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             base_ref: "trunk",
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_ref: "release-please--branches--main--components--langspan".into(),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
         Approval {
             head_ref: format!("promote/{promoted}-x"),
-            ..promotion("pull_request", "behind")
+            ..promotion("behind")
         },
     ];
     for approval in &unrelated {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, approval);
+        let (ok, summary, calls) = run_approval_step(&repo, &base, approval);
         assert!(!ok, "{}: {summary}", approval.head_ref);
         assert!(!calls.contains("/compare/"), "{calls}");
     }
-    let merge_group_merging_another_head = Approval {
-        head_ref: format!("promote/{other}"),
-        head_sha: other.clone(),
-        ..promotion("merge_group", "behind")
-    };
-    let (ok, summary, calls) =
-        run_approval_step(&repo, &base, &group, &merge_group_merging_another_head);
-    assert!(!ok, "{summary}");
-    assert!(!calls.contains("/compare/"), "{calls}");
 }
 
 #[test]
-fn an_approval_on_the_last_pull_request_cannot_clear_findings_queued_ahead() {
+fn an_approval_on_the_head_clears_the_findings_and_one_on_another_commit_does_not() {
     let repo = Repo::new();
     let base = repo.commit("base");
-    let group = repo.commit("group");
+    let head = repo.commit("head");
     let pr = Approval {
-        event: "merge_group",
         head_ref: "feature".into(),
-        head_sha: group.clone(),
+        head_sha: head.clone(),
         head_repo: "acme/shop",
         base_ref: "main",
         compare: "behind",
         trunk_ref: TRUNK_BRANCH_SHA,
     };
-    let reviews = serde_json::json!([[{"commit_id": group, "state": "APPROVED",
-        "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
-    for ahead in ["0", "2", "invalid"] {
-        let (ok, summary, calls) =
-            approval_step_with_reviews(&repo, &base, &group, &pr, ahead, reviews.clone());
-        assert_eq!(ok, ahead == "0", "ahead={ahead}: {summary}{calls}");
-        assert_eq!(calls.contains("/reviews"), ahead == "0", "{calls}");
-        if ahead == "2" {
-            assert!(
-                summary.contains("2 finding(s) belong to pull requests queued ahead"),
-                "{summary}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_queued_squash_promotion_clears_only_its_own_findings() {
-    let script = step_script(
-        "test-integrity.yml",
-        "name: Require human approval for findings",
-    );
-    let (_, body) = script.split_once("promoted_from_trunk() {").unwrap();
-    let (body, _) = body.split_once("\n}").unwrap();
-    let script =
-        format!("set -euo pipefail\npromoted_from_trunk() {{{body}\n}}\npromoted_from_trunk");
-    let repo = Repo::new();
-    fs::create_dir(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto":"trunk"}"#).unwrap();
-    let base = repo.commit("base");
-    let promoted = repo.commit("promoted");
-    support::git(
-        &repo.0,
-        &["commit", "--amend", "-qm", "first-entry promotion"],
-    );
-    let single = support::git(&repo.0, &["rev-parse", "HEAD"]);
-    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
-    let first = repo.commit("first");
-    support::git(&repo.0, &["merge", "--squash", &promoted]);
-    support::git(&repo.0, &["commit", "-qm", "queued promotion"]);
-    let second = support::git(&repo.0, &["rev-parse", "HEAD"]);
-    support::git(&repo.0, &["reset", "--soft", &first]);
-    let widened = repo.commit("extra");
-    support::write_executable(
-        repo.0.join("gh"),
-        r#"#!/bin/sh
-case "$2" in
-  repos/acme/shop/git/ref/heads/trunk) echo "$PR_HEAD_SHA" ;;
-  repos/acme/shop/compare/"$PR_HEAD_SHA"..."$PR_HEAD_SHA") echo identical ;;
-  *) exit 2 ;;
-esac
-"#,
-    );
-    for (head, ahead, expected) in [
-        (second.trim(), "0", true),
-        (second.trim(), "1", false),
-        (&widened, "0", false),
-        (single.trim(), "0", true),
-    ] {
-        let out = Command::new("bash")
-            .args(["-c", &script])
-            .current_dir(&repo.0)
-            .env(
-                "PATH",
-                format!("{}:{}", repo.0.display(), std::env::var("PATH").unwrap()),
-            )
-            .env("EVENT_NAME", "merge_group")
-            .env("AHEAD", ahead)
-            .env("MERGE_GROUP_BASE_SHA", &base)
-            .env("MERGE_GROUP_HEAD_SHA", head)
-            .env("BASE_SHA", &base)
-            .env("PR_HEAD_SHA", &promoted)
-            .env("PR_HEAD_REF", format!("promote/{promoted}"))
-            .env("PR_HEAD_REPO", "acme/shop")
-            .env("GH_REPO", "acme/shop")
-            .env("DEFAULT_BRANCH", "main")
-            .env("PR_BASE_REF", "main")
-            .output()
-            .unwrap();
-        assert_eq!(
-            out.status.code(),
-            Some(if expected { 0 } else { 1 }),
-            "head={head} ahead={ahead}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+    for (reviewed, expected) in [(&head, true), (&base, false)] {
+        let reviews = serde_json::json!([[{"commit_id": reviewed, "state": "APPROVED",
+            "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
+        let (ok, summary, calls) = approval_step_with_reviews(&repo, &base, &pr, reviews);
+        assert_eq!(ok, expected, "{reviewed}: {summary}{calls}");
+        assert!(calls.contains("/reviews"), "{calls}");
     }
 }
 

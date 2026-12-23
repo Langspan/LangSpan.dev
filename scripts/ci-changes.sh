@@ -20,13 +20,12 @@
 # hook, briefing and text entries name directories, so code moved into a
 # new module there still runs them (issue #341); briefing and text receive
 # the briefing render and redaction code that leave hook. A pull request is
-# HEAD^1..HEAD. A merge-queue commit is its group's base..head, so the pull
-# requests queued ahead count too. A push to main is HEAD^1..HEAD when it
+# HEAD^1..HEAD. A push to main is HEAD^1..HEAD when it
 # adds one commit (a squash merge), and otherwise runs them. Manual and
-# nightly runs always run them. Every merge group runs the full code lane.
+# nightly runs always run them.
 #
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
-# BASE_SHA and HEAD_SHA (the merge group's), GITHUB_OUTPUT.
+# GITHUB_OUTPUT.
 #
 # A failed git command stops the script (set -e) instead of reading as
 # "nothing changed".
@@ -108,7 +107,6 @@ SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^
 code=true
 dry_runs=run
 from=
-to=HEAD
 selection_event=$EVENT
 if [ "$EVENT" = land ]; then
   # Both new (all-zero before) and updated candidates cover the entire branch.
@@ -116,14 +114,11 @@ if [ "$EVENT" = land ]; then
   selection_event=pull_request
 elif [ "$EVENT" = pull_request ]; then
   from=HEAD^1
-elif [ "$EVENT" = merge_group ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-  from=$BASE_SHA
-  to=$HEAD_SHA
 elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
   from=HEAD^1
 fi
 if [ -n "$from" ]; then
-  changed=$(git diff --no-renames --name-only "$from" "$to")
+  changed=$(git diff --no-renames --name-only "$from" HEAD)
   if [ "$selection_event" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS" \
       && ! printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
