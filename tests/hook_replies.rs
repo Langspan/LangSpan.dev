@@ -181,7 +181,6 @@ impl Fixture {
     ) -> String {
         let mut command = support::hook_command(&self.state(), host, "work", &self.root(), args);
         support::in_home(&mut command, &self.base.0.join("home"))
-            .env("HERMES_HOME", self.base.0.join("home/.hermes"))
             .env_remove("LANGSPAN_CAPTURE_DIR")
             .stdin(Stdio::piped())
             .stdout(stdout)
@@ -207,37 +206,10 @@ impl Fixture {
         for placeholder in PLACEHOLDER_ROOTS {
             body = body.replace(placeholder, self.root().to_str().unwrap());
         }
-        if host == "hermes" {
-            self.hermes_session_works_in_root(&body);
-        }
         let args: Vec<&str> = event.map(|e| vec!["--event", e]).unwrap_or_default();
         self.hook(host, &args, Stdio::piped(), |mut stdin| {
             stdin.write_all(body.as_bytes()).unwrap();
         })
-    }
-    /// Hermes runs its hooks in the gateway, so the hook reads the session's
-    /// directory from the profile's `state.db` (issue #719): record the
-    /// event's session there as working in this fixture's repository.
-    fn hermes_session_works_in_root(&self, body: &str) {
-        let parsed: Value = serde_json::from_str(body).unwrap();
-        let Some(session) = parsed["session_id"].as_str() else {
-            return;
-        };
-        let profile = self.base.0.join("home/.hermes");
-        fs::create_dir_all(&profile).unwrap();
-        let state = rusqlite::Connection::open(profile.join("state.db")).unwrap();
-        state
-            .execute_batch(
-                "CREATE TABLE IF NOT EXISTS sessions \
-                 (id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT)",
-            )
-            .unwrap();
-        state
-            .execute(
-                "INSERT OR REPLACE INTO sessions (id, cwd) VALUES (?1, ?2)",
-                (session, self.root().to_str().unwrap()),
-            )
-            .unwrap();
     }
 }
 
@@ -274,7 +246,7 @@ fn fixtures() -> PathBuf {
 
 /// The host whose events a folder of `fixtures/` holds.
 fn host(folder: &str) -> &'static str {
-    ["claude-code", "codex", "cursor", "antigravity", "hermes"]
+    ["claude-code", "codex", "antigravity"]
         .into_iter()
         .find(|host| folder.starts_with(&format!("{host}-")))
         .unwrap_or_else(|| panic!("fixtures/{folder}: name its host here"))
@@ -383,10 +355,6 @@ folders! {
     codex_0_172_0 => "codex-0.172.0",
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
-    cursor_cli_2026_12_01_2cce722 => "cursor-cli-2026.12.01-2cce722",
-    cursor_constructed => "cursor-constructed",
-    hermes_0_23_5 => "hermes-0.23.5",
-    hermes_constructed => "hermes-constructed",
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.

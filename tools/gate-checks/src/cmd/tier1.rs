@@ -317,7 +317,7 @@ fn workflow_files() -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".yml") && !name.ends_with(".lock.yml"))
+        .filter(|name| name.ends_with(".yml"))
         .map(|name| format!(".github/workflows/{name}"))
         .collect();
     files.sort();

@@ -506,9 +506,9 @@ pub struct LandingAttempt {
 }
 
 pub const MAX_CHECKS: usize = 64;
-/// The CI verdict `promote` records on the integration branch's head, which
-/// `land` reads (issue #739). Its newest record in a workspace is never the
-/// one `MAX_CHECKS` drops, so other checks cannot reopen a stopped line.
+/// The CI verdict earlier versions' `promote` recorded. Nothing reads it now,
+/// but dropping records must stay as it was, so a stored log replays alike:
+/// the newest one in a workspace is never the one `MAX_CHECKS` drops.
 pub const PROMOTION_CHECK: &str = "promotion";
 pub const MAX_LANDINGS: usize = 32;
 /// The longest a push turn may be held without being released.

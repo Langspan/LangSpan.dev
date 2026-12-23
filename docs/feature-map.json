@@ -58,19 +58,19 @@
           "id": "connect-a-host",
           "name": "Connect an agent harness",
           "status": "released",
-          "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Cursor or Antigravity, per user or per project, and remove only what LangSpan wrote.",
+          "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.",
           "where": ["`langspan install`", "`langspan uninstall`", "`langspan hosts`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
-          "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/cursor.rs", "src/hook/antigravity.rs", "src/hook/hermes.rs"],
+          "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
-          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/cursor.rs", "tests/antigravity.rs", "tests/hermes.rs"],
+          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/removed_hosts.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
           "id": "agent-guidance",
           "name": "Guidance block for hosts without hooks",
           "status": "released",
-          "summary": "Write LangSpan's block into `AGENTS.md` or a Cursor rule so an agent without hooks knows which tools to call.",
+          "summary": "Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.",
           "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
           "commands": ["guidance"],
           "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
@@ -383,10 +383,10 @@
         },
         {
           "id": "swarm-harnesses",
-          "name": "Codex, Cursor and Antigravity as swarm agents",
+          "name": "Codex and Antigravity as swarm agents",
           "status": "proposed",
           "issue": 1152,
-          "summary": "Offer Codex, cursor-agent and agy as swarm agents beside Claude Code.",
+          "summary": "Offer Codex and agy as swarm agents beside Claude Code.",
           "where": [],
           "commands": [],
           "modules": [],
@@ -536,7 +536,7 @@
           "commands": ["land", "land-queue", "land-cancel"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/landing.rs", "tests/land_gate.rs", "tests/stop_the_line.rs"],
+          "tests": ["tests/landing.rs", "tests/land_gate.rs"],
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
         },
         {
@@ -550,18 +550,6 @@
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
           "tests": ["tests/ship.rs", "tests/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
-        },
-        {
-          "id": "promotion",
-          "name": "Promotion",
-          "status": "released",
-          "summary": "Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.",
-          "where": ["`langspan promote [--merge | --dry-run | --follow]`"],
-          "commands": ["promote"],
-          "modules": ["src/checks/landing/promote.rs", "src/checks/landing/follow.rs"],
-          "docs": ["docs/concepts/land-and-promote.md", "docs/usage/value-first-delivery.md"],
-          "tests": ["tests/promote.rs", "tests/promote_merge_back.rs", "tests/promote_repair.rs"],
-          "verify": "langspan promote --dry-run says what the pull request would carry"
         },
         {
           "id": "releases",

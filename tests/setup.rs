@@ -750,19 +750,19 @@ fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
         shown.contains("Started a coordinator in the background"),
         "{shown}"
     );
-    fs::create_dir(home.join(".cursor")).unwrap();
+    fs::create_dir_all(home.join(".gemini/antigravity")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let response = client::call(&state_dir, &Request::new("read", Command::Status));
         if let Ok(response) = response
             && let Outcome::Status { state, .. } = response.outcome
-            && state.uninstalled_hosts().contains_key("cursor")
+            && state.uninstalled_hosts().contains_key("antigravity")
         {
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "the coordinator never saw Cursor in {}",
+            "the coordinator never saw Antigravity in {}",
             home.display()
         );
         std::thread::sleep(Duration::from_millis(50));

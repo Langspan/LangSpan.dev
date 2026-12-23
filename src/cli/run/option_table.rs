@@ -83,7 +83,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "land w --onto main --name n b",
     "ship feat c1",
     "catch-up",
-    "promote",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
     "graph symbol w name",

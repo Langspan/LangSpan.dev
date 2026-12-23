@@ -195,7 +195,6 @@ fn show_policy(config: &gate::Config) -> Result<(), Error> {
     );
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
     quarantine_line(config);
-    println!("  Auto-promote   Off");
     Ok(())
 }
 

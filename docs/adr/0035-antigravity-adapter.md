@@ -66,7 +66,7 @@ workspace"). It is an example for readers, and was read as data, not followed.
 ## Decision
 
 **Events.** `src/hook/antigravity.rs` is the adapter. It maps Antigravity's events
-onto the lifecycle the other hosts share (`hook::lifecycle_parsed`,
+onto the lifecycle the other hosts share (`hook::lifecycle_resolved`,
 `hook::execute`, `hook::shell_operation`):
 
 | Antigravity event | LangSpan |

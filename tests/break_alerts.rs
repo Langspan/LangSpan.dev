@@ -1042,47 +1042,6 @@ fn the_context_an_alert_adds_at_a_write_is_counted_for_the_session() {
 }
 
 #[test]
-fn a_cursor_write_is_checked_only_once_a_captured_write_fixture_is_present() {
-    let w = World::new(true);
-    w.wait_for_index();
-    let cursor = |call: &str, phase: &str, content: &str| {
-        w.hook(
-            "cursor",
-            &json!({"conversation_id": "cora", "session_id": "cora", "generation_id": "g1",
-                    "hook_event_name": phase, "workspace_roots": [w.work()], "cwd": w.work(),
-                    "tool_name": "Write", "tool_use_id": call,
-                    "tool_input": {"file_path": w.work().join("app/extra.py"), "content": content}}),
-        )
-    };
-    let writes = |call: &str, content: &str| {
-        let pre = cursor(call, "preToolUse", content);
-        cursor(call, "postToolUseFailure", content);
-        pre
-    };
-    quiet(&writes("c0", "x = 1\n"));
-    scale_takes_two(&w);
-
-    quiet(&writes(
-        "c1",
-        "from api import scale\n\nprint(scale(1, 2))\n",
-    ));
-    let run = writes("c2", "from api import scale\n\nprint(scale(1))\n");
-    match langspan::hook::cursor::CAPTURED_WRITE {
-        None => {
-            quiet(&run);
-            assert!(!run.detail.contains("break"), "{}", run.detail);
-        }
-        Some(_) => {
-            let context = alert(&run);
-            assert!(
-                context.contains(r#""app/extra.py":3 calls "scale" with 1 argument"#),
-                "{context}"
-            );
-        }
-    }
-}
-
-#[test]
 fn a_quoted_heredoc_writing_a_broken_call_is_told_before_it_runs() {
     let w = World::new(true);
     w.wait_for_index();

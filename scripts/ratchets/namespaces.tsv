@@ -112,9 +112,7 @@ namespace	hook	application
 namespace	hook_workspace	application
 role	hook::claude_code	adapter
 role	hook::codex	adapter
-role	hook::cursor	adapter
 role	hook::antigravity	adapter
-role	hook::hermes	adapter
 role	hook::between_steps	module
 role	hook::between_steps::watch_turn	module
 role	hook::spool	module

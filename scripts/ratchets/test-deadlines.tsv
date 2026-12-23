@@ -61,7 +61,6 @@ tests/shell_concurrent_edits.rs	3
 tests/shell_writes.rs	1
 tests/spool.rs	1
 tests/status_history.rs	2
-tests/stop_the_line.rs	1
 tests/store.rs	1
 tests/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1

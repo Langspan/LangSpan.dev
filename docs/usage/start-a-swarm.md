@@ -274,10 +274,8 @@ Every member of a headless swarm must be registered as a live headless session b
 | --- | --- | --- |
 | Claude Code | Yes, when Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` (for example under `claude -p`). | Automatic under `claude -p`, or call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 | Codex | None (`codex exec` hooks match interactive sessions). | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Cursor | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 | Antigravity | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 | Grok Build | None (runs through the Claude Code hook adapter). | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
-| Hermes | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 | Custom loop without hooks | None. | Call `langspan session start ID WORKSPACE --headless --request-id ID`. |
 
 ### Start, join, track tasks and shut down

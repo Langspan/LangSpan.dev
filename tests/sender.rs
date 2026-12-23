@@ -325,66 +325,36 @@ fn remember_and_handoff_take_the_running_session_too() {
     assert_eq!(sent(&own)["from"], id(ALICE));
 }
 
-/// Codex and Cursor shell events, constructed in each host's own shape, mark
-/// the call the same way: the sender is the session, with no `--from`.
-/// (Gemini CLI support is removed, ADR 0033.)
+/// Codex shell events, constructed in its own shape, mark the call the same
+/// way: the sender is the session, with no `--from`.
 #[test]
-fn codex_and_cursor_shell_calls_name_their_own_session() {
+fn a_codex_shell_call_names_its_own_session() {
     let f = Fixture::new();
     let work = f.work();
-    let codex = "codex.00000000-0000-4000-8000-0000000000c3";
-    let cursor = "cursor.00000000-0000-4000-8000-0000000000d4";
-    let cases = [
-        ("codex", codex, "00000000-0000-4000-8000-0000000000c3"),
-        ("cursor", cursor, "00000000-0000-4000-8000-0000000000d4"),
-    ];
-    for (n, (vendor, expected, raw)) in cases.into_iter().enumerate() {
-        let command = f.command(&format!("message work 'hi' --request-id h-{n} --json"));
-        let event = |phase: &str| {
-            if vendor == "codex" {
-                json!({
-                    "session_id": raw, "turn_id": "turn-1", "transcript_path": null,
-                    "cwd": work, "hook_event_name": phase, "model": "example-model",
-                    "permission_mode": "default", "tool_name": "Bash",
-                    "tool_use_id": "k1", "tool_input": {"command": command},
-                })
-            } else {
-                json!({
-                    "conversation_id": raw, "generation_id": raw, "model": "default",
-                    "session_id": raw, "hook_event_name": phase,
-                    "cursor_version": "1.7.2", "workspace_roots": [work],
-                    "user_email": null, "transcript_path": null, "tool_name": "Shell",
-                    "tool_input": {"command": command, "cwd": work},
-                    "tool_use_id": "k1", "cwd": work,
-                })
-            }
-        };
-        let (pre, post) = if vendor == "codex" {
-            ("PreToolUse", "PostToolUse")
-        } else {
-            ("preToolUse", "postToolUse")
-        };
-        f.host_event_of(
-            vendor,
-            json!({
-                "session_id": raw, "conversation_id": raw, "transcript_path": null,
-                "cwd": work, "workspace_roots": [work], "model": "example-model",
-                "hook_event_name": if vendor == "codex" { "SessionStart" } else { "sessionStart" },
-                "source": "startup", "cursor_version": "1.7.2",
-            }),
-        );
-        f.host_event_of(vendor, event(pre));
-        let output = f.shell(&command);
-        let mut done = event(post);
-        if vendor == "cursor" {
-            done["tool_output"] = json!("{\"output\":\"\",\"exitCode\":0}");
-            done["duration"] = json!(20);
-        }
-        f.host_event_of(vendor, done);
-        let message = sent(&output);
-        assert_eq!(message["from"], expected, "{vendor}");
-        assert_eq!(message["sender_source"], "shell_hook", "{vendor}");
-    }
+    let raw = "00000000-0000-4000-8000-0000000000c3";
+    let command = f.command("message work 'hi' --request-id h-0 --json");
+    let event = |phase: &str| {
+        json!({
+            "session_id": raw, "turn_id": "turn-1", "transcript_path": null,
+            "cwd": work, "hook_event_name": phase, "model": "example-model",
+            "permission_mode": "default", "tool_name": "Bash",
+            "tool_use_id": "k1", "tool_input": {"command": command},
+        })
+    };
+    f.host_event_of(
+        "codex",
+        json!({
+            "session_id": raw, "transcript_path": null, "cwd": work,
+            "model": "example-model", "hook_event_name": "SessionStart",
+            "source": "startup",
+        }),
+    );
+    f.host_event_of("codex", event("PreToolUse"));
+    let output = f.shell(&command);
+    f.host_event_of("codex", event("PostToolUse"));
+    let message = sent(&output);
+    assert_eq!(message["from"], format!("codex.{raw}"));
+    assert_eq!(message["sender_source"], "shell_hook");
 }
 
 /// Issue #1013: an Antigravity command in the shared checkout that merely

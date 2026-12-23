@@ -82,8 +82,8 @@ has every option.
 
 `land` replays the commits onto the newest tip, runs the gate on exactly that
 result, and pushes only if it passes. A landing prints a line that starts
-with `LANDED`. [Land and promote](concepts/land-and-promote.md) explains the
-push turn and stop the line; [checks and landing](usage/checks-and-landing.md)
+with `LANDED`. [Land on the integration branch](concepts/land-and-promote.md)
+explains the gate and the push turn; [checks and landing](usage/checks-and-landing.md)
 has every option and exit code.
 
 ## Tell the sessions working on a file

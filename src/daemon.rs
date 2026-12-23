@@ -40,8 +40,8 @@ mod unix {
         graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
-        is_transfer, open_index,
+        GraphFacts, IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer,
+        index_worker, is_transfer, open_index,
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
@@ -540,11 +540,6 @@ mod unix {
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
-        let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
-            directory.clone(),
-            ticks,
-        ));
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
@@ -566,31 +561,14 @@ mod unix {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
-            let cache = crate::graph::semantic_cache::SemanticCache::default();
-            let semantic = crate::graph::semantic_cache::SemanticRefresh::start(
-                graph_path.clone(),
-                cache.clone(),
-            )?;
-            store.semantic_cache = Some(Box::new(cache));
-            for id in indexed_workspaces(store.state()) {
-                if let Some(of) = Registration::of(store.state(), &id) {
-                    semantic.refresh(&of);
-                }
-            }
+            store.semantic_facts = Some(Box::new(GraphFacts::new(graph_path.clone())));
             store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .as_deref()
                 != Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
-                    index_worker(
-                        index_receiver,
-                        transfer_receiver,
-                        sender,
-                        index,
-                        generation,
-                        Some(semantic),
-                    )
+                    index_worker(index_receiver, transfer_receiver, sender, index, generation)
                 })?;
             index_ready
         };
@@ -668,7 +646,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            promotion_tick,
             wakes,
             notice_sender,
             asked_to_stop,

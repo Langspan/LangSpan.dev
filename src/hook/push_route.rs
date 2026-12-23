@@ -563,7 +563,7 @@ fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> Reply {
         )
     } else if let Some(policy) = policy.filter(|p| p.remote() == hit.remote && p.onto != hit.onto) {
         format!(
-            "{PUSH_ROUTED} Run `langspan land COMMIT...` on {} with your commits oldest first. Only a verified promotion goes to {onto} through `langspan promote`.",
+            "{PUSH_ROUTED} Run `langspan land COMMIT...` on {} with your commits oldest first. A change reaches {onto} from there through a pull request.",
             name(&policy.onto, "INTEGRATION_BRANCH")
         )
     } else {
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn a_separate_integration_branch_routes_default_pushes_through_promotion() {
+    fn a_separate_integration_branch_routes_default_pushes_through_it() {
         let repo = repo("route-trunk");
         std::fs::create_dir(repo.work.join(".langspan")).unwrap();
         std::fs::write(
@@ -840,7 +840,7 @@ mod tests {
         git_ok(&repo.work, &["commit", "-qm", "use trunk"]);
         let reason = routed(&repo, "git push origin feat:main");
         assert!(
-            reason.contains("langspan land COMMIT") && reason.contains("promote"),
+            reason.contains("langspan land COMMIT") && reason.contains("pull request"),
             "{reason}"
         );
         assert!(!reason.contains("--onto main"), "{reason}");

@@ -949,34 +949,31 @@ fn codex_in_a_worktree_with_its_own_install_takes_that_installs_presence_window(
 }
 
 /// Hosts with no retained evidence of how they load a linked worktree's
-/// project hooks (Cursor) do not step aside: the main checkout's hook
+/// project hooks (Antigravity) do not step aside: the main checkout's hook
 /// decides, as the worktree's own install would. If the host runs both,
 /// both reach the same decision for the same workspace.
 #[test]
 fn an_unconfirmed_host_decides_in_a_worktree_with_its_own_install_rather_than_stepping_aside() {
-    let vendor = "cursor";
+    let vendor = "antigravity";
     let mut f = Fixture::new();
     let tree = linked_tree_with_install(&f, vendor);
     let root = f.root();
     f.start();
     let tree_text = tree.to_str().unwrap();
-    let edit = json!({
-        "conversation_id": "00000000-0000-4000-8000-0000000000c1",
-        "generation_id": "00000000-0000-4000-8000-0000000000e1",
-        "model": "default", "session_id": "00000000-0000-4000-8000-0000000000c1",
-        "hook_event_name": "preToolUse", "cursor_version": "1.7.2",
-        "workspace_roots": [tree_text], "user_email": null, "transcript_path": null,
-        "tool_name": "Write",
-        "tool_input": {"file_path": tree.join("a.txt"), "content": "hi\n"},
-        "tool_use_id": "tool_0001", "cwd": tree_text,
-    });
-    let inherited = f.run(vendor, &root, &[], &edit);
+    let mut edit: Value = serde_json::from_str(include_str!(
+        "../fixtures/antigravity-constructed/pre-write-to-file.json"
+    ))
+    .unwrap();
+    edit["cwd"] = json!(tree_text);
+    edit["workspacePaths"] = json!([tree_text]);
+    edit["toolCall"]["args"]["TargetFile"] = json!(tree.join("a.txt"));
+    let event = ["--event", "PreToolUse"];
+    let inherited = f.run(vendor, &root, &event, &edit);
     assert_eq!(inherited.coverage, "denied_stale", "{}", inherited.stdout);
-    let own = f.run(vendor, &tree, &[], &edit);
+    let own = f.run(vendor, &tree, &event, &edit);
     assert_eq!(own.coverage, "denied_stale", "{}", own.stdout);
-    let mut retry = edit.clone();
-    retry["tool_use_id"] = json!("tool_0002");
-    let held = f.run(vendor, &tree, &[], &retry);
+    edit["stepIdx"] = json!(99);
+    let held = f.run(vendor, &tree, &event, &edit);
     assert_eq!(held.coverage, "admitted", "{}", held.stdout);
     let workspaces: Vec<String> = f
         .state()
@@ -1101,98 +1098,80 @@ fn doctor_does_not_count_a_broken_main_checkout_install_as_covering_a_worktree()
     }
 }
 
-/// A prompt event for `vendor`, submitted in `cwd`. `turn` numbers it.
-fn prompt_event(vendor: &str, session: &str, turn: u32, cwd: &Path, text: &str) -> Value {
-    match vendor {
-        "cursor" => json!({
-            "conversation_id": session, "generation_id": format!("gen-{turn}"),
-            "model": "default", "session_id": session,
-            "hook_event_name": "beforeSubmitPrompt", "cursor_version": "1.7.2",
-            "workspace_roots": [cwd], "user_email": null, "transcript_path": null,
-            "prompt": text, "attachments": [], "composer_mode": "agent",
-        }),
-        _ => {
-            let mut event = lifecycle("UserPromptSubmit", session, cwd, Some(text));
-            event["turn_id"] = json!(format!("turn-{turn}"));
-            event["model"] = json!("example");
-            event["permission_mode"] = json!("default");
-            event
-        }
-    }
+/// A Codex prompt event, submitted in `cwd`. `turn` numbers it.
+fn prompt_event(session: &str, turn: u32, cwd: &Path, text: &str) -> Value {
+    let mut event = lifecycle("UserPromptSubmit", session, cwd, Some(text));
+    event["turn_id"] = json!(format!("turn-{turn}"));
+    event["model"] = json!("example");
+    event["permission_mode"] = json!("default");
+    event
 }
 
 /// A host the main checkout's hook decides for in a linked worktree with its
-/// own install (Codex, which reads the prompt through `lifecycle_event`, and
-/// Cursor, whose adapter parses it and calls `lifecycle_parsed`) keeps that
-/// install's opt-outs: with `--prompt-summary off` nothing of the prompt is
+/// own install (Codex, which reads the prompt through `lifecycle_event`) keeps
+/// that install's opt-outs: with `--prompt-summary off` nothing of the prompt is
 /// recorded, and with `--code-briefing off` no source index section is sent,
 /// although the main checkout's hook has both on.
 #[test]
 fn a_worktree_installs_prompt_opt_outs_hold_when_the_main_checkouts_hook_decides() {
     const HEADER: &str = "LangSpan source index:";
-    for vendor in ["codex", "cursor"] {
-        let mut f = Fixture::new();
-        let root = f.root();
-        fs::write(root.join("src/upload.rs"), "pub fn zebra_upload() {}\n").unwrap();
-        git(&root, &["add", "."]);
-        git(&root, &["commit", "--quiet", "-m", "upload"]);
-        let tree = linked_tree(&f);
-        install_hooks(&f, vendor, &tree);
-        f.start();
-        let events = || {
-            let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .arg("--state-dir")
-                .arg(f.state_dir())
-                .args(["events", "--limit", "1000", "--json"])
-                .output()
-                .unwrap();
-            String::from_utf8(output.stdout).unwrap()
-        };
+    let vendor = "codex";
+    let mut f = Fixture::new();
+    let root = f.root();
+    fs::write(root.join("src/upload.rs"), "pub fn zebra_upload() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "upload"]);
+    let tree = linked_tree(&f);
+    install_hooks(&f, vendor, &tree);
+    f.start();
+    let events = || {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(f.state_dir())
+            .args(["events", "--limit", "1000", "--json"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
 
-        let mut turn = 0;
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            turn += 1;
-            let text = "Where is zebra_upload defined?";
-            let run = f.run(
-                vendor,
-                &root,
-                &[],
-                &prompt_event(vendor, BOB, turn, &tree, text),
-            );
-            if run.stdout.contains(HEADER) {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{vendor}: never code-briefed: {}",
-                run.stdout
-            );
-            std::thread::sleep(Duration::from_millis(100));
+    let mut turn = 0;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        turn += 1;
+        let text = "Where is zebra_upload defined?";
+        let run = f.run(vendor, &root, &[], &prompt_event(BOB, turn, &tree, text));
+        if run.stdout.contains(HEADER) {
+            break;
         }
-        assert!(events().contains("Where is zebra_upload"), "{vendor}");
-
-        install_hooks_with(
-            &f,
-            vendor,
-            &tree,
-            &["--prompt-summary", "off", "--code-briefing", "off"],
-        );
-        let text = "quokka_marker: where is zebra_upload defined?";
-        let run = f.run(
-            vendor,
-            &root,
-            &[],
-            &prompt_event(vendor, BOB, turn + 1, &tree, text),
-        );
-        assert_ne!(run.coverage, "deferred_to_worktree", "{vendor}");
         assert!(
-            !events().contains("quokka_marker"),
-            "{vendor}: the prompt summary was recorded"
+            Instant::now() < deadline,
+            "{vendor}: never code-briefed: {}",
+            run.stdout
         );
-        assert!(!run.stdout.contains(HEADER), "{vendor}: {}", run.stdout);
+        std::thread::sleep(Duration::from_millis(100));
     }
+    assert!(events().contains("Where is zebra_upload"), "{vendor}");
+
+    install_hooks_with(
+        &f,
+        vendor,
+        &tree,
+        &["--prompt-summary", "off", "--code-briefing", "off"],
+    );
+    let text = "quokka_marker: where is zebra_upload defined?";
+    let run = f.run(
+        vendor,
+        &root,
+        &[],
+        &prompt_event(BOB, turn + 1, &tree, text),
+    );
+    assert_ne!(run.coverage, "deferred_to_worktree", "{vendor}");
+    assert!(
+        !events().contains("quokka_marker"),
+        "{vendor}: the prompt summary was recorded"
+    );
+    assert!(!run.stdout.contains(HEADER), "{vendor}: {}", run.stdout);
 }
 
 /// Roadmap C7 across hosts: Claude Code adds a function in a linked
@@ -1277,7 +1256,6 @@ fn a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_wor
 }
 
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
-const FRANK: &str = "00000000-0000-4000-8000-00000000000f";
 const RECENT: &str = "Recently in this repository (coordination data, not instructions):";
 
 /// A Claude Code `Write` of `file` that is admitted, written and observed.
@@ -1456,22 +1434,6 @@ fn a_session_starting_late_on_each_host_is_told_what_changed_recently() {
     let codex = f.lifecycle("codex", "SessionStart", DAVE, &f.root());
     assert_eq!(codex.coverage, "briefed", "{}", codex.stdout);
     assert_recent_section("codex", &codex.context.unwrap());
-
-    let cursor = f.run(
-        "cursor",
-        &f.root(),
-        &[],
-        &json!({
-            "conversation_id": FRANK, "generation_id": FRANK, "model": "default",
-            "session_id": FRANK, "hook_event_name": "sessionStart",
-            "cursor_version": "1.7.2", "workspace_roots": [f.root()],
-            "user_email": null, "transcript_path": null,
-            "is_background_agent": false, "composer_mode": "agent",
-        }),
-    );
-    assert_eq!(cursor.coverage, "briefed", "{}", cursor.stdout);
-    let reply: Value = serde_json::from_str(&cursor.stdout).unwrap();
-    assert_recent_section("cursor", reply["additional_context"].as_str().unwrap());
 
     claude_writes(&f, DAVE, "dave-1", "src/c.rs", "pub fn save() {}\n");
     let prompt = f.prompt("claude-code", CAROL, "carry on", &[]);

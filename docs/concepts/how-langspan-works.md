@@ -140,7 +140,7 @@ them can bypass it ([limits](limits.md)).
   the other sessions' work.
 - [Commit your own lines](commit-mine.md): how `langspan commit --mine` picks
   the session's hunks.
-- [Land and promote](land-and-promote.md): how commits reach the default
+- [Land on the integration branch](land-and-promote.md): how commits reach the default
   branch, and what stops the line.
 - [Message delivery](message-delivery.md): how one session's message reaches
   another.

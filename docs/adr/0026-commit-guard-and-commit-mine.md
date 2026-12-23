@@ -180,7 +180,7 @@ which prints one row per run and fails past the default 1,500 ms budget).
 The guard runs the same way on every host's shell tool; the hold's text and
 coverage are the same, in each host's reply field. Tests with each host's
 events: `a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_commits`,
-`a_cursor_shell_add_all_is_held_naming_the_claude_sessions_lines`, and
+`every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_are_not`, and
 `adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held`.
 
 When some hunk or whole file is another live session's, or holds lines only another live session wrote (a
@@ -286,14 +286,13 @@ uncommitted.
 
 Every host's shell tool reaches that marking through the same shell
 operation (`hook::shell_operation`): Claude Code `Bash`, Codex `Bash` (its
-`exec_command`), Cursor `Shell` and Antigravity's shell tool; the tests cover
-the first three. Their MCP registrations call the same
+`exec_command`) and Antigravity's shell tool; the tests cover the first two. Their MCP registrations call the same
 `langspan_commit_mine`, whose result holds the CLI's `--json` fields plus
 `exit_code` and `request_id`. When anything is left or refused, the text
 output ends by pointing to `langspan status --mine`, which lists the lines
 still this session's (issue #26). Tests in `tests/commit_guard.rs`:
 `a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed`,
-`a_cursor_mcp_commit_mine_returns_the_cli_json_fields`,
+`a_codex_mcp_commit_mine_returns_the_cli_json_fields`,
 `each_failing_commit_hook_is_named_and_nothing_is_committed` and
 `commit_mine_text_lists_what_was_left_and_points_to_status_mine`.
 

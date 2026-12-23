@@ -44,23 +44,23 @@ what would bring it forward), or *not building*.
 
 ## Launch bar
 
-The launch hosts are Claude Code, Codex and Cursor, with Antigravity as the
+The hosts are Claude Code, Codex and Grok Build, with Antigravity as the
 Google host ([ADR 0035](adr/0035-antigravity-adapter.md)). Gemini CLI support
-was removed (#246, [ADR 0033](adr/0033-gemini-cli-adapter.md)). Every track
-below is built and tested on `main`; what each still needs before it counts
+was removed (#246, [ADR 0033](adr/0033-gemini-cli-adapter.md)), as
+was Cursor and Hermes support. Every track below is built and tested on `main`; what each still needs before it counts
 as done is in its row.
 
 | Track | Rows | Status |
 | --- | --- | --- |
-| L1. Line protection without a recorded read: a per-session journal of written lines; a write that changes another live session's recent lines is refused unless that session read them since | B4 | Built ([ADR 0028](adr/0028-line-ownership.md)) for edit tools, Cursor `Write` and parsed shell writes on the Claude Code, Codex and Cursor shell tools. Shell writes, `NotebookEdit` and Codex add, delete and move are not located (any line may change); a `cat > path` heredoc is a parsed shell write ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)). Not yet observed on a host |
+| L1. Line protection without a recorded read: a per-session journal of written lines; a write that changes another live session's recent lines is refused unless that session read them since | B4 | Built ([ADR 0028](adr/0028-line-ownership.md)) for edit tools and parsed shell writes on the Claude Code and Codex shell tools. Shell writes, `NotebookEdit` and Codex add, delete and move are not located (any line may change); a `cat > path` heredoc is a parsed shell write ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)). Not yet observed on a host |
 | L2. Codex reads, Stop and SessionEnd | A3 | Built: Stop and SessionEnd registered; Codex reports no reads, so a first patch records a `snapshot` version instead ([ADR 0027](adr/0027-turn-and-batch-events.md)). Observed on a real Codex on 26 November 2026 ([evidence](evidence/codex-turn-events/README.md)): Stop released the open admission, SessionEnd ended the session, and a stale patch after a peer's change was refused once and its retry admitted. A Codex subagent's tool event is not yet observed |
 | L3. Claude Code Stop, StopFailure, SubagentStop and PostToolBatch hooks | A2 | Done: observed on Claude Code 2.1.330 ([ADR 0027](adr/0027-turn-and-batch-events.md)). Quota and usage detection from StopFailure is J11 |
-| L4. Shared-checkout commit guard and commit of only this session's hunks | B6, B7 | Built ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md)); observed with real Claude Code sessions, and `commit --mine` with a real Codex session ([evidence](evidence/codex-real-host/README.md)). The guard and `commit --mine` are tested with Codex and Cursor events; the guard is not yet observed on those hosts |
-| L5. Interface-break alerts at write time, with the lines to fix and the argument count | B9, B10 | Built for Claude Code and Codex writes and quoted-heredoc shell writes, for argument counts, renames and removals, including those made in another worktree of the repository, committed or not, until the commit reaches the writer's branch ([ADR 0029](adr/0029-break-alerts-at-write-time.md)); observed once on Claude Code. Not yet observed on Codex; Cursor waits for a captured write input |
+| L4. Shared-checkout commit guard and commit of only this session's hunks | B6, B7 | Built ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md)); observed with real Claude Code sessions, and `commit --mine` with a real Codex session ([evidence](evidence/codex-real-host/README.md)). The guard and `commit --mine` are tested with Codex events; the guard is not yet observed on Codex |
+| L5. Interface-break alerts at write time, with the lines to fix and the argument count | B9, B10 | Built for Claude Code and Codex writes and quoted-heredoc shell writes, for argument counts, renames and removals, including those made in another worktree of the repository, committed or not, until the commit reaches the writer's branch ([ADR 0029](adr/0029-break-alerts-at-write-time.md)); observed once on Claude Code. Not yet observed on Codex |
 | L6. Checks after write batches, run detached and reported in the next briefing | F1 | Built, off by default, with failures classified against each session's baseline ([ADR 0030](adr/0030-automatic-checks-after-write-batches.md)). Not yet observed on a host |
 | L7. Landing depth: a bounded queue for the push turn, hunk-level conflict reports, and following renames that landed | F5 | Built ([ADR 0007](adr/0007-check-evidence-integration-and-landing.md)), with F5's identifier renames, opt-in `--adapt-renames` and opt-in `--rebase`. Not yet called by an agent on a host: a Claude Code and a Codex session landing on one target is still to be retained |
 | L8. Release pipeline: versioned releases with prebuilt binaries for the supported platforms | I6 | Done: each release ships archives for four macOS and Linux targets with `SHA256SUMS`, SBOMs and provenance ([ADR 0031](adr/0031-releases.md)) |
-| L9. Cursor adapter: hooks and MCP registration | A4 | Built ([ADR 0032](adr/0032-cursor-adapter.md)); CLI hooks verified on cursor-agent 2026.12.01-2cce722 ([capture fixtures](../fixtures/cursor-cli-2026.12.01-2cce722/README.md)). The Cursor editor is not yet verified |
+| L9. Cursor adapter: hooks and MCP registration | A4 | Dropped: Cursor support removed ([ADR 0032](adr/0032-cursor-adapter.md)) |
 | L10. Gemini CLI adapter: hooks and MCP registration | A6 | Dropped: Gemini CLI support removed (#246, [ADR 0033](adr/0033-gemini-cli-adapter.md)) |
 
 Windows is not in L8 ([ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)). Releases also ship through npm (`npx langspan`), Homebrew and a Claude Code plugin marketplace; the [install guide](install.md) covers each.

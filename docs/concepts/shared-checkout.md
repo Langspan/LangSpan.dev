@@ -129,7 +129,7 @@ run either: the hook refuses it and names the landing command to run instead
 2. Let the hooks brief each agent and refuse overlapping edits.
 3. Ask each agent to commit with `langspan commit --mine`.
 4. Ask each agent to run `langspan land` to put its commits on the integration
-   branch. [Land and promote](land-and-promote.md) shows what happens next.
+   branch. [Land on the integration branch](land-and-promote.md) shows what happens next.
 
 Run `langspan watch` to follow the sessions in the
 [terminal](../usage/the-live-dashboard.md#watch-from-a-terminal).
