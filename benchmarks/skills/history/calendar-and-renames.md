@@ -1,5 +1,7 @@
 # Two historical controls
 
+The scripts named here are in Git history at commit `cc76ecdaf865a8d863ac21afc47f0c5c108ee401`.
+
 Run both scripts from a full LangSpan clone containing the commits below, with the pinned Rust toolchain on PATH. These commands accept only their hard-coded, trusted historical revisions. Review and run participant patches in the isolated native runner.
 
 | Family | Defective parent → repaired commit | Task to give a worker | Protected acceptance |
