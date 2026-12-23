@@ -195,3 +195,24 @@ fn receipts_this_build_cannot_read_are_counted_beside_the_coordinator() {
     store.connection.execute(damage, []).unwrap();
     assert_eq!(unreadable_receipts(&log.path("store")).unwrap(), 40);
 }
+
+/// A read that lasts keeps the write-ahead log from being used again, so it
+/// grows; the next write after it cuts the log back.
+#[test]
+fn a_log_grown_during_a_long_read_is_cut_back_after_it() {
+    let log = Log::new("wal");
+    let path = log.path("store");
+    let store = log.open("store");
+    let size = || std::fs::metadata(log.path("store-wal")).unwrap().len() as i64;
+    let write = |sql: &str| store.connection.execute_batch(sql).unwrap();
+    let reader = read_only(&path).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM events;")
+        .unwrap();
+    write("CREATE TABLE filler(b); INSERT INTO filler VALUES (zeroblob(70000000));");
+    assert!(size() > super::super::LOG_BYTES, "{}", size());
+    drop(reader);
+    write("DELETE FROM filler;");
+    write("DROP TABLE filler;");
+    assert!(size() <= super::super::LOG_BYTES, "{}", size());
+}

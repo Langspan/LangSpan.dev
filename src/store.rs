@@ -27,6 +27,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// The write-ahead log is cut back to this size once its pages are in the
+/// store. A long read makes it grow, and without a limit it keeps that size.
+const LOG_BYTES: i64 = 64 * 1024 * 1024;
+
 /// The scan failure recorded when a workspace's root or Git directory now
 /// names another checkout. Admission reads it back from the state.
 pub const IDENTITY_CHANGED: &str =
@@ -467,6 +471,7 @@ impl Store {
             );
         }
         connection.pragma_update(None, "synchronous", "FULL")?;
+        connection.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         faults.at(FaultPoint::AfterWal)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
