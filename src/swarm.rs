@@ -15,26 +15,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Where the last start screen choice is kept.
-const CHOICE_FILE: &str = "choice.json";
-const CHOICE_LIMIT: u64 = 4096;
-
-/// The lead and the other members the start screen last used.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choice {
-    pub lead: String,
-    pub with: Vec<String>,
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self {
-            lead: langspan_core::CLAUDE_CODE_HOST.into(),
-            with: vec![langspan_core::CLAUDE_CODE_HOST.into()],
-        }
-    }
-}
-
 /// What `start` needs from the caller. The CLI resolves the workspace the
 /// way the hook does, so the reservation and the hook name the same one.
 #[derive(Debug, Clone)]
@@ -93,21 +73,6 @@ fn swarm_dir(state_dir: &Path) -> PathBuf {
     state_dir.join("swarm")
 }
 
-/// The last choice, when one was saved and still reads as one.
-pub fn load_choice(state_dir: &Path) -> Option<Choice> {
-    let bytes =
-        crate::fs::local::read_private(&swarm_dir(state_dir).join(CHOICE_FILE), CHOICE_LIMIT)
-            .ok()
-            .flatten()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-/// Remember `choice` for the next start screen, owner-only.
-pub fn save_choice(state_dir: &Path, choice: &Choice) -> Result<(), crate::Error> {
-    let bytes = serde_json::to_vec(choice)?;
-    crate::fs::local::replace_private(&swarm_dir(state_dir), CHOICE_FILE, &bytes)
-}
-
 fn session_uuid(bytes: &[u8], version: u8) -> String {
     let mut text = String::with_capacity(36);
     for (i, byte) in bytes.iter().take(16).enumerate() {
@@ -124,7 +89,7 @@ fn session_uuid(bytes: &[u8], version: u8) -> String {
     text
 }
 
-pub fn prepare_added_session(
+pub(crate) fn prepare_added_session(
     state: &Path,
     workspace: &str,
     swarm_id: &str,
@@ -160,7 +125,7 @@ pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
     stop_selected(state, workspace, None)
 }
 
-pub fn stop_selected(
+pub(crate) fn stop_selected(
     state: &Path,
     workspace: &str,
     id: Option<&str>,
@@ -184,7 +149,7 @@ pub(crate) mod inferred;
 mod stop;
 
 #[cfg(not(unix))]
-pub fn return_to_swarm(
+pub(crate) fn return_to_swarm(
     _state: &Path,
     _workspace: &str,
     _id: Option<&str>,
@@ -223,42 +188,8 @@ mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
 #[cfg(unix)]
-pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Vec<String> {
-    let Ok(host) = hosts::get(id) else {
-        return Vec::new();
-    };
-    let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
-    host.notices(program.as_deref(), Some(cancel), None)
-}
-
-#[cfg(unix)]
-pub(crate) fn lead_notice(id: &str) -> Option<&'static str> {
-    hosts::get(id).ok().map(|host| host.lead.notice)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn lead_notice(_id: &str) -> Option<&'static str> {
-    None
-}
-
-#[cfg(unix)]
-pub(crate) fn start_hosts() -> Vec<&'static str> {
-    hosts::offered(std::env::var_os("PATH").as_deref())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn start_hosts() -> Vec<&'static str> {
-    langspan_core::SWARM_HOSTS.to_vec()
-}
-
-#[cfg(unix)]
 pub(crate) fn supports_host(id: &str) -> bool {
     hosts::get(id).is_ok()
-}
-
-#[cfg(not(unix))]
-pub(crate) fn claude_ready(_state_dir: &Path, _cwd: Option<&Path>, _home: Option<PathBuf>) -> bool {
-    false
 }
 
 #[cfg(not(unix))]
@@ -408,7 +339,7 @@ mod unix {
                         host.binary, host.id
                     )
                 })?;
-            notices.extend(host.notices(Some(&program.path), None, env.home.as_deref()));
+            notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
             programs.insert(host.id, program);
         }
         if goal.trim().is_empty() {
@@ -504,11 +435,14 @@ mod unix {
             &PaneSpec {
                 cwd: root.to_owned(),
                 title: "LangSpan".into(),
-                argv: vec![exe.into(), "swarm".into(), "view".into(), swarm_id.into()],
-                env: std::env::var_os("LANGSPAN_NO_ANIMATION")
-                    .map(|value| ("LANGSPAN_NO_ANIMATION".into(), value))
-                    .into_iter()
-                    .collect(),
+                argv: vec![
+                    exe.into(),
+                    "swarm".into(),
+                    "view".into(),
+                    swarm_id.into(),
+                    "--follow".into(),
+                ],
+                env: Vec::new(),
             },
         )?;
         opened.push(control.pane_id.clone());
@@ -745,7 +679,8 @@ mod unix {
         workspace: &str,
         swarm_id: &str,
     ) -> Result<(), crate::Error> {
-        const CLOSED: &str = "The control pane is closed; reattach with `langspan` to add agents.";
+        const CLOSED: &str =
+            "The control pane is closed; reattach with `langspan swarm attach` to add agents.";
         let swarm = current_swarm(state, workspace)?;
         if swarm.swarm_id != swarm_id {
             return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
@@ -882,7 +817,7 @@ mod unix {
         Err(format!("Swarm {swarm_id} ended (server_gone).").into())
     }
 
-    pub fn return_to_swarm(
+    pub(crate) fn return_to_swarm(
         state: &Path,
         workspace: &str,
         id: Option<&str>,
@@ -923,10 +858,7 @@ mod unix {
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
         if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-            return Err(
-                "Only the owner can stop a swarm. Use the control pane or your own terminal."
-                    .into(),
-            );
+            return Err("Only the owner can stop a swarm. Use your own terminal.".into());
         }
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
@@ -1216,20 +1148,6 @@ mod unix {
         .into())
     }
 
-    pub(crate) fn claude_ready(
-        state_dir: &Path,
-        cwd: Option<&Path>,
-        home: Option<PathBuf>,
-    ) -> bool {
-        super::launch::workspace(state_dir, cwd).is_ok_and(|workspace| {
-            let env = Env {
-                home,
-                ..Env::current()
-            };
-            hooked(state_dir, &workspace.root, &env).is_ok()
-        })
-    }
-
     fn complete_hooks(
         settings: &serde_json::Value,
         ours: impl Fn(&serde_json::Value) -> bool,
@@ -1325,41 +1243,6 @@ mod tests {
         assert_eq!(id, "ffffffff-ffff-4fff-bfff-ffffffffffff");
         let id = session_uuid(&[0; 16], 0x40);
         assert_eq!(id, "00000000-0000-4000-8000-000000000000");
-    }
-
-    #[test]
-    fn the_choice_is_remembered_owner_only() {
-        let dir = std::env::temp_dir().join(format!("langspan-choice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(load_choice(&dir), None);
-        let choice = Choice {
-            lead: "claude-code".into(),
-            with: vec!["claude-code".into()],
-        };
-        save_choice(&dir, &choice).unwrap();
-        assert_eq!(load_choice(&dir), Some(choice));
-        crate::fs::local::replace_private(
-            &dir.join("swarm"),
-            CHOICE_FILE,
-            br#"{"lead":"codex","with":["codex"],"from_the_future":1}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_choice(&dir),
-            Some(Choice {
-                lead: "codex".into(),
-                with: vec!["codex".into()],
-            }),
-            "a newer build's key is ignored"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode(&dir.join("swarm")), 0o700);
-            assert_eq!(mode(&dir.join("swarm").join(CHOICE_FILE)), 0o600);
-        }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(unix))]

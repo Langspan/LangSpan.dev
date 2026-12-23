@@ -22,7 +22,7 @@ fn plain_setup_escapes_terminal_controls_in_the_file_preview() {
 }
 
 #[test]
-fn retired_setup_interactive_points_to_tui_onboarding_and_exits_zero() {
+fn retired_setup_interactive_points_to_setup_and_exits_zero() {
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -39,11 +39,8 @@ fn retired_setup_interactive_points_to_tui_onboarding_and_exits_zero() {
         assert!(output.stderr.is_empty(), "{output:?}");
         let notice = String::from_utf8(output.stdout).unwrap();
         assert_eq!(notice.lines().count(), 1, "{notice}");
-        assert!(notice.contains("run `langspan`"), "{notice}");
-        assert!(
-            notice.to_ascii_lowercase().contains("onboarding"),
-            "{notice}"
-        );
+        assert!(notice.contains("Run `langspan setup`"), "{notice}");
+        assert!(notice.contains("asks once"), "{notice}");
     }
     let json_output = run(&["--json"]);
     assert_eq!(json_output.status.code(), Some(1), "{json_output:?}");

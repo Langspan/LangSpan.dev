@@ -1,9 +1,9 @@
 #![cfg(unix)]
 //! The swarm's control pane in real tmux (ADR 0063 item 10, slice 2 P8):
-//! `langspan swarm view` runs in the control pane of a swarm started with a
-//! real coordinator and a fake `claude`. A member waiting on a permission
-//! prompt is named in the window's title and name, the jump key moves
-//! focus to its pane, and Enter moves focus to the selected member's pane.
+//! `langspan swarm view --follow` runs in the control pane of a swarm started
+//! with a real coordinator and a fake `claude`. A member waiting on a
+//! permission prompt is named in the window's title and name, and
+//! `langspan swarm attach` moves focus to its pane.
 //!
 //! tmux runs with `TMUX_TMPDIR` in the test's own directory and `TMUX`
 //! unset; dropping the fixture kills the private server.
@@ -223,6 +223,12 @@ impl Drop for Fixture {
 }
 
 #[test]
+#[ignore = "leads the real binary's terminal session"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("unexpected stand-in {role}"));
+}
+
+#[test]
 fn fixtures_in_one_process_have_independent_directories() {
     if !require_tmux() {
         return;
@@ -235,7 +241,7 @@ fn fixtures_in_one_process_have_independent_directories() {
 }
 
 #[test]
-fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
+fn the_control_pane_names_who_waits_and_attach_moves_focus_to_its_pane() {
     if !require_tmux() {
         return;
     }
@@ -302,20 +308,30 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
 
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
     assert_eq!(active(), launched.control_pane);
-    fixture.tmux(&["send-keys", "-t", &launched.control_pane, "w"]);
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut cli, &fixture.home())
+        .env("PATH", fixture.path())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("TERM", "xterm-256color")
+        .env("TMUX_TMPDIR", fixture.base.join("t"))
+        .env_remove("TMUX_PANE")
+        .env_remove("TMUX")
+        .current_dir(fixture.root())
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["swarm", "attach"]);
+    let client = support::terminal::Session::lead(&cli, 48, 160);
     support::wait_until(
-        "w focuses the waiting pane",
+        "swarm attach focuses the waiting pane",
         Duration::from_secs(10),
         || active() == worker.pane_id,
     );
-
-    fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
-    fixture.tmux(&["send-keys", "-t", &launched.control_pane, "Enter"]);
-    support::wait_until("Enter focuses the lead", Duration::from_secs(10), || {
-        active() == launched.members[0].pane_id
-    });
+    drop(client);
     let screen = fixture.tmux(&["capture-pane", "-p", "-t", &launched.control_pane]);
-    assert!(screen.contains("claude-1"), "{screen}");
+    assert!(
+        screen.contains("claude-1") && screen.contains("⚑ claude-2 is waiting on you"),
+        "{screen}"
+    );
 }
 
 #[test]

@@ -141,14 +141,6 @@ fn terminal_settings(slave: &OwnedFd) -> String {
     format!("{:?}", termios::tcgetattr(slave).unwrap())
 }
 
-#[test]
-fn inline_driver_keeps_text_that_scrolls_off_in_one_write() {
-    let mut command = Process::new("printf");
-    command.arg("first\\nsecond\\nthird\\n");
-    let shown = drive_inline(command, 2, &[]);
-    assert!(shown.contains("first"), "{shown}");
-}
-
 fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
     let (mut master, slave) = pty_pair();
     termios::tcsetwinsize(
@@ -163,9 +155,8 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
     .unwrap();
     let initial = terminal_settings(&slave);
     let mut steps = steps;
-    let mut parser = vt100::Parser::new(rows, 96, 0);
-    let mut query = [0; 4];
-    let mut frames = Vec::new();
+    let mut shown = String::new();
+    let mut raw = Vec::new();
     let mut buffer = vec![0; 65536];
     let mut child = spawn_on(&mut command, &slave);
     drop(command);
@@ -184,39 +175,20 @@ fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> Stri
         if read == 0 {
             break false;
         }
-        let mut bytes = buffer[..read].iter().copied().peekable();
-        while let Some(byte) = bytes.next() {
-            parser.process(&[byte]);
-            query.rotate_left(1);
-            query[3] = byte;
-            if &query == b"\x1b[6n" {
-                let (row, col) = parser.screen().cursor_position();
-                write!(master, "\x1b[{};{}R", row + 1, col + 1).unwrap();
+        raw.extend_from_slice(&buffer[..read]);
+        shown = support::terminal::plain(&raw);
+        while let Some((&(needle, keys), rest)) = steps.split_first() {
+            if !shown.contains(needle) {
+                break;
             }
-            if bytes.peek().is_some_and(|next| !next.is_ascii_control()) {
-                continue;
-            }
-            let frame = parser.screen().contents();
-            while let Some((&(needle, keys), rest)) = steps.split_first() {
-                if !frame.contains(needle) {
-                    break;
-                }
-                steps = rest;
-                master.write_all(keys.as_bytes()).unwrap();
-                if !keys.is_empty() {
-                    break;
-                }
-            }
-            if frames.last() != Some(&frame) {
-                frames.push(frame);
-            }
+            steps = rest;
+            master.write_all(keys.as_bytes()).unwrap();
         }
     };
     if child.try_wait().unwrap().is_none() {
         child.kill().unwrap();
     }
     let status = child.wait().unwrap();
-    let shown = frames.join("\n");
     assert!(
         !timed_out,
         "guide did not finish; waiting for {:?}\n{shown}",
@@ -278,115 +250,109 @@ fn inline_terminal(
 const INTERFACE: &str = "? for shortcuts";
 const QUIT: &str = "\x03\x03";
 
-#[test]
-fn inline_driver_recognizes_a_prompt_completed_by_a_partial_redraw() {
-    let mut command = Process::new("printf");
-    command.arg("pending\\rs");
-    let shown = drive_inline(command, 10, &[("sending", "")]);
-    assert!(shown.contains("sending"), "{shown}");
-}
-
-#[test]
-fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {
-    let home = support::scratch_dir("ls-text-terminal");
-    for term in ["dumb", ""] {
-        let shown = run_at_size(&home, &home, &[], &[], term, 32);
-        assert!(shown.contains("Usage: langspan"), "{shown}");
-        assert!(!shown.contains(INTERFACE), "{shown}");
-    }
-    fs::remove_dir_all(home).unwrap();
-}
-
 include!("../critical_flows/guide.rs");
 
-#[test]
-fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
-    let base = Base::new();
-    let installed = base.run(
-        &[
-            "setup",
-            "--hosts",
-            "claude-code",
-            "--home",
-            base.home().to_str().unwrap(),
-            "--yes",
-        ],
-        None,
-    );
+/// Bare `langspan` without a terminal, with no coordinator to answer.
+fn bare(base: &Base) -> String {
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let started = Instant::now();
+    let output = support::in_home(&mut command, &base.home())
+        .current_dir(&base.0)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--home")
+        .arg(base.home())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    text(&output)
+}
+
+const PREVIEW: &str = "LangSpan is not set up yet.";
+const APPLY: &str = "To set this up, run: langspan setup";
+
+fn set_up(base: &Base) {
+    let home = base.home();
+    let args = ["setup", "--hosts", "claude-code", "--yes", "--home"];
+    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
     assert!(installed.status.success(), "{}", text(&installed));
-    let setup = || {
-        let mut files = base.snapshot_of_setup();
-        files.retain(|(path, _)| !path.ends_with("live.log"));
-        files
-    };
-    let before = setup();
-    let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, QUIT)]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
-    assert!(!guide.contains("Choose agents"), "{shown}");
-    assert!(!guide.contains("Review changes"), "{shown}");
-    assert!(!shown.contains("Start a swarm on"), "{shown}");
-    assert_eq!(setup(), before);
 }
 
 #[test]
-fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
+fn bare_langspan_shows_the_plan_and_changes_nothing_before_setup() {
     let base = Base::new();
+    let before = base.snapshot();
+    let piped = bare(&base);
+    let on_terminal = inline_run(&base.home(), &base.0, &[], &[]);
+    for shown in [piped, on_terminal] {
+        for fact in [
+            PREVIEW,
+            "Claude Code",
+            ".claude/settings.json",
+            "statusline",
+            APPLY,
+        ] {
+            assert!(shown.contains(fact), "{fact}\n{shown}");
+        }
+    }
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
+    let base = Base::new();
+    set_up(&base);
+    let before = base.snapshot_of_setup();
+    let shown = bare(&base);
+    assert!(shown.contains("Connected: Claude Code"), "{shown}");
+    assert!(shown.contains("langspan watch"), "{shown}");
+    assert!(!shown.contains(PREVIEW), "{shown}");
+    assert_eq!(base.snapshot_of_setup(), before);
+}
+
+#[test]
+fn setup_keeps_a_status_line_the_person_already_has() {
+    let base = Base::new();
+    let settings = base.home().join(".claude/settings.json");
     fs::write(
-        base.home().join(".claude/settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+        &settings,
+        r#"{"statusLine":{"type":"command","command":"my-line"}}"#,
     )
     .unwrap();
-    let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, QUIT)]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
-    assert!(!guide.contains("Choose agents"), "{shown}");
-    assert!(!shown.contains("Start a swarm on"), "{shown}");
-    assert_eq!(
-        fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#
-    );
+    set_up(&base);
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(written["statusLine"]["command"], "my-line", "{written}");
+    assert!(written["hooks"]["SessionStart"].is_array(), "{written}");
 }
 
 #[test]
-fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
+fn bare_langspan_counts_an_enabled_claude_plugin_as_connected() {
     let base = Base::new();
-    fs::write(
-        base.home().join(".claude/settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
-    )
-    .unwrap();
-    let bare = inline_run(
-        &base.home(),
-        &base.0,
-        &[],
-        &[
-            ("Say what you want built", "test goal\r"),
-            ("Start a swarm on", QUIT),
-        ],
-    );
-    assert!(bare.contains("Start a swarm on"), "{bare}");
-    assert!(bare.contains(INTERFACE), "{bare}");
-    assert!(!bare.contains("Choose agents"), "{bare}");
-    assert_eq!(
-        fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
-        r#"{"enabledPlugins":{"langspan@langspan":false}}"#
-    );
+    let settings = base.home().join(".claude/settings.json");
+    let enabled = r#"{"enabledPlugins":{"langspan@langspan":true}}"#;
+    fs::write(&settings, enabled).unwrap();
+    let shown = bare(&base);
+    assert!(shown.contains("Connected: Claude Code"), "{shown}");
+    assert!(!shown.contains(PREVIEW), "{shown}");
+    assert_eq!(fs::read_to_string(&settings).unwrap(), enabled);
 }
 
 #[test]
-fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan() {
+fn bare_langspan_shows_the_plan_when_the_claude_plugin_is_turned_off() {
     let base = Base::new();
-    let installed = base.run(
-        &[
-            "setup",
-            "--hosts",
-            "claude-code",
-            "--home",
-            base.home().to_str().unwrap(),
-            "--yes",
-        ],
-        None,
-    );
-    assert!(installed.status.success(), "{}", text(&installed));
+    let settings = base.home().join(".claude/settings.json");
+    let disabled = r#"{"enabledPlugins":{"langspan@langspan":false}}"#;
+    fs::write(&settings, disabled).unwrap();
+    let shown = bare(&base);
+    assert!(shown.contains(PREVIEW), "{shown}");
+    assert_eq!(fs::read_to_string(&settings).unwrap(), disabled);
+}
+
+#[test]
+fn bare_langspan_shows_the_plan_when_the_saved_settings_name_a_missing_langspan() {
+    let base = Base::new();
+    set_up(&base);
     let exe = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
     let exe = exe.to_str().unwrap();
     let mut moved = 0;
@@ -397,18 +363,8 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
         fs::write(&path, text.replace(exe, "/nonexistent/langspan")).unwrap();
     }
     assert!(moved > 0, "the settings do not name {exe}");
-    let bare = inline_run(
-        &base.home(),
-        &base.0,
-        &[],
-        &[
-            ("Say what you want built", "test goal\r"),
-            ("Start a swarm on", QUIT),
-        ],
-    );
-    assert!(bare.contains("Start a swarm on"), "{bare}");
-    assert!(bare.contains(INTERFACE), "{bare}");
-    assert!(!bare.contains("Choose agents"), "{bare}");
+    let shown = bare(&base);
+    assert!(shown.contains(PREVIEW), "{shown}");
     assert!(
         fs::read_to_string(base.home().join(".claude/settings.json"))
             .unwrap()
@@ -417,7 +373,7 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
 }
 
 #[test]
-fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
+fn bare_langspan_shows_the_plan_when_the_settings_are_another_coordinators() {
     let base = Base::new();
     let other = base.0.join("other");
     let installed = base.run(
@@ -434,37 +390,48 @@ fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
         None,
     );
     assert!(installed.status.success(), "{}", text(&installed));
-    let bare = inline_run(
-        &base.home(),
-        &base.0,
-        &[],
-        &[
-            ("Say what you want built", "test goal\r"),
-            ("Start a swarm on", QUIT),
-        ],
-    );
-    assert!(bare.contains("Start a swarm on"), "{bare}");
-    assert!(bare.contains(INTERFACE), "{bare}");
-    assert!(!bare.contains("Choose agents"), "{bare}");
+    let shown = bare(&base);
+    assert!(shown.contains(PREVIEW), "{shown}");
 }
 
 #[test]
-fn bare_langspan_in_a_small_terminal_opens_the_tui_without_applying() {
+fn setup_for_grok_alone_leaves_claude_unchanged_and_reads_as_connected() {
     let base = Base::new();
-    let before = base.snapshot_of_setup();
-    let shown = run_at_size(
-        &base.home(),
-        &base.0,
-        &[],
-        &[
-            ("Say what you want built", "test goal\r"),
-            ("Start a swarm on", QUIT),
-        ],
-        "xterm-256color",
-        10,
-    );
-    assert!(shown.contains("Start a swarm on"), "{shown}");
-    assert_eq!(base.snapshot_of_setup(), before);
+    fs::create_dir(base.home().join(".grok")).unwrap();
+    let claude = base.home().join(".claude/settings.json");
+    let bytes = b"{\r\n  \"theme\": \"dark\",\r\n  \"keep\": true\r\n}\r\n";
+    fs::write(&claude, bytes).unwrap();
+    let home = base.home();
+    let args = ["setup", "--hosts", "", "--grok", "yes", "--yes", "--home"];
+    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert!(home.join(".grok/hooks/langspan.json").is_file());
+    let shown = bare(&base);
+    assert!(shown.contains("Connected: Grok Build"), "{shown}");
+    assert!(shown.contains("Not connected: Claude Code"), "{shown}");
+    assert_eq!(fs::read(&claude).unwrap(), bytes);
+}
+
+#[test]
+fn bare_langspan_leaves_a_coordinator_that_never_answers() {
+    let base = Base(support::socket_fits(support::scratch_dir(
+        "ls-bare-stalled",
+    )));
+    fs::create_dir_all(base.home().join(".claude")).unwrap();
+    fs::write(
+        base.home().join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let state = base.home().join(".local/state/langspan");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    let socket = state.join("daemon.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let shown = bare(&base);
+    assert!(shown.contains("did not answer"), "{shown}");
+    assert!(shown.contains("langspan doctor"), "{shown}");
 }
 
 #[test]
@@ -486,7 +453,6 @@ fn interactive_alias_leaves_the_browser_closed() {
     let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
     command
         .env("PATH", &home)
-        .env("LANGSPAN_NO_ANIMATION", "1")
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["setup", "--interactive", "--home"])
         .arg(&home);
@@ -504,7 +470,7 @@ fn interactive_alias_exits_on_a_terminal_without_waiting_for_input() {
     let shown = terminal_output(&base, &["setup", "--interactive"]);
     assert_eq!(
         shown.trim_end(),
-        "For TUI onboarding, run `langspan` in a terminal."
+        "Run `langspan setup`: it shows its plan, then asks once."
     );
     assert_eq!(base.snapshot(), before);
 }
@@ -546,4 +512,112 @@ fn an_adopted_policy_shows_its_quarantine_or_how_to_add_one() {
         "{shown}"
     );
     assert!(!shown.contains(r#""quarantine": "#), "{shown}");
+}
+
+fn repository(base: &Base, args: &[&str]) -> std::process::Output {
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &base.home())
+        .current_dir(base.0.join("repo"))
+        .env_remove(langspan::ipc::autostart::ENV)
+        .args(["setup", "repository"])
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+}
+
+/// `langspan setup repository` as an agent runs it: no terminal, one flag
+/// to write what the plan showed.
+#[test]
+fn setup_repository_without_a_terminal_shows_its_plan_and_writes_it_only_with_yes() {
+    let base = Base(support::socket_fits(support::scratch_dir("ls-setup-repo")));
+    fs::create_dir_all(base.home().join(".claude")).unwrap();
+    let root = base.0.join("repo");
+    fs::create_dir(&root).unwrap();
+    support::git(&root, &["init", "-q", "-b", "main"]);
+    let policy = root.join(".langspan/land.json");
+    let refuses = |args: &[&str], why: &str| {
+        let output = repository(&base, args);
+        let shown = text(&output);
+        assert!(!output.status.success() && shown.contains(why), "{shown}");
+        assert!(!policy.exists());
+    };
+    let shows = |args: &[&str], facts: &[&str]| {
+        let output = repository(&base, args);
+        let shown = text(&output);
+        assert!(output.status.success(), "{shown}");
+        for fact in facts {
+            assert!(shown.contains(fact), "{fact}\n{shown}");
+        }
+        shown
+    };
+
+    let needs = "Landing needs a Git remote and at least one commit. Everything else works";
+    shows(&[], &["Workspace", needs]);
+    shows(
+        &["--state-dir", base.0.join("s").to_str().unwrap()],
+        &[needs],
+    );
+    support::git(&root, &["remote", "add", "origin", "."]);
+    shows(&["--yes"], &["(registered)", needs]);
+    support::git(&root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
+    shows(
+        &[],
+        &["Nothing was changed", "--onto BRANCH", "--check COMMAND"],
+    );
+    refuses(
+        &["--onto", "trunk", "--check", "make"],
+        "Branch trunk exists neither",
+    );
+    support::git(&root, &["branch", "trunk"]);
+    refuses(&["--remote", "team"], "team is not a Git remote here");
+    refuses(
+        &["--yes", "--onto", "trunk"],
+        "No landing policy was written",
+    );
+    let chosen = ["--onto", "trunk", "--check", "make check"];
+    let shown = shows(
+        &chosen,
+        &["Landing check  make check", "Nothing was changed"],
+    );
+    assert!(
+        shown.contains(
+            "langspan setup repository --remote 'origin' --onto 'trunk' --check 'make check' --yes"
+        ),
+        "{shown}"
+    );
+    assert!(!policy.exists());
+
+    let approved = [&chosen[..], &["--yes"]].concat();
+    shows(&approved, &["(registered)", "Created .langspan/land.json"]);
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(&policy).unwrap()).unwrap();
+    assert_eq!(
+        (&written["onto"], &written["gate"]),
+        (&"trunk".into(), &serde_json::json!(["make", "check"]))
+    );
+    let listed = text(&base.run(&["workspace", "list"], None));
+    assert!(
+        listed.contains(fs::canonicalize(&root).unwrap().to_str().unwrap()),
+        "{listed}"
+    );
+    shows(&approved, &["already has a landing policy"]);
+}
+
+/// On a terminal it asks once; anything but yes writes nothing.
+#[test]
+fn setup_repository_asks_once_on_a_terminal() {
+    let base = Base::new();
+    let root = &base.0;
+    support::git(root, &["init", "-q", "-b", "main"]);
+    support::git(root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
+    support::git(root, &["branch", "trunk"]);
+    support::git(root, &["remote", "add", "origin", "."]);
+    let policy = root.join(".langspan/land.json");
+    for (answer, written) in [("n\n", false), ("y\n", true)] {
+        let mut command =
+            inline_terminal(&base.home(), root, env!("CARGO_BIN_EXE_langspan"), "xterm");
+        command.args(["setup", "repository", "--onto", "trunk", "--check", "make"]);
+        drive_inline(command, 32, &[("Create this landing policy?", answer)]);
+        assert_eq!(policy.exists(), written, "{answer}");
+    }
 }

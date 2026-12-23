@@ -28,17 +28,15 @@ mod end;
 mod interruption;
 #[path = "swarm_launch/lead.rs"]
 mod lead;
-#[path = "swarm_launch/menu.rs"]
-mod menu;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
+#[path = "swarm_launch/steps.rs"]
+mod steps;
 #[path = "swarm_launch/stop.rs"]
 mod stop;
 #[path = "swarm_launch/stop_exits.rs"]
 mod stop_exits;
 mod support;
-#[path = "swarm_launch/tui.rs"]
-mod tui;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
 #[path = "swarm_launch/workspace.rs"]
@@ -61,6 +59,8 @@ use std::{
     process::{Command as Process, Stdio},
     time::Duration,
 };
+/// The protected flow in `critical_flows` reads its terminal through this name.
+use steps as tui;
 
 /// tmux 3.2 or later; skipped without it unless `LANGSPAN_REQUIRE_TOOLS=1`.
 fn require_tmux() -> bool {
@@ -1100,6 +1100,25 @@ impl Fixture {
 fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
     let expected = format!("langspan-{}", launched.swarm_id);
     let term = f.base.join("recorder");
+    if bare {
+        let way = format!("Go there: langspan swarm attach {}", launched.swarm_id);
+        support::wait_for(
+            "bare langspan to name the way back",
+            Duration::from_secs(8),
+            || {
+                let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+                let out = support::in_home(&mut cmd, &f.home())
+                    .env("PATH", f.path())
+                    .env("LANGSPAN_AUTOSTART", "off")
+                    .env("LANGSPAN_STATE_DIR", f.state())
+                    .current_dir(f.root())
+                    .output()
+                    .unwrap();
+                let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+                shown.contains(&way).then_some(()).ok_or(shown)
+            },
+        );
+    }
 
     let mut cmd = Process::new("tmux");
     support::in_home(&mut cmd, &f.home())
@@ -1109,7 +1128,6 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env("LANGSPAN_STATE_DIR", f.state())
-        .env("LANGSPAN_NO_ANIMATION", "1")
         .arg("-S")
         .arg(&term)
         .args([
@@ -1134,38 +1152,9 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
             "TMUX_PANE",
             env!("CARGO_BIN_EXE_langspan"),
         ]);
-    if !bare {
-        cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
-    }
+    cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
     let out = cmd.output().unwrap();
     assert!(out.status.success(), "{out:?}");
-    if bare {
-        support::wait_until(
-            "return row on the front door",
-            Duration::from_secs(8),
-            || {
-                let screen = Process::new("tmux")
-                    .env("PATH", f.path())
-                    .arg("-S")
-                    .arg(&term)
-                    .args(["capture-pane", "-p", "-t", "screen:"])
-                    .output()
-                    .unwrap();
-                String::from_utf8_lossy(&screen.stdout)
-                    .contains(&format!("Return to swarm {}", launched.swarm_id))
-            },
-        );
-        assert!(
-            Process::new("tmux")
-                .env("PATH", f.path())
-                .arg("-S")
-                .arg(&term)
-                .args(["send-keys", "-t", "screen:", "Enter"])
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
     support::wait_until(
         "client attached to recorded session",
         Duration::from_secs(8),

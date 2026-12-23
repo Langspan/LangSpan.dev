@@ -603,7 +603,7 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
 
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
-pub struct Leftover {
+pub(crate) struct Leftover {
     /// The state directory, when it exists.
     state_dir: Option<PathBuf>,
     purge: bool,
@@ -614,7 +614,7 @@ impl Leftover {
     /// (no `--hosts`) names what is left, since the other hosts' hooks
     /// still use the binary and the state directory. `--purge` needs one,
     /// and removes only an empty directory or one a coordinator used.
-    pub fn check(
+    pub(crate) fn check(
         state_dir: &Path,
         purge: bool,
         install: bool,
@@ -649,7 +649,7 @@ impl Leftover {
     /// With `--purge`, removes the state directory once `apply`. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
-    pub fn finish(
+    pub(crate) fn finish(
         &self,
         executable: &Path,
         apply: bool,
@@ -735,7 +735,7 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.
-pub fn is_langspan_status_line(value: &Value) -> bool {
+pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("command")
         && value
             .get("command")

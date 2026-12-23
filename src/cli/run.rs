@@ -19,28 +19,19 @@ use std::path::PathBuf;
 #[path = "wcp.rs"]
 mod wcp;
 
-fn run_live(
-    state_dir: &std::path::Path,
-    options: &std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    if json {
-        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
-    }
-    langspan::cli::live::run(state_dir)
-}
-
-fn retired_dashboard(
+fn retired_view(
+    word: &str,
     mut options: std::collections::BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     options.remove("--open");
     no_unused_options(&options)?;
     if json {
-        return Err("--json is not valid for `dashboard`; use `langspan status --json` or `langspan watch --ndjson`".into());
+        return Err(format!("--json is not valid for `{word}`; use `langspan status --json` or `langspan watch --ndjson`").into());
     }
-    println!("The browser dashboard was retired; run `langspan` for the terminal view.");
+    println!(
+        "`langspan {word}` was retired; run `langspan` for a short status, or `langspan watch` to follow along."
+    );
     Ok(0)
 }
 
@@ -89,18 +80,14 @@ fn setup_command(
         if json {
             return Err("--json is not valid for interactive setup".into());
         }
-        println!("For TUI onboarding, run `langspan` in a terminal.");
+        println!("Run `langspan setup`: it shows its plan, then asks once.");
         return Ok(0);
     }
     setup(options, json)
 }
 
-fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
-    langspan::cli::setup::open_workspace(home)
-}
-
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
-    use std::io::{ErrorKind, IsTerminal, Write};
+    use std::io::{ErrorKind, Write};
     if let [flag, state, action, workspace, key] = input
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
@@ -113,21 +100,13 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         )?;
         return Ok(Some(0));
     }
-    if std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
-        && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
-    {
-        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
-            print!("{HELP}");
-            return Ok(Some(0));
-        }
-        return open_workspace(input.get(1)).map(Some);
+    if input.is_empty() || matches!(input, [flag, _] if flag == "--home") {
+        return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
-    if input.is_empty()
-        || input
-            .iter()
-            .take_while(|word| word.as_str() != "--")
-            .any(|word| word == "--help" || word == "-h")
+    if input
+        .iter()
+        .take_while(|word| word.as_str() != "--")
+        .any(|word| word == "--help" || word == "-h")
     {
         if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe
@@ -135,9 +114,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             return Err(error.into());
         }
         return Ok(Some(0));
-    }
-    if input == ["setup", "repository"] {
-        return langspan::cli::setup::setup_repository().map(Some);
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
@@ -187,6 +163,16 @@ fn before_state_dir(
             0
         }
         [action] if action == "setup" => setup_command(options, apply, json)?,
+        [action, what] if action == "setup" && what == "repository" => {
+            if json || apply {
+                return Err(
+                    "`setup repository` takes neither --json nor --apply; --yes writes its plan"
+                        .into(),
+                );
+            }
+            let state_dir = state_dir(options)?;
+            langspan::cli::setup::setup_repository(&state_dir, options)?
+        }
         [action] if action == "demo" => demo(options, json)?,
         [action, rest @ ..] if action == "guidance" && command_empty => {
             guidance(rest, options, json, apply)?
@@ -334,9 +320,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         {
             Ok(code)
         }
-        ["live"] => run_live(&state_dir, &options, json),
+        ["live" | "dashboard"] => retired_view(words[0], options, json),
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
-        ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,

@@ -52,13 +52,13 @@ fn call_timeout_from_env() -> Option<Duration> {
 }
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
-pub const OUTPUT_LIMIT: usize = 4096;
+pub(crate) const OUTPUT_LIMIT: usize = 4096;
 
 const PREFIX: Capture = Capture::Prefix(OUTPUT_LIMIT);
 const COMPLETE: Capture = Capture::Complete(OUTPUT_LIMIT);
 
 /// Minimum upstream tmux release version (`new-session -e` and stable `-p` options).
-pub const MIN_VERSION: (u32, u32) = (3, 2);
+pub(crate) const MIN_VERSION: (u32, u32) = (3, 2);
 
 /// Minimum OpenBSD base release carrying tmux 3.2+.
 const MIN_OPENBSD_VERSION: (u32, u32) = (7, 0);
@@ -70,7 +70,7 @@ const OS_RELEASE_LIMIT: usize = 8192;
 pub const SWARM_PANE_OPTION: &str = "@langspan-swarm";
 
 /// Session/window option carrying the terminal title in private mode.
-pub const TITLE_OPTION: &str = "@langspan_title";
+pub(crate) const TITLE_OPTION: &str = "@langspan_title";
 
 /// Fallback install instructions when the platform package manager is unknown.
 const TMUX_INSTALL_PAGE: &str = "https://github.com/tmux/tmux/wiki/Installing";
@@ -839,7 +839,7 @@ impl Tmux {
     }
 
     /// Selects `window_id` in the target tmux server.
-    pub fn select_window(&self, window_id: &str) -> Result<(), TmuxError> {
+    pub(crate) fn select_window(&self, window_id: &str) -> Result<(), TmuxError> {
         self.run("select-window", &["select-window", "-t", window_id])?;
         Ok(())
     }

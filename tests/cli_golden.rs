@@ -106,14 +106,15 @@ fn help() -> String {
 }
 
 #[test]
-fn help_explains_the_live_alias_and_swarm_controls() {
+fn help_names_what_replaced_live_and_the_swarm_controls() {
     let text = help();
     let live = text.split_once("\n  live ").unwrap().1;
     let mut lines = live.lines();
     let summary = lines.next().unwrap();
-    assert!(summary.contains("Open Progress and Map"), "{summary}");
-    assert!(summary.contains("langspan with no command"), "{summary}");
-    assert!(lines.next().unwrap().contains("swarm view"));
+    assert!(summary.contains("retirement notice"), "{summary}");
+    assert!(lines.next().unwrap().contains("langspan watch"));
+    assert!(text.contains("swarm view [SWARM] [--follow]"));
+    assert!(text.contains("swarm end [SWARM] [--yes]"));
 }
 
 #[test]
@@ -137,7 +138,7 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
         );
     }
     let scratch = Scratch::new("help-forms");
-    for args in [&[][..], &["-h"], &["status", "--help"]] {
+    for args in [&["--help"][..], &["-h"], &["status", "--help"]] {
         let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
         let output = run(&scratch.0, &scratch.0.join("state"), &args);
         assert!(output.status.success(), "{args:?}: {output:?}");

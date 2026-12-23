@@ -10,15 +10,6 @@ use std::{
     time::Instant,
 };
 
-impl super::Choice {
-    pub(crate) fn check_grok_hooks(&self, state: &Path) -> Result<(), crate::Error> {
-        if self.lead == GROK.id || self.with.iter().any(|host| host == GROK.id) {
-            grok::grok_hooks(state, None)?;
-        }
-        Ok(())
-    }
-}
-
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
 const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
@@ -179,15 +170,6 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
         })
 }
 
-pub(super) fn offered(path: Option<&std::ffi::OsStr>) -> Vec<&'static str> {
-    HOSTS
-        .iter()
-        .filter(|host| get(host.id).is_ok())
-        .chain((tmux::resolve_program(GROK.binary, path).is_some()).then_some(&GROK))
-        .map(|host| host.id)
-        .collect()
-}
-
 fn agy_hooks(
     state: &Path,
     root: &Path,
@@ -259,7 +241,7 @@ fn agy_hooks(
     .into())
 }
 
-fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
+fn probe_version(program: &Path) -> Option<String> {
     use crate::process::{
         bounded::{self, BoundedOutput},
         group::GroupCommand,
@@ -274,7 +256,7 @@ fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>)
         status,
         stdout,
         stderr,
-    } = bounded::probe_cancellable(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT, cancel).ok()?
+    } = bounded::probe(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT).ok()?
     else {
         return None;
     };
@@ -320,26 +302,17 @@ fn is_version(word: &str) -> bool {
 }
 
 impl Host {
-    pub(super) fn notices(
-        &self,
-        program: Option<&Path>,
-        cancel: Option<&std::sync::atomic::AtomicBool>,
-        home: Option<&Path>,
-    ) -> Vec<String> {
-        let mut notices: Vec<_> = self.version_notice(program, cancel).into_iter().collect();
+    pub(super) fn notices(&self, program: Option<&Path>, home: Option<&Path>) -> Vec<String> {
+        let mut notices: Vec<_> = self.version_notice(program).into_iter().collect();
         if self.id == CODEX_HOST {
             notices.extend(super::codex_sandbox::notice(home));
         }
         notices
     }
 
-    fn version_notice(
-        &self,
-        program: Option<&Path>,
-        cancel: Option<&std::sync::atomic::AtomicBool>,
-    ) -> Option<String> {
+    fn version_notice(&self, program: Option<&Path>) -> Option<String> {
         let name = crate::hosts::display_name(self.id);
-        match program.and_then(|path| probe_version(path, cancel)) {
+        match program.and_then(probe_version) {
             Some(version) if self.verified_versions.contains(&version.as_str()) => None,
             Some(version) => Some(format!("not verified with {name} {version}")),
             None => Some(format!("could not read the {name} version")),
@@ -672,22 +645,6 @@ mod tests {
         assert_eq!(pane_argv(grok), ["program"]);
         assert_eq!(role_argv(grok, true), ["program"]);
         assert!(grok.lead.notice.starts_with("LangSpan can't remove"));
-    }
-
-    #[test]
-    fn the_start_dialog_offers_grok_only_when_it_is_on_path() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("ls-grok-path-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(offered(Some(dir.as_os_str())), langspan_core::SWARM_HOSTS);
-        let grok = dir.join("grok");
-        std::fs::write(&grok, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&grok, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut expected = langspan_core::SWARM_HOSTS.to_vec();
-        expected.push("grok");
-        assert_eq!(offered(Some(dir.as_os_str())), expected);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

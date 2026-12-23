@@ -14,8 +14,10 @@ Usage: langspan --help
                                  asking; without a terminal and without --yes it only
                                  prints the plan. The plan lists each file; --verbose
                                  shows each file's full text. A second run changes nothing
-  setup repository               Inspect this checkout's release and integration
-                                 branches and optionally create its landing policy
+  setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
+        [--quarantine] [--yes]   Show this checkout's landing policy, or the one it
+                                 would write. Asks once; without a terminal it needs
+                                 --yes, which also registers the workspace
   demo                           Show a real refusal with no agent: two example
                                  sessions edit one file in a temporary workspace,
                                  with a coordinator of the demo's own. Removes
@@ -29,10 +31,10 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive              Print how to open onboarding in the TUI
+  setup --interactive            Print that `langspan setup` shows its plan and asks once
   wcp                            Negotiate WCP over stdio with the running coordinator
-  live                           Open Progress and Map, as with langspan with no command.
-                                 Use swarm view for the swarm control pane.
+  live                           Prints the retirement notice for the full-screen view.
+                                 Use langspan with no command, or langspan watch.
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -46,11 +48,15 @@ Usage: langspan --help
                                  session in its registered workspace
   swarm end --session LEAD [--summary TEXT] --request-id ID
                                  End the run (keeps tmux panes open for review)
+  swarm end [SWARM] [--yes]      End the run as its owner, from your own terminal.
+                                 Asks once; without a terminal it needs --yes
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
-  swarm attach [SWARM]           Return to the recorded swarm in this workspace
+  swarm attach [SWARM]           Return to the recorded swarm in this workspace, at the
+                                 agent waiting on you when there is one
   swarm stop [SWARM]             Stop the current swarm or a named run and close its panes
-  swarm view [SWARM]             Open the terminal interface on the Swarm section
+  swarm view [SWARM] [--follow]  Show who works, who waits on you, and task progress.
+                                 --follow keeps it current until you stop it
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -68,7 +74,7 @@ Usage: langspan --help
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
   dashboard                      Prints the retirement notice for the browser dashboard.
-                                 Run `langspan live` for the terminal view.
+                                 Run `langspan` for a short status.
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,

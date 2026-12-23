@@ -1,0 +1,236 @@
+use super::*;
+use langspan_core::{State, apply, decide};
+use serde_json::{Value, json};
+
+/// A core state from wire commands, as the coordinator would decide them.
+struct Core(State);
+
+impl Core {
+    fn send(&mut self, command: Value, now: u64) -> Outcome {
+        let command: Command = serde_json::from_value(command).unwrap();
+        let decision = decide(&self.0, &command, "req", now);
+        for event in &decision.events {
+            apply(&mut self.0, event).unwrap();
+        }
+        decision.outcome
+    }
+
+    /// A swarm of `count` members in workspace `w`; the first `joined` join.
+    fn swarm(count: usize, joined: usize) -> Self {
+        let mut core = Self(State::default());
+        core.send(
+            json!({"op":"workspace_register","workspace_id":"w","root":"/work/w"}),
+            0,
+        );
+        let members: Vec<_> = (1..=count)
+            .map(|n| {
+                json!({"name":format!("claude-{n}"),"host":"claude-code",
+                "session_id":format!("claude-code.agent{n}"),"lead":n==1})
+            })
+            .collect();
+        core.send(
+            json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":members}),
+            1,
+        );
+        for n in 1..=count {
+            core.send(
+                json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"started",
+                "member":format!("claude-{n}"),"pane_id":format!("%{n}"),"pid":n}}),
+                2,
+            );
+            if n <= joined {
+                core.send(
+                    json!({"op":"session_register","workspace_id":"w",
+                    "session_id":format!("claude-code.agent{n}")}),
+                    3,
+                );
+                core.send(
+                    json!({"op":"swarm_attach","swarm_id":"s1",
+                    "session_id":format!("claude-code.agent{n}")}),
+                    4,
+                );
+            }
+        }
+        core
+    }
+
+    fn wait(&mut self, n: usize, kind: &str, now: u64) {
+        self.send(
+            json!({"op":"observe_session_waiting",
+            "session_id":format!("claude-code.agent{n}"),"waiting":kind}),
+            now,
+        );
+    }
+
+    fn dashboard(&mut self, now: u64) -> Dashboard {
+        let Outcome::Dashboard { dashboard } = self.send(json!({"op":"dashboard"}), now) else {
+            panic!("expected a dashboard");
+        };
+        dashboard
+    }
+
+    /// The text shown and the window's title.
+    fn shown(&mut self, now: u64) -> (String, String) {
+        let dashboard = self.dashboard(now);
+        (
+            render(&dashboard, Some("s1"), |_| None),
+            window_title(&dashboard, "s1"),
+        )
+    }
+}
+
+#[test]
+fn a_permission_prompt_outranks_an_idle_worker() {
+    let mut core = Core::swarm(3, 3);
+    core.wait(2, "idle", 10);
+    core.wait(3, "permission", 20);
+    let (text, title) = core.shown(30);
+    assert!(
+        text.contains("⚑ claude-3 is waiting on you: permission prompt"),
+        "{text}"
+    );
+    let at = |name| text.find(name).unwrap();
+    assert!(at("claude-1  lead") < at("claude-2  agent"), "{text}");
+    assert!(text.contains("◇ idle at its input"), "{text}");
+    assert!(text.contains("⚑ waiting: permission prompt"), "{text}");
+    assert_eq!(
+        title,
+        "LangSpan · ⚑ claude-3 waiting: permission prompt · 1 working"
+    );
+    let dashboard = core.dashboard(31);
+    assert_eq!(window_name(&dashboard, "s1"), "LangSpan ⚑ claude-3");
+    let pane = waiting(&dashboard.swarms[0]).and_then(|m| m.pane.as_ref());
+    assert_eq!(pane.map(|p| p.pane_id.as_str()), Some("%3"));
+    core.send(
+        json!({"op":"observe_session_waiting","session_id":"claude-code.agent3","waiting":null}),
+        40,
+    );
+    let (_, title) = core.shown(41);
+    assert!(
+        title.contains("claude-2 waiting: idle at its input"),
+        "{title}"
+    );
+}
+
+#[test]
+fn a_member_that_has_not_joined_after_twenty_seconds_is_flagged_with_why() {
+    let mut core = Core::swarm(2, 1);
+    let (text, _) = core.shown(10_000);
+    assert!(text.contains("✓ No agent is waiting on you"), "{text}");
+    assert!(text.contains("◌ starting"), "{text}");
+    let (text, title) = core.shown(20_003);
+    assert!(
+        text.contains(
+            "claude-2 hasn't joined; it may be asking you to trust this folder or to sign in."
+        ),
+        "{text}"
+    );
+    assert!(text.contains("⚑ hasn't joined"), "{text}");
+    assert!(title.contains("claude-2 waiting: not joined"), "{title}");
+}
+
+#[test]
+fn antigravity_names_its_hook_list_its_last_activity_and_an_inferred_wait() {
+    let mut core = Core::swarm(2, 1);
+    let mut snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap();
+    let agy = &mut snapshot["state"]["swarms"]["s1"]["members"][1];
+    agy["name"] = "agy-2".into();
+    agy["host"] = "antigravity".into();
+    agy["session_id"] = "antigravity.reserved".into();
+    core.0 = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
+        .unwrap()
+        .into_state();
+    let (text, _) = core.shown(22_000);
+    assert!(text.contains("agy-2 hasn't joined. Its project hooks may not be loaded. Check /hooks for the langspan-project group."), "{text}");
+    let session = "antigravity.agent";
+    core.send(
+        json!({"op":"session_register","workspace_id":"w","session_id":session}),
+        22_001,
+    );
+    core.send(
+        json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
+        "session_id":session, "join_event":"SessionStart"}),
+        22_002,
+    );
+    core.send(json!({"op":"session_seen","session_id":session}), 23_000);
+    core.send(
+        json!({"op":"observe_session_waiting","session_id":session,"waiting":"idle"}),
+        24_000,
+    );
+    let (text, title) = core.shown(28_000);
+    assert!(text.contains("last activity 5s ago"), "{text}");
+    assert_eq!(title, "LangSpan · 2 working");
+    core.send(
+        json!({"op":"observe_session_waiting","session_id":session,
+        "waiting":"permission","wait_source":"inferred"}),
+        29_000,
+    );
+    let (text, _) = core.shown(30_000);
+    assert!(
+        text.contains("agy-2 may be asking you (inferred)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_ended_run_keeps_its_reason_summary_and_members() {
+    let mut core = Core::swarm(2, 2);
+    core.send(
+        json!({"op":"swarm_end","swarm_id":"s1","by":"claude-code.agent1","confirmed":false,
+        "summary":"Review the parser"}),
+        5,
+    );
+    let mut dashboard = core.dashboard(6);
+    dashboard.swarms[0].notice_count = 2;
+    let text = render(&dashboard, None, |_| panic!("an ended run has no progress"));
+    for fact in [
+        "Run ended: lead_ended",
+        "Lead summary: Review the parser",
+        "claude-1  lead   ◇ open for review · 2 notices waiting",
+        "claude-2  agent  ◇ open for review",
+    ] {
+        assert!(text.contains(fact), "{text}");
+    }
+    assert_eq!(window_title(&dashboard, "s1"), "LangSpan · 0 working");
+}
+
+#[test]
+fn text_from_agents_cannot_control_the_terminal() {
+    let mut core = Core::swarm(1, 1);
+    let mut dashboard = core.dashboard(5);
+    dashboard.swarms[0].swarm.members[0].reservation.name = "a\x1b[2Jb\n".into();
+    for agent in &mut dashboard.agents {
+        agent.task = Some("x\x1b]0;owned\x07\ny".into());
+    }
+    let text = render(&dashboard, None, |_| None);
+    assert!(
+        !text.contains(|c: char| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+    assert_eq!(text.lines().count(), 4, "{text}");
+    assert!(!window_title(&dashboard, "s1").contains('\x1b'));
+}
+
+#[test]
+fn progress_counts_each_state_in_words() {
+    let said = progress(Some(Tasks {
+        total: 5,
+        done: 2,
+        verified: 1,
+        claimed: 1,
+        blocked: 0,
+    }));
+    assert_eq!(said, "Tasks · 2 of 5 done · 1 verified · 1 claimed");
+    assert!(progress(None).contains("not read yet"));
+    assert!(progress(Some(Tasks::default())).contains("none yet"));
+}
+
+#[test]
+fn no_swarm_says_how_to_start_one() {
+    let mut core = Core(State::default());
+    let mut dashboard = core.dashboard(1);
+    dashboard.more_swarms = 3;
+    let text = render(&dashboard, None, |_| None);
+    assert!(text.contains("langspan swarm start"), "{text}");
+    assert!(text.contains("3 more swarms are running"), "{text}");
+}

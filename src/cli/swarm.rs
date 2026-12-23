@@ -3,9 +3,10 @@ use crate::cli::options::no_unused_options;
 use crate::cli::swarm_workspace as workspace;
 use crate::swarm::{self, launch::Launch};
 use std::collections::BTreeMap;
+use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm attach [SWARM], swarm stop [SWARM] or swarm view [SWARM]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM], swarm stop [SWARM] or swarm view [SWARM] [--follow]";
 
 pub fn run(
     state: &Path,
@@ -15,7 +16,10 @@ pub fn run(
 ) -> Result<u8, crate::Error> {
     match words {
         ["add"] => return add(state, options, json),
-        ["end"] => return end(state, options, json),
+        ["end"] if options.contains_key("--session") => return end(state, options, json),
+        ["end", id @ ..] if id.len() <= 1 => {
+            return end_as_owner(state, id.first().copied(), options, json);
+        }
         ["join"] => return join(state, options, json),
         ["start"] => {
             if options.remove("--headless").is_some() {
@@ -38,11 +42,10 @@ pub fn run(
                 workspace_id: &workspace.workspace_id,
                 root: &workspace.root,
                 exe: &exe,
-                size: crossterm::terminal::size().unwrap_or((80, 24)),
+                size: terminal_size(),
                 goal: &goal,
                 hosts: &hosts,
-            })
-            .map_err(|failure| failure.error)?;
+            })?;
             if json {
                 println!("{}", serde_json::to_string(&launched)?);
             } else {
@@ -54,7 +57,11 @@ pub fn run(
                     launched.swarm_id,
                     launched.members.len()
                 );
-                show_return(state, &workspace.workspace_id, Some(&launched.swarm_id))?;
+                if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                    show_return(state, &workspace.workspace_id, Some(&launched.swarm_id))?;
+                } else {
+                    println!("Go there: langspan swarm attach {}", launched.swarm_id);
+                }
             }
         }
         ["attach", id @ ..] if id.len() <= 1 => {
@@ -62,7 +69,7 @@ pub fn run(
             if json {
                 return Err("swarm attach uses your terminal; omit --json".into());
             }
-            show_return(state, &workspace(state)?.workspace_id, id.first().copied())?;
+            attach(state, &workspace(state)?.workspace_id, id.first().copied())?;
         }
         ["stop", id @ ..] if id.len() <= 1 => {
             no_unused_options(options)?;
@@ -90,11 +97,12 @@ pub fn run(
             }
         }
         ["view", id @ ..] if id.len() <= 1 => {
+            let follow = options.remove("--follow").is_some();
             no_unused_options(options)?;
             if json {
-                return Err("swarm view needs an interactive terminal; omit --json".into());
+                return Err("swarm view prints text; omit --json".into());
             }
-            return crate::cli::live::swarm(state, id.first().copied());
+            return super::swarm_view::run(state, id.first().copied(), follow);
         }
         _ => return Err(USAGE.into()),
     }
@@ -492,16 +500,17 @@ fn headless_end_target(
     record_end_target(state, request_id, &swarm_id)
 }
 
-fn check_stop_caller(state: &Path) -> Result<(), crate::Error> {
+/// Refuses an agent's process: only the owner may `action` a swarm.
+fn check_owner(state: &Path, action: &str) -> Result<(), crate::Error> {
     if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-        return Err(
-            "Only the owner can stop a swarm. Use the control pane or your own terminal.".into(),
-        );
+        return Err(format!("Only the owner can {action} a swarm. Use your own terminal.").into());
     }
     #[cfg(unix)]
     {
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
-            .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
+            .ok_or_else(|| {
+                format!("Cannot verify the caller's process identity for swarm {action}.")
+            })?;
         let bindings = crate::ipc::client::full_state(state)?;
         if let Some(binding) = bindings
             .session_liveness()
@@ -510,7 +519,7 @@ fn check_stop_caller(state: &Path) -> Result<(), crate::Error> {
         {
             let session = &binding.session_id;
             return Err(format!(
-                "Only the owner can stop a swarm. Session {session} cannot stop it."
+                "Only the owner can {action} a swarm. Session {session} cannot {action} it."
             )
             .into());
         }
@@ -551,7 +560,7 @@ fn try_stop_headless(
     let Some(swarm_id) = swarm_id else {
         return Ok(None);
     };
-    check_stop_caller(state)?;
+    check_owner(state, "stop")?;
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("swarm-stop", &[&swarm_id]),
         langspan_core::Command::SwarmStop {
@@ -668,6 +677,93 @@ fn add(
         response.outcome,
         langspan_core::Outcome::Error { .. }
     )))
+}
+
+/// Asks the owner, then closes the run and leaves its panes for review.
+fn end_as_owner(
+    state: &Path,
+    id: Option<&str>,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, crate::Error> {
+    let yes = options.remove("--yes").is_some();
+    no_unused_options(options)?;
+    check_owner(state, "end")?;
+    let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
+    let found = swarm_get_with(&mut ask, &workspace(state)?.workspace_id, id)?;
+    let Some(langspan_core::Outcome::Swarm { swarm }) = found.map(|found| found.outcome) else {
+        return Err("No such swarm is running in this workspace.".into());
+    };
+    let swarm_id = swarm.swarm_id;
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            return Err(format!(
+                "Not run from a terminal and no --yes, so swarm {swarm_id} still runs. Run `langspan swarm end {swarm_id} --yes` to end it."
+            )
+            .into());
+        }
+        let question = format!("End swarm {swarm_id}? Its panes stay open for review. [y/N] ");
+        if !super::confirmed(&question, false)? {
+            println!("Swarm {swarm_id} still runs.");
+            return Ok(0);
+        }
+    }
+    let request = crate::protocol::Request::new(
+        crate::ids::wire_id("swarm-owner-end", &[&swarm_id]),
+        langspan_core::Command::SwarmEnd {
+            swarm_id: swarm_id.clone(),
+            by: None,
+            confirmed: true,
+            summary: None,
+        },
+    );
+    let response = ask(&request)?;
+    if json {
+        println!("{}", serde_json::to_string(&response)?);
+    } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {
+        return Err(format!("{code}: {message}").into());
+    } else {
+        println!("Ended swarm {swarm_id}. Its panes are open for review.");
+    }
+    Ok(u8::from(matches!(
+        response.outcome,
+        langspan_core::Outcome::Error { .. }
+    )))
+}
+
+/// The size of the terminal this command runs in, for the swarm's window.
+fn terminal_size() -> (u16, u16) {
+    #[cfg(unix)]
+    {
+        use rustix::termios::tcgetwinsize;
+        let sizes = [
+            tcgetwinsize(std::io::stdout()),
+            tcgetwinsize(std::io::stdin()),
+            tcgetwinsize(std::io::stderr()),
+        ];
+        let size = (sizes.into_iter().flatten()).find(|size| size.ws_col > 0 && size.ws_row > 0);
+        if let Some(size) = size {
+            return (size.ws_col, size.ws_row);
+        }
+    }
+    (80, 24)
+}
+
+/// Return to a swarm's window, at the agent waiting on the owner if one is.
+fn attach(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), crate::Error> {
+    let id = match id {
+        Some(id) => Some(id.to_owned()),
+        None => swarm::review_runs(state, workspace)?.into_iter().next(),
+    };
+    if let Some(id) = &id
+        && let Ok(dashboard) = super::swarm_view::dashboard(state)
+        && let Some(view) = dashboard.swarms.iter().find(|v| &v.swarm.swarm_id == id)
+        && let Some(pane) = super::swarm_view::waiting(view).and_then(|m| m.pane.as_ref())
+        && let Err(error) = swarm::control(state, id).and_then(|c| c.focus(&pane.pane_id))
+    {
+        eprintln!("Could not go to the waiting agent: {error}");
+    }
+    show_return(state, workspace, id.as_deref())
 }
 
 fn show_return(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), crate::Error> {

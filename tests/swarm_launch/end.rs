@@ -78,7 +78,7 @@ fn ending_keeps_the_panes_and_records_exits_while_the_next_swarm_runs() {
 }
 
 #[test]
-fn owner_end_key_requires_confirmation_and_shows_the_pending_notice() {
+fn the_owner_ends_a_run_with_one_approval_and_sees_the_pending_notice() {
     if !require_tmux() {
         return;
     }
@@ -88,21 +88,40 @@ fn owner_end_key_requires_confirmation_and_shows_the_pending_notice() {
     super::add::joined(&f, 2);
     f.claim(&run.members[0]);
     let screen = || f.tmux_text(&["capture-pane", "-p", "-t", &run.control_pane]);
-    let key = |k| f.tmux_text(&["send-keys", "-t", &run.control_pane, k]);
     f.tmux_text(&["kill-pane", "-t", &run.members[1].pane_id]);
     support::wait_until(
         "lead has one pending notice",
         Duration::from_secs(15),
         || screen().contains("1 notice waiting"),
     );
-    key("E");
-    support::wait_until("End asks for confirmation", Duration::from_secs(8), || {
-        screen().contains("End run for review?")
-    });
-    key("n");
+    let end = |extra: &[&str]| {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut cmd, &f.home())
+            .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .current_dir(f.root())
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(["swarm", "end"])
+            .args(extra);
+        cmd
+    };
+    let refused = end(&[]).stdin(Stdio::null()).output().unwrap();
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("--yes"),
+        "{refused:?}"
+    );
+    let mut asked = support::terminal::Session::lead(&end(&[]), 24, 80);
+    asked.send(b"n\n");
+    assert!(!asked.pump(Duration::from_secs(15)), "{}", asked.flat());
+    assert!(asked.flat().contains("[y/N]"), "{}", asked.flat());
     assert!(f.live().unwrap().ended.is_none());
-    key("E");
-    key("y");
+    let ended = end(&[&run.swarm_id, "--yes"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
     support::wait_until("confirmed owner end", Duration::from_secs(12), || {
         screen().contains("Run ended: owner_ended")
     });

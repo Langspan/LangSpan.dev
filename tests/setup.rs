@@ -295,7 +295,7 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     assert!(doctor.status.success(), "{}", text(&doctor));
     assert_eq!(
         last_line(&output),
-        "Watch agent activity: run langspan in a terminal.",
+        "Next, Claude Code: start a new session in your repository.",
         "{shown}"
     );
     assert_eq!(line_from_end(&output, 1), ONE_CHECKOUT, "{shown}");
@@ -318,7 +318,7 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     assert!(!shown.contains("Wrote "), "{shown}");
     assert_eq!(
         last_line(&again),
-        "Watch agent activity: run langspan in a terminal.",
+        "Next, Claude Code: start a new session in your repository.",
         "{shown}"
     );
     assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");
@@ -390,6 +390,13 @@ done
 "#,
     );
     let first = base.run(&["setup", "--home", &home, "--yes"], Some(&bin));
+    assert!(
+        text(&first).contains(
+            "Next, Codex: start a new session in your repository. If it asks about LangSpan's hooks, review them in /hooks."
+        ),
+        "{}",
+        text(&first)
+    );
     assert!(first.status.success(), "{}", text(&first));
     let hooks_file = base.home().join(".codex/hooks.json");
     let installed: serde_json::Value =

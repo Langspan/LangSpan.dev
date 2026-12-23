@@ -1,6 +1,5 @@
 //! Presentation of the changes planned by `setup`.
 use super::brand::literal;
-use super::say::say;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
 use std::path::{Path, PathBuf};
@@ -58,15 +57,15 @@ pub(super) struct FileOutput {
 
 impl FileOutput {
     fn unchanged(&self, path: &Path) {
-        say(format!(
+        println!(
             "{} already matches; nothing to change.",
             literal(path.display())
-        ));
+        );
     }
 
     fn applied(&self, path: &Path, removed: bool) {
         let action = if removed { "Removed" } else { "Wrote" };
-        say(format!("{action} {}.", literal(path.display())));
+        println!("{action} {}.", literal(path.display()));
     }
 
     fn file(&self, path: &Path, exists: bool, removed: bool) {
@@ -75,7 +74,7 @@ impl FileOutput {
             (false, true) => "changed",
             (false, false) => "created",
         };
-        say(format!("{} would be {action}.", literal(path.display())));
+        println!("{} would be {action}.", literal(path.display()));
     }
 
     pub(super) fn host_files(
@@ -130,8 +129,8 @@ impl FileOutput {
             } else if removed || self.mode.brief() {
                 self.file(path, original.is_some(), removed);
             } else {
-                say(format!("{} would become:", path.display()));
-                say(text);
+                println!("{} would become:", path.display());
+                println!("{text}");
             }
         }
         Ok(changed)

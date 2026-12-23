@@ -2,16 +2,12 @@
 
 mod brand;
 mod codex_trust;
-pub(crate) mod front;
-pub(crate) use front::open_live;
 mod grok_flag;
-mod native;
+mod overview;
 mod repository;
-pub use native::open_workspace;
+pub use overview::overview;
 pub use repository::setup_repository;
-mod inline;
 mod plan;
-mod say;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
@@ -714,10 +710,10 @@ pub fn user_install(
         }
     });
     if vendors.is_empty() && grok_status.is_none() {
-        say::say(format!(
+        println!(
             "No supported coding agent found in {}. No agent files change.",
             home.home.display()
-        ));
+        );
     }
     if status_line != user_install::StatusLineChoice::Unchanged
         && install
@@ -987,13 +983,17 @@ pub fn user_install(
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
         changed += removed;
-        lines.iter().for_each(say::say);
+        for line in lines {
+            println!("{line}");
+        }
     }
     if changed > 0 && mode == Mode::DryRun {
-        say::say("Dry run; nothing was written. Run the same command with --apply to write it.");
+        println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    notes.iter().for_each(|note| say::say(brand::literal(note)));
+    for note in &notes {
+        println!("{}", brand::literal(note));
+    }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
@@ -1010,7 +1010,7 @@ fn show_grok_import(home: &UserHome) {
             home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
         )
     {
-        say::say(format!("{} {finding}", if off { "ok" } else { "warning" }));
+        println!("{} {finding}", if off { "ok" } else { "warning" });
     }
 }
 
@@ -1018,6 +1018,11 @@ fn show_grok_import(home: &UserHome) {
 /// installed for it, waiting at most until `until`. Never fails: what
 /// happened goes to stderr as one structured line.
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) {
+    start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
+}
+
+/// `start_coordinator` for a home that may not be the login user's.
+fn start_for(home: Option<&UserHome>, state_dir: &std::path::Path, until: std::time::Instant) {
     if crate::ipc::autostart::disabled() {
         return;
     }
@@ -1035,9 +1040,12 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
         .and_then(|exe| Ok(crate::install::installed_executable(&exe)?));
     let outcome = match executable {
         Ok(executable) => {
-            let service = UserHome::new(None)
-                .is_ok_and(|home| crate::install::service::installed_for(&home, &state_dir));
-            crate::ipc::autostart::ensure(&state_dir, &executable, None, service, until)
+            let service =
+                home.is_some_and(|home| crate::install::service::installed_for(home, &state_dir));
+            let explicit = home
+                .filter(|home| home.explicit())
+                .map(|home| home.home.as_path());
+            crate::ipc::autostart::ensure(&state_dir, &executable, explicit, service, until)
         }
         Err(error) => {
             crate::ipc::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
@@ -1045,83 +1053,6 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     };
     if let Some(line) = outcome.log_line(&state_dir) {
         crate::text::log_line::log_json(&line);
-    }
-}
-
-struct Sync {
-    ready: bool,
-    detail: Option<String>,
-}
-
-fn background_sync(home: &UserHome, state_dir: &std::path::Path) -> Result<Sync, crate::Error> {
-    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    crate::ipc::autostart::prepare_state_dir(state_dir)?;
-    let outcome = match plan_service(home, &executable, state_dir)? {
-        ServicePlan::Install {
-            manager,
-            path,
-            text,
-            existing,
-        } => {
-            install_service(manager, &path, existing.as_deref(), &text, state_dir, true)?;
-            return Ok(sync_ready(
-                crate::ipc::client::accepts(
-                    state_dir,
-                    std::time::Instant::now() + std::time::Duration::from_secs(5),
-                ),
-                "Background sync has not started yet, so these tools are not ready.",
-            ));
-        }
-        ServicePlan::Unchanged(_) => {
-            return Ok(sync_ready(
-                crate::ipc::client::accepts(
-                    state_dir,
-                    std::time::Instant::now() + std::time::Duration::from_millis(200),
-                ),
-                "Background sync has not started yet, so these tools are not ready.",
-            ));
-        }
-        ServicePlan::None(_) => crate::ipc::autostart::ensure(
-            state_dir,
-            &executable,
-            home.explicit().then_some(home.home.as_path()),
-            false,
-            std::time::Instant::now() + std::time::Duration::from_secs(5),
-        ),
-    };
-    Ok(sync_from(outcome))
-}
-
-fn sync_ready(ready: bool, waiting: &str) -> Sync {
-    Sync {
-        ready,
-        detail: (!ready).then(|| waiting.to_owned()),
-    }
-}
-
-fn sync_from(outcome: crate::ipc::autostart::Outcome) -> Sync {
-    use crate::ipc::autostart::Outcome;
-    match outcome {
-        Outcome::Running | Outcome::Started { ready: true, .. } => Sync {
-            ready: true,
-            detail: None,
-        },
-        Outcome::Started { ready: false, .. } => sync_ready(
-            false,
-            "Background sync has not started yet, so these tools are not ready.",
-        ),
-        Outcome::Skipped("disabled") => sync_ready(
-            false,
-            "Background sync is turned off, so these tools are not ready.",
-        ),
-        Outcome::Skipped(_) => sync_ready(
-            false,
-            "Background sync did not start, so these tools are not ready.",
-        ),
-        Outcome::Failed(error) => Sync {
-            ready: false,
-            detail: Some(error),
-        },
     }
 }
 
@@ -1198,7 +1129,6 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    use std::io::IsTerminal;
     if json {
         return Err(
             "--json is not valid for `setup`; run `langspan doctor --json` after it".into(),
@@ -1209,6 +1139,25 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     if options.contains_key("--skill") {
         return Err("`setup` always installs the skill; leave out --skill".into());
     }
+    plan_and_apply(options, yes, verbose, false)
+}
+
+/// The plan `setup` would show, asking nothing and changing nothing.
+fn preview(home: &UserHome) -> Result<u8, crate::Error> {
+    let mut options = BTreeMap::new();
+    if home.explicit() {
+        options.insert("--home".into(), home.home.to_string_lossy().into_owned());
+    }
+    plan_and_apply(&mut options, false, false, true)
+}
+
+fn plan_and_apply(
+    options: &mut BTreeMap<String, String>,
+    yes: bool,
+    verbose: bool,
+    preview: bool,
+) -> Result<u8, crate::Error> {
+    use std::io::IsTerminal;
     options.insert("--skill".into(), String::new());
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
@@ -1229,6 +1178,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
                 .join(","),
         );
     }
+    let tools = chosen_tools(options);
     let takes_status_line = options.get("--hosts").is_some_and(|hosts| {
         hosts
             .split(',')
@@ -1247,6 +1197,14 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
     let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
+    if options
+        .get("--statusline")
+        .is_some_and(|choice| choice == "on")
+    {
+        println!(
+            "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
+        );
+    }
     let service = plan_service(&home, &executable, &state_dir)?;
     plan::show_service(&service, verbose);
     let service_changes = matches!(service, ServicePlan::Install { .. });
@@ -1264,13 +1222,13 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
                     }
                     show_grok_import(&home);
                     println!("Already set up; nothing to change.");
-                    next_steps();
+                    next_steps(&tools);
                     return Ok(0);
                 }
                 codex_trust::AlreadySetUpApply::Attempted => {
                     println!("langspan doctor:");
                     doctor(&state_dir, None, &home, false)?;
-                    next_steps();
+                    next_steps(&tools);
                     return Ok(0);
                 }
             }
@@ -1280,7 +1238,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         if !matches!(codex_plan, codex_trust::Plan::Apply(_)) {
             show_grok_import(&home);
             println!("Already set up; nothing to change.");
-            next_steps();
+            next_steps(&tools);
             return Ok(0);
         }
         codex_trust_named = true;
@@ -1288,6 +1246,10 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     let codex_trust_named = codex_trust_named || codex_trust::show_planned(&home, codex_hooks);
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
+    }
+    if preview {
+        println!("Nothing was changed. To set this up, run: langspan setup");
+        return Ok(0);
     }
     if !yes {
         if !std::io::stdin().is_terminal() {
@@ -1297,7 +1259,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
             show_grok_import(&home);
             return Ok(0);
         }
-        if !confirmed()? {
+        if !super::confirmed("Set this up? [Y/n] ", true)? {
             println!("Nothing was changed.");
             show_grok_import(&home);
             return Ok(0);
@@ -1319,14 +1281,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
             text,
             existing,
         } => {
-            install_service(
-                manager,
-                &path,
-                existing.as_deref(),
-                &text,
-                &state_dir,
-                false,
-            )?;
+            install_service(manager, &path, existing.as_deref(), &text, &state_dir)?;
         }
         ServicePlan::Unchanged(_) => {}
         ServicePlan::None(_) => {
@@ -1342,27 +1297,33 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     }
     println!("langspan doctor:");
     doctor(&state_dir, None, &home, false)?;
-    next_steps();
+    next_steps(&tools);
     Ok(0)
 }
 
-fn confirmed() -> Result<bool, crate::Error> {
-    use std::io::{BufRead, Read, Write};
-    std::io::stderr().write_all(b"Set this up? [Y/n] ")?;
-    std::io::stderr().flush()?;
-    let mut answer = String::new();
-    std::io::stdin().lock().take(256).read_line(&mut answer)?;
-    Ok(answer.ends_with('\n')
-        && matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "" | "y" | "yes"
-        ))
+fn chosen_tools(options: &BTreeMap<String, String>) -> String {
+    let mut tools = options.get("--hosts").cloned().unwrap_or_default();
+    if options.get("--grok").is_some_and(|grok| grok == "yes") {
+        tools.push(',');
+        tools.push_str(crate::hosts::vendor::GROK_BUILD);
+    }
+    tools
 }
 
-/// Setup's last two lines: how to work, then the next step.
-fn next_steps() {
+/// Setup's last lines: how to work, then the next step in each tool.
+fn next_steps(tools: &str) {
     println!("{ONE_CHECKOUT}");
-    println!("Watch agent activity: run langspan in a terminal.");
+    for tool in tools.split(',').filter(|tool| !tool.is_empty()) {
+        let review = if tool == crate::install::Vendor::Codex.name() {
+            " If it asks about LangSpan's hooks, review them in /hooks."
+        } else {
+            ""
+        };
+        println!(
+            "Next, {}: start a new session in your repository.{review}",
+            crate::hosts::display_name(tool)
+        );
+    }
 }
 
 /// How to work, after `install --apply` and before setup's last line: one
@@ -1379,7 +1340,6 @@ fn install_service(
     planned: Option<&str>,
     text: &str,
     state_dir: &std::path::Path,
-    guided: bool,
 ) -> Result<(), crate::Error> {
     use crate::install::service;
     use std::time::{Duration, Instant};
@@ -1393,9 +1353,7 @@ fn install_service(
         std::fs::create_dir_all(parent)?;
     }
     crate::install::service::write(path, planned, text)?;
-    if !guided {
-        say::say(format!("Wrote {}.", path.display()));
-    }
+    println!("Wrote {}.", path.display());
     for step in service::start_commands(manager, path, reload) {
         let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
         let ran = service::run(&step.program, &args)?;
@@ -1420,15 +1378,13 @@ fn install_service(
         let next_probe = Instant::now() + Duration::from_millis(50);
         crate::process::bounded::wait_for_deadline(next_probe.min(deadline));
     }
-    if ready && guided {
-        say::say("Coordinator is running.");
-    } else if ready {
-        say::say("Started the login service; the coordinator accepts connections.");
+    if ready {
+        println!("Started the login service; the coordinator accepts connections.");
     } else {
-        say::say(format!(
+        println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
             brand::literal(crate::ipc::client::log_path(state_dir).display())
-        ));
+        );
     }
     Ok(())
 }
@@ -1516,36 +1472,5 @@ mod tests {
         assert!(RemovePolicy::VendorHooks(Vendor::Cursor).removes(br#"{"version": 1}"#));
         assert!(RemovePolicy::EmptyBytes.removes(b""));
         assert!(!RemovePolicy::EmptyBytes.removes(b"{}"));
-    }
-
-    #[test]
-    fn connect_install_output_is_captured_not_printed() {
-        let base = std::env::temp_dir().join(format!("ls-tui-i1-say-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("home/.grok")).unwrap();
-        let mut options = BTreeMap::from([
-            ("--home".to_owned(), base.join("home").display().to_string()),
-            (
-                "--state-dir".to_owned(),
-                base.join("state").display().to_string(),
-            ),
-            ("--hosts".to_owned(), String::new()),
-            ("--grok".to_owned(), "yes".to_owned()),
-        ]);
-        let (result, lines) = say::captured(|| user_install(true, &mut options, Mode::Apply));
-        let hooks = base.join("home/.grok/hooks/langspan.json");
-        assert!(result.is_ok(), "{result:?}");
-        assert!(hooks.is_file());
-        assert!(
-            lines.iter().any(|line| line.starts_with("Wrote ")),
-            "install output was not captured: {lines:?}"
-        );
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("Run your agents in one checkout")),
-            "{lines:?}"
-        );
-        let _ = std::fs::remove_dir_all(&base);
     }
 }
