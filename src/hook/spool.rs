@@ -262,6 +262,14 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         count -= 1;
         total -= kept.bytes;
     }
+    if matches!(entry.report, Report::Shell) {
+        let ids = super::identities_for(&entry.source, &entry.host_session, &entry.tool_use_id);
+        if let Err(error) = crate::shell::sync_computed(state_dir, &ids.operation_id) {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"event":"kept_run_not_synced","detail":error.to_string()}),
+            );
+        }
+    }
     crate::fs::local::replace_file(&path, &bytes, true)
         .map_err(|e| format!("spool entry: {e}").into())
 }
@@ -435,6 +443,43 @@ mod tests {
         crate::fs::local::replace_file(&path, &serde_json::to_vec(&value).unwrap(), true).unwrap();
         assert!(entries(&state).is_empty());
         assert!(!path.exists());
+    }
+
+    /// The run record is written again, and so synced, as the retry entry that
+    /// needs it is first written, and by nothing else.
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_shell_report_syncs_its_run_record_once() {
+        use std::os::unix::fs::MetadataExt;
+        let state = scratch("shell-record");
+        let mut shell = entry("sh", "s", "a.txt");
+        shell.report = Report::Shell;
+        let ids = super::super::identities_for("claude-code", "s", "sh");
+        let run = serde_json::from_value(serde_json::json!({
+            "session_id": ids.session_id, "workspace": "/repos/work", "admitted": false,
+            "started_ms": 1, "started_clock_ms": 1, "before": {"Err": "test"},
+            "finished_ms": 2, "changed": ["a.txt"],
+        }))
+        .unwrap();
+        let path = state
+            .join("shell")
+            .join(format!("{}.run", ids.operation_id));
+        crate::fs::local::private_directory(&state.join("shell")).unwrap();
+        crate::shell::computed(&state, &ids.operation_id, &run).unwrap();
+        let (kept, written) = (fs::read(&path).unwrap(), fs::metadata(&path).unwrap().ino());
+        keep(&state, &entry("edit", "s", "b.txt")).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().ino(), written);
+        keep(&state, &shell).unwrap();
+        let synced = fs::metadata(&path).unwrap().ino();
+        assert_ne!(synced, written);
+        keep(&state, &shell).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().ino(), synced);
+        assert_eq!(fs::read(&path).unwrap(), kept);
+
+        fs::remove_file(&path).unwrap();
+        shell.request_id = "no-record".into();
+        keep(&state, &shell).unwrap();
+        assert_eq!(entries(&state).len(), 3);
     }
 
     #[test]

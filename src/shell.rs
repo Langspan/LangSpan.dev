@@ -435,6 +435,17 @@ pub fn computed(state_dir: &Path, operation_id: &str, record: &Record) -> Result
     write_record(&record_path(state_dir, operation_id, false), &pending)
 }
 
+/// Sync a run's kept outcome, for a retry entry that is about to be written
+/// and synced and is worth nothing without it. The record is written again
+/// whole, which syncs it and its directory.
+pub(crate) fn sync_computed(state_dir: &Path, operation_id: &str) -> Result<(), crate::Error> {
+    let path = record_path(state_dir, operation_id, false);
+    match crate::fs::local::read_private(&path, RECORD_LIMIT_BYTES)? {
+        Some(record) => Ok(crate::fs::local::replace_file(&path, &record, true)?),
+        None => Ok(()),
+    }
+}
+
 /// Mark a run finished and its outcome recorded. Its snapshot is dropped.
 pub fn finish(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     let mut done = record.clone();
