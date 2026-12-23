@@ -429,9 +429,18 @@ impl Store {
     ) -> StoreResult<(Option<ClockAnchor>, bool)> {
         let first = events.first().map_or(0, |recorded| recorded.seq);
         let first = i64::try_from(first)?;
+        let snapshot_seq = i64::try_from(retention::compacted_seq(connection)?)?;
+        let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
         let earlier: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1)",
-            [first],
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1 AND {})",
+                retention::LEFT
+            ),
+            [
+                first,
+                snapshot_seq,
+                i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
+            ],
             |row| row.get(0),
         )?;
         let before: Option<String> = connection
