@@ -1,7 +1,7 @@
 # LangSpan
 
 ## Branches
-In shared checkouts, use `langspan commit --mine -m MESSAGE`. PR: `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. [Queue it](docs/development-process.md#integration).
+In shared checkouts, use `langspan commit --mine -m MESSAGE`. PR: `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. [Merge it](docs/development-process.md#integration).
 
 ## Constraints
 - One local domain shares one daemon and state dir; each worktree is its own admission domain.

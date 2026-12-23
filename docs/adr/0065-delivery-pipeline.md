@@ -15,6 +15,10 @@ The owner chose on 11 December 2026 to make `main` the only integration branch (
 
 Where the text below says trunk, read the integration branch. The "Promotion cutover" section records the two-branch design this replaces.
 
+## Amendment: no merge queue, 22 December 2026
+
+The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. `.github/desired-settings.json`, its tests and the workflows' `merge_group` triggers still describe the queue.
+
 ## Context
 
 On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes. [Landing and promotion records](../plans/fast-landing-gate.md#2-baseline).
