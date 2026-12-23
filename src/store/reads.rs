@@ -340,17 +340,14 @@ impl Store {
         connection: &Connection,
         limit: usize,
     ) -> StoreResult<(Vec<RecordedEvent>, Option<ClockAnchor>, bool)> {
-        let snapshot_seq = retention::compacted_seq(connection)?;
+        let snapshot_seq = i64::try_from(retention::compacted_seq(connection)?)?;
         let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
+        let cutoff_ms = i64::try_from(cutoff_ms).unwrap_or(i64::MAX);
         let mut statement = connection.prepare(&format!(
             "SELECT seq, event_json FROM events WHERE {} ORDER BY seq DESC LIMIT ?1",
             retention::LEFT
         ))?;
-        let mut rows = statement.query([
-            i64::try_from(limit)?,
-            i64::try_from(snapshot_seq)?,
-            i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
-        ])?;
+        let mut rows = statement.query([i64::try_from(limit)?, snapshot_seq, cutoff_ms])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
@@ -364,8 +361,11 @@ impl Store {
         let first = events.first().map_or(0, |recorded| recorded.seq);
         let first = i64::try_from(first)?;
         let earlier: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1)",
-            [first],
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1 AND {})",
+                retention::LEFT
+            ),
+            [first, snapshot_seq, cutoff_ms],
             |row| row.get(0),
         )?;
         let before: Option<String> = connection

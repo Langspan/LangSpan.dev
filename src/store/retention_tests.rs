@@ -200,6 +200,79 @@ fn a_reader_part_way_through_a_compaction_reads_what_it_leaves() {
     assert!(part_way.len() > 200 && part_way.len() < before.len());
 }
 
+/// Events that a compaction has still to delete are not earlier events that
+/// an answer leaves out.
+#[test]
+fn events_waiting_for_deletion_are_not_called_earlier_ones() {
+    let log = Log::new("earlier");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let read = |limit: usize| {
+        let connection = read_only(&path).unwrap();
+        let (events, _, earlier) = Store::newest_events(&connection, limit).unwrap();
+        (events.len(), earlier)
+    };
+    begin(&mut store, &path);
+    let (left, earlier) = read(10_000);
+    assert!(!earlier);
+    assert_eq!(read(left - 1), (left - 1, true));
+    finish(&mut store);
+    assert!(!read(10_000).1);
+}
+
+/// A slice deletes nothing at or below the sequence where the last one ended.
+#[test]
+fn a_slice_deletes_only_after_the_one_before() {
+    let log = Log::new("bound");
+    log.fill("store");
+    let mut store = log.open("store");
+    let basis = store.compaction_basis(7).unwrap();
+    let Ok(plan) = basis.plan_beside(&log.path("store")).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    let count = |transaction: &Transaction<'_>, through: i64| -> i64 {
+        let through = params![through, plan.cutoff, plan.anchor];
+        let sql = format!("SELECT count(*) FROM events WHERE {REMOVED}");
+        let rows = transaction.query_row(&sql, through, |row| row.get(0));
+        rows.unwrap()
+    };
+    let transaction = store.connection.transaction().unwrap();
+    let after = 100;
+    let (below, all) = (count(&transaction, after), count(&transaction, plan.target));
+    assert!(0 < below && below < all);
+    plan.delete_events(&transaction, after, plan.target)
+        .unwrap();
+    assert_eq!(count(&transaction, plan.target), below);
+}
+
+/// An owner's compaction that comes between two slices deletes more than they
+/// would have; the slices still to come then find nothing left to do.
+#[test]
+fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
+    let log = Log::new("overtaken");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let basis = store.compaction_basis(12).unwrap();
+    let Ok(plan) = basis.plan_beside(&path).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    store.begin_compaction(plan).unwrap();
+    assert!(store.compaction_step().unwrap().is_none());
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("the manual compaction was refused")
+    };
+    assert!(report.applied && report.events > 0);
+    let manual = kept(&path, i64::MAX);
+    let workspaces = store.state().workspaces().clone();
+    finish(&mut store);
+    assert_eq!(kept(&path, i64::MAX), manual);
+    assert!(super::super::chain::verify(&path).unwrap().ok);
+    drop(store);
+    assert_eq!(log.open("store").state().workspaces(), &workspaces);
+}
+
 /// A plan worked out before another compaction ran describes a log that is
 /// no longer there.
 #[test]
