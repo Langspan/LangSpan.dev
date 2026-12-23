@@ -10,21 +10,28 @@ use std::{collections::BTreeSet, path::Path};
 #[path = "support/releases.rs"]
 mod releases;
 
+/// What a request that names `names` is granted.
+fn naming(names: &[&str]) -> Capabilities {
+    Capabilities::negotiate(PROTOCOL_VERSION, Some(&self::names(names)))
+}
+
+/// `response` as a client granted `granted` reads it.
+fn json_for(granted: Capabilities, response: &Response) -> serde_json::Value {
+    serde_json::from_slice(&encode_with(granted, None, response).unwrap()).unwrap()
+}
+
 #[test]
 fn inferred_wait_downgrades_for_each_pre_r5_daemon() {
     let released = serde_json::json!({"op":"observe_session_waiting",
         "session_id":"antigravity.agent","waiting":"permission"});
-    for caps in [
-        vec!["swarms".into()],
-        vec!["swarms".into(), "swarm_observations".into()],
-    ] {
+    for caps in [&["swarms"][..], &["swarms", "swarm_observations"]] {
         let mut wire = released.clone();
         wire["wait_source"] = "inferred".into();
         let mut command: Command = serde_json::from_value(wire).unwrap();
-        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
-        assert!(fits_with(granted, &command));
+        let granted = naming(caps);
+        assert!(fits_with(granted, &command), "{caps:?}");
         for_capabilities(granted, &mut command);
-        assert_eq!(serde_json::to_value(command).unwrap(), released);
+        assert_eq!(serde_json::to_value(command).unwrap(), released, "{caps:?}");
     }
 }
 
@@ -33,10 +40,7 @@ fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
     let released = serde_json::json!({"op":"observe_session_waiting","session_id":"antigravity.agent",
         "waiting":"permission","wait_source":"inferred"});
     let mut command = serde_json::from_value(released.clone()).unwrap();
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_wait_source".into()]),
-    );
+    let current = naming(&["swarms", "swarm_wait_source"]);
     assert!(fits_with(current, &command));
     for_capabilities(current, &mut command);
     assert_eq!(serde_json::to_value(command).unwrap(), released);
@@ -44,12 +48,12 @@ fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
     let without = include_bytes!("../fixtures/capabilities/swarm_wait_source/without.json");
     let page: Response = serde_json::from_slice(with).unwrap();
     assert_eq!(&encode_with(current, None, &page).unwrap(), with);
-    for caps in [
-        vec!["swarms".into()],
-        vec!["swarms".into(), "swarm_observations".into()],
-    ] {
-        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
-        assert_eq!(&encode_with(granted, None, &page).unwrap(), without);
+    for caps in [&["swarms"][..], &["swarms", "swarm_observations"]] {
+        assert_eq!(
+            &encode_with(naming(caps), None, &page).unwrap(),
+            without,
+            "{caps:?}"
+        );
     }
 }
 
@@ -63,14 +67,13 @@ fn dashboard_semantic_refusal_reaches_only_semantic_status_readers() {
         "requestedScope": "caller.rs", "edge": {"relation": "uses", "symbol": "Clock", "hops": 1}
     });
     let page: Response = serde_json::from_value(wire.clone()).unwrap();
-    let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));
-    let sent: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let current = naming(&["semantic_status"]);
+    let sent = json_for(current, &page);
     assert_eq!(
         sent["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"],
         wire["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"]
     );
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let legacy = naming(&["swarms"]);
     assert_eq!(
         encode_with(legacy, None, &page).unwrap(),
         encode_with(legacy, None, &original).unwrap()
@@ -91,13 +94,12 @@ fn legacy_dashboard_readers_get_the_literal_conflict_list_unchanged() {
     });
     denials["semantic_conflicts"] = serde_json::json!([row]);
     let page: Response = serde_json::from_value(wire.clone()).unwrap();
-    let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));
-    let sent: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let current = naming(&["semantic_status"]);
+    let sent = json_for(current, &page);
     let sent = &sent["outcome"]["dashboard"]["denials"];
     assert_eq!(sent["conflicts"], literal);
     assert_eq!(sent["semantic_conflicts"], serde_json::json!([row]));
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let legacy = naming(&["swarms"]);
     assert_eq!(
         encode_with(legacy, None, &page).unwrap(),
         encode_with(legacy, None, &original).unwrap()
@@ -112,7 +114,7 @@ fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
         panic!("swarm attach fixture")
     };
     *join_event = Some("SessionStart".into());
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let granted = naming(&["swarms"]);
     assert!(fits_with(granted, &request.command));
     for_capabilities(granted, &mut request.command);
     assert_eq!(encode(&request).unwrap(), released);
@@ -186,11 +188,8 @@ fn swarm_wait_source_requires_the_observations_capability() {
 
 #[test]
 fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_add".into()]),
-    );
+    let legacy = naming(&["swarms"]);
+    let current = naming(&["swarms", "swarm_add"]);
     let with = include_bytes!("../fixtures/capabilities/swarm_add/with.json");
     let without = include_bytes!("../fixtures/capabilities/swarm_add/without.json");
     let roster: Response = serde_json::from_slice(with).unwrap();
@@ -212,14 +211,12 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
         waiting: None,
     }];
     let expected: serde_json::Value = serde_json::from_slice(without).unwrap();
-    let encoded: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &report).unwrap()).unwrap();
+    let encoded = json_for(legacy, &report);
     assert_eq!(
         encoded["outcome"]["dashboard"]["swarms"][0],
         expected["outcome"]["swarm"]
     );
-    let encoded: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &report).unwrap()).unwrap();
+    let encoded = json_for(current, &report);
     assert_eq!(
         encoded["outcome"]["dashboard"]["swarms"][0]["more_members"],
         5
@@ -228,14 +225,8 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
 
 #[test]
 fn swarm_add_commands_and_event_pages_require_the_new_capability() {
-    let legacy = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "withheld_events".into()]),
-    );
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_add".into()]),
-    );
+    let legacy = naming(&["swarms", "withheld_events"]);
+    let current = naming(&["swarms", "swarm_add"]);
     let add: Request =
         serde_json::from_slice(include_bytes!("../fixtures/swarm-add-command-v10.json")).unwrap();
     let failure = Command::ObserveSwarm {
@@ -261,12 +252,10 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
     })
     .collect();
     let page = answer(Outcome::Events { events });
-    let old: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    let old = json_for(legacy, &page);
     assert!(event_types(&old).is_empty());
     assert_eq!(old["withheld"], 2);
-    let new: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let new = json_for(current, &page);
     assert_eq!(
         event_types(&new),
         [
@@ -557,6 +546,10 @@ fn the_briefing_request_vectors_keep_their_meaning() {
             left,
             ..
         } if left.is_empty()
+    ));
+    assert!(matches!(
+        command("brief-command-v10.json"),
+        Command::Brief { confirm: false, .. }
     ));
     assert!(matches!(
         command("brief-recent-request-v3.json"),
@@ -2415,102 +2408,180 @@ fn versions_3_to_10_map_to_their_capability_sets() {
     assert!(!Capabilities::negotiate(PROTOCOL_VERSION, None).has("recap_since"));
 }
 
-/// Roadmap C10: a recap's `since` reaches only a client with the
-/// `recap_since` capability, which no frozen version has, and a recap
-/// asked for `since` is sent only to a daemon that grants it.
-#[test]
-fn a_recap_since_reaches_only_a_client_with_the_recap_since_capability() {
-    let with = include_bytes!("../fixtures/capabilities/recap_since/with.json");
-    let without = include_bytes!("../fixtures/capabilities/recap_since/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "recap_since")
-        .cloned()
+/// What a build that names every capability but `lacking` is granted, and
+/// what it names.
+fn all_but(lacking: &[&str]) -> (Capabilities, Vec<String>) {
+    let named: Vec<String> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|name| !lacking.contains(&name.as_str()))
         .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"since\""), "{version}: {text}");
-    }
-
-    let wire = include_bytes!("../fixtures/capabilities/recap_since/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(matches!(
-        request.command,
-        Command::Recap {
-            since: Some(langspan_core::SinceFrom::Away {
-                after_ms: 7_200_000
-            }),
-            ..
-        }
-    ));
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!fits_with(granted, &request.command), "{version}");
-    }
-    let mut plain = request.command.clone();
-    let Command::Recap { since, .. } = &mut plain else {
-        unreachable!()
-    };
-    *since = None;
-    assert!(fits_with(granted, &plain));
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    (granted, named)
 }
 
-/// Issue #213: the peers' uncommitted callers of a renamed name reach only
-/// a client with `rename_holds`, which no frozen version has. A daemon
-/// without it is asked no `renamed`, so it never holds a write, and a
-/// check of renamed names alone is not sent to it.
-#[test]
-fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
-    let with = include_bytes!("../fixtures/capabilities/rename_holds/with.json");
-    let without = include_bytes!("../fixtures/capabilities/rename_holds/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "rename_holds")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"callers\""), "{version}: {text}");
-    }
+/// `response` as a client that names every capability but `lacking` gets it.
+fn sent_without(lacking: &[&str], response: &Response) -> String {
+    let (granted, named) = all_but(lacking);
+    String::from_utf8(encode_with(granted, Some(&named), response).unwrap()).unwrap()
+}
 
-    let wire = include_bytes!("../fixtures/capabilities/rename_holds/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    let Command::CheckCalls { renamed, .. } = &request.command else {
+/// `response` as each frozen version gets it, which names no capability.
+fn sent_to_each_version(response: &Response) -> impl Iterator<Item = (u16, String)> {
+    (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).map(move |version| {
+        let sent = encode_for(version, response).unwrap();
+        (version, String::from_utf8(sent).unwrap())
+    })
+}
+
+/// What a capability adds to an answer reaches only a client that names it,
+/// which no frozen version does: `with.json` is the whole answer, and
+/// `without.json` what every other client gets.
+#[test]
+fn an_answers_later_fields_reach_only_a_client_that_names_their_capability() {
+    for (capability, added, kept) in [
+        ("recap_since", "\"since\"", "refs/heads/main"),
+        ("rename_holds", "\"callers\"", "\"ready\":true"),
+        ("intent_overlaps", "\"overlaps\"", "session refresh"),
+        ("intent_contracts", "event-types", "session refresh"),
+        ("reservations", "\"reserved\"", "codex.bob"),
+        ("notice_recipients", "notice_recipients", "refs/heads/main"),
+        ("versioned_keys", "renamed_to", "lease-1"),
+        ("composition_table", "rebased_over", "lease-1"),
+        ("build_errors", "\"errors\"", "could not compile"),
+    ] {
+        let with = wire(&format!("capabilities/{capability}/with.json"));
+        let without = wire(&format!("capabilities/{capability}/without.json"));
+        let response: Response = read(&with);
+        assert_eq!(sent_without(&[], &response), with, "{capability}");
+        for lacking in [&[capability][..], &[capability, "opaque_events"]] {
+            assert_eq!(sent_without(lacking, &response), without, "{lacking:?}");
+        }
+        for (version, sent) in sent_to_each_version(&response) {
+            assert!(!sent.contains(added), "{capability}, {version}: {sent}");
+            assert!(sent.contains(kept), "{capability}, {version}: {sent}");
+        }
+    }
+}
+
+/// An event type a capability added is left out of the page of a client
+/// that does not name it, and counted, unless the client reads any type by
+/// its name (`opaque_events`). No frozen version is sent one.
+#[test]
+fn a_later_event_type_reaches_only_a_client_that_names_its_capability() {
+    for (capability, vector) in [
+        ("reservations", "reserved-event-v10.json"),
+        ("versioned_keys", "keys-recorded-event-v10.json"),
+        ("composition_table", "conflict-table-loaded-event-v10.json"),
+        ("worked_examples", "example-recorded-event-v10.json"),
+        ("worked_examples", "example-shown-event-v10.json"),
+        ("worked_examples", "example-retired-event-v10.json"),
+    ] {
+        let event = langspan_core::RecordedEvent {
+            seq: 1,
+            event: read(&wire(vector)),
+        };
+        let page = answer(Outcome::Events {
+            events: vec![event],
+        });
+        let types = |sent: &str| event_types(&read(sent));
+        let whole = [vector.trim_end_matches("-event-v10.json").replace('-', "_")].into();
+        assert_eq!(types(&sent_without(&[], &page)), whole, "{vector}");
+        let opaque = sent_without(&[capability], &page);
+        assert_eq!(types(&opaque), whole, "{vector}");
+        let sent = sent_without(&[capability, "opaque_events"], &page);
+        assert!(types(&sent).is_empty(), "{vector}: {sent}");
+        assert!(sent.contains("\"withheld\":1"), "{vector}: {sent}");
+        for (version, sent) in sent_to_each_version(&page) {
+            assert!(types(&sent).is_empty(), "{vector}, {version}: {sent}");
+        }
+    }
+}
+
+/// A request a capability added is sent only to a daemon that grants it,
+/// which no daemon of a frozen version does.
+#[test]
+fn a_later_request_is_sent_only_to_a_daemon_that_grants_its_capability() {
+    for (capability, vector) in [
+        ("recap_since", "capabilities/recap_since/request.json"),
+        ("rename_holds", "capabilities/rename_holds/request.json"),
+        ("intent_contracts", "intent-plan-command-v10.json"),
+        ("reservations", "reserve-command-v10.json"),
+        ("confirmed_briefings", "confirm-told-command-v10.json"),
+        ("remote_messages", "send-message-remote-request-v10.json"),
+        ("versioned_keys", "report-keys-command-v10.json"),
+    ] {
+        let command = command(vector);
+        assert!(fits_with(Capabilities::ALL, &command), "{vector}");
+        assert!(!fits_with(all_but(&[capability]).0, &command), "{vector}");
+        for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+            let granted = Capabilities::negotiate(version, None);
+            assert!(!granted.has(capability), "{capability}, {version}");
+            assert!(!fits_with(granted, &command), "{vector}, {version}");
+        }
+    }
+}
+
+/// A field a capability added to a request is left out for a daemon without
+/// it, which is asked the same without the field: it holds for listed files
+/// only (`called`, issue #917), decides per file (`keys`), or marks the
+/// briefing told when it decides it (`confirm`, issue #531).
+#[test]
+fn a_requests_later_field_is_left_out_for_a_daemon_without_its_capability() {
+    for (capability, field) in [
+        ("interface_calls", "called"),
+        ("lead_writes", "git_ignored"),
+        ("confirmed_briefings", "confirm"),
+        ("versioned_keys", "keys"),
+    ] {
+        let vector = wire(&format!("capabilities/{capability}/request.json"));
+        let request: Request = read(&vector);
+        assert_eq!(encode(&request).unwrap(), vector.as_bytes(), "{capability}");
+        let sent_to = |granted: Capabilities| {
+            assert!(fits_with(granted, &request.command), "{capability}");
+            let mut sent = request.command.clone();
+            for_capabilities(granted, &mut sent);
+            serde_json::to_value(sent).unwrap()
+        };
+        let mut asked = serde_json::to_value(&request.command).unwrap();
+        assert_eq!(sent_to(Capabilities::ALL), asked, "{capability}");
+        asked.as_object_mut().unwrap().remove(field).expect(field);
+        assert_eq!(sent_to(all_but(&[capability]).0), asked, "{capability}");
+        for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+            let sent = sent_to(Capabilities::negotiate(version, None));
+            assert_eq!(sent.get(field), None, "{capability}, {version}");
+        }
+    }
+}
+
+/// Roadmap C10: a recap may be asked for what happened since the session
+/// went away; without `since` a daemon that lacks the capability is asked it.
+#[test]
+fn a_recap_since_is_asked_for_and_a_plain_one_fits_every_daemon() {
+    let mut recap = command("capabilities/recap_since/request.json");
+    let text = wire("capabilities/recap_since/request.json");
+    assert_eq!(encode(&read::<Request>(&text)).unwrap(), text.as_bytes());
+    let Command::Recap { since, .. } = &mut recap else {
+        panic!("{recap:?}");
+    };
+    let away = langspan_core::SinceFrom::Away {
+        after_ms: 7_200_000,
+    };
+    assert_eq!(since.take(), Some(away));
+    assert!(fits_with(all_but(&["recap_since"]).0, &recap));
+}
+
+/// Issue #213: a daemon without `rename_holds` is asked no `renamed`, so it
+/// never holds a write; a check of calls is still sent to it.
+#[test]
+fn a_check_of_calls_is_sent_without_renamed_names_to_a_daemon_without_rename_holds() {
+    let text = wire("capabilities/rename_holds/request.json");
+    let mut request: Request = read(&text);
+    assert_eq!(encode(&request).unwrap(), text.as_bytes());
+    let Command::CheckCalls { renamed, calls, .. } = &mut request.command else {
         panic!("{request:?}");
     };
     assert_eq!(renamed, &["parse_config".to_owned()]);
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-    let mut with_calls = request.command.clone();
-    let Command::CheckCalls { calls, .. } = &mut with_calls else {
-        unreachable!()
-    };
     calls.push(langspan_core::CallSite {
         path: "src/api.rs".into(),
         line: 1,
@@ -2518,219 +2589,50 @@ fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
         args: 1,
         member: true,
     });
-    assert!(fits_with(granted, &with_calls));
-    let mut sent = with_calls.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, with_calls);
-    for_capabilities(granted, &mut sent);
-    let Command::CheckCalls { renamed, .. } = &sent else {
-        unreachable!()
-    };
-    assert!(renamed.is_empty());
-    let earlier = include_bytes!("../fixtures/check-calls-command-v10.json");
-    let request: Request = serde_json::from_slice(earlier).unwrap();
-    assert_eq!(encode(&request).unwrap(), earlier);
-}
-
-/// ADR 0047: an intent outcome's `overlaps` reach only a client with
-/// `intent_overlaps`, which no frozen version has.
-#[test]
-fn intent_overlaps_reach_only_a_client_with_the_intent_overlaps_capability() {
-    let with = include_bytes!("../fixtures/capabilities/intent_overlaps/with.json");
-    let without = include_bytes!("../fixtures/capabilities/intent_overlaps/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "intent_overlaps")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"overlaps\""), "{version}: {text}");
-    }
-}
-
-/// ADR 0047: an intent's contracts, and the `contract` overlaps they raise,
-/// reach only a client with `intent_contracts`, which no frozen version has;
-/// an `intent_plan` request is not sent to a daemon without it.
-#[test]
-fn intent_contracts_reach_only_a_client_with_the_intent_contracts_capability() {
-    let with = include_bytes!("../fixtures/capabilities/intent_contracts/with.json");
-    let without = include_bytes!("../fixtures/capabilities/intent_contracts/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "intent_contracts")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("event-types"), "{version}: {text}");
-    }
-    let plan: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/intent-plan-command-v10.json")).unwrap();
-    assert!(fits_with(Capabilities::ALL, &plan.command));
-    assert!(!fits_with(granted, &plan.command));
-}
-
-/// ADR 0044: a briefing's `reserved` claims and the `reserved` event reach
-/// only a client with `reservations`, which no frozen version has, and a
-/// `reserve` request is not sent to a daemon without it.
-#[test]
-fn reservations_reach_only_a_client_with_the_reservations_capability() {
-    let with = include_bytes!("../fixtures/capabilities/reservations/with.json");
-    let without = include_bytes!("../fixtures/capabilities/reservations/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "reservations" && *name != "opaque_events")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"reserved\""), "{version}: {text}");
-    }
-
-    let event: langspan_core::Event =
-        serde_json::from_slice(include_bytes!("../fixtures/reserved-event-v10.json")).unwrap();
-    let page = answer(Outcome::Events {
-        events: vec![langspan_core::RecordedEvent {
-            seq: 1,
-            event: event.clone(),
-        }],
-    });
-    let shown: serde_json::Value =
-        serde_json::from_slice(&encode_with(granted, Some(&others), &page).unwrap()).unwrap();
-    assert_eq!(event_types(&shown).len(), 0, "{shown}");
-    assert_eq!(shown["withheld"], 1, "{shown}");
-    let shown: serde_json::Value =
-        serde_json::from_slice(&encode_with(Capabilities::ALL, Some(&all), &page).unwrap())
-            .unwrap();
-    assert!(event_types(&shown).contains("reserved"), "{shown}");
-
-    let wire = include_bytes!("../fixtures/reserve-command-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-}
-
-/// Issue #917: an admission's `called` names reach only a daemon with
-/// `interface_calls`, which no frozen version has; one without it is asked
-/// the same admission without them and holds for listed files only.
-#[test]
-fn called_names_reach_only_a_daemon_with_interface_calls() {
-    let wire = include_bytes!("../fixtures/capabilities/interface_calls/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
+    let without = all_but(&["rename_holds"]).0;
+    assert!(fits_with(without, &request.command));
     let mut sent = request.command.clone();
     for_capabilities(Capabilities::ALL, &mut sent);
     assert_eq!(sent, request.command);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(fits_with(granted, &request.command), "{version}");
-        let mut sent = request.command.clone();
-        for_capabilities(granted, &mut sent);
-        assert!(
-            matches!(&sent, Command::AdmitTool { called, .. } if called.is_empty()),
-            "{version}: {sent:?}"
-        );
-    }
-}
-
-#[test]
-fn git_ignored_paths_reach_only_a_daemon_with_lead_writes() {
-    let wire = include_bytes!("../fixtures/capabilities/lead_writes/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    let mut sent = request.command.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, request.command);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(fits_with(granted, &request.command), "{version}");
-        let mut sent = request.command.clone();
-        for_capabilities(granted, &mut sent);
-        assert!(
-            matches!(&sent, Command::AdmitTool { git_ignored, .. } if git_ignored.is_none()),
-            "{version}: {sent:?}"
-        );
-    }
-}
-
-/// Issue #531: a hook's briefing is told only once the hook confirms it,
-/// with `confirmed_briefings`, which no frozen version has. A daemon
-/// without it is asked as before, told when decided, and is never sent a
-/// confirmation.
-#[test]
-fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
-    let wire = include_bytes!("../fixtures/capabilities/confirmed_briefings/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(matches!(
-        request.command,
-        Command::Brief { confirm: true, .. }
-    ));
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "confirmed_briefings")
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    let mut sent = request.command.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, request.command);
-    for_capabilities(granted, &mut sent);
+    for_capabilities(without, &mut sent);
     assert!(
-        matches!(sent, Command::Brief { confirm: false, .. }),
+        matches!(&sent, Command::CheckCalls { renamed, .. } if renamed.is_empty()),
         "{sent:?}"
     );
+}
 
-    let confirm = include_bytes!("../fixtures/confirm-told-command-v10.json");
-    let confirm: Request = serde_json::from_slice(confirm).unwrap();
-    assert!(fits_with(Capabilities::ALL, &confirm.command));
-    assert!(!fits_with(granted, &confirm.command));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!granted.has("confirmed_briefings"), "{version}");
-        assert!(!fits_with(granted, &confirm.command), "{version}");
-    }
-    let earlier = include_bytes!("../fixtures/brief-command-v10.json");
-    let request: Request = serde_json::from_slice(earlier).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::Brief { confirm: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), earlier);
+/// ADR 0043: a stale answer names the change it conflicts with, and why it
+/// was made, only to a client with `composition_table`.
+#[test]
+fn the_conflicting_change_reaches_only_a_client_with_composition_table() {
+    use langspan_core::{ChangeKind, StaleKey, UnitKey};
+    let response = answer(Outcome::StaleBase {
+        stale: Vec::new(),
+        keys: vec![StaleKey {
+            key: UnitKey::Symbol {
+                path: "src/store.rs".into(),
+                symbol: vec!["Store".into(), "open".into()],
+            },
+            version: 3,
+            hash: "2".repeat(64),
+            outside_report: false,
+            changed_by: Some("claude-code.alice".into()),
+            change: Some(ChangeKind::SignatureChange),
+            intent: Some("Split the store".into()),
+        }],
+    });
+    let sent = sent_without(&[], &response);
+    assert!(
+        sent.contains(r#""change":"signature_change","intent":"Split the store""#),
+        "{sent}"
+    );
+    let sent = sent_without(&["composition_table", "opaque_events"], &response);
+    assert!(!sent.contains(r#""change":"#), "{sent}");
+    assert!(!sent.contains(r#""intent":"#), "{sent}");
+    assert!(
+        sent.contains(r#""changed_by":"claude-code.alice""#),
+        "{sent}"
+    );
 }
 
 /// ADR 0041: a message for other machines is never sent to a daemon
@@ -2739,28 +2641,11 @@ fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
 /// without remote messages, and a local send reaches it unchanged.
 #[test]
 fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
-    let read = |bytes: &[u8]| serde_json::from_slice::<Request>(bytes).unwrap().command;
-    let remote = read(include_bytes!(
-        "../fixtures/send-message-remote-request-v10.json"
-    ));
-    let local = read(include_bytes!("../fixtures/send-message-command-v10.json"));
-    let brief = read(include_bytes!(
-        "../fixtures/brief-remote-messages-request-v10.json"
-    ));
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "remote_messages")
-        .collect();
-    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert!(fits_with(Capabilities::ALL, &remote));
-    assert!(!fits_with(without, &remote));
+    let remote = command("send-message-remote-request-v10.json");
+    let local = command("send-message-command-v10.json");
+    let brief = command("brief-remote-messages-request-v10.json");
+    let (without, _) = all_but(&["remote_messages"]);
     assert!(fits_with(without, &local));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!granted.has("remote_messages"), "{version}");
-        assert!(!fits_with(granted, &remote), "{version}");
-    }
     assert!(
         langspan::protocol::unfit(PROTOCOL_VERSION, &remote)
             .starts_with("remote_messages_unsupported: The running coordinator cannot send messages to other machines."),
@@ -2806,8 +2691,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
         let response = answer(outcome);
         let all = String::from_utf8(encode(&response).unwrap()).unwrap();
         assert!(all.contains(field), "{all}");
-        let earlier =
-            String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+        let earlier = sent_without(&["remote_messages"], &response);
         assert!(!earlier.contains(field), "{earlier}");
     }
 }
@@ -2816,12 +2700,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
 /// or sent to a daemon, without `sender_source`; the sender itself is.
 #[test]
 fn a_senders_source_reaches_only_a_peer_with_sender_source() {
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "sender_source")
-        .collect();
-    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    let (without, _) = all_but(&["sender_source"]);
     let mut command = Command::SendMessage {
         workspace_id: "w".into(),
         from: Some("claude-code.alice".into()),
@@ -2856,8 +2735,7 @@ fn a_senders_source_reaches_only_a_peer_with_sender_source() {
     .unwrap();
     let all = String::from_utf8(encode(&response).unwrap()).unwrap();
     assert!(all.contains("sender_source"), "{all}");
-    let earlier =
-        String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+    let earlier = sent_without(&["sender_source"], &response);
     assert!(!earlier.contains("sender_source") && earlier.contains("claude-code.alice"));
 }
 
@@ -2894,23 +2772,11 @@ fn the_daemon_grants_the_capabilities_it_knows_and_names_them_when_fewer() {
 /// `symbol_findings` capability, which versions 6 to 10 have.
 #[test]
 fn check_findings_reach_only_a_client_with_the_symbol_findings_capability() {
-    let with = include_bytes!("../fixtures/capabilities/symbol_findings/with.json");
-    let without = include_bytes!("../fixtures/capabilities/symbol_findings/without.json");
-    let mut response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .into_iter()
-        .filter(|name| name != "symbol_findings")
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
+    let with = wire("capabilities/symbol_findings/with.json");
+    let without = wire("capabilities/symbol_findings/without.json");
+    let mut response: Response = read(&with);
+    assert_eq!(sent_without(&[], &response), with);
+    assert_eq!(sent_without(&["symbol_findings"], &response), without);
     let Outcome::CheckRecorded { check } = response.outcome.clone() else {
         panic!("{response:?}");
     };
@@ -3764,42 +3630,9 @@ fn no_version_gets_a_shape_function_of_its_own() {
     assert_eq!(shaped.count(), 0);
 }
 
-/// Issue #489: a recap's `notice_recipients` reach only a client with the
-/// `notice_recipients` capability, which no frozen version has.
-#[test]
-fn notice_recipients_reach_only_a_client_with_the_notice_recipients_capability() {
-    let with = include_bytes!("../fixtures/capabilities/notice_recipients/with.json");
-    let without = include_bytes!("../fixtures/capabilities/notice_recipients/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "notice_recipients" && *name != "opaque_events")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("notice_recipients"), "{version}: {text}");
-    }
-}
-
 #[test]
 fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
-    let named: Vec<_> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|n| n != "output_receipts")
-        .collect();
-    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let (earlier, named) = all_but(&["output_receipts"]);
     let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"alice","brief_id":"brief","message_ids":["m"]})).unwrap();
     assert!(!langspan::protocol::fits_with(earlier, &confirm));
     let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"alice","max_peers":4,"deliver":true,"confirm_messages":true})).unwrap();
@@ -3830,12 +3663,7 @@ fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
 
 #[test]
 fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
-    let named: Vec<_> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| name != "inflight_output")
-        .collect();
-    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let (earlier, _) = all_but(&["inflight_output"]);
     let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"s","max_peers":4,"deliver":true,"confirm_messages":true,"confirm_inflight":true})).unwrap();
     langspan::protocol::for_capabilities(earlier, &mut brief);
     assert!(matches!(
@@ -3875,14 +3703,8 @@ fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receip
 
 #[test]
 fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
-    let legacy = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "withheld_events".into()]),
-    );
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_end".into()]),
-    );
+    let legacy = naming(&["swarms", "withheld_events"]);
+    let current = naming(&["swarms", "swarm_end"]);
     let end: Request =
         serde_json::from_str(include_str!("../fixtures/swarm-end-command-v10.json")).unwrap();
     for command in [
@@ -3899,11 +3721,9 @@ fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
     let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent { seq: 1, event }],
     });
-    let old: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    let old = json_for(legacy, &page);
     assert_eq!(old["withheld"], 1);
-    let new: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let new = json_for(current, &page);
     assert!(event_types(&new).contains("swarm_ended"));
 }
 
