@@ -172,7 +172,7 @@ fn check(
     let cwd = std::env::current_dir()?;
     let until = Instant::now() + Duration::from_secs(9 * 60);
     let found = loop {
-        let found = swarm::launch::check(state, &cwd, &hosts)?;
+        let found = swarm::launch::check(state, &cwd, &hosts, &super::ready::agreement)?;
         let person = |need: &Value| need.get("after_yes") == Some(&Value::Bool(false));
         let missing = found.get("missing").and_then(Value::as_array);
         let waits = missing.is_some_and(|missing| missing.iter().any(person));

@@ -1,14 +1,19 @@
 //! Puts right what a tool still needs: asks once, does what LangSpan can do,
 //! and takes the person to what only they can do.
 use crate::install::user_install::detect::UserHome;
+#[cfg(unix)]
+use crate::swarm::requirements::codex_set::HookSet;
 use std::path::Path;
 
 pub(super) enum Codex {
+    #[cfg(unix)]
+    Ready(Option<HookSet>),
+    #[cfg(not(unix))]
     Ready,
     #[cfg(unix)]
     Ask(Box<unix::Asked>),
     #[cfg(unix)]
-    Note(String, bool),
+    Note(String, bool, Box<HookSet>),
 }
 
 impl Codex {
@@ -29,12 +34,31 @@ impl Codex {
         }
     }
 
+    /// Why a yes to `digest` is none to these hooks; approved ones count too.
+    pub(super) fn refuses(&self, digest: &str) -> Option<String> {
+        #[cfg(unix)]
+        {
+            let (set, asks) = match self {
+                Self::Ask(asked) => (&asked.set, true),
+                Self::Ready(Some(set)) => (set, false),
+                Self::Note(_, _, set) => (&**set, false),
+                Self::Ready(None) => return None,
+            };
+            (set.digest() != digest).then(|| unix::another_set(digest, set, asks))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = digest;
+            None
+        }
+    }
+
     pub(super) fn show(&self) {
         #[cfg(unix)]
         match self {
-            Self::Ready => {}
+            Self::Ready(_) => {}
             Self::Ask(asked) => println!("\nCodex hooks:\n{}\n", asked.set.describe()),
-            Self::Note(note, _) => println!("Codex hooks:\n  {note}"),
+            Self::Note(note, ..) => println!("Codex hooks:\n  {note}"),
         }
     }
 
@@ -50,8 +74,8 @@ impl Codex {
         #[cfg(unix)]
         match self {
             Self::Ask(asked) => return asked.settle(digest),
-            Self::Note(_, trusted) => return Ok(trusted || digest.is_none()),
-            Self::Ready => {}
+            Self::Note(_, trusted, _) => return Ok(trusted || digest.is_none()),
+            Self::Ready(_) => {}
         }
         let _ = digest;
         Ok(true)
@@ -93,7 +117,7 @@ fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
 }
 
 #[cfg(unix)]
-pub(super) use unix::start;
+pub(super) use unix::{agreement, start};
 
 #[cfg(not(unix))]
 pub(super) fn start(
@@ -157,7 +181,7 @@ mod unix {
         planned: Option<serde_json::Value>,
     ) -> Codex {
         let Some(program) = codex() else {
-            return Codex::Ready;
+            return Codex::Ready(None);
         };
         let written = planned.is_none();
         let settings = planned.or_else(|| {
@@ -165,12 +189,14 @@ mod unix {
                 .ok()
                 .flatten()
         });
-        let Some(set) = settings
-            .and_then(|settings| HookSet::of(&settings, home, executable, state_dir))
-            .filter(HookSet::unreviewed)
+        let Some(set) =
+            settings.and_then(|settings| HookSet::of(&settings, home, executable, state_dir))
         else {
-            return Codex::Ready;
+            return Codex::Ready(None);
         };
+        if !set.unreviewed() {
+            return Codex::Ready(Some(set));
+        }
         let asked = Asked {
             program,
             cwd: home.home.clone(),
@@ -183,15 +209,41 @@ mod unix {
             Ok(Review::Waiting) => Codex::Ask(Box::new(asked)),
             Ok(review) => {
                 let trusted = matches!(review, Review::Approved(_));
-                Codex::Note(unsettled(review), trusted)
+                Codex::Note(unsettled(review), trusted, Box::new(asked.set))
             }
             Err(error) => Codex::Note(
                 format!(
                     "Codex did not answer about LangSpan's hooks: {error} Review them in Codex with /hooks."
                 ),
                 false,
+                Box::new(asked.set),
             ),
         }
+    }
+
+    pub(super) fn another_set(digest: &str, set: &HookSet, asks: bool) -> String {
+        let next = match asks {
+            true => set.how_to_approve(),
+            false => format!(
+                "This set: {}. Codex has it on record already.",
+                set.digest()
+            ),
+        };
+        format!(
+            "--trust-codex-hooks {} names another set of hooks, so nothing was changed or approved. {next}",
+            plain(digest)
+        )
+    }
+
+    /// The whole of what one yes covers: the hooks, and all else setup changes.
+    pub(in crate::cli) fn agreement(set: &HookSet) -> Result<String, Error> {
+        let home = UserHome::new(set.home.clone())?;
+        let adds = crate::cli::setup::codex_adds(&home, &set.state_dir)?;
+        Ok(format!(
+            "{}\n\nThe same yes also covers what setup writes and starts:\n- {}",
+            set.describe(),
+            adds.join("\n- ")
+        ))
     }
 
     impl Asked {
@@ -224,11 +276,7 @@ mod unix {
         pub(super) fn settle(mut self, digest: Option<&str>) -> Result<bool, Error> {
             if let Some(digest) = digest {
                 if digest != self.set.digest() {
-                    println!(
-                        "--trust-codex-hooks {} names another set of hooks, so nothing was changed or approved. {}",
-                        plain(digest),
-                        self.set.how_to_approve()
-                    );
+                    println!("{}", another_set(digest, &self.set, true));
                     return Ok(false);
                 }
                 let done = self.approve();
@@ -278,7 +326,17 @@ mod unix {
                 return Err(unmet.into());
             }
             if !asks {
-                eprintln!("{unmet}\n");
+                for (_, need) in &unmet.0 {
+                    match &need.fix {
+                        Fix::Codex(set) => eprintln!(
+                            "{}\n{}\n{}\n",
+                            need.why,
+                            agreement(set)?,
+                            set.how_to_approve()
+                        ),
+                        _ => eprintln!("{need}\n"),
+                    }
+                }
                 return Err("No swarm was started.".into());
             }
             for (tool, need) in unmet.0 {
@@ -317,7 +375,7 @@ mod unix {
                 ("Yes, run it and start", command.clone())
             }
             Fix::Codex(set) => {
-                println!("{}\n", set.describe());
+                println!("{}\n", agreement(set)?);
                 ("Yes, approve and start", set.command())
             }
             Fix::Open(program, cwd) => {

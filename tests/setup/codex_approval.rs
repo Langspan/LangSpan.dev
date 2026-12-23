@@ -51,6 +51,14 @@ done
         assert!(first.status.success(), "{first:?}");
     }
 
+    /// No login service yet, and none that starts: `managed` holds what was asked.
+    fn no_login_service(&self) {
+        let script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/managed\"\n[ \"$1\" != print ] || echo \"Could not find service \\\"${2##*/}\\\" in domain\"\nexit 1\n";
+        for manager in ["launchctl", "systemctl"] {
+            support::write_executable(self.bin.join(manager), script);
+        }
+    }
+
     fn lists(&self, rows: &Value) {
         fs::write(self.bin.join("list.json"), format!("{rows}\n")).unwrap();
     }
@@ -315,10 +323,7 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     let codex = Codex::new(ACCEPTS);
     support::git(&codex.base.0, &["init", "-q"]);
     codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    let no_job = "#!/bin/sh\n[ \"$1\" != print ] || echo \"Could not find service \\\"${2##*/}\\\" in domain\"\nexit 1\n";
-    for manager in ["launchctl", "systemctl"] {
-        support::write_executable(codex.bin.join(manager), no_job);
-    }
+    codex.no_login_service();
     let root = codex.base.0.canonicalize().unwrap();
     let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
     lists_in(&mut list, &root);
@@ -354,6 +359,11 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     ];
     let shown = on_terminal(&codex, &start, &steps);
     assert!(shown.contains("2. Don't start"), "{shown}");
+    let (list, _) = shown.split_once("1. Yes, approve and start").unwrap();
+    assert!(
+        list.contains("what setup writes and starts:") && list.contains("at every login"),
+        "{shown}"
+    );
     assert!(shown.contains("No swarm was started."), "{shown}");
     assert!(shown.contains("status 1"), "{shown}");
     assert_eq!(codex.writes().len(), 1);
@@ -390,7 +400,11 @@ fn an_approval_without_codex_on_path_changes_nothing_and_fails() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(text(&output).contains("codex is not on PATH"));
+    assert!(
+        text(&output).contains("codex is not on PATH"),
+        "{}",
+        text(&output)
+    );
     assert!(!base.home().join(".codex/hooks.json").exists());
 }
 
@@ -402,6 +416,7 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     let root = codex.base.0.join("new project");
     fs::create_dir(&root).unwrap();
     let root = root.canonicalize().unwrap();
+    codex.no_login_service();
     codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
     fs::remove_file(home.join(".codex/hooks.json")).unwrap();
     let _ = codex.writes();
@@ -440,7 +455,7 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     );
     let shown = need["show"].as_str().unwrap();
     assert!(
-        shown.contains(NOT_YET) && shown.contains("from login on"),
+        shown.contains(NOT_YET) && shown.contains("at every login"),
         "{shown}"
     );
     let command = need["command"].as_str().unwrap();
@@ -457,6 +472,72 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     assert_eq!(codex.writes().len(), 1, "{}", text(&done));
     record_codex_hook_trust(&home);
     assert_eq!(check()["ready"], true);
+
+    let stale = command.replace(&shown_set(shown), "0123456789abcdef");
+    let refused = run(&format!("{stale}{home_option}"));
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(text(&refused).contains("names another set of hooks"));
+}
+
+#[test]
+fn the_yes_names_everything_setup_then_writes_and_starts() {
+    let codex = Codex::new(ACCEPTS);
+    let home = codex.base.home();
+    let clean = Base::new();
+    fs::remove_dir_all(&home).unwrap();
+    fs::rename(clean.home(), &home).unwrap();
+    fs::create_dir(home.join(".codex")).unwrap();
+    support::git(&codex.base.0, &["init", "-q"]);
+    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
+    codex.no_login_service();
+    let run = |line: &str| {
+        Process::new("/bin/sh")
+            .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
+            .current_dir(&codex.base.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let unreadable = home.join(".codex/AGENTS.md");
+    fs::create_dir(&unreadable).unwrap();
+    let unnamed = run("\"$0\" swarm check --lead codex --json");
+    assert!(!unnamed.status.success(), "{}", text(&unnamed));
+    assert!(!text(&unnamed).contains("--trust-codex-hooks"));
+    fs::remove_dir(&unreadable).unwrap();
+    let before = codex.base.snapshot();
+    let found = run("\"$0\" swarm check --lead codex --json");
+    let found: Value =
+        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
+    let need = &found["missing"][0];
+    let shown = need["show"].as_str().unwrap().to_owned();
+    fs::remove_file(codex.bin.join("managed")).unwrap();
+    let done = text(&run(need["command"].as_str().unwrap()));
+
+    let mut written = codex.base.snapshot();
+    written.retain(|file| !before.contains(file) && file.0.is_file());
+    assert!(written.len() > 4, "{written:?}\n{done}");
+    let own_data = home.join(".local/state/langspan");
+    assert!(shown.contains(&format!("its own data in {}", own_data.display())));
+    for (file, _) in written.iter().filter(|file| !file.0.starts_with(&own_data)) {
+        let named = shown.lines().any(|line| {
+            line.contains(file.to_str().unwrap())
+                && (line.contains(" It gets ") || line.contains(" and start it"))
+        });
+        assert!(named, "{} is not in:\n{shown}\n{done}", file.display());
+    }
+    let managed = fs::read_to_string(codex.bin.join("managed")).unwrap();
+    assert!(
+        managed.lines().any(|call| !call.starts_with("print")),
+        "{managed}"
+    );
+    assert!(
+        shown.contains("so the coordinator runs at every login"),
+        "{shown}"
+    );
+    assert!(shown.contains("they run the automatic check"), "{shown}");
 }
 
 #[test]

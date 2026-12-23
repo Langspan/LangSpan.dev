@@ -261,6 +261,7 @@ impl RemovePolicy {
 /// created, which planned bytes mean nothing is left so the file is removed.
 struct FilePlan<'a> {
     path: PathBuf,
+    holds: &'static str,
     planned: Planned,
     original: Option<Vec<u8>>,
     replan: Box<crate::install::Planner<'a>>,
@@ -355,6 +356,8 @@ pub enum Mode {
     Plan,
     /// One line per file, no file's text: `setup` says how to apply it.
     Brief,
+    /// The same lines, returned and not printed.
+    List,
     Apply,
     /// Apply, and leave how to work to setup's last lines.
     ApplyInSetup,
@@ -447,6 +450,7 @@ fn codex_socket_profile(
     let bytes = planned.as_bytes().to_vec();
     Ok(Some(FilePlan {
         path,
+        holds: "a profile for `codex -p langspan`: read-only, and allowed to reach LangSpan's coordinator",
         planned: Planned::Text(existing, planned, None),
         original,
         replan: Box::new(move |now| {
@@ -501,6 +505,7 @@ fn grok_status_line<'a>(
     };
     Ok(Some(FilePlan {
         path,
+        holds: "LangSpan's status line",
         planned: Planned::Text(existing, planned, Some(shown)),
         original,
         replan: Box::new(replan),
@@ -515,7 +520,7 @@ pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<(usize, Option<serde_json::Value>), crate::Error> {
+) -> Result<(usize, Option<serde_json::Value>, Vec<String>), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -679,7 +684,7 @@ pub fn user_install(
                     Ok((planned, None))
                 }
             };
-            let (file, note) = plan::hook_file(hook_path, hooks_remove, plan_file)?;
+            let (file, note) = plan::hook_file((hook_path, HOOKS), hooks_remove, plan_file)?;
             plans.push(file);
             notes.extend(note);
         }
@@ -721,6 +726,7 @@ pub fn user_install(
                     };
                     plans.push(FilePlan {
                         path: files.mcp.clone(),
+                    holds: TOOLS,
                         planned: Planned::Json(Some(existing), planned, Some(shown)),
                         original,
                         replan: Box::new(replan),
@@ -744,6 +750,7 @@ pub fn user_install(
                 };
                 plans.push(FilePlan {
                     path: files.mcp.clone(),
+                    holds: TOOLS,
                     planned: Planned::Json(existing, planned, None),
                     original,
                     replan: Box::new(replan),
@@ -784,6 +791,7 @@ pub fn user_install(
                 };
                 plans.push(FilePlan {
                     path: files.mcp.clone(),
+                    holds: TOOLS,
                     planned: Planned::Text(existing, planned, None),
                     original,
                     replan: Box::new(replan),
@@ -830,7 +838,7 @@ pub fn user_install(
             task_skills.extend(crate::cli::task_skills::plan_all(dir, install)?);
         }
     }
-    let output = plan::FileOutput { mode };
+    let output = plan::FileOutput::new(mode);
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
@@ -849,15 +857,18 @@ pub fn user_install(
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    for note in &notes {
+    for note in notes.iter().filter(|_| mode != Mode::List) {
         println!("{}", brand::literal(note));
     }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
-    let codex_hooks = home.files(Vendor::Codex).hooks;
-    Ok((changed, changed_json(plans, &host_files, &codex_hooks)))
+    let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
+    Ok((changed, codex_hooks, output.lines.into_inner()))
 }
+
+const HOOKS: &str = "LangSpan's hooks, which run it while the tool works";
+const TOOLS: &str = "LangSpan's tools, as an MCP server";
 
 pub fn install(
     install: bool,
@@ -1088,7 +1099,7 @@ fn plan_and_apply(
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks, _) = user_install(true, &mut plan_options, mode)?;
     if options
         .get("--statusline")
         .is_some_and(|choice| choice == "on")
@@ -1107,6 +1118,12 @@ fn plan_and_apply(
     let set_up = files == 0 && !service_changes && running;
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
+    if let Some(digest) = &digest
+        && let Some(refusal) = codex.refuses(digest)
+    {
+        println!("{refusal}");
+        return Ok(1);
+    }
     let waiting = codex.waiting();
     if set_up && waiting.is_none() {
         show_grok_import(&home);
@@ -1116,9 +1133,6 @@ fn plan_and_apply(
     }
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
-    }
-    if digest.is_some() && waiting.is_some() && digest != waiting {
-        return Ok(u8::from(!codex.settle(digest.as_deref())?));
     }
     if preview {
         println!("Nothing was changed. To set this up, run: langspan setup");
@@ -1174,6 +1188,35 @@ fn plan_and_apply(
     doctor(&state_dir, None, &home, false)?;
     next_steps(&tools);
     Ok(u8::from(!approved))
+}
+
+/// What `setup --hosts codex` would write and start, a line each.
+pub(super) fn codex_adds(
+    home: &UserHome,
+    state_dir: &std::path::Path,
+) -> Result<Vec<String>, crate::Error> {
+    let mut options: BTreeMap<String, String> = [("--hosts", "codex"), ("--skill", "")]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into();
+    if home.explicit() {
+        options.insert("--home".into(), home.home.to_string_lossy().into_owned());
+    }
+    options.insert(
+        "--state-dir".into(),
+        state_dir.to_string_lossy().into_owned(),
+    );
+    let (_, _, mut lines) = user_install(true, &mut options, Mode::List)?;
+    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+    lines.push(plan::service_line(&plan_service(
+        home,
+        &executable,
+        state_dir,
+    )?));
+    lines.push(format!(
+        "LangSpan keeps its own data in {}.",
+        state_dir.display()
+    ));
+    Ok(lines)
 }
 
 fn chosen_tools(options: &BTreeMap<String, String>) -> String {

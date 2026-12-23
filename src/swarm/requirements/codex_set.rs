@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 const PROMPTS_OFF: &str = "--prompt-summary off";
 const SHOWN: &str = "the files you name, look at and change, with line numbers and names from the code, which edits were refused, the results of checks, and the start of a shell command that changed a file. They send what they see to their own model provider.";
 const SAVED: &str = "All of that is saved on this computer, and for up to a week copies of files being changed, so that LangSpan can tell whose lines are whose. Secrets it recognizes are removed from prompt lines and commands, not from the file copies. LangSpan sends nothing to another computer unless you turn that on.";
-const CAN_DO: &str = "They can make an edit wait or refuse it while another agent changes the same code, hold a commit that would take another agent's work, and stop a push that should go through landing.";
+const CAN_DO: &str = "They can make an edit wait or refuse it while another agent changes the same code, hold a commit that would take another agent's work, and stop a push that should go through landing. When Codex stops, they run the automatic check, if you turned one on.";
 const SANDBOX: &str = "They run outside Codex's sandbox: like any program you start yourself, they can reach all your files, not only the ones Codex may change.";
 
 /// The hooks one yes covers: this program's own, for one state directory, in
@@ -17,10 +17,11 @@ const SANDBOX: &str = "They run outside Codex's sandbox: like any program you st
 /// repository can bring those.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HookSet {
+    pub(crate) home: Option<PathBuf>,
     pub(super) config_dir: PathBuf,
     pub(super) file: PathBuf,
     pub(super) executable: PathBuf,
-    pub(super) state_dir: PathBuf,
+    pub(crate) state_dir: PathBuf,
     pub(super) hooks: Vec<Hook>,
     command: String,
 }
@@ -34,6 +35,7 @@ impl HookSet {
     ) -> Option<Self> {
         let files = home.files(Vendor::Codex);
         let set = Self {
+            home: home.explicit().then(|| home.home.clone()),
             config_dir: files.config_dir,
             file: files.hooks,
             executable: executable.to_owned(),
@@ -105,6 +107,13 @@ impl HookSet {
 
     pub(crate) fn command(&self) -> String {
         format!("{} --trust-codex-hooks {}", self.command, self.digest())
+    }
+
+    pub(crate) fn how_to_read(&self) -> String {
+        format!(
+            "Run `{}` to read what it adds and what its hooks do; then approve them.",
+            self.command.replace(" --yes", "")
+        )
     }
 
     pub(crate) fn how_to_approve(&self) -> String {

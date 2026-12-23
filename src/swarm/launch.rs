@@ -54,6 +54,7 @@ pub(crate) fn check(
     state_dir: &Path,
     cwd: &Path,
     hosts: &[String],
+    show: &dyn Fn(&super::requirements::codex_set::HookSet) -> Result<String, crate::Error>,
 ) -> Result<serde_json::Value, crate::Error> {
     use super::requirements::{Fix, Requirement, Unmet};
     use crate::install::user_install::detect;
@@ -102,7 +103,7 @@ pub(crate) fn check(
     };
     Ok(serde_json::json!({
         "ready": missing.is_empty(),
-        "missing": missing.iter().map(|(tool, need)| need.item(tool)).collect::<Vec<_>>(),
+        "missing": missing.iter().map(|(tool, need)| need.item(tool, show)).collect::<Result<Vec<_>, _>>()?,
         "optional": detect::claude_status_line(&home, state_dir)
             .filter(|_| counted.iter().any(|(host, _)| host == "claude-code")),
         "wait": command("check", " --json --wait"),

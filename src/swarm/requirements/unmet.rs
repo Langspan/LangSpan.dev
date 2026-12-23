@@ -28,7 +28,7 @@ impl fmt::Display for Requirement {
         f.write_str(&self.why)?;
         match &self.fix {
             Fix::Run(command) => write!(f, " Run `{command}`."),
-            Fix::Codex(set) => write!(f, "\n{}\n{}", set.describe(), set.how_to_approve()),
+            Fix::Codex(set) => write!(f, " {}", set.how_to_read()),
             Fix::Page(page) => write!(f, " See {page}"),
             Fix::Open(..) | Fix::Person => Ok(()),
         }
@@ -48,9 +48,13 @@ impl Requirement {
         }
     }
 
-    pub(crate) fn item(&self, tool: &str) -> Value {
+    pub(crate) fn item(
+        &self,
+        tool: &str,
+        show: &dyn Fn(&HookSet) -> Result<String, crate::Error>,
+    ) -> Result<Value, crate::Error> {
         let why = &self.why;
-        match &self.fix {
+        Ok(match &self.fix {
             Fix::Run(command) if command.starts_with("sudo ") => {
                 let open = window(command, Path::new("/"));
                 json!({"tool": tool, "missing": why, "after_yes": false, "command": command, "open": open})
@@ -60,10 +64,7 @@ impl Requirement {
             }
             Fix::Codex(set) => {
                 let command = program_in(&set.command());
-                let show = format!(
-                    "{}\n\nThe command also gives Codex LangSpan's tools and skill, and keeps LangSpan's coordinator running from login on.",
-                    set.describe()
-                );
+                let show = show(set)?;
                 json!({"tool": tool, "missing": why, "after_yes": true, "command": command, "show": show})
             }
             Fix::Open(program, cwd) => {
@@ -75,7 +76,7 @@ impl Requirement {
                 json!({"tool": tool, "missing": why, "after_yes": false, "page": page, "open": open})
             }
             Fix::Person => json!({"tool": tool, "missing": why, "after_yes": false}),
-        }
+        })
     }
 }
 
@@ -128,7 +129,9 @@ mod tests {
         let other = Requirement::of("agy is not on PATH.".into());
         assert_eq!(other.fix, Fix::Person);
         assert_eq!(
-            other.item("antigravity"),
+            other
+                .item("antigravity", &|set| Ok(set.describe()))
+                .unwrap(),
             json!({"tool": "antigravity", "missing": "agy is not on PATH.", "after_yes": false})
         );
         assert_eq!(
@@ -141,7 +144,8 @@ mod tests {
     fn a_yes_covers_only_what_needs_neither_a_password_nor_the_person() {
         let item = |fix, key: &str| {
             let why = "Missing.".into();
-            let item = Requirement { why, fix }.item("tool");
+            let item = Requirement { why, fix }.item("tool", &|set| Ok(set.describe()));
+            let item = item.unwrap();
             item.get(key).cloned().unwrap_or_default()
         };
         let open = || Fix::Open("codex", "/a \"b\" $(c)".into());

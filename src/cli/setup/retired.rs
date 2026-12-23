@@ -144,7 +144,7 @@ fn json(
     shown: Option<&str>,
     without: fn(serde_json::Value) -> Result<serde_json::Value, String>,
 ) -> Found {
-    let (mut file, _) = plan::hook_file(path, remove, move |existing| {
+    let (mut file, _) = plan::hook_file((path, ""), remove, move |existing| {
         let existing = existing.unwrap_or_else(|| serde_json::json!({}));
         Ok((without(existing)?, None))
     })?;
@@ -171,6 +171,7 @@ fn text(path: PathBuf, without: fn(&str) -> Result<String, crate::Error>) -> Fou
     }
     Ok(Some(FilePlan {
         path,
+        holds: "",
         planned: Planned::Text(existing, planned, None),
         original,
         replan: Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
@@ -215,7 +216,7 @@ pub fn remove_project(
         return Ok(0);
     }
     let mode = if apply { Mode::Apply } else { Mode::DryRun };
-    plan::FileOutput { mode }.host_files(&plans, false)?;
+    plan::FileOutput::new(mode).host_files(&plans, false)?;
     if !apply {
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
