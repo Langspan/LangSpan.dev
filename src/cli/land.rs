@@ -586,6 +586,12 @@ pub(crate) fn land_commits(
         );
     }
     print_gated(&result, realigned.as_deref(), wait_s);
+    if session.is_none() {
+        let _ = landing::held(state_dir, &root);
+        if let Some(notice) = landing::held_notice(state_dir) {
+            println!("{notice}");
+        }
+    }
     Ok(code)
 }
 
@@ -984,6 +990,21 @@ pub(crate) fn ship(
     Ok(report.exit_code())
 }
 
+fn print_held(held: &langspan::checks::landing::Held, target: &str) {
+    let (id, commits) = (&held.id, held.commits.join(" "));
+    println!(
+        "Held landing {id}, from an earlier version (session {}).",
+        held.session
+    );
+    println!("  Land it, oldest first: langspan land {commits}");
+    if held.commits.iter().any(|commit| commit.len() < 40) {
+        println!(
+            "  A name that is not a full ID is as typed then, and is not found here: check which commit it was, in the workspace it came from."
+        );
+    }
+    println!("  Or clear it: langspan land-cancel {target} --request-id {id}");
+}
+
 /// `land-queue`: who holds the push turn and who waits for it.
 /// `land-cancel`: take a waiting landing out of the line.
 pub(crate) fn landing_queue(
@@ -1001,15 +1022,19 @@ pub(crate) fn landing_queue(
             .remove("--request-id")
             .ok_or("--request-id ID is required: the request ID of the waiting landing")?;
         no_unused_options(options)?;
-        let left = langspan::checks::landing::cancel(
-            state_dir,
-            workspace,
-            &onto,
-            &ticket,
-            langspan_core::LeftQueue::Cancelled,
-        )?;
+        let cleared = langspan::checks::landing::clear_held(state_dir, &ticket)?;
+        let left = cleared
+            || langspan::checks::landing::cancel(
+                state_dir,
+                workspace,
+                &onto,
+                &ticket,
+                langspan_core::LeftQueue::Cancelled,
+            )?;
         if json {
             println!("{}", serde_json::json!({ "ticket": ticket, "left": left }));
+        } else if cleared {
+            println!("Held landing {ticket} cleared; its commits are still in Git.");
         } else if left {
             println!(
                 "Landing {ticket} stopped waiting for the push turn of {onto:?}; it pushes nothing."
@@ -1061,6 +1086,12 @@ pub(crate) fn landing_queue(
             waiter.waited_ms / 1000,
             waiter.wait_left_ms / 1000
         );
+    }
+    if langspan::checks::landing::held_notice(state_dir).is_some() {
+        let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
+        for held in langspan::checks::landing::held(state_dir, &root)? {
+            print_held(&held, &format!("{workspace} --onto {onto}"));
+        }
     }
     Ok(0)
 }

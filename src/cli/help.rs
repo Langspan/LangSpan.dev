@@ -264,9 +264,11 @@ Usage: langspan --help
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
   land-queue WORKSPACE --onto BRANCH
-                                 Who holds BRANCH's push turn and who waits for it
+                                 Who holds BRANCH's push turn and who waits for it,
+                                 and landings an earlier version left held
   land-cancel WORKSPACE --onto BRANCH --request-id ID
-                                 Stop the waiting landing ID; it pushes nothing
+                                 Stop the waiting landing ID; it pushes nothing.
+                                 Clears a landing an earlier version left held
   graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;

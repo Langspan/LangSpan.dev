@@ -53,6 +53,28 @@ fn promote_true_refuses_until_a_commit_sets_it_to_false() {
 }
 
 #[test]
+fn a_landing_that_would_turn_promotion_on_is_refused() {
+    let w = World::new();
+    let base = publish(&w, &PROMOTING.replace("true", "false"));
+    let on = w.commit("Alice", ".langspan/land.json", PROMOTING);
+    for on_head in [true, false] {
+        if !on_head {
+            git(&w.work(), &["reset", "-q", "--hard", "HEAD~1"]);
+        }
+        for submit in [&[][..], &["--submit"]] {
+            let refused = w.land_cli(&[&["land", &on], submit].concat(), &[]);
+            let said = text(&refused);
+            assert_eq!(refused.status.code(), Some(1), "{said}");
+            assert!(
+                said.contains("no longer promotes") && said.contains("nothing was landed"),
+                "{said}"
+            );
+            assert_eq!(w.hub_trunk(), base, "nothing was pushed");
+        }
+    }
+}
+
+#[test]
 fn promote_false_and_the_keys_only_promotion_read_land_without_a_word() {
     let w = World::new();
     publish(
@@ -90,17 +112,12 @@ fn the_removed_promote_command_says_so_with_any_of_its_options() {
 }
 
 /// State an earlier version left: a failed promotion of the branch, which
-/// stopped its line; a landing queued behind it; and a follower's journal.
+/// stopped its line, and a follower's journal.
 #[test]
-fn a_stopped_line_and_a_held_landing_from_before_do_not_block_a_landing() {
+fn a_stopped_line_from_before_does_not_block_a_landing() {
     let w = World::new();
     let red = w.hub_trunk();
     let tree = git(&w.work(), &["rev-parse", "HEAD^{tree}"]);
-    request(
-        &w,
-        "s1",
-        json!({"op": "session_register", "session_id": "s1", "workspace_id": "app"}),
-    );
     let recorded = request(
         &w,
         "red",
@@ -110,144 +127,99 @@ fn a_stopped_line_and_a_held_landing_from_before_do_not_block_a_landing() {
             "result": {"type": "failed", "exit_code": 1}, "duration_ms": 0}),
     );
     assert_ne!(recorded["outcome"]["type"], "error", "{recorded}");
-    let held: Vec<String> = (0..6)
-        .map(|n| w.commit("Alice", &format!("held{n}.txt"), "held\n"))
-        .collect();
-    let state = w.base.join("state");
-    let queue = state.join("land-queue");
-    let journal = state.join("promote-follow/work");
-    for dir in [&queue, &journal] {
-        fs::create_dir_all(dir).unwrap();
-    }
+    let journal = w.base.join("state/promote-follow/work");
+    fs::create_dir_all(&journal).unwrap();
     fs::write(journal.join("state.json"), r#"{"state":"holding"}"#).unwrap();
-    let entry = queue.join("held.json");
-    let row =
-        |session: &str| json!({"session": session, "commits": held, "queued_ms": 1}).to_string();
-    fs::write(&entry, row("s1")).unwrap();
-    fs::write(queue.join("unknown.json"), row("gone")).unwrap();
 
     let next = w.commit("Alice", "next.txt", "next\n");
     let landed = w.land_cli(&["land", &next, "--alone"], &[]);
     let said = text(&landed);
     assert_eq!(landed.status.code(), Some(0), "{said}");
     assert_eq!(w.hub_file("next.txt").as_deref(), Some("next\n"));
-    assert_eq!(w.hub_file("held0.txt"), None, "it is not landed unasked");
-    assert_eq!(
-        said.matches(&held.join(" ")).count(),
-        2,
-        "the log names the commits: {said}"
-    );
-    assert_eq!(fs::read_dir(&queue).unwrap().count(), 0);
-    let brief = w
-        .command(&["brief", "s1", "--request-id", "told"], &[])
-        .output()
-        .unwrap();
-    let told = text(&brief);
-    assert!(
-        told.contains("Your held landing did not run") && told.contains(&held[5][..12]),
-        "{told}"
-    );
-    let mut args = vec!["land"];
-    args.extend(held.iter().map(String::as_str));
-    let again = w.land_cli(&args, &[]);
-    assert_eq!(again.status.code(), Some(0), "{}", text(&again));
-    assert_eq!(w.hub_file("held5.txt").as_deref(), Some("held\n"));
 }
 
-fn hold(w: &World, name: &str, row: Value) -> PathBuf {
+fn hold(w: &World, name: &str, session: &str, commits: &[&str]) -> PathBuf {
     let queue = w.base.join("state/land-queue");
     fs::create_dir_all(&queue).unwrap();
-    let path = queue.join(name);
+    let path = queue.join(format!("{name}.json"));
+    let row = json!({"session": session, "commits": commits, "queued_ms": 1});
     fs::write(&path, row.to_string()).unwrap();
     path
 }
 
-fn register(w: &World, session: &str) {
-    request(
-        w,
-        session,
-        json!({"op": "session_register", "session_id": session, "workspace_id": "app"}),
-    );
+/// What a command a person types prints, once it succeeded.
+fn by_hand(w: &World, args: &[&str]) -> String {
+    let output = w.command(args, &[]).output().unwrap();
+    let said = text(&output);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    said
 }
 
-fn inbox(w: &World, session: &str) -> String {
-    let brief = w
-        .command(&["brief", session, "--request-id", "inbox"], &[])
-        .output()
-        .unwrap();
-    text(&brief)
-}
+const QUEUE: [&str; 4] = ["land-queue", "app", "--onto", "trunk"];
 
-/// A supervised landing's log is read by nobody, so what it could not tell
-/// stays until a person lands and sees it.
 #[test]
-fn a_held_landing_whose_session_cannot_be_told_stays_until_a_person_is_shown_it() {
+fn a_held_landing_stays_until_it_landed_or_a_person_clears_it() {
     let w = World::new();
-    let held = w.commit("Alice", "held.txt", "held\n");
-    let entry = hold(
-        &w,
-        "gone.json",
-        json!({"submitted_workspace": "app", "session": "gone", "commits": [held],
-            "queued_ms": 1}),
-    );
+    for (id, body) in [
+        (
+            "start",
+            json!({"op": "session_register", "session_id": "ended", "workspace_id": "app"}),
+        ),
+        ("end", json!({"op": "session_end", "session_id": "ended"})),
+    ] {
+        let answer = request(&w, id, body);
+        assert_ne!(answer["outcome"]["type"], "error", "{answer}");
+    }
+    let many: Vec<String> = (0..8)
+        .map(|n| w.commit("Alice", &format!("many{n}.txt"), "held\n"))
+        .collect();
+    let short = w.commit("Alice", "short.txt", "held\n");
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let ended = hold(&w, "ended", "ended", &many);
+    let unknown = hold(&w, "unknown", "gone", &[&short[..9]]);
+    let typed = hold(&w, "typed", "gone", &["HEAD"]);
+    fs::write(typed.with_file_name("broken.json"), "{").unwrap();
+
     let first = w.commit("Alice", "first.txt", "first\n");
     let receipt = submission::submit(&w, &first, &[]);
     assert_eq!(submission::terminal(&receipt)["result"], "landed");
-    assert!(entry.exists(), "deleted with nobody told");
     let second = w.commit("Alice", "second.txt", "second\n");
-    let landed = w.land_cli(&["land", &second, "--alone"], &[]);
-    let said = text(&landed);
-    assert_eq!(landed.status.code(), Some(0), "{said}");
-    assert!(
-        said.contains(&format!("langspan land {held}")) && said.contains("could not be told"),
-        "{said}"
-    );
-    assert!(!entry.exists());
-}
+    let agent = w.land_cli(&["land", &second, "--alone"], &[]);
+    assert_eq!(agent.status.code(), Some(0), "{}", text(&agent));
+    assert!(!text(&agent).contains("held landing"), "{}", text(&agent));
 
-#[test]
-fn landing_a_held_landing_again_never_tells_its_session_it_did_not_run() {
-    for submitted in [false, true] {
-        let w = World::new();
-        register(&w, "s1");
-        let held = w.commit("Alice", "held.txt", "held\n");
-        let mut row = json!({"session": "s1", "commits": [held], "queued_ms": 1});
-        if submitted {
-            row["submitted_workspace"] = "app".into();
-        }
-        let entry = hold(&w, "held.json", row);
-        if submitted {
-            let receipt = submission::submit(&w, &held, &[]);
-            assert!(!entry.exists(), "the submission took it over");
-            assert_eq!(submission::terminal(&receipt)["result"], "landed");
-        } else {
-            let landed = w.land_cli(&["land", &held], &[]);
-            assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
-        }
-        assert!(!entry.exists());
-        assert_eq!(w.hub_file("held.txt").as_deref(), Some("held\n"));
-        let told = inbox(&w, "s1");
-        assert!(!told.contains("did not run"), "{told}");
+    let third = w.commit("Alice", "third.txt", "third\n");
+    let said = by_hand(&w, &["land", &third, "--alone"]);
+    assert!(said.contains("left 4 held landing(s)"), "{said}");
+    let doctor = w.command(&["doctor"], &[]).output().unwrap();
+    assert!(text(&doctor).contains("left 4 held landing(s)"));
+    let listed = by_hand(&w, &QUEUE);
+    for line in [
+        &format!("langspan land {}\n", many.join(" ")),
+        &format!("langspan land {short}\n"),
+        "langspan land HEAD\n",
+        "broken.json can't be read",
+        "(session ended)",
+        "(session gone)",
+        "langspan land-cancel app --onto trunk --request-id unknown\n",
+    ] {
+        assert!(listed.contains(line), "{line}: {listed}");
     }
-}
 
-#[test]
-fn a_submitted_landing_held_before_is_told_to_its_session_by_another_landing() {
-    let w = World::new();
-    register(&w, "s1");
-    let held = w.commit("Alice", "held.txt", "held\n");
-    let entry = hold(
-        &w,
-        "held.json",
-        json!({"submitted_workspace": "app", "session": "s1", "commits": [held],
-            "queued_ms": 1}),
-    );
-    let next = w.commit("Alice", "next.txt", "next\n");
-    let receipt = submission::submit(&w, &next, &[]);
+    let said = by_hand(&w, &[&["land"], &many[..], &["--alone"]].concat());
+    assert!(said.contains("left 3 held landing(s)"), "{said}");
+    assert!(!ended.exists() && unknown.exists() && typed.exists());
+    let receipt = submission::submit(&w, &short, &[]);
     assert_eq!(submission::terminal(&receipt)["result"], "landed");
-    assert!(!entry.exists());
-    let told = inbox(&w, "s1");
-    assert!(told.contains("Your held landing did not run"), "{told}");
+    let listed = by_hand(&w, &QUEUE);
+    assert!(!listed.contains(&short) && !unknown.exists(), "{listed}");
+
+    let cancel = ["land-cancel", "app", "--onto", "trunk", "--request-id"];
+    for id in ["typed", "broken"] {
+        let said = by_hand(&w, &[&cancel[..], &[id]].concat());
+        assert!(said.contains("cleared"), "{said}");
+    }
+    assert!(!by_hand(&w, &QUEUE).contains("Held landing"));
 }
 
 /// The checkout's own `land.json` still says `"promote": true` in both.

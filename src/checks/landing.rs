@@ -15,6 +15,7 @@ pub mod commit_gate;
 mod deferred;
 mod full_result;
 mod turn;
+pub use deferred::{Held, clear_held, held, held_notice};
 pub use turn::QueueView;
 use turn::with_turn;
 use turn::{Run, Waiter, land_batched};

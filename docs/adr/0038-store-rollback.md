@@ -155,7 +155,7 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | --- | --- | --- |
 | `promote-repair/…`, `promote-follow/…` | Not read since promotion was removed | Same |
 | `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
-| `land-queue/*.json` | Ignored; the next landing tells the session and removes the file | None to meet |
+| `land-queue/*.json` | Ignored; `land-queue` lists it until its commits landed or `land-cancel` clears it | None to meet |
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
 | `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
 | `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |

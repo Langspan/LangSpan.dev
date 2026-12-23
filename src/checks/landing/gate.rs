@@ -532,17 +532,18 @@ pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Refuse a submission of `commits` whose result would still ask for
-/// promotion. Only a checkout that asks for it needs the look at the branch:
-/// its own commit may be stale, or the fix may be among `commits`. A
-/// conflict is left for the landing to report.
+/// Refuse a submission of `commits` whose result would ask for promotion.
+/// Only a checkout or a named commit that asks for it needs the look at the
+/// branch: it may be stale, or the fix may be among `commits`. A conflict is
+/// left for the landing to report.
 pub(super) fn refuse_submission(
     root: &Path,
     local: &Config,
     commits: &[String],
     deadline: Instant,
 ) -> Result<(), crate::Error> {
-    if !local.promote {
+    let asks = |commit: &String| read(root, commit, deadline).is_ok_and(|c| c.promote);
+    if !local.promote && !commits.iter().any(asks) {
         return Ok(());
     }
     let base = integrate::remote_tip(root, &local.remote, &local.onto, deadline)?;
@@ -604,12 +605,6 @@ pub fn land_commits(
         }
     };
     let commits = &commits;
-    let landing_now: Vec<String> = picks.iter().map(|pick| pick.commit.clone()).collect();
-    let key = super::batch::key(session_id, commits);
-    let supervised = super::submission::directory(state_dir, &workspace_id, &key).exists();
-    let mut ours = super::batch::queued_commits(state_dir, &workspace_id);
-    ours.extend(landing_now.iter().cloned());
-    super::deferred::release(state_dir, &ours, !supervised);
     let issues = match config.close_issue {
         Some(_) => issues_fixed(&root, commits, deadline)?,
         None => Issues::default(),
@@ -628,7 +623,6 @@ pub fn land_commits(
     };
     let count = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
-            super::deferred::forget(state_dir, None, &landing_now);
             return Ok(done(
                 0,
                 Landed::NothingToLand {
@@ -638,8 +632,9 @@ pub fn land_commits(
             ));
         }
         Picked::Tip { tip, count, .. } => {
-            if config.promote {
-                refuse_promotion(&read(&root, &tip, deadline)?)?;
+            let after = read(&root, &tip, deadline);
+            if config.promote || after.as_ref().is_ok_and(|after| after.promote) {
+                refuse_promotion(&after?)?;
             }
             count
         }
@@ -677,12 +672,6 @@ pub fn land_commits(
         wait_s,
         request_id,
     )?;
-    if matches!(
-        landing,
-        Landed::Landed { .. } | Landed::NothingToLand { .. }
-    ) {
-        super::deferred::forget(state_dir, None, &landing_now);
-    }
     let count = if matches!(landing, Landed::Busy { .. }) {
         0
     } else {
