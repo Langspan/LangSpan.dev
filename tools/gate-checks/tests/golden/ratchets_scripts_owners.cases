@@ -210,22 +210,11 @@ FAILED: scripts/ratchets/scripts-owners.tsv: scripts/gone.py does not exist; rem
 ratchets: 1 failed, 0 can be tightened
 
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
 file - 0 Cargo.toml
-dir .github/workflows
 file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
 file - 2 crates/core/Cargo.toml
 file - 3 crates/core/src/lib.rs
 file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
 file - 5 scripts/a.py
 file - 3 scripts/extra.py
 file - 6 scripts/manual_only.sh
@@ -240,27 +229,10 @@ stdout 13
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 6 scripts/manual_only.sh
+from previous
+gone scripts/a.py
+gone scripts/extra.py
 file - 14 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 0
@@ -268,27 +240,7 @@ stdout 15
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 6 scripts/manual_only.sh
-file - 14 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
+from previous
 arg 11
 arg 12
 code 0
@@ -296,27 +248,7 @@ stdout 15
 stderr 3
 end
 case ratchets copied
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 6 scripts/manual_only.sh
-file - 14 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
+from previous
 arg 16
 arg 17
 arg 18
@@ -324,50 +256,11 @@ arg 12
 code 0
 stdout 3
 stderr 3
-after-dir .github
-after-dir crates
-after-dir docs
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir .github/workflows
-after-file - 1 .github/workflows/ci.yml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 2 crates/core/Cargo.toml
-after-file - 3 crates/core/src/lib.rs
-after-file - 4 docs/run.md
-after-dir scripts/ratchets
-after-dir scripts/tools
-after-file - 6 scripts/manual_only.sh
 after-file - 19 scripts/ratchets/scripts-owners.tsv
-after-file - 8 scripts/tools/helper.py
-after-file - 9 src/lib.rs
-after-file - 10 tests/tools.rs
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 6 scripts/manual_only.sh
+from previous
 file - 19 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 0
@@ -375,28 +268,8 @@ stdout 20
 stderr 3
 end
 case ratchets copied
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 1 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
+from previous
 file - 3 scripts/extra.py
-file - 6 scripts/manual_only.sh
-file - 19 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 16
 arg 17
 arg 18
@@ -404,52 +277,13 @@ arg 12
 code 0
 stdout 3
 stderr 3
-after-dir .github
-after-dir crates
-after-dir docs
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir .github/workflows
-after-file - 1 .github/workflows/ci.yml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 2 crates/core/Cargo.toml
-after-file - 3 crates/core/src/lib.rs
-after-file - 4 docs/run.md
-after-dir scripts/ratchets
-after-dir scripts/tools
-after-file - 3 scripts/extra.py
-after-file - 6 scripts/manual_only.sh
-after-file - 19 scripts/ratchets/scripts-owners.tsv
-after-file - 8 scripts/tools/helper.py
-after-file - 9 src/lib.rs
-after-file - 10 tests/tools.rs
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
+from previous
+gone scripts/extra.py
 file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
 file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
 file - 22 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -457,28 +291,8 @@ stdout 3
 stderr 23
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 24 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -486,28 +300,8 @@ stdout 3
 stderr 25
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 26 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -515,28 +309,8 @@ stdout 3
 stderr 27
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 28 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -544,28 +318,8 @@ stdout 3
 stderr 29
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 30 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -573,28 +327,8 @@ stdout 3
 stderr 31
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 32 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -602,28 +336,8 @@ stdout 3
 stderr 33
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 34 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -631,28 +345,8 @@ stdout 3
 stderr 35
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 36 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -660,28 +354,8 @@ stdout 3
 stderr 37
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 38 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 2
@@ -689,28 +363,8 @@ stdout 3
 stderr 39
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 40 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 0
@@ -718,28 +372,8 @@ stdout 20
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 41 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 1
@@ -747,28 +381,9 @@ stdout 42
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
+from previous
 file - 43 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
 file - 44 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 1
@@ -776,29 +391,10 @@ stdout 45
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
+from previous
 file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
 file - 3 scripts/unlisted.py
 file - 46 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 1
@@ -806,28 +402,9 @@ stdout 47
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
+gone scripts/unlisted.py
 file - 48 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 1
@@ -835,28 +412,8 @@ stdout 49
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 44 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 0
@@ -864,28 +421,8 @@ stdout 20
 stderr 3
 end
 case ratchets tree
-dir .github
-dir crates
-dir docs
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir .github/workflows
-file - 21 .github/workflows/ci.yml
-dir crates/core
-dir crates/core/src
-file - 2 crates/core/Cargo.toml
-file - 3 crates/core/src/lib.rs
-file - 4 docs/run.md
-dir scripts/ratchets
-dir scripts/tools
-file - 5 scripts/a.py
-file - 6 scripts/manual_only.sh
+from previous
 file - 50 scripts/ratchets/scripts-owners.tsv
-file - 8 scripts/tools/helper.py
-file - 9 src/lib.rs
-file - 10 tests/tools.rs
 arg 11
 arg 12
 code 1

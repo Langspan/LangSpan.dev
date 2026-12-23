@@ -99,17 +99,10 @@ FAILED: src/lib.rs:3: compatibility alias `pub use b::inner;` is disallowed; imp
 ratchets: 1 failed, 1 can be tightened
 
 case ratchets tree
-dir crates
-dir scripts
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 3 scripts/ratchets/lib-aliases.tsv
-dir src/b
 file - 4 src/a.rs
 file - 5 src/b.rs
 file - 6 src/lib.rs
@@ -122,22 +115,7 @@ stdout 9
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 3 scripts/ratchets/lib-aliases.tsv
-dir src/b
-file - 4 src/a.rs
-file - 5 src/b.rs
-file - 6 src/lib.rs
-file - 2 src/b/inner.rs
-file - 2 src/b/kept.rs
+from previous
 arg 10
 arg 11
 arg 12
@@ -145,40 +123,11 @@ arg 8
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 13 scripts/ratchets/lib-aliases.tsv
-after-dir src/b
-after-file - 4 src/a.rs
-after-file - 5 src/b.rs
-after-file - 6 src/lib.rs
-after-file - 2 src/b/inner.rs
-after-file - 2 src/b/kept.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 13 scripts/ratchets/lib-aliases.tsv
-dir src/b
-file - 4 src/a.rs
-file - 5 src/b.rs
-file - 6 src/lib.rs
-file - 2 src/b/inner.rs
-file - 2 src/b/kept.rs
 arg 7
 arg 8
 code 0
@@ -186,22 +135,9 @@ stdout 14
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 13 scripts/ratchets/lib-aliases.tsv
-dir src/b
+from previous
 file - 15 src/a.rs
-file - 5 src/b.rs
 file - 16 src/lib.rs
-file - 2 src/b/inner.rs
-file - 2 src/b/kept.rs
 arg 10
 arg 11
 arg 12
@@ -209,40 +145,10 @@ arg 8
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
-after-file - 13 scripts/ratchets/lib-aliases.tsv
-after-dir src/b
-after-file - 15 src/a.rs
-after-file - 5 src/b.rs
-after-file - 16 src/lib.rs
-after-file - 2 src/b/inner.rs
-after-file - 2 src/b/kept.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 17 scripts/ratchets/lib-aliases.tsv
-dir src/b
-file - 15 src/a.rs
-file - 5 src/b.rs
-file - 16 src/lib.rs
-file - 2 src/b/inner.rs
-file - 2 src/b/kept.rs
 arg 7
 arg 8
 code 2
@@ -250,21 +156,12 @@ stdout 2
 stderr 18
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
+gone src/b/kept.rs
 file - 19 scripts/ratchets/lib-aliases.tsv
-dir src/b
 file - 20 src/a.rs
 file - 21 src/b.rs
 file - 22 src/lib.rs
-file - 2 src/b/inner.rs
 arg 7
 arg 8
 code 0
@@ -272,21 +169,9 @@ stdout 14
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 19 scripts/ratchets/lib-aliases.tsv
-dir src/b
+from previous
 file - 23 src/a.rs
-file - 21 src/b.rs
 file - 24 src/lib.rs
-file - 2 src/b/inner.rs
 arg 7
 arg 8
 code 1
@@ -294,21 +179,9 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 19 scripts/ratchets/lib-aliases.tsv
-dir src/b
+from previous
 file - 20 src/a.rs
-file - 21 src/b.rs
 file - 26 src/lib.rs
-file - 2 src/b/inner.rs
 arg 7
 arg 8
 code 1

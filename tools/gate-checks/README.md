@@ -22,7 +22,17 @@ It replaced `scripts/ratchets.py` and `scripts/content-check.py`, which are dele
 - the lexer fixtures under `tests/fixtures/` and the word-boundary neighbours;
 - the planted content trees, blocklists and environment.
 
-The cases live under `tests/golden/`. The messages that named the Python scripts now name this binary; that renaming is the only change to the captured outputs.
+The messages that named the Python scripts now name this binary; that renaming is the only change to the captured outputs.
+
+### Case files
+
+Each `tests/golden/*.cases` file starts with its numbered `blob`s: file contents, arguments and expected output. The cases follow. A case names its tree, then its Git state, lists, arguments and environment, then the expected `code`, `stdout` and `stderr`, each by blob number.
+
+- `from previous` starts from the tree of the case above, before that case ran. Without it, the tree starts empty.
+- `file MODE BLOB PATH` (`x` when executable, else `-`) and `link BLOB PATH` add or replace an entry. `gone PATH` removes one. `dir PATH` is only written for an empty directory.
+- In a `copied` case the tree after the run is compared too. `after-file`, `after-link`, `after-dir` and `after-gone` say how it differs from the tree before the run. With none of them, the run must leave the tree as it was.
+
+A change to one case's tree reaches the cases below it that say `from previous`.
 
 ## Known behavior
 

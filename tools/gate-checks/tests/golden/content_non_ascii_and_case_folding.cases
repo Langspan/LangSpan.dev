@@ -66,9 +66,7 @@ stdout 12
 stderr 13
 end
 case content split
-file - 0 LICENSE
-file - 10 classes.txt
-file - 11 unicode.txt
+from previous
 list 2 blocklist.txt
 list 3 unicode.txt
 arg 14

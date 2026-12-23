@@ -83,7 +83,6 @@ blob 40 hex 128
 blob 41 hex 312
 636f6e74656e742d636865636b3a202d2d636f6d6d697474656420666f756e64206e6f206261736520746f20636f6d7061726520616761696e73742c20736f20697420776f756c6420636865636b206e6f20636f6d6d69743b206665746368206f726967696e207472756e6b206f7220736574204c414e475350414e5f474154455f4241534520746f207468652074617267657420636f6d6d69740a
 case content split
-dir docs
 file - 0 LICENSE
 link 1 abs-link
 file - 2 big.txt
@@ -133,23 +132,7 @@ stdout 27
 stderr 28
 end
 case content combined
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13
@@ -183,23 +166,7 @@ stdout 29
 stderr 20
 end
 case content split
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13
@@ -234,23 +201,7 @@ stdout 31
 stderr 32
 end
 case content combined
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13
@@ -285,23 +236,7 @@ stdout 33
 stderr 20
 end
 case content split
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13
@@ -340,23 +275,7 @@ stdout 37
 stderr 38
 end
 case content split
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13
@@ -392,23 +311,7 @@ stdout 20
 stderr 40
 end
 case content split
-dir docs
-file - 0 LICENSE
-link 1 abs-link
-file - 2 big.txt
-file - 3 blob.bin
-file - 4 home.txt
-file - 5 keys.txt
-file - 6 late.txt
-file - 7 links.txt
-file - 8 name.txt
-link 9 rel-link
-file - 10 terms.txt
-file - 11 untracked.txt
-file - 12 utf.txt
-file - 13 wording.txt
-file - 14 docs/CLAUDE.md
-file - 15 docs/README.md
+from previous
 git
 git-blob 9
 git-blob 13

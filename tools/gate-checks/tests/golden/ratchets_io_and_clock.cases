@@ -552,14 +552,9 @@ blob 103 raw 24
 src/a.rs	1
 
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
-dir src/daemon
 file - 3 src/daemon.rs
 file - 4 src/dashboard.rs
 file - 5 src/lib.rs
@@ -571,19 +566,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir src/daemon
+from previous
 file - 9 src/a.rs
-file - 3 src/daemon.rs
-file - 4 src/dashboard.rs
-file - 5 src/lib.rs
-file - 4 src/daemon/websocket.rs
 arg 6
 arg 7
 code 1
@@ -591,19 +575,8 @@ stdout 10
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir src/daemon
+from previous
 file - 11 src/a.rs
-file - 3 src/daemon.rs
-file - 4 src/dashboard.rs
-file - 5 src/lib.rs
-file - 4 src/daemon/websocket.rs
 arg 6
 arg 7
 code 1
@@ -611,19 +584,9 @@ stdout 12
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir src/daemon
+from previous
 file - 2 src/a.rs
-file - 3 src/daemon.rs
 file - 13 src/dashboard.rs
-file - 5 src/lib.rs
-file - 4 src/daemon/websocket.rs
 arg 6
 arg 7
 code 1
@@ -631,11 +594,7 @@ stdout 14
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 15 src/a.rs
@@ -647,15 +606,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 17 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -663,15 +615,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 18 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -679,15 +624,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 19 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -695,15 +633,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 20 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -711,15 +642,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 21 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -727,15 +651,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 22 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -743,15 +660,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 24 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -759,15 +669,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 25 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -775,15 +678,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 26 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -791,15 +687,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 27 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -807,15 +696,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 28 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -823,15 +705,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 29 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -839,15 +714,9 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
+gone src/a.rs
 file - 30 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -855,14 +724,9 @@ stdout 31
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
+gone src/b.rs
 file - 32 crates/core/src/lib.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -870,15 +734,9 @@ stdout 33
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 2 crates/core/src/lib.rs
 file - 34 src/c.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -886,15 +744,9 @@ stdout 35
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
+gone src/c.rs
 file - 36 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -902,15 +754,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 37 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -918,15 +763,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 38 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -934,15 +772,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 39 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -950,15 +781,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 40 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -966,15 +790,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 41 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -982,15 +799,8 @@ stdout 42
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 43 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -998,15 +808,8 @@ stdout 44
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 45 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1014,15 +817,8 @@ stdout 44
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 46 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1030,15 +826,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 47 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1046,15 +835,8 @@ stdout 44
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 48 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1062,15 +844,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 49 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1078,15 +853,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 50 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1094,15 +862,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 51 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1110,15 +871,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 52 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1126,15 +880,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 53 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1142,15 +889,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 54 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1158,15 +898,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 55 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1174,15 +907,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 56 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1190,15 +916,8 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 57 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1206,16 +925,9 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 58 src/a.rs
 file - 59 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1223,16 +935,8 @@ stdout 60
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 61 src/a.rs
-file - 59 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1240,16 +944,8 @@ stdout 60
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 62 src/a.rs
-file - 59 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1257,16 +953,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 63 src/a.rs
-file - 59 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1274,15 +962,9 @@ stdout 60
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
+gone src/b.rs
 file - 64 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1290,15 +972,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 65 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1306,15 +981,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 66 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1322,15 +990,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 67 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1338,15 +999,8 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 68 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1354,15 +1008,8 @@ stdout 69
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 70 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1370,15 +1017,8 @@ stdout 69
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 71 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1386,15 +1026,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 72 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1402,15 +1035,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
 file - 73 src/a.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1418,17 +1044,9 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir src/cli
+from previous
 file - 74 src/a.rs
 file - 75 src/cli.rs
-file - 5 src/lib.rs
 file - 76 src/cli/render.rs
 arg 6
 arg 7
@@ -1437,21 +1055,8 @@ stdout 77
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 78 scripts/ratchets/stdout.tsv
-dir src/cli
-file - 74 src/a.rs
-file - 75 src/cli.rs
-file - 5 src/lib.rs
-file - 76 src/cli/render.rs
 arg 6
 arg 7
 code 0
@@ -1459,21 +1064,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 78 scripts/ratchets/stdout.tsv
-dir src/cli
+from previous
 file - 79 src/a.rs
-file - 75 src/cli.rs
-file - 5 src/lib.rs
-file - 76 src/cli/render.rs
 arg 6
 arg 7
 code 0
@@ -1481,19 +1073,12 @@ stdout 80
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
+gone src/cli.rs
+gone src/cli/render.rs
 file - 81 scripts/ratchets/stdout.tsv
 file - 82 src/a.rs
 file - 83 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1501,19 +1086,7 @@ stdout 84
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 81 scripts/ratchets/stdout.tsv
-file - 82 src/a.rs
-file - 83 src/b.rs
-file - 5 src/lib.rs
+from previous
 arg 85
 arg 86
 arg 87
@@ -1521,34 +1094,11 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 78 scripts/ratchets/stdout.tsv
-after-file - 82 src/a.rs
-after-file - 83 src/b.rs
-after-file - 5 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 78 scripts/ratchets/stdout.tsv
-file - 82 src/a.rs
-file - 83 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1556,19 +1106,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 78 scripts/ratchets/stdout.tsv
+from previous
 file - 88 src/a.rs
-file - 83 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1576,19 +1115,7 @@ stdout 89
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 78 scripts/ratchets/stdout.tsv
-file - 88 src/a.rs
-file - 83 src/b.rs
-file - 5 src/lib.rs
+from previous
 arg 85
 arg 86
 arg 87
@@ -1596,30 +1123,12 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
-after-file - 78 scripts/ratchets/stdout.tsv
-after-file - 88 src/a.rs
-after-file - 83 src/b.rs
-after-file - 5 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous
+gone scripts/ratchets/stdout.tsv
+gone src/b.rs
 file - 90 src/a.rs
-file - 5 src/lib.rs
 file - 91 src/store.rs
 arg 6
 arg 7
@@ -1628,19 +1137,8 @@ stdout 92
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 78 scripts/ratchets/wall-clock.tsv
-file - 90 src/a.rs
-file - 5 src/lib.rs
-file - 91 src/store.rs
 arg 6
 arg 7
 code 0
@@ -1648,19 +1146,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 78 scripts/ratchets/wall-clock.tsv
+from previous
 file - 93 src/a.rs
-file - 5 src/lib.rs
-file - 91 src/store.rs
 arg 6
 arg 7
 code 0
@@ -1668,19 +1155,11 @@ stdout 94
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
+gone src/store.rs
 file - 95 scripts/ratchets/wall-clock.tsv
 file - 96 src/a.rs
 file - 97 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -1688,19 +1167,8 @@ stdout 98
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 95 scripts/ratchets/wall-clock.tsv
+from previous
 file - 99 src/a.rs
-file - 97 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -1708,19 +1176,7 @@ stdout 100
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 95 scripts/ratchets/wall-clock.tsv
-file - 99 src/a.rs
-file - 97 src/b.rs
-file - 5 src/lib.rs
+from previous
 arg 85
 arg 101
 arg 87
@@ -1728,34 +1184,12 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 102 scripts/ratchets/wall-clock.tsv
-after-file - 99 src/a.rs
-after-file - 97 src/b.rs
-after-file - 5 src/lib.rs
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 102 scripts/ratchets/wall-clock.tsv
 file - 96 src/a.rs
-file - 97 src/b.rs
-file - 5 src/lib.rs
 arg 85
 arg 101
 arg 87
@@ -1763,34 +1197,11 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 103 scripts/ratchets/wall-clock.tsv
-after-file - 96 src/a.rs
-after-file - 97 src/b.rs
-after-file - 5 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 103 scripts/ratchets/wall-clock.tsv
-file - 96 src/a.rs
-file - 97 src/b.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0

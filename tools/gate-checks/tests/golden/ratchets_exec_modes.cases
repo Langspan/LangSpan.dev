@@ -176,16 +176,9 @@ blob 39 raw 60
 fn f(o: &mut OpenOptions) { o.mode(0o755); o.mode(0o711); }
 
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 3 scripts/ratchets/test-bin-writes.tsv
 file - 4 src/lib.rs
 file - 5 tests/data.rs
@@ -196,18 +189,7 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 3 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
+from previous
 file - 9 tests/data.rs
 arg 6
 arg 7
@@ -216,18 +198,7 @@ stdout 10
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 3 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
+from previous
 file - 11 tests/data.rs
 arg 6
 arg 7
@@ -236,18 +207,9 @@ stdout 12
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
+gone tests/data.rs
 file - 13 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
 file - 5 tests/a.rs
 file - 11 tests/b.rs
 arg 6
@@ -257,20 +219,7 @@ stdout 14
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 13 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
-file - 5 tests/a.rs
-file - 11 tests/b.rs
+from previous
 arg 15
 arg 16
 arg 17
@@ -278,36 +227,11 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 18 scripts/ratchets/test-bin-writes.tsv
-after-file - 4 src/lib.rs
-after-file - 5 tests/a.rs
-after-file - 11 tests/b.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 18 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
-file - 5 tests/a.rs
-file - 11 tests/b.rs
 arg 6
 arg 7
 code 0
@@ -315,20 +239,8 @@ stdout 8
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 18 scripts/ratchets/test-bin-writes.tsv
-file - 4 src/lib.rs
+from previous
 file - 19 tests/a.rs
-file - 11 tests/b.rs
 arg 15
 arg 16
 arg 17
@@ -336,28 +248,9 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
-after-file - 18 scripts/ratchets/test-bin-writes.tsv
-after-file - 4 src/lib.rs
-after-file - 19 tests/a.rs
-after-file - 11 tests/b.rs
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 4 src/lib.rs
@@ -369,15 +262,7 @@ stdout 21
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 4 src/lib.rs
+from previous
 file - 22 tests/fake.rs
 arg 6
 arg 7
@@ -386,15 +271,7 @@ stdout 23
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 4 src/lib.rs
+from previous
 file - 24 tests/fake.rs
 arg 6
 arg 7
@@ -403,16 +280,8 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 4 src/lib.rs
-dir tests/support
+from previous
+gone tests/fake.rs
 file - 26 tests/ok.rs
 file - 27 tests/support/mod.rs
 arg 6
@@ -422,19 +291,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 4 src/lib.rs
-dir tests/support
-file - 26 tests/ok.rs
+from previous
 file - 28 tests/raw.rs
-file - 27 tests/support/mod.rs
 arg 6
 arg 7
 code 1
@@ -442,22 +300,8 @@ stdout 29
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 30 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
-dir tests/support
-file - 26 tests/ok.rs
-file - 28 tests/raw.rs
-file - 27 tests/support/mod.rs
 arg 6
 arg 7
 code 0
@@ -465,22 +309,8 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 30 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
-dir tests/support
-file - 26 tests/ok.rs
+from previous
 file - 11 tests/raw.rs
-file - 27 tests/support/mod.rs
 arg 6
 arg 7
 code 0
@@ -488,16 +318,9 @@ stdout 31
 stderr 2
 end
 case ratchets tree
-dir crates
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 4 src/lib.rs
-dir tests/support
+from previous
+gone scripts/ratchets/test-exec-modes.tsv
+gone tests/raw.rs
 file - 32 tests/ok.rs
 file - 33 tests/support/mod.rs
 arg 6
@@ -507,18 +330,10 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
+gone tests/ok.rs
+gone tests/support/mod.rs
 file - 34 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
 file - 35 tests/a.rs
 file - 11 tests/b.rs
 arg 6
@@ -528,20 +343,7 @@ stdout 36
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 34 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
-file - 35 tests/a.rs
-file - 11 tests/b.rs
+from previous
 arg 15
 arg 37
 arg 17
@@ -549,36 +351,11 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 38 scripts/ratchets/test-exec-modes.tsv
-after-file - 4 src/lib.rs
-after-file - 35 tests/a.rs
-after-file - 11 tests/b.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 38 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
-file - 35 tests/a.rs
-file - 11 tests/b.rs
 arg 6
 arg 7
 code 0
@@ -586,20 +363,8 @@ stdout 8
 stderr 2
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-dir tests
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 38 scripts/ratchets/test-exec-modes.tsv
-file - 4 src/lib.rs
+from previous
 file - 39 tests/a.rs
-file - 11 tests/b.rs
 arg 15
 arg 37
 arg 17
@@ -607,18 +372,4 @@ arg 7
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir scripts
-after-dir src
-after-dir tests
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-dir scripts/ratchets
-after-file - 38 scripts/ratchets/test-exec-modes.tsv
-after-file - 4 src/lib.rs
-after-file - 39 tests/a.rs
-after-file - 11 tests/b.rs
 end

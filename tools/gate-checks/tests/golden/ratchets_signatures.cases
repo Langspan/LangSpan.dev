@@ -165,15 +165,9 @@ langspan	0
 core	1
 
 case ratchets tree
-dir crates
-dir scripts
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 3 scripts/ratchets/str-ids.tsv
 file - 4 src/a.rs
 file - 5 src/b.rs
@@ -185,19 +179,9 @@ stdout 9
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 11 scripts/ratchets/str-ids.tsv
-file - 4 src/a.rs
 file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -205,19 +189,9 @@ stdout 10
 stderr 12
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 13 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 3 scripts/ratchets/str-ids.tsv
-file - 4 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 1
@@ -225,19 +199,8 @@ stdout 14
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 15 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 3 scripts/ratchets/str-ids.tsv
-file - 4 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -245,19 +208,8 @@ stdout 16
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 2 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 3 scripts/ratchets/str-ids.tsv
-file - 4 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -265,19 +217,10 @@ stdout 9
 stderr 10
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 15 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 17 scripts/ratchets/str-ids.tsv
 file - 18 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 19
 arg 20
 arg 21
@@ -285,34 +228,14 @@ arg 8
 code 0
 stdout 10
 stderr 10
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 15 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 22 scripts/ratchets/str-ids.tsv
-after-file - 18 src/a.rs
-after-file - 10 src/b.rs
-after-file - 6 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
+gone scripts/ratchets/str-ids.tsv
 file - 23 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 24 scripts/ratchets/string-errors.tsv
 file - 25 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 1
@@ -320,19 +243,9 @@ stdout 26
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 10 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 27 scripts/ratchets/string-errors.tsv
-file - 25 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -340,19 +253,9 @@ stdout 10
 stderr 28
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 10 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 24 scripts/ratchets/string-errors.tsv
-file - 25 src/a.rs
 file - 23 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 1
@@ -360,19 +263,9 @@ stdout 29
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 10 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 24 scripts/ratchets/string-errors.tsv
+from previous
 file - 30 src/a.rs
 file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -380,19 +273,8 @@ stdout 31
 stderr 10
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 10 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 24 scripts/ratchets/string-errors.tsv
+from previous
 file - 25 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -400,19 +282,10 @@ stdout 9
 stderr 10
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
+from previous
 file - 32 crates/core/src/lib.rs
-dir scripts/ratchets
 file - 33 scripts/ratchets/string-errors.tsv
 file - 30 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 19
 arg 34
 arg 21
@@ -420,34 +293,12 @@ arg 8
 code 0
 stdout 10
 stderr 10
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 32 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 35 scripts/ratchets/string-errors.tsv
-after-file - 30 src/a.rs
-after-file - 10 src/b.rs
-after-file - 6 src/lib.rs
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 32 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous
 file - 35 scripts/ratchets/string-errors.tsv
 file - 36 src/a.rs
-file - 10 src/b.rs
-file - 6 src/lib.rs
 arg 19
 arg 34
 arg 21
@@ -455,17 +306,5 @@ arg 8
 code 0
 stdout 10
 stderr 10
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 32 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 37 scripts/ratchets/string-errors.tsv
-after-file - 36 src/a.rs
-after-file - 10 src/b.rs
-after-file - 6 src/lib.rs
 end
