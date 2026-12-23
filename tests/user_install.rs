@@ -1009,7 +1009,10 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
 fn brew_keg(base: &Path, version: &str) -> PathBuf {
     let keg = base.join("brew/Cellar/langspan").join(version);
     fs::create_dir_all(keg.join("bin")).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_langspan"), keg.join("bin/langspan")).unwrap();
+    support::link_program(
+        Path::new(env!("CARGO_BIN_EXE_langspan")),
+        &keg.join("bin/langspan"),
+    );
     for (link, target) in [
         ("brew/opt/langspan", format!("../Cellar/langspan/{version}")),
         (

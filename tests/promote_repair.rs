@@ -156,7 +156,7 @@ impl World {
         fs::create_dir_all(work.join("crates/langspan-core/src")).unwrap();
 
         let check_script = work.join("scripts/focused-compile.sh");
-        support::write_executable(&check_script, FOCUSED_CHECK);
+        support::write_new_executable(&check_script, FOCUSED_CHECK);
 
         let mut land_cfg = json!({
             "version": 1,

@@ -5417,7 +5417,6 @@ fn main_red_with(
     files: &[(&str, &str)],
     env: &[(&str, &str)],
 ) -> MainRed {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("main-red");
     let bin = dir.join("bin");
     let over = dir.join("override");
@@ -5428,8 +5427,8 @@ fn main_red_with(
         fs::write(path, text).unwrap();
     }
     let fixtures = root().join("tests/fixtures/ci-main-red");
-    fs::copy(fixtures.join("gh"), bin.join("gh")).unwrap();
-    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = fs::read_to_string(fixtures.join("gh")).unwrap();
+    support::write_executable(bin.join("gh"), gh);
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let log = dir.join("calls");
     let summary = dir.join("summary.md");

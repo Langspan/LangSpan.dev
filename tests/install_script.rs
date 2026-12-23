@@ -67,8 +67,8 @@ impl Fixture {
         }
         fixture.publish("latest", "v9.9.9");
         fixture.publish("v9.9.8", "v9.9.8");
-        write_executable(
-            &fixture.base.join("home/.local/bin/langspan"),
+        support::write_new_executable(
+            fixture.base.join("home/.local/bin/langspan"),
             "#!/bin/sh\necho earlier\n",
         );
         let served = fixture.base.join("release");
@@ -137,9 +137,9 @@ esac
             let stem = format!("langspan-{version}-{target}");
             let dir = self.base.join("stage").join(&stem);
             fs::create_dir_all(&dir).unwrap();
-            write_executable(
-                &dir.join("langspan"),
-                &format!(
+            support::write_new_executable(
+                dir.join("langspan"),
+                format!(
                     "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n"
                 ),
             );
