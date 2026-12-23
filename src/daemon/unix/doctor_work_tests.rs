@@ -2,9 +2,7 @@ use super::*;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 
-/// SQLite steps doctor and the coordinator answering it take while the index
-/// is behind, over a log of `events`, with doctor's own chain check cut short.
-fn steps_over(events: usize) -> u64 {
+fn steps_with_the_index_behind_over(events: usize) -> u64 {
     let base = std::path::PathBuf::from(format!("/tmp/ls-dw-{}-{events}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let (state, root) = (base.join("state"), base.join("app"));
@@ -81,7 +79,7 @@ fn reads_a_table_in_one_step(db: &rusqlite::Connection, sql: &str) -> bool {
 
 #[test]
 fn doctor_does_the_same_work_over_a_log_ten_times_longer() {
-    let short = steps_over(2_000);
+    let short = steps_with_the_index_behind_over(2_000);
     assert!(short > 1_000, "{short} steps counted");
-    assert_eq!(short, steps_over(20_000));
+    assert_eq!(short, steps_with_the_index_behind_over(20_000));
 }
