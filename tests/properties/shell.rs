@@ -1,18 +1,18 @@
 //! Properties of the shell-line readers in `src/shell/` (issues #126, #139,
 //! #610, #625 and #689). Compiled into the library's tests from
-//! `src/shell/git_push.rs`, as `git_push` is private to the crate.
+//! `src/shell/git_push.rs`, as `git_pushes` is private to the crate.
 //!
 //! - No well-formed quoted word hides the command after it, and a reader
 //!   that pairs quotes as Bash does reads the commit that follows (#625).
 //! - A push placed anywhere the shell runs code first (a substitution, a
 //!   process substitution, `eval`, `sh -c`, `xargs`), at any depth, is
-//!   refused: never read as no push at all (#610).
+//!   found: never read as no push at all (#610).
 //! - A formatter run or a golden update that may rewrite any file of the
 //!   workspace says so, whatever surrounds it in the line (#126, #689).
 //! - A Git command that moves the checkout is seen whatever surrounds it,
 //!   including inside a substitution (#139, #625).
 
-use crate::shell::{GitStep, Reach, formatters, git_push, git_steps, moves_checkout};
+use crate::shell::{GitStep, Reach, formatters, git_pushes, git_steps, moves_checkout};
 use proptest::prelude::*;
 
 // Each property module of the library loads its own copy.
@@ -126,7 +126,7 @@ proptest! {
             "{commit}: {steps:?}"
         );
         let push = format!("echo {word}; {PUSH}");
-        prop_assert!(git_push(&push).is_err(), "{push} was not refused");
+        prop_assert!(!git_pushes(&push).is_empty(), "{push} was not seen");
     }
 
     #[test]
@@ -136,11 +136,11 @@ proptest! {
     }
 
     #[test]
-    fn a_push_where_the_shell_runs_code_is_refused(
+    fn a_push_where_the_shell_runs_code_is_seen(
         contexts in prop::collection::vec(0_usize..8, 1..4),
     ) {
         let command = contexts.iter().fold(PUSH.to_owned(), |inner, context| wrapped(&inner, *context));
-        prop_assert!(git_push(&command).is_err(), "{command} was not refused");
+        prop_assert!(!git_pushes(&command).is_empty(), "{command} was not seen");
     }
 
     #[test]
@@ -157,8 +157,9 @@ proptest! {
     #[test]
     fn a_plain_push_is_read_as_itself(remote in "[a-z]{1,8}", branch in "[a-z][a-z/]{0,8}") {
         let command = format!("git push {remote} {branch}");
-        let push = git_push(&command).map_err(|refused| TestCaseError::fail(refused.0))?;
-        prop_assert_eq!(push.map(|push| push.args), Some(vec![remote, branch]));
+        let found = git_pushes(&command);
+        let args = found.first().and_then(|found| found.push.as_ref().ok()).map(|push| push.dry_run_args());
+        prop_assert_eq!(args, Some(vec![remote.as_str(), branch.as_str()]));
     }
 
     #[test]

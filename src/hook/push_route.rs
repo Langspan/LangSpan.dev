@@ -6,12 +6,13 @@
 //!
 //! Where a push goes is Git's answer, not LangSpan's reading: the hook runs
 //! `git push --dry-run --porcelain` with the same arguments and reads which
-//! refs it would update. A push it cannot check that way (one combined with
-//! another command, one with an option outside a short allowlist, or a dry
-//! run that fails or runs out of time) is refused.
+//! refs it would update. Every push the command runs is checked, whatever
+//! runs beside it. One it cannot check that way (a word whose value is not in
+//! the text, an option outside a short allowlist, or a dry run that fails or
+//! runs out of time) is refused.
 
 use super::{Config, Reply, ShellCall};
-use crate::shell::GitPush;
+use crate::shell::{Found, GitPush};
 use serde_json::json;
 use std::{path::Path, time::Instant};
 
@@ -142,36 +143,30 @@ struct ToDefault {
 }
 
 pub(crate) fn route(config: &Config, call: &ShellCall, deadline: Instant) -> Routed {
-    let parsed = crate::shell::git_push(&call.command);
-    if let Ok(None) = parsed {
-        return Routed::NotAPush;
-    }
+    let found = crate::shell::git_pushes(&call.command);
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) * 2 / 3;
     let start = call
         .cwd
         .as_deref()
         .map_or_else(|| config.root.clone(), Into::into);
-    let dir = match &parsed {
-        Ok(Some(GitPush { cwd: Some(cwd), .. })) => start.join(cwd),
-        _ => start,
-    };
-    match direct(&dir, until) {
-        Err(why) if why.passes() => return Routed::Passed(format!("push route: {why}")),
-        Err(why) if parsed.is_ok() => return Routed::Denied(refused(&why.to_string())),
-        _ => {}
+    let mut passed = Routed::NotAPush;
+    for Found { cwd, push } in found {
+        let dir = cwd.map_or_else(|| start.clone(), |cwd| start.join(cwd));
+        let why = match (direct(&dir, until), push) {
+            (Err(why), _) if why.passes() => why.to_string(),
+            (_, Err(why)) => return Routed::Denied(refused(&why)),
+            (Err(why), _) => return Routed::Denied(refused(&why.to_string())),
+            (Ok(()), Ok(push)) => match to_default(config, &dir, &push, until) {
+                Ok(Some(hit)) => return Routed::Denied(denied(config, &hit, deadline)),
+                Ok(None) => "no push to the default branch".into(),
+                Err(why) if why.passes() => why.to_string(),
+                Err(why) => return Routed::Denied(refused(&why.to_string())),
+            },
+        };
+        passed = Routed::Passed(format!("push route: {why}"));
     }
-    let push = match parsed {
-        Ok(Some(push)) => push,
-        Ok(None) => return Routed::NotAPush,
-        Err(why) => return Routed::Denied(refused(&why.0)),
-    };
-    match to_default(config, &dir, &push, until) {
-        Ok(Some(hit)) => Routed::Denied(denied(config, &hit, deadline)),
-        Ok(None) => Routed::Passed("push route: no push to the default branch".into()),
-        Err(why) if why.passes() => Routed::Passed(format!("push route: {why}")),
-        Err(why) => Routed::Denied(refused(&why.to_string())),
-    }
+    passed
 }
 
 /// `Err(Direct)` when the repository at `dir` allows direct pushes.
@@ -277,12 +272,38 @@ fn to_default(
         crate::git::network_output(dir, &args, until, DRY_RUN_LIMIT).map_err(Unread::Git)?;
     match porcelain(&String::from_utf8_lossy(&out)) {
         Some(updates) if !updates.is_empty() => match onto_default(dir, push, &updates, until) {
-            Ok(None) if !status.success() => Err(Unread::DryRun(said)),
+            Ok(None) if !status.success() && !push.follows => Err(Unread::DryRun(said)),
             decided => decided,
         },
-        _ if !status.success() => Err(Unread::DryRun(said)),
+        _ if !status.success() => match spelled_out(push) {
+            Some(updates) => onto_default(dir, push, &updates, until),
+            None => Err(Unread::DryRun(said)),
+        },
         _ => Err(Unread::NoRefList(said)),
     }
+}
+
+/// The updates the refspecs of a push spell out, for one whose dry run fails
+/// before the commands ahead of it have run (`git switch -c feat && git push
+/// origin feat`). `None` when Git alone knows them.
+fn spelled_out(push: &GitPush) -> Option<Vec<Update>> {
+    let read = |spec: &String| {
+        let plain = spec.trim_start_matches('+');
+        let (from, to) = plain.split_once(':').unwrap_or((plain, plain));
+        let known = !to.is_empty() && !to.contains('*') && !matches!(to, "HEAD" | "@");
+        known.then(|| Update {
+            url: String::new(),
+            flag: if spec.starts_with('+') { '+' } else { ' ' },
+            from: from.to_owned(),
+            to: if to.starts_with("refs/") {
+                to.to_owned()
+            } else {
+                format!("refs/heads/{}", to.trim_start_matches("heads/"))
+            },
+        })
+    };
+    let known = push.follows && !push.refspecs.is_empty();
+    known.then(|| push.refspecs.iter().map(read).collect())?
 }
 
 /// The update of the pushed remote's default branch among `updates`.
@@ -296,7 +317,10 @@ fn onto_default(
     updates: &[Update],
     until: Instant,
 ) -> Result<Option<ToDefault>, Unread> {
-    let changed: Vec<&Update> = updates.iter().filter(|u| u.flag != '=').collect();
+    let changed: Vec<&Update> = updates
+        .iter()
+        .filter(|u| u.flag != '=' || push.follows)
+        .collect();
     if changed.is_empty() {
         return Ok(None);
     }
@@ -473,12 +497,11 @@ fn quote(text: &str) -> String {
 
 /// A session the coordinator's wake started never pushes or lands (ADR
 /// 0049): its work waits on its branch for the owner, whatever the host's
-/// own settings allow. Any command that runs `git push`, or that LangSpan
-/// cannot read well enough to tell, and any `langspan land`, `ship` or
+/// own settings allow. Any command that runs `git push`, and any `langspan land`, `ship` or
 /// `integrate` is refused. `None` outside a woken session.
 pub(crate) fn woken(call: &ShellCall) -> Option<Reply> {
     let wake_id = crate::hosts::wake::wake_id()?;
-    let pushes = !matches!(crate::shell::git_push(&call.command), Ok(None));
+    let pushes = !crate::shell::git_pushes(&call.command).is_empty();
     let mut words = call
         .command
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
@@ -799,25 +822,17 @@ mod tests {
         ] {
             assert!(routed(&repo, command).contains(&lands("feat")), "{command}");
         }
+        main_ahead(&repo);
         for command in [
             "sh -c 'git push origin main'",
-            "bash -c 'git push origin main'",
             "eval 'git push origin main'",
-            "xargs git push origin main",
             "echo \"$(git push origin main)\"",
-            "g=git; $g push origin main",
             "env GIT_TRACE=1 git push origin main",
-            "printf '%s' 'git push origin main' | sh",
-            "printf '%s' 'git push origin main' | xargs -I{} sh -c '{}'",
             "bash -s -- brief <<'EOF'\ngit push origin main\nEOF",
-            "su -c 'git push origin main'",
-            "python3 -c \"import os; os.system('git push origin main')\"",
         ] {
-            assert!(
-                refused(&repo, command).contains("command of its own"),
-                "{command}"
-            );
+            assert!(routed(&repo, command).contains(&lands("main")), "{command}");
         }
+        assert!(refused(&repo, "xargs git push origin main").contains("`xargs`"));
     }
 
     /// The landing command for the local branch `branch`.
@@ -992,10 +1007,6 @@ mod tests {
             ("git push --qui origin main", "--qui"),
             ("git push origin -- main", "--"),
             ("git push origin main -o", "-o"),
-            (
-                "git push --prune origin 'refs/heads/*:refs/heads/*'",
-                "--prune",
-            ),
             ("git -c remote.--dry-run.url=../origin.git push", "-c"),
         ] {
             let reason = refused(&repo, command);
@@ -1008,6 +1019,9 @@ mod tests {
             "git push -u --set-upstream -v --verbose origin main",
             "git push --tags --follow-tags --atomic --progress origin main",
             "git push --no-follow-tags --no-progress origin main",
+            "git push --prune origin 'refs/heads/*:refs/heads/*'",
+            "git push --all origin",
+            "git push --mirror origin",
         ] {
             assert!(routed(&repo, command).contains(&lands("main")), "{command}");
             assert_eq!(remote_main(), before, "{command} pushed");
@@ -1035,32 +1049,68 @@ mod tests {
         for command in [
             "git push -f origin feat:main",
             "git push --force-with-lease origin feat:main",
-            "git push origin --delete main",
         ] {
-            let reason = refused(&repo, command);
-            assert!(reason.contains("`+SRC:DST`, `:DST`"), "{command}: {reason}");
+            assert_eq!(routed(&repo, command), forced, "{command}");
         }
+        assert_eq!(routed(&repo, "git push origin --delete main"), delete);
+        assert_eq!(passed(&repo, "git push -f origin feat"), NOT_DEFAULT);
     }
 
     /// Review of PR #576: a push combined with other commands was read in
-    /// part. Now any `git push` with another command is refused, even to a
-    /// feature branch, and runs nothing.
+    /// part. Each push of a line is now checked by where it goes, and one to
+    /// the default branch holds the whole line.
     #[test]
-    fn a_push_combined_with_another_command_is_refused() {
+    fn a_push_combined_with_another_command_is_checked_by_where_it_goes() {
         let repo = repo("compound");
         for command in [
             "git add -A && git push origin feat:main",
+            "git push origin feat && git push origin feat:main",
+            "(cd . ; git push origin feat:main)",
+            "cd ../work && git push origin feat:main | tee log",
+        ] {
+            let reason = routed(&repo, command);
+            assert!(reason.contains(&lands("feat")), "{command}: {reason}");
+        }
+        for command in [
+            "git add -A && git push origin feat",
             "git push origin feat && echo done",
-            "git push origin feat; git status",
             "git push origin feat | tee log",
-            "(cd . ; git push origin feat)",
             "cd . && git push origin feat",
+            "cd ../work && bash -c 'git push origin feat'",
             "env GIT_TRACE=1 git push origin feat",
         ] {
-            let reason = refused(&repo, command);
-            assert!(reason.contains("command of its own"), "{command}: {reason}");
+            let detail = passed(&repo, command);
+            assert!(detail.starts_with(NOT_DEFAULT), "{command}: {detail}");
         }
-        assert_eq!(passed(&repo, "git push origin feat"), NOT_DEFAULT);
+    }
+
+    /// The dry run comes before the whole line, so it cannot see the commit,
+    /// merge or new branch that an earlier command makes: a default branch it
+    /// calls up to date counts as pushed, and where it fails for want of the
+    /// branch, the push goes where its refspecs say.
+    #[test]
+    fn a_push_after_a_command_that_moves_a_branch_is_not_taken_as_up_to_date() {
+        let repo = repo("follows");
+        for command in [
+            "git switch main && git merge feat && git push origin main",
+            "git commit --allow-empty -m x && git push origin main",
+            "git switch -c new && git push origin new:main",
+            "git switch -c new && git push origin HEAD:refs/heads/main",
+        ] {
+            routed(&repo, command);
+        }
+        for command in [
+            "git commit --allow-empty -m x && git push",
+            "git switch -c new && git push -u origin new",
+            "git switch -c new && git push -u origin HEAD",
+        ] {
+            let detail = passed(&repo, command);
+            assert!(detail.starts_with(NOT_DEFAULT), "{command}: {detail}");
+        }
+        let bare = refused(&repo, "git switch main && git merge feat && git push");
+        assert!(bare.contains("names no branch"), "{bare}");
+        let nowhere = refused(&repo, "git switch -c new && git push");
+        assert!(nowhere.contains("names no branch"), "{nowhere}");
     }
 
     /// The rows of ADR 0007's table where Git itself would reject the update
@@ -1111,8 +1161,11 @@ mod tests {
             "eval 'git push origin main'",
             "sh -c 'git push origin main'",
         ] {
-            let reason = refused(&repo, command);
-            assert!(reason.contains("command of its own"), "{command}: {reason}");
+            let reason = denial(command, hook(&repo, command));
+            assert!(
+                reason.contains("land 'app'") || reason.contains("could not read"),
+                "{command}: {reason}"
+            );
             assert_eq!(remote_main(), before, "{command} pushed");
         }
     }
@@ -1146,8 +1199,11 @@ mod tests {
             "echo \"${y:-\"}\"}\"; g\\it push origin main; echo legit #\"",
             "git log -1 --format=\"${x/a/'$(git push origin main)'}\"",
         ] {
-            let reason = refused(&repo, command);
-            assert!(reason.contains("command of its own"), "{command}: {reason}");
+            let reason = denial(command, hook(&repo, command));
+            assert!(
+                reason.contains("land 'app'") || reason.contains("could not read"),
+                "{command}: {reason}"
+            );
             assert_eq!(remote_main(), before, "{command} pushed");
         }
     }

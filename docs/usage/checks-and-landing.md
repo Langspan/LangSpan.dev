@@ -1158,12 +1158,12 @@ flowchart LR
     Push["Agent's git push"] -->|"pre-tool hook"| Dry["git push --dry-run --porcelain,<br/>same arguments"]
     Dry -->|"updates, forces or deletes<br/>the default branch"| Routed["Refused: run land instead"]
     Dry -->|"other branches and tags"| Pass["Runs"]
-    Push -->|"cannot be checked"| Refused["Refused, naming the word"]
+    Push -->|"destination unknown"| Refused["Refused, saying why"]
 ```
 
 *Figure 7. The hook dry-runs an agent's push; a push that would change the
-default branch is refused with the landing command, and a push it cannot check
-is refused too.*
+default branch is refused with the landing command, and a push whose
+destination it cannot work out is refused too.*
 
 The agent fills in a check name and the project's test command. The branch is
 named in full (`refs/heads/feat`), so a tag of the same name is never landed in
@@ -1177,25 +1177,31 @@ remote, `push.default`, `remote.pushDefault` or a configured
 
 ### What an agent's push may use
 
-An agent's push may name remotes and refspecs and use only `-u`, `-q`, `-v`,
-`--tags`, `--[no-]follow-tags`, `--atomic` and `--[no-]progress`, spelled out.
-Force with `+SRC:DST` and delete with `:DST`, and set anything else with `git
-config` (not `git -c`).
+The hook checks every push a command runs by where it goes: on its own, after
+`cd DIR &&`, beside other commands, in a substitution, or as the text of
+`sh -c` or `bash -c`. One push to the default branch holds the whole command.
+Words are never a push: mention `git push` in a commit message, a note, a
+heredoc, a search or a file name.
 
-You can mention `git push` in a worker brief, an echoed message or a heredoc
-you write to a file. The hook refuses push text piped into a shell or run
-through `source`, `.` or `builtin eval`. If the hook cannot check a push,
-its refusal names the word and says what to run instead.
+A push may use `-u`, `-q`, `-v`, `-f`, `-d`, `-n`, `--force-with-lease`,
+`--tags`, `--[no-]follow-tags`, `--all`, `--mirror`, `--prune`,
+`--[no-]atomic` and `--[no-]progress`. Set anything else with `git config`
+(not `git -c`). A refusal says what to change.
 
 | Refused | Example |
 | --- | --- |
-| Combined with another command | `git add -A && git push` |
-| An expansion in its words | |
-| Any other option, `--` or `git -c` | |
-| A command that can run the push through an interpreter, wrapper or expanded command name | `bash -c 'git push'`, `xargs git push`, `g=git; $g push` |
-| A push in a substitution | `git log --format="$(git push)"`, a backquote, `<(…)` or an unquoted heredoc |
+| Its destination is not in the text | `git push origin $BRANCH`, `cd "$DIR" && git push`, `xargs git push` |
+| It names no branch after a command that changes the branch | `git switch feat && git push`; write `git push origin feat` |
+| It skips the check | `--no-verify`, `git -c …`, `--git-dir`, `GIT_DIR=…`, `git send-pack` |
+| The same command defines the alias it pushes with | `git -c alias.x=push x`, `alias g=git; g push` |
+| Git runs it for each step | `git rebase -x 'git push'`, `git submodule foreach git push` |
+| Any other option, or `--` | |
 | Its dry run fails, lists no refs or does not finish in the hook's time | |
 | It names no remote and goes to a URL that two remotes share once their logins are left out | `alice@host:repo.git`, `bob@host:repo.git`; name the remote. |
+
+The hook does not see a push that the command's text does not show: one in a
+script file, in a variable (`$g push`), in another language's code, or in text
+piped into a shell.
 
 ### What is never refused
 

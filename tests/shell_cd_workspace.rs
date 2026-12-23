@@ -302,26 +302,22 @@ fn a_commit_all_after_cd_is_checked_against_the_worktrees_journal() {
 }
 
 #[test]
-fn a_push_after_cd_is_refused_and_the_same_push_from_the_worktree_is_routed() {
+fn a_push_after_cd_is_routed_as_the_same_push_from_the_worktree_is() {
     let f = Fixture::new();
     f.worktree_one_commit_ahead_of_origin_main();
     f.start_in_main_checkout(ALICE);
     let push = "git push origin HEAD:main";
     let after_cd = format!("cd {} && {push}", f.worktree().display());
-    let refused = f.bash(ALICE, "PreToolUse", "alice-push-1", &f.main(), &after_cd);
-    assert_eq!(refused.coverage, "denied_push", "{refused:?}");
-    let reason = refused.reason.unwrap();
-    assert!(
-        reason.starts_with("LangSpan: push refused.")
-            && reason.contains("together with another command"),
-        "{reason}"
-    );
-
-    let from_worktree = f.bash(ALICE, "PreToolUse", "alice-push-2", &f.worktree(), push);
-    assert_eq!(from_worktree.coverage, "denied_push", "{from_worktree:?}");
-    let reason = from_worktree.reason.unwrap();
-    assert!(
-        reason.starts_with("LangSpan: push routed to landing."),
-        "{reason}"
-    );
+    for (call, cwd, command) in [
+        ("alice-push-1", f.main(), after_cd.as_str()),
+        ("alice-push-2", f.worktree(), push),
+    ] {
+        let run = f.bash(ALICE, "PreToolUse", call, &cwd, command);
+        assert_eq!(run.coverage, "denied_push", "{run:?}");
+        let reason = run.reason.unwrap();
+        assert!(
+            reason.starts_with("LangSpan: push routed to landing."),
+            "{reason}"
+        );
+    }
 }

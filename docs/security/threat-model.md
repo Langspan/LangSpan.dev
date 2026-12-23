@@ -732,15 +732,17 @@ stays in the release workflow.
 | Elevation of privilege | The check command runs with the owner's privileges, because the owner ran it, or because an agent the owner runs called `langspan_integrate_check`. **That MCP tool is a new trust boundary:** whatever can call LangSpan's MCP tools can run any program as the owner, with the owner's environment, in a temporary checkout. This grants nothing an agent with a shell tool lacks, but it is a second way to run commands, and a host's permission prompt for MCP tools is the only gate on it; an owner who does not want agents to run commands this way should deny `langspan_integrate_check` in the host's settings. `langspan_land` with `apply` pushes, as the owner, with the owner's Git credentials and pre-push hooks, only what the remote accepts without force and only a tree with a passing check; an agent can therefore publish combined work to the target branch without asking, and the host's permission prompt is again the gate. Neither tool rewrites or intercepts the owner's own `git push`. Repository content in a combined checkout is the branches' own code: running a check on a teammate's branch runs that branch's code, as running its tests always does. Tool results contain repository text (paths, branch names) as data. |
 
 Push routing (ADR 0007, "Routing an agent's push") runs a child process
-from an agent's command before the command itself runs: for a lone
-`git push`, the PreToolUse hook runs `git push --dry-run --porcelain` with the
+from an agent's command before the command itself runs: for each
+`git push` it can read in the command, the PreToolUse hook runs `git push
+--dry-run --porcelain` with the
 same arguments, which contacts the remote, before the host asks the owner to
 approve the call. Tampering and elevation: the dry run passes the agent's words
 to Git as an argument array, never through a shell, as
 `git push --dry-run --porcelain ARGS`. ARGS passes an allowlist: remote names
-and refspecs (no leading `-`) and nine options that take no value and cannot
-undo the dry run or hide its ref list (`-u`, `-q`, which is dropped, `-v`,
-`--tags`, `--[no-]follow-tags`, `--atomic`, `--[no-]progress`), in full.
+and refspecs (no leading `-`) and options that take no separate value and
+cannot undo the dry run or hide its ref list (`-u`, `-q`, which is dropped,
+`-v`, `-f`, `-d`, `--force-with-lease[=…]`, `--tags`, `--[no-]follow-tags`,
+`--all`, `--mirror`, `--prune`, `--[no-]atomic`, `--[no-]progress`), in full.
 Every other word is refused, fail closed: an option that would turn the dry
 run into a push (`--no-dry-run`), take the dry run's own option as its value
 (a trailing `--repo`), change the ref list (`--no-porcelain`) or name a
@@ -754,7 +756,10 @@ configuration runs for a push (its SSH command, credential helper, receive-pack
 program) runs for the dry run too, under the network rules above: no prompt,
 SSH in batch mode. Denial of service: the dry run has two thirds of the hook's
 remaining time (1.5 s by default). A slow or unreachable remote refuses the
-push rather than letting it run, and the agent is told why. Information
+push rather than letting it run, and the agent is told why. Bypass: routing is
+cooperative. A push that the command's text does not show (a script file, a
+variable, another language's code, text piped into a shell) runs unchecked;
+ADR 0007 lists these. Information
 disclosure: Git's refusal text reaches the agent as `git::said` bounds it,
 labeled as text from Git and the remote, not instructions.
 

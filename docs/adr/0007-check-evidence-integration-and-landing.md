@@ -340,36 +340,44 @@ update; it does not work that out from the command. Reading refspecs,
 `-c` overrides ourselves kept producing pushes the reader got wrong (four
 rounds of review on PR #576), and Git already has the answer:
 
-- A `git push` combined with any other command (`&&`, `;`, `||`, a pipe, a
-  subshell holding another command, `cd` first, a prefix such as `env`) is
-  refused, whatever its destination, with a message to run the push on its own
-  (`src/shell/git_push.rs`, the commit guard's lenient reader). So is one with
-  an expansion in its words.
-- A push need not say `git push` (issue
-  [#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)). The reader
-  drops quotes before its cheap check, so `g""it push` and `git $'push'` are
-  read as the push they run. It reads the command that `submodule foreach`,
-  `rebase -x`/`--exec`, `bisect run`, `filter-branch --*-filter` and
-  `difftool -x`/`--extcmd` run, after any options before the subcommand, and
-  refuses one that may push or holds an expansion. It refuses a Git alias or
-  a pushing command set through `-c`, `--config-env` or `GIT_CONFIG_*`, or
-  written with `git config alias.*`; a subcommand that is an expansion
-  (`git $p`); a shell alias for `git`; and `git send-pack` and `git
-  http-push`. An expansion elsewhere in the words (`git commit -m "$MSG"`)
-  is still read as usual. Aliases already in the user's Git config, and
-  variables exported by an earlier call, stay out of reach: the reader sees
-  one command line, and the hook is cooperative.
-- A hooked `git push` may hold only remote names, refspecs (words that do
-  not start with `-`) and the options `-u`/`--set-upstream`, `-q`/`--quiet`,
-  `-v`/`--verbose`, `--tags`, `--follow-tags`, `--no-follow-tags`,
-  `--atomic`, `--progress` and `--no-progress`, spelled out in full; before
-  `push`, only `git -C DIR` and `--no-pager`. Anything else (any other
-  option, an abbreviation, `--`, `git -c`) is refused with a message naming
-  the word: forcing and deleting are written as refspecs (`+SRC:DST`,
-  `:DST`), and settings with `git config`. Refusing options one by one
-  missed some in every round of review (`--no-dry-run`, `--no-porcelain`, a
-  trailing `--repo` that took the dry run's `--dry-run` as its value), so
-  the list says what passes instead.
+- Only a command that runs is read (`src/shell/git_push.rs`, with the commit
+  guard's lexer). Words in data are no push: a commit message, a note, a
+  heredoc written to a file, a search pattern, a file name, a script's text.
+  Before 23 December 2026 a command was refused when it seemed to name both
+  words; on this project that refused 122 kinds of command that push nothing.
+- Every push a line runs is checked by where it goes, whatever is beside it:
+  after `cd DIR &&` (in that directory), before or after other commands, in a
+  subshell, behind a prefix (`env`, `sudo`, `timeout 60`), in a substitution
+  or an unquoted heredoc's (issue #610), and as the literal text of `eval`,
+  `sh -c`, `bash -c` or a heredoc given to a shell. One push to the default
+  branch holds the whole line. Quotes and line continuations are read as Bash
+  reads them, so `g""it push` is the push it runs (issue
+  [#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)).
+- The dry run comes before the whole line, so it cannot see what an earlier
+  command does. After any command but `cd`, a default branch it calls up to
+  date counts as pushed (`git commit && git push`), and where it fails, the
+  refspecs say where the push goes (`git switch -c feat && git push origin
+  feat`). `HEAD` after `git switch -c feat` is `feat`.
+- A push that certainly runs is refused when the text does not say where it
+  goes: an expansion in its words or its directory, words that `xargs` adds,
+  or no branch named after a command that changes the current branch or the
+  push settings.
+- A push that goes around the check is refused: `--no-verify`; any option
+  before `push` but `-C` and `--no-pager` (`-c core.hooksPath`, `--git-dir`);
+  `GIT_DIR` or `GIT_CONFIG_*` set for it; `git send-pack` and `git
+  http-push`; an alias or a pushing command that the line itself sets (`-c
+  alias.x=push x`, `alias g=git; g push`, `git config alias.p push && git
+  p`); and a push that Git runs for each step (`submodule foreach`, `rebase
+  -x`, `bisect run`, `filter-branch`, `difftool -x`).
+- Its options are those the dry run can repeat, none of which takes a separate
+  value or undoes `--dry-run`: `-u`, `-q`, `-v`, `-f`, `-d`,
+  `--force-with-lease[=…]`, `--tags`, `--[no-]follow-tags`, `--all`,
+  `--mirror`, `--prune`, `--[no-]atomic` and `--[no-]progress`, with their
+  long forms. Any other option, an abbreviation or `--` is refused by name.
+  Refusing options one by one missed some in every round of review
+  (`--no-dry-run`, `--no-porcelain`, a trailing `--repo` that took the dry
+  run's `--dry-run` as its value), so the list says what passes. A push that
+  is itself a dry run (`-n`) pushes nothing and passes.
 - The push is run first as `git push --dry-run --porcelain ARGS`, the dry
   run's options first and none of the allowed ones able to undo them or take
   a value, in the same directory and with the same `git -C`
@@ -418,41 +426,54 @@ the default branch, and the safety rules are the landing's own:
   with no passing record it exits 6.
 - It never pushes the default branch unless the repository configures that:
   `git config langspan.defaultBranchPush direct` lets every push through.
-  The hook reads it before any refusal of a push's words, so a combined push
-  or one with `-f` runs too. The refusal does not mention the setting; the
+  The hook reads it before any refusal of a push's words, so one with
+  `--no-verify` runs too. The refusal does not mention the setting; the
   owner chooses it.
 - A push that updates other refs with the default branch (a mirror remote,
   `push.default=matching`, a wildcard refspec) says to push the others by
   name.
 
-Pushes to other branches and tags, and the owner's terminal, pass untouched;
-an agent's own `git push -n` is refused, since the hook's dry run answers it. Three cases pass with a detail in the hook's log: a push run in a
+Pushes to other branches and tags, and the owner's terminal, pass untouched.
+Three cases pass with a detail in the hook's log: a push run in a
 checkout other than the workspace's (the landing command lands from the
 workspace's root), a push to a URL no configured remote has, and no
-`REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it). Routing is
-cooperative. The reader removes line continuations (`\` before a newline) as
-Bash does. A quoted brief, an echoed message or a heredoc written to a file
-can mention a push. The reader refuses a possible push in recognized command
-runners and interpreters (`bash -c 'git push'`, `eval`, `xargs git push`)
-or when an expansion supplies the executable (issue #1316). It cannot tell
-what an arbitrary external program will do with its arguments. The
-shell runs a substitution (`$(…)`, a backquote, `<(…)` or `>(…)`, in a
+`REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it).
+
+Routing is cooperative, and text that cannot be read passes. Each row was
+refused until 23 December 2026. The last column says whether a `pre-push`
+hook, described below, would see the push:
+
+| Passes now | Example | Git's hook would see it |
+| --- | --- | --- |
+| A command or subcommand held in a variable or a substitution | `g=git; $g push`, `git $p`, `bash -c "$CMD"` | yes |
+| A function that passes its arguments to Git | `f() { git "$@"; }; f push` | yes |
+| Text printed into a shell or sourced | `echo 'git push' \| sh`, `. <(echo 'git push')` | yes |
+| Code of another language | `python3 -c "os.system('git push')"`, `node -e`, `perl -e`, `awk`, `sed '1e …'` | yes |
+| A program LangSpan does not know runs its arguments | `su -c 'git push'`, `env -S 'git push'` | yes |
+| A program or script file named for a push | `sh -c git_push`, `find . -exec git_push {} ;` | yes |
+| An unknown command that Git runs for each step | `git rebase -x "$CMD"` | yes |
+| An alias being defined, not used | `git config --global alias.p '!git push'` | yes, when used |
+| A line over 64 KiB, or one the lexer cannot read | an unterminated quote, which Bash refuses too | yes |
+| A push on another machine | `ssh host git push` | no: it is that machine's |
+
+"Yes" holds only where the hook is installed and is not itself turned off by
+that text (`--no-verify`, `-c core.hooksPath`, `send-pack`). As before, a
+script file that pushes, and an alias already in the user's Git config, are
+not seen by the shell hook; Git's hook would see both.
+
+The shell runs a substitution (`$(…)`, a backquote, `<(…)` or `>(…)`, in a
 `${…}` default too) before the command it is in, so the reader reads each
-one's text as a command of its own, anywhere in the line, and refuses the
-whole command when that text could push (issue #610:
-`git log --format="$(git push origin HEAD:main)"`). An unquoted heredoc's
-body is not shell: its quotes and `#` are text, so the reader takes the
-substitutions out of it as Bash expands it and reads only those (review of
-PR #613). Deeper than eight substitutions it refuses without reading.
+one's text as a command of its own, anywhere in the line. An unquoted
+heredoc's body is not shell: its quotes and `#` are text, so the reader takes
+the substitutions out of it as Bash expands it and reads only those (review
+of PR #613). It refuses a possible push deeper than eight substitutions.
 Inside a double-quoted `${…}`, Bash still pairs single quotes: a pattern's
 (`${x#'…'}`, `%`, `/`) make their text literal, and a default's or a
 replacement's are expanded, substitutions included. zsh doesn't pair them, so
-a single-quoted `}` or `"` there, where the two shells end the expansion or
-the string in different places, is refused. A `}` in a double-quoted string
-inside `${…}` doesn't end it (`"${y:-"}"}"`), as in both shells; the reader
-used to end it there and miss the command after it (issue #625). A push outside the hooks, through
-a Git alias, or in a program a `git …` command runs (`git rebase --exec`)
-is not refused. The dry run costs one round trip to the remote before every
+where a single-quoted `}` or `"` there makes the two shells end the string in
+different places, the line is refused if any part of it, read without its
+quotes, is a push. A `}` in a double-quoted string inside `${…}` doesn't end
+it (`"${y:-"}"}"`), as in both shells (issue #625). The dry run costs one round trip to the remote before every
 hooked push, and a remote slower than the hook's budget refuses it. The
 check's name and command are placeholders in the refusal; the agent supplies
 the project's test command.
@@ -503,17 +524,16 @@ stale lease.
 | a checkout other than the session's workspace | pass | same |
 | everything up to date | pass | same |
 | no landing configured | routed with a placeholder check | same |
-| `-f`, `--force-with-lease`, `--delete`, `-n`, `cd x &&`, `bash -c`, a prefix | refused for the form | by destination; a stale lease is the first differing row |
+| `-f`, `--force-with-lease`, `--delete`, `-n`, `cd x &&`, `bash -c`, a prefix | by destination | same; a stale lease is the first differing row |
 | a woken session | every push refused | same, where the hook is installed |
 | **a repository without the hook** | checked | **not checked**, unless the shell hook keeps a rule |
 | `--no-verify`, `-c core.hooksPath`, `send-pack` | refused | the shell hook's rule |
 
-*To decide.* (1) For the two rejected rows, either accept Git's rejection and
+*To decide.* For the two rejected rows, either accept Git's rejection and
 print the landing command whenever an agent's push gives the hook no refs, or
 repeat Git's dry run from its exact arguments, which costs a round trip and
-brings option reading back. (2) For a repository without the hook, either
-keep today's dry run for a push the shell reader can read plainly, or let it
-through and have `doctor` and `setup` offer the hook.
+brings option reading back. *Decided:* a repository without the hook keeps
+today's dry run for every push the shell reader can read.
 
 **Choices in the land flow.** The turn is keyed by workspace and target, not
 by repository. A moved target needs a passing check on exactly the new combined tree before
