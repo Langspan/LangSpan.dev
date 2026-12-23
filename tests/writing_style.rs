@@ -69,9 +69,9 @@ const PROPER_NOUNS: &[&str] = &[
     "Build",
 ];
 
-const TITLE_CASE_HEADINGS: usize = 9;
+const TITLE_CASE_HEADINGS: usize = 2;
 
-const BARE_URLS: usize = 23;
+const BARE_URLS: usize = 21;
 
 const PROSE_EXCLAMATIONS: usize = 0;
 
