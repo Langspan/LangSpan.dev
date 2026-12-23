@@ -333,91 +333,77 @@ landing command instead (below).
 
 **Routing an agent's push.** Issue
 [#536](https://github.com/Langspan/LangSpan.dev/issues/536): agents ran
-`git push`, met a rejection when the target had moved, and retried by hand.
-Before a hooked shell call runs, the hook asks Git which refs its push would
-update; it does not work that out from the command. Reading refspecs,
-`push.default`, `remote.pushDefault`, mirror remotes, `--prune` with globs and
-`-c` overrides ourselves kept producing pushes the reader got wrong (four
-rounds of review on PR #576), and Git already has the answer:
+`git push`, met a rejection when the target had moved, and retried by hand. An
+agent's push to the default branch is therefore refused with the landing
+command.
 
-- Only a command that runs is read (`src/shell/git_push.rs`, with the commit
-  guard's lexer). Words in data are no push: a commit message, a note, a
-  heredoc written to a file, a search pattern, a file name, a script's text.
-  Before 23 December 2026 a command was refused when it seemed to name both
-  words; on this project that refused 122 kinds of command that push nothing.
-- Every push a line runs is checked by where it goes, whatever is beside it:
-  after `cd DIR &&` (in that directory), before or after other commands, in a
-  subshell, behind a prefix (`env`, `sudo`, `timeout 60`), in a substitution
-  or an unquoted heredoc's (issue #610), and as the literal text of `eval`,
-  `sh -c`, `bash -c` or a heredoc given to a shell. One push to the default
-  branch holds the whole line. Quotes and line continuations are read as Bash
-  reads them, so `g""it push` is the push it runs (issue
-  [#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)).
-- The dry run comes before the whole line, so it cannot see what an earlier
-  command does. After any command but `cd`, a default branch it calls up to
-  date counts as pushed (`git commit && git push`), and where it fails, the
-  refspecs say where the push goes (`git switch -c feat && git push origin
-  feat`). A refspec without `:` is refused there when `push.default` or
-  `remote.NAME.push` may send a new branch to one of another name.
-- Only `&&` says that the command before it worked. After `;`, a line end,
-  `|`, `||` or `&`, a `cd` may have failed, so the push is checked in each
-  directory it may then run in and the stricter answer holds.
-- `HEAD` is the branch a `git switch` names only when that is certain: a plain
-  name, options that leave it alone, `&&` all the way to the push, the same
-  directory and the same shell. After any other command that may change the
-  branch (`git switch -`, `@{-1}`, `git checkout NAME`, one in a subshell or
-  another directory, one before `;`), a push of `HEAD`, or of no branch, is
-  refused and asks for `BRANCH:BRANCH`. That is stricter than judging both
-  branches, and simpler (security review, 23 December 2026: `git switch - &&
-  git push origin HEAD` was read as a branch named `-` and pushed `main`).
-- A push that certainly runs is refused when the text does not say where it
-  goes: an expansion in its words or its directory, words that `xargs` adds,
-  or no branch named after a command that changes the current branch or the
-  push settings.
-- A push that goes around the check is refused: `--no-verify`; any option
-  before `push` but `-C` and `--no-pager` (`-c core.hooksPath`, `--git-dir`);
-  `GIT_DIR` or `GIT_CONFIG_*` set for it; `git send-pack` and `git
-  http-push`; an alias or a pushing command that the line itself sets (`-c
-  alias.x=push x`, `alias g=git; g push`, `git config alias.p push && git
-  p`); and a push that Git runs for each step (`submodule foreach`, `rebase
-  -x`, `bisect run`, `filter-branch`, `difftool -x`).
-- An option that overwrites, deletes or publishes more than the push names is
-  refused wherever the push goes, with a sentence of its own: `-f`/`--force`,
-  `--force-with-lease`, `-d`/`--delete`, `--all`/`--branches`, `--mirror` and
-  `--prune`.
-- The options that pass are those the dry run can repeat, none of which takes
-  a value or undoes `--dry-run`: `-u`, `-q`, `-v`, `--tags`,
-  `--[no-]follow-tags`, `--atomic` and `--[no-]progress`, with their long
-  forms. Any other option, an abbreviation or `--` is refused by name.
-  Refusing options one by one missed some in every round of review
-  (`--no-dry-run`, `--no-porcelain`, a trailing `--repo` that took the dry
-  run's `--dry-run` as its value), so the list says what passes. A push that
-  is itself a dry run (`-n`) pushes nothing and passes.
-- The push is run first as `git push --dry-run --porcelain ARGS`, the dry
-  run's options first and none of the allowed ones able to undo them or take
-  a value, in the same directory and with the same `git -C`
-  (`src/hook/push_route.rs`, with two thirds of the hook's remaining
-  time, no prompt, SSH in batch mode). It runs with `core.hooksPath=/dev/null`,
-  since Git runs `pre-push` even for a dry run. The hook drops `-q`, which
-  would hide the ref list. The agent's command cannot name a program for the
-  dry run to run
-  ([threat model](../security/threat-model.md#checks-combining-and-landing)).
-  A dry run that fails or times out, or passes without a readable, non-empty
-  ref list, refuses the push with the reason and Git's words, labeled as data.
-- The push is routed when any ref the dry run would update, force or delete
-  (any line but `=` up to date, a rejected one included) is
-  `refs/heads/MAIN` of the pushed remote, with MAIN what
-  `refs/remotes/REMOTE/HEAD` names. The pushed remote is the one the push
-  names, or the configured remote whose push URL is the URL it names (exactly,
-  or else once logins are left out).
-  A push that names none goes where Git's settings say
-  (`branch.NAME.pushRemote`, `remote.pushDefault`, `branch.NAME.remote`, then
-  `origin`), and the dry run's `To` URL must be that remote's. The remote is
-  never found from the `To` URL alone: Git shows it without a login, so
-  `alice@host:repo.git` and `bob@host:repo.git` can be different repositories
-  that look alike there. A push naming no remote, to a URL another remote
-  shares once logins are left out, is refused and says to name the remote, as
-  is a named URL that two remotes match.
+*Decided 23 December 2026 (owner): Git asks LangSpan, and LangSpan no longer
+reads where a push goes from a command's text.* The reader before it had grown
+to 3,554 lines with its tests, refused 122 kinds of command on this project
+that push nothing, and every review found another form it read wrongly. Git's
+own `pre-push` hook is given the remote and the old and new commit of each ref,
+however the push was written.
+
+*Where the hook is.* One entry in the person's Git settings,
+`hook.langspan.event = pre-push` with `hook.langspan.command`, which `langspan
+install` writes and `langspan uninstall` removes. Git 2.54 and later runs it in
+every repository, worktree and clone, beside the repository's own `pre-push`
+and also where `core.hooksPath` is set. Older Git ignores the entry, which is
+written all the same, for the day it is updated or a second Git is used; there
+`langspan git-hook install pre-push --apply` writes a `pre-push` file in the
+repository, never over one LangSpan did not write (it names the line to call
+from that one). LangSpan keeps a list of those files in its state directory, so
+`uninstall` removes them too. `uninstall --hosts` keeps both while another host
+still has LangSpan. An entry in the repository's own settings was the
+other choice: it needs installing in each repository and clone, and uninstall
+would have to find them all.
+
+*What it refuses* (`src/hook/push_route.rs`, `pre_push`), for an agent:
+
+- an update, force or deletion of the default branch, which
+  `refs/remotes/REMOTE/HEAD` names. A push to a URL, or to a remote without
+  that ref, is matched to the remotes that have the URL, logins left out;
+- a deletion of any ref;
+- an overwrite of any ref: the old commit is not an ancestor of the new one, is
+  not here, or the ref is a tag. The word `--force` alone is not judged;
+- any push of a session LangSpan woke.
+
+*Whose push it is* is asked only once there is a reason to refuse. It is an
+agent's when a known host's process is among the hook's ancestors, or when a
+host's variable (`CLAUDECODE`, `CODEX_THREAD_ID`, `GROK_AGENT`, `AI_AGENT`) is
+set and there is no terminal. Everything else passes, so a person's terminal is
+never held. The answer needs no coordinator. Where Git cannot answer, an agent
+is refused. When LangSpan's program is gone or crashes, the push goes through
+and says that the check did not run. A landing's own push turns the hook off
+for itself (`-c hook.langspan.enabled=false`), and the repository's hooks still
+run.
+
+*What the shell hook still reads* (`src/shell/push_text.rs`) is only what gets
+round Git's hook, on a line that pushes:
+
+| Refused | Why the text is needed |
+| --- | --- |
+| `--no-verify`, `git send-pack`, `git http-push` | Git runs no hook |
+| `-c core.hooksPath`, `hook.…` or `include.path`; `GIT_CONFIG…`, `HOME=`, `env -i`, `sudo` | the entry is not read, or another is |
+| Git named by its path (`/usr/bin/git push`) | another version may ignore the entry |
+| An expansion where Git takes options (`git push $X`, `git push origin "$BRANCH"`, `xargs git push`) | it may hold `--no-verify`. After `--` it cannot be an option, so `git push -- origin "$BRANCH"` passes and Git's hook judges it |
+| A shell alias for `git` beside a push | its words are not where the text shows them |
+| `--all`, `--branches`, `--mirror` | the hook sees a list of branches, not that every one was asked for |
+| Any push while the hook is missing or turned off | nothing would judge it. The refusal gives the one command that adds it |
+
+Text that a shell runs is read as well (`sh -c`, `eval`, a heredoc or text piped
+into a shell, a substitution); words in data are not. A line LangSpan cannot
+read is refused only when it names a way round. `cd`, `git switch`, functions
+and refspecs are not followed: they do not matter to a hook that sees the refs.
+
+*After an update* nothing adds the entry by itself. No LangSpan update changes
+a person's settings, and nobody agreed to this one, so an agent's first push is
+refused with the command to run once.
+
+*A default branch that moved, pushed with the agent's own branch,* is left to
+Git. Fetched already: Git does not tell the hook of the default branch, rejects
+it, publishes the other and exits 1; with `--atomic` it publishes neither. Not
+fetched: the hook sees both and refuses the whole push.
 
 **Amended 4 December 2026.** The routing example below describes the general
 product. In this repository, feature commits land on `trunk`. Tier 1 checks the
@@ -432,144 +418,59 @@ A routed push is refused, on every attempt, with the exact command:
 That command is the only way the hook leaves to land an agent's commits on
 the default branch, and the safety rules are the landing's own:
 
-- It never force-pushes. A push that would force the default branch (the
-  dry run's `+`) is refused and says that landing never forces; a deletion
-  of the default branch is refused without a command.
+- It never force-pushes. A push that would force the default branch is refused
+  and says that landing never forces; a deletion of the default branch is
+  refused without a command.
 - It never lands on a failed check: `land` pushes only with a passing check
   of exactly the combined tree. With `--check-again` a failing check pushes
   nothing and the result is `check_failed` with the check's output (exit 1);
   with no passing record it exits 6.
 - It never pushes the default branch unless the repository configures that:
   `git config langspan.defaultBranchPush direct` lets every push through.
-  The hook reads it before any refusal of a push's words, so one with
+  It is read before any refusal but a woken session's, so a push with
   `--no-verify` runs too. The refusal does not mention the setting; the
   owner chooses it.
 - A push that updates other refs with the default branch (a mirror remote,
   `push.default=matching`, a wildcard refspec) says to push the others by
   name.
 
-Pushes to other branches and tags, and the owner's terminal, pass untouched.
-Three cases pass with a detail in the hook's log: a push run in a
-repository other than the workspace's (the landing command lands from the
-workspace's root; a second worktree has the same branches, so it is the same
-repository, told by `git rev-parse --git-common-dir`, and a clone is another), a push to a URL no configured remote has, and no
-`REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it).
+*Changed for agents by this decision:*
 
-*For the owner: an inconsistency kept from before.* The refspec forms do what
-two refused options do:
-
-| Push to another branch | Answer | The same as an option |
+| Push | Before | Now |
 | --- | --- | --- |
-| `git push origin +feat` | passes | `git push -f origin feat` is refused |
-| `git push origin :feat` | passes | `git push --delete origin feat` is refused |
+| `git push origin +feat`, `:feat` | passed | refused when it overwrites or deletes, as `-f` and `--delete` were |
+| `git push -f origin feat` that overwrites nothing | refused | passes |
+| `git push -n origin main` | passed | refused: Git runs the hook for a dry run and does not say that it is one |
+| A push to the default branch from another repository | passed | routed |
+| A push from a script, `make`, an alias, another language or a function | not seen | judged |
+| A push a person types with `!` in an agent's session | not seen | judged as the agent's |
 
-To the default branch, `+feat:main` and `:main` are refused too.
+*Not covered:*
 
-Routing is cooperative, and text that cannot be read passes, except in a
-session LangSpan woke: nobody watches it, so there each row is still refused
-(`src/shell/git_push/unseen.rs`), while words in data pass. Each row was
-refused in every session until 23 December 2026. No reading of the text can
-settle one; only a check inside Git can. The last column says whether a
-`pre-push` hook, described below, would see the push:
+- `gh pr merge` and other merges made on the server: only the server's branch
+  rules hold them. A push on another machine (`ssh`) is that machine's.
+- A script, or another language's code, that itself uses `--no-verify`,
+  `send-pack` or other settings. No text of it is read, as before.
+- A remote with no `REMOTE/HEAD` and none for its URL
+  (`git remote set-head REMOTE --auto` records it), as before.
+- A host LangSpan does not know, or an agent's process that left its host and
+  has a terminal.
+- Before Git 2.54, a push after `cd` into another repository that has no hook
+  file: the shell hook looks for the file where the command starts.
 
-| Passes now | Example | Git's hook would see it |
+*Time.* Medians of 25 on a busy Mac (load 30 to 40), two runs, against a local
+bare repository. "Before" also made a round trip to the remote, which a local
+one hides.
+
+| For one push that goes out | Git 2.56.1 | Git 2.50.1 (hook file) |
 | --- | --- | --- |
-| A command or subcommand held in a variable or a substitution | `g=git; $g push`, `git $p`, `bash -c "$CMD"` | yes |
-| A function that passes its arguments to Git | `f() { git "$@"; }; f push` | yes |
-| Text printed into a shell or sourced | `echo 'git push' \| sh`, `. <(echo 'git push')` | yes |
-| Code of another language | `python3 -c "os.system('git push')"`, `node -e`, `perl -e`, `awk`, `sed '1e …'` | yes |
-| A program LangSpan does not know runs its arguments | `su -c 'git push'`, `env -S 'git push'` | yes |
-| A program or script file named for a push | `sh -c git_push`, `find . -exec git_push {} ;` | yes |
-| An unknown command that Git runs for each step | `git rebase -x "$CMD"` | yes |
-| An alias being defined, not used | `git config --global alias.p '!git push'` | yes, when used |
-| A line over 64 KiB, or one the lexer cannot read | an unterminated quote, which Bash refuses too | yes |
-| A script, `make` or a task runner that pushes | `sh release.sh`, `make release` | yes |
-| An alias from the user's own Git or shell settings | `git p`, `gp` | yes |
-| A script, function or alias that changes the branch or directory first | `./start.sh && git push origin HEAD` | yes |
-| A merge made on the server | `gh pr merge` | no: nothing is pushed from here; only the server's branch rules can hold it |
-| A push on another machine | `ssh host git push` | no: it is that machine's |
+| Shell hook before | 147 to 148 ms | 166 to 199 ms |
+| Shell hook now | 48 to 53 ms | 109 to 110 ms |
+| Git's hook now, added to the push | 23 to 42 ms | 24 to 30 ms |
 
-"Yes" holds only where the hook is installed and is not itself turned off by
-that text (`--no-verify`, `-c core.hooksPath`, `send-pack`). Scripts, `make`,
-aliases and `gh pr merge` passed before too.
-
-The shell runs a substitution (`$(…)`, a backquote, `<(…)` or `>(…)`, in a
-`${…}` default too) before the command it is in, so the reader reads each
-one's text as a command of its own, anywhere in the line. An unquoted
-heredoc's body is not shell: its quotes and `#` are text, so the reader takes
-the substitutions out of it as Bash expands it and reads only those (review
-of PR #613). It refuses a possible push deeper than eight substitutions.
-Inside a double-quoted `${…}`, Bash still pairs single quotes: a pattern's
-(`${x#'…'}`, `%`, `/`) make their text literal, and a default's or a
-replacement's are expanded, substitutions included. zsh doesn't pair them, so
-where a single-quoted `}` or `"` there makes the two shells end the string in
-different places, the line is refused if any part of it, read without its
-quotes, is a push. A `}` in a double-quoted string inside `${…}` doesn't end
-it (`"${y:-"}"}"`), as in both shells (issue #625). The dry run costs one round trip to the remote before every
-hooked push, and a remote slower than the hook's budget refuses it. The
-check's name and command are placeholders in the refusal; the agent supplies
-the project's test command.
-
-**Moving the check into Git's `pre-push` hook (findings, 23 December 2026;
-not built).** Everything above is still what runs. The owner approved the
-move. Two rows below cannot keep today's answer, so they are decided first.
-Git's side was observed with Git 2.56.1 on macOS and local bare repositories.
-
-*What is there.* `langspan git-hook install --apply` writes one Git hook,
-`pre-commit`, where `git rev-parse --git-path hooks` points, so it follows
-`core.hooksPath` and one file serves every worktree. Nothing else installs
-it: neither `install`, `setup` nor `doctor` mentions it, so most repositories
-have none. It does not chain: a `pre-commit` LangSpan did not write is
-refused and named, with the line to call from it. Remove deletes only a file
-with LangSpan's marker. No test covers husky, pre-commit or lefthook.
-
-*Who pushes.* The commit guard asks only whether an open run record in the
-workspace has a command naming both words. That cannot be reused as it is: it
-misses a script file, and it would take a person's push for an agent's
-while an agent's command runs. Two facts together would tell: an ancestor of the hook
-is the host process of a registered session, and that session has an open
-run record, whose workspace is also the one the push is compared with. A
-person's terminal has no such ancestor. Listing processes took 20 ms (median
-of 15) on this Mac. A push detached from its host would read as a person's.
-`land` and `ship` run the repository's `pre-push` hooks too, usually under an
-agent, so the new check must let LangSpan's own pushes through.
-
-*What the hook is not told.* It does not run for `--no-verify`, `-c
-core.hooksPath=…` or `send-pack`, nor in a repository without it. An alias
-and `bash -c` do run it, and so does `push -n`, which pushes nothing: the hook
-is not told that it is a dry run. The next step must keep `-n` passing, and
-LangSpan's own dry run, which already turns hooks off, must keep doing so. Git leaves out of its input every ref that is
-up to date, and every ref it will itself reject as not a fast-forward or as a
-stale lease.
-
-| Push | Today | From `pre-push` |
-| --- | --- | --- |
-| default branch, fast-forward | routed | same |
-| default branch moved, not fetched | routed | same |
-| **default branch moved and fetched, not forced** | routed with the landing command | **differs**: the hook gets no refs; Git rejects the push and the agent never sees the landing command |
-| **the same, with another branch in one push** | all refused | **differs**: the hook sees only the other branch, which is published (not with `--atomic`) |
-| default branch forced, `+SRC:DST` | routed, says landing never forces | same; if the remote's commit is not local, forced and not fetched look alike, so the sentence may be missing |
-| default branch deleted | refused, no command | same |
-| other branches, forced or deleted too, and tags | pass | same |
-| another remote | by that remote's own default branch | same |
-| URL of one remote, of none, of several | routed, pass, refused | same |
-| no remote named, URL shared by two remotes | refused as unknown | Git names the remote, so by destination |
-| no `REMOTE/HEAD`, or `defaultBranchPush direct` | pass | same |
-| a repository other than the session's workspace | pass | same |
-| a second worktree of the workspace's repository | routed | same, once the hook compares repositories and not roots |
-| everything up to date | pass | same |
-| no landing configured | routed with a placeholder check | same |
-| `cd x &&`, `bash -c`, a prefix | by destination | same |
-| `-f`, `--force-with-lease`, `--delete`, `--all`, `--mirror`, `--prune` | refused | the shell hook's rule: Git tells its hook the refs, not the options |
-| a woken session | every push refused | same, where the hook is installed |
-| **a repository without the hook** | checked | **not checked**, unless the shell hook keeps a rule |
-| `--no-verify`, `-c core.hooksPath`, `send-pack` | refused | the shell hook's rule |
-
-*To decide.* For the two rejected rows, either accept Git's rejection and
-print the landing command whenever an agent's push gives the hook no refs, or
-repeat Git's dry run from its exact arguments, which costs a round trip and
-brings option reading back. *Decided:* a repository without the hook keeps
-today's dry run for every push the shell reader can read.
+The goal of 10 ms for Git's hook is not met: it starts a shell, LangSpan and
+one Git query for the default branch, and one more for each branch that exists
+on the remote.
 
 **Choices in the land flow.** The turn is keyed by workspace and target, not
 by repository. A moved target needs a passing check on exactly the new combined tree before
