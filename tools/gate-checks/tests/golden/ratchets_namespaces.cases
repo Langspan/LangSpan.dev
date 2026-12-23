@@ -2419,7 +2419,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets copied
-from previous
+from previous 3a945526
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 11 src/b.rs
 file - 2 src/c.rs
@@ -2435,7 +2435,7 @@ after-file - 13 scripts/ratchets/baseline/src/a.rs.tsv
 after-file - 14 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous b662ee41
 file - 13 scripts/ratchets/baseline/src/a.rs.tsv
 file - 14 scripts/ratchets/baseline/src/b.rs.tsv
 arg 15
@@ -2445,7 +2445,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3be761af
 file - 4 src/b.rs
 arg 15
 arg 9
@@ -2454,7 +2454,7 @@ stdout 17
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 3be761af
 arg 18
 arg 7
 arg 8
@@ -2465,7 +2465,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/a.rs.tsv
 gone scripts/ratchets/baseline/src/b.rs.tsv
 gone src/c.rs
@@ -2479,7 +2479,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous c79c7cbe
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 19 src/b.rs
 arg 15
@@ -2489,7 +2489,7 @@ stdout 20
 stderr 2
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/b.rs.tsv
 file - 4 src/b.rs
 arg 6
@@ -2502,7 +2502,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous 4f91dbbd
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 21 src/a.rs
 file - 22 src/b.rs
@@ -2513,7 +2513,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e19dae48
 file - 4 src/b.rs
 arg 15
 arg 9
@@ -2522,7 +2522,7 @@ stdout 16
 stderr 2
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/b.rs.tsv
 file - 3 src/a.rs
 arg 6
@@ -2535,7 +2535,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous 6c999486
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 23 src/a.rs
 file - 24 src/b.rs
@@ -2546,7 +2546,7 @@ stdout 25
 stderr 2
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/b.rs.tsv
 file - 3 src/a.rs
 file - 4 src/b.rs
@@ -2560,7 +2560,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous 25a067ba
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 26 src/a.rs
 arg 15
@@ -2570,7 +2570,7 @@ stdout 2
 stderr 27
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/b.rs.tsv
 file - 3 src/a.rs
 arg 6
@@ -2583,7 +2583,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous dcdaf683
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 28 src/a.rs
 file - 29 src/main.rs
@@ -2594,7 +2594,7 @@ stdout 30
 stderr 2
 end
 case ratchets copied
-from previous
+from previous df621f7d
 gone scripts/ratchets/baseline/src/b.rs.tsv
 gone src/main.rs
 file - 3 src/a.rs
@@ -2608,7 +2608,7 @@ stderr 2
 after-file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 end
 case ratchets tree
-from previous
+from previous 345f6e25
 file - 10 scripts/ratchets/baseline/src/b.rs.tsv
 file - 31 src/b/inner.rs
 arg 15
@@ -2618,7 +2618,7 @@ stdout 20
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4a068b3e
 gone scripts/ratchets/baseline/src/b.rs.tsv
 gone src/b/inner.rs
 file - 2 src/a.rs
@@ -2631,7 +2631,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0685e690
 file - 2 src/b/one/two/three.rs
 arg 15
 arg 9
@@ -2640,7 +2640,7 @@ stdout 33
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d3be916f
 gone src/b/one/two.rs
 gone src/b/one/two/three.rs
 file - 34 scripts/ratchets/namespaces.tsv
@@ -2652,7 +2652,7 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 62285753
 file - 35 scripts/ratchets/namespaces.tsv
 file - 2 src/a.rs
 arg 15
@@ -2662,7 +2662,7 @@ stdout 2
 stderr 36
 end
 case ratchets tree
-from previous
+from previous 0844807f
 file - 37 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -2671,7 +2671,7 @@ stdout 2
 stderr 38
 end
 case ratchets tree
-from previous
+from previous 66c0c718
 file - 39 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -2680,7 +2680,7 @@ stdout 2
 stderr 40
 end
 case ratchets tree
-from previous
+from previous 62b43db3
 file - 41 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -2689,7 +2689,7 @@ stdout 2
 stderr 42
 end
 case ratchets tree
-from previous
+from previous 1b55ad00
 file - 43 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -2698,7 +2698,7 @@ stdout 2
 stderr 44
 end
 case ratchets tree
-from previous
+from previous d0db5d33
 file - 45 scripts/ratchets/namespaces.tsv
 file - 2 src/c.rs
 file - 2 src/d/mod.rs
@@ -2809,7 +2809,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 439a4be7
 file - 49 scripts/ratchets/namespaces.tsv
 file - 2 src/planted.rs
 arg 15
@@ -2835,7 +2835,7 @@ stdout 54
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4880f66a
 arg 15
 arg 9
 code 1
@@ -2843,7 +2843,7 @@ stdout 54
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 13f14664
 file - 55 src/a.rs
 file - 56 src/b.rs
 file - 57 src/b/x.rs
@@ -2869,7 +2869,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5b184bcc
 gone src/c.rs
 file - 61 scripts/ratchets/namespaces.tsv
 file - 3 src/a.rs
@@ -2881,7 +2881,7 @@ stdout 62
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6881002f
 file - 63 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -2890,7 +2890,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 19c8eef9
 file - 64 docs/architecture.md
 file - 65 scripts/ratchets/namespaces.tsv
 file - 2 src/a.rs
@@ -2905,7 +2905,7 @@ stdout 66
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d6328321
 gone src/d.rs
 gone src/e.rs
 file - 67 scripts/ratchets/namespaces.tsv
@@ -2930,7 +2930,7 @@ stdout 20
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a57bafba
 file - 73 scripts/ratchets/baseline/src/a.rs.tsv
 file - 74 scripts/ratchets/baseline/src/b/c.rs.tsv
 arg 15
@@ -2954,7 +2954,7 @@ stdout 76
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ea851793
 file - 77 tests/uses.rs
 arg 15
 arg 9
@@ -2963,7 +2963,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a51f0bf4
 gone src/b/inner.rs
 gone tests/uses.rs
 file - 78 scripts/ratchets/namespaces.tsv
@@ -2976,7 +2976,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f98c7717
 file - 3 src/a.rs
 arg 15
 arg 9
@@ -3000,7 +3000,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5643b4dd
 gone src/b/x.rs
 gone src/b/y.rs
 file - 34 scripts/ratchets/namespaces.tsv
@@ -3013,7 +3013,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 158e3f2f
 file - 83 src/a.rs
 arg 15
 arg 9
@@ -3022,7 +3022,7 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4f07194b
 gone src/a.rs
 gone src/b.rs
 file - 48 scripts/ratchets/namespaces.tsv
@@ -3121,7 +3121,7 @@ stdout 85
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 214d36a9
 file - 86 src/ipc/autostart.rs
 arg 15
 arg 9
@@ -3130,7 +3130,7 @@ stdout 87
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 843a0085
 gone scripts/ratchets/baseline/src/ipc/autostart.rs.tsv
 file - 88 scripts/ratchets/baseline/src/mcp.rs.tsv
 file - 2 src/ipc/autostart.rs
@@ -3141,7 +3141,7 @@ stdout 89
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 049b7f96
 file - 90 src/mcp.rs
 arg 15
 arg 9
@@ -3150,7 +3150,7 @@ stdout 91
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f9d057e5
 gone scripts/ratchets/baseline/src/mcp.rs.tsv
 file - 92 scripts/ratchets/baseline/src/cli/task_skills.rs.tsv
 file - 2 src/mcp.rs
@@ -3161,7 +3161,7 @@ stdout 93
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fb6d9a62
 file - 94 src/cli/task_skills.rs
 arg 15
 arg 9
@@ -3170,7 +3170,7 @@ stdout 95
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f9d057e5
 file - 2 src/cli/task_skills.rs
 arg 15
 arg 9
@@ -3179,7 +3179,7 @@ stdout 93
 stderr 2
 end
 case ratchets tree
-from previous
+from previous df8f3984
 file - 96 src/cli/task_skills.rs
 arg 15
 arg 9
@@ -3188,7 +3188,7 @@ stdout 97
 stderr 2
 end
 case ratchets tree
-from previous
+from previous bcd16b84
 gone scripts/ratchets/baseline/src/cli/task_skills.rs.tsv
 file - 98 scripts/ratchets/baseline/src/ipc/client.rs.tsv
 file - 2 src/cli/task_skills.rs
@@ -3199,7 +3199,7 @@ stdout 99
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 737581dc
 file - 100 src/ipc/client.rs
 arg 15
 arg 9
@@ -3208,7 +3208,7 @@ stdout 101
 stderr 2
 end
 case ratchets tree
-from previous
+from previous beb233fe
 gone scripts/ratchets/baseline/src/ipc/client.rs.tsv
 file - 10 scripts/ratchets/baseline/src/checks/definitions.rs.tsv
 file - 2 src/ipc/client.rs
@@ -3219,7 +3219,7 @@ stdout 102
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 26454b7c
 file - 94 src/checks/definitions.rs
 arg 15
 arg 9
@@ -3245,7 +3245,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous df583cfe
 file - 108 src/hook/x/nested.rs
 arg 15
 arg 9
@@ -3254,7 +3254,7 @@ stdout 109
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c8c16f09
 gone src/hook/x/nested.rs
 file - 110 scripts/ratchets/namespaces.tsv
 file - 2 src/hook_workspace.rs
@@ -3267,7 +3267,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d3e4c8e0
 file - 112 src/hook/x.rs
 arg 15
 arg 9
@@ -3276,7 +3276,7 @@ stdout 113
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 08eaede2
 gone src/hook_workspace.rs
 gone src/install.rs
 file - 114 scripts/ratchets/namespaces.tsv
@@ -3390,7 +3390,7 @@ stdout 118
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 35eff31c
 file - 119 src/hook.rs
 arg 15
 arg 9
@@ -3399,7 +3399,7 @@ stdout 120
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0b722332
 gone scripts/ratchets/baseline/src/hook.rs.tsv
 file - 121 scripts/ratchets/baseline/src/hook/between_steps.rs.tsv
 file - 2 src/hook.rs
@@ -3410,7 +3410,7 @@ stdout 122
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 30d726e0
 file - 123 src/hook/between_steps.rs
 arg 15
 arg 9
@@ -3419,7 +3419,7 @@ stdout 124
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/hook/between_steps.rs.tsv
 file - 2 src/hook/between_steps.rs
 arg 15
@@ -3429,7 +3429,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8ab6f49d
 file - 119 src/hook/between_steps/watch_turn.rs
 arg 15
 arg 9
@@ -3438,7 +3438,7 @@ stdout 125
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 file - 2 src/hook/between_steps/watch_turn.rs
 arg 15
 arg 9
@@ -3447,7 +3447,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 21509543
 file - 126 src/hook/between_steps/watch_turn.rs
 arg 15
 arg 9
@@ -3456,7 +3456,7 @@ stdout 127
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 file - 2 src/hook/between_steps/watch_turn.rs
 arg 15
 arg 9
@@ -3465,7 +3465,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7bfab490
 file - 128 src/hook/between_steps/watch_turn.rs
 arg 15
 arg 9
@@ -3474,7 +3474,7 @@ stdout 129
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 843a0085
 file - 88 scripts/ratchets/baseline/src/mcp.rs.tsv
 file - 2 src/hook/between_steps/watch_turn.rs
 arg 15
@@ -3484,7 +3484,7 @@ stdout 89
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 74a75c14
 file - 119 src/mcp.rs
 arg 15
 arg 9
@@ -3493,7 +3493,7 @@ stdout 130
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 843a0085
 file - 2 src/mcp.rs
 arg 15
 arg 9
@@ -3502,7 +3502,7 @@ stdout 89
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ac55d278
 file - 131 src/mcp.rs
 arg 15
 arg 9
@@ -3530,7 +3530,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fd3808ba
 file - 138 src/hook.rs
 arg 15
 arg 9
@@ -3539,7 +3539,7 @@ stdout 139
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 07dcda90
 file - 140 src/hook.rs
 arg 15
 arg 9
@@ -3649,7 +3649,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e0c0aed8
 file - 143 src/hook.rs
 file - 142 src/mcp.rs
 arg 15
@@ -3659,7 +3659,7 @@ stdout 144
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f0f22cd3
 gone src/hook/permitted.rs
 gone src/hook/private.rs
 file - 48 scripts/ratchets/namespaces.tsv
@@ -3673,7 +3673,7 @@ stdout 146
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a13634d0
 file - 147 src/install.rs
 arg 15
 arg 9
@@ -3682,7 +3682,7 @@ stdout 148
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f0f22cd3
 file - 2 src/install.rs
 arg 15
 arg 9
@@ -3691,7 +3691,7 @@ stdout 146
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a4f2248d
 file - 149 src/install.rs
 arg 15
 arg 9
@@ -3700,7 +3700,7 @@ stdout 150
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d389f77d
 gone scripts/ratchets/baseline/src/install.rs.tsv
 file - 151 scripts/ratchets/baseline/src/hook/spool.rs.tsv
 file - 2 src/install.rs
@@ -3711,7 +3711,7 @@ stdout 152
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b02e3797
 file - 126 src/hook/spool.rs
 arg 15
 arg 9
@@ -3720,7 +3720,7 @@ stdout 153
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fe274d71
 gone scripts/ratchets/baseline/src/hook/spool.rs.tsv
 file - 154 scripts/ratchets/baseline/src/hook/wait.rs.tsv
 file - 2 src/hook/spool.rs
@@ -3731,7 +3731,7 @@ stdout 155
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f2bdf9ef
 file - 126 src/hook/wait.rs
 arg 15
 arg 9
@@ -3855,7 +3855,7 @@ stdout 161
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4688c48e
 file - 162 src/graph/index_file.rs
 arg 15
 arg 9
@@ -3864,7 +3864,7 @@ stdout 163
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9bf7da63
 file - 164 src/graph/index_file.rs
 arg 15
 arg 9
@@ -3873,7 +3873,7 @@ stdout 165
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e9a75798
 file - 166 src/graph/index_file.rs
 arg 15
 arg 9
@@ -3882,7 +3882,7 @@ stdout 167
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 843a0085
 gone scripts/ratchets/baseline/src/graph/index_file.rs.tsv
 file - 88 scripts/ratchets/baseline/src/mcp.rs.tsv
 file - 2 src/graph/index_file.rs
@@ -3893,7 +3893,7 @@ stdout 89
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f878d572
 file - 96 src/mcp.rs
 arg 15
 arg 9
@@ -3918,7 +3918,7 @@ stdout 171
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8bfda265
 gone src/a/host.rs
 gone src/a/x.rs
 file - 172 scripts/ratchets/namespaces.tsv
@@ -3931,7 +3931,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 551404ef
 file - 173 src/a.rs
 arg 15
 arg 9
@@ -3940,7 +3940,7 @@ stdout 174
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ba87e7dc
 file - 175 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -3964,7 +3964,7 @@ stdout 179
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f3751958
 gone src/briefing.rs
 gone src/briefing/detail.rs
 file - 180 scripts/ratchets/namespaces.tsv
@@ -3978,7 +3978,7 @@ stdout 182
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9f801bcd
 gone src/recent.rs
 gone src/recent/detail.rs
 file - 183 scripts/ratchets/namespaces.tsv
@@ -4007,7 +4007,7 @@ stdout 188
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c46166f5
 gone src/ownership/detail.rs
 file - 189 scripts/ratchets/namespaces.tsv
 file - 190 src/ownership.rs
@@ -4019,7 +4019,7 @@ stdout 191
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4699ece9
 gone src/formatter/detail.rs
 file - 192 scripts/ratchets/namespaces.tsv
 file - 193 src/formatter.rs
@@ -4032,7 +4032,7 @@ stdout 194
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fc69d927
 gone src/formatter.rs
 gone src/ownership/detail.rs
 file - 48 scripts/ratchets/namespaces.tsv
@@ -4130,7 +4130,7 @@ stdout 196
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0870a46e
 file - 94 src/checks/test_output.rs
 arg 15
 arg 9
@@ -4139,7 +4139,7 @@ stdout 197
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 22e224af
 file - 198 src/checks/test_output.rs
 arg 15
 arg 9
@@ -4148,7 +4148,7 @@ stdout 199
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 10525fa2
 gone scripts/ratchets/baseline/src/checks/test_output.rs.tsv
 file - 200 scripts/ratchets/baseline/src/checks/rewrite.rs.tsv
 file - 2 src/checks/test_output.rs
@@ -4159,7 +4159,7 @@ stdout 201
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 75c48957
 file - 94 src/checks/rewrite.rs
 arg 15
 arg 9
@@ -4168,7 +4168,7 @@ stdout 202
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f3f286c9
 file - 203 src/checks/rewrite.rs
 arg 15
 arg 9
@@ -4177,7 +4177,7 @@ stdout 204
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d207c026
 gone scripts/ratchets/baseline/src/checks/rewrite.rs.tsv
 file - 205 scripts/ratchets/baseline/src/checks/integrate.rs.tsv
 file - 2 src/checks/rewrite.rs
@@ -4188,7 +4188,7 @@ stdout 206
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0ce11986
 file - 94 src/checks/integrate.rs
 arg 15
 arg 9
@@ -4197,7 +4197,7 @@ stdout 207
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a6ff0779
 file - 198 src/checks/integrate.rs
 arg 15
 arg 9
@@ -4206,7 +4206,7 @@ stdout 208
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 706e4747
 gone scripts/ratchets/baseline/src/checks/integrate.rs.tsv
 file - 209 scripts/ratchets/baseline/src/checks/landing.rs.tsv
 file - 2 src/checks/integrate.rs
@@ -4217,7 +4217,7 @@ stdout 210
 stderr 2
 end
 case ratchets tree
-from previous
+from previous da289b61
 file - 94 src/checks/landing.rs
 arg 15
 arg 9
@@ -4226,7 +4226,7 @@ stdout 211
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b29ebd42
 file - 126 src/checks/landing.rs
 arg 15
 arg 9
@@ -4235,7 +4235,7 @@ stdout 212
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/checks/landing.rs.tsv
 file - 2 src/checks/landing.rs
 arg 15
@@ -4245,7 +4245,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e62652ce
 file - 128 src/cli/demo.rs
 arg 15
 arg 9
@@ -4254,7 +4254,7 @@ stdout 213
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8272a99f
 file - 214 scripts/ratchets/baseline/src/cli/skill.rs.tsv
 file - 2 src/cli/demo.rs
 arg 15
@@ -4264,7 +4264,7 @@ stdout 215
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ce306e84
 file - 128 src/cli/skill.rs
 arg 15
 arg 9
@@ -4273,7 +4273,7 @@ stdout 216
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f8b97e6c
 gone scripts/ratchets/baseline/src/cli/skill.rs.tsv
 file - 217 scripts/ratchets/baseline/src/git/observer.rs.tsv
 file - 2 src/cli/skill.rs
@@ -4284,7 +4284,7 @@ stdout 218
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0c254401
 file - 94 src/git/observer.rs
 arg 15
 arg 9
@@ -4293,7 +4293,7 @@ stdout 219
 stderr 2
 end
 case ratchets tree
-from previous
+from previous de9e0a09
 gone scripts/ratchets/baseline/src/git/observer.rs.tsv
 file - 220 scripts/ratchets/baseline/src/git/remote.rs.tsv
 file - 2 src/git/observer.rs
@@ -4304,7 +4304,7 @@ stdout 221
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7e07f7f4
 file - 94 src/git/remote.rs
 arg 15
 arg 9
@@ -4313,7 +4313,7 @@ stdout 222
 stderr 2
 end
 case ratchets tree
-from previous
+from previous feac7e1c
 gone scripts/ratchets/baseline/src/git/remote.rs.tsv
 file - 223 scripts/ratchets/baseline/src/git/sha1.rs.tsv
 file - 2 src/git/remote.rs
@@ -4324,7 +4324,7 @@ stdout 224
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 22449c9e
 file - 94 src/git/sha1.rs
 arg 15
 arg 9
@@ -4333,7 +4333,7 @@ stdout 225
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c9dfea10
 gone scripts/ratchets/baseline/src/git/sha1.rs.tsv
 file - 226 scripts/ratchets/baseline/src/git.rs.tsv
 file - 2 src/git/sha1.rs
@@ -4344,7 +4344,7 @@ stdout 227
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4c43e221
 file - 228 src/git.rs
 arg 15
 arg 9
@@ -4353,7 +4353,7 @@ stdout 229
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d351ec67
 gone scripts/ratchets/baseline/src/git.rs.tsv
 file - 230 scripts/ratchets/baseline/src/install/binary_version.rs.tsv
 file - 2 src/git.rs
@@ -4364,7 +4364,7 @@ stdout 231
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 00f890bc
 file - 94 src/install/binary_version.rs
 arg 15
 arg 9
@@ -4373,7 +4373,7 @@ stdout 232
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c2106401
 gone scripts/ratchets/baseline/src/install/binary_version.rs.tsv
 file - 10 scripts/ratchets/baseline/src/install/guidance.rs.tsv
 file - 2 src/install/binary_version.rs
@@ -4384,7 +4384,7 @@ stdout 102
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b59118fa
 file - 94 src/install/guidance.rs
 arg 15
 arg 9
@@ -4393,7 +4393,7 @@ stdout 233
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/install/guidance.rs.tsv
 file - 2 src/install/guidance.rs
 arg 15
@@ -4403,7 +4403,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c56b00f6
 file - 94 src/install/service.rs
 arg 15
 arg 9
@@ -4412,7 +4412,7 @@ stdout 234
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 019a400e
 file - 235 scripts/ratchets/baseline/src/install/user_install.rs.tsv
 file - 2 src/install/service.rs
 arg 15
@@ -4422,7 +4422,7 @@ stdout 236
 stderr 2
 end
 case ratchets tree
-from previous
+from previous caf93b45
 file - 94 src/install/user_install.rs
 arg 15
 arg 9
@@ -4431,7 +4431,7 @@ stdout 237
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4f07194b
 gone scripts/ratchets/baseline/src/install/user_install.rs.tsv
 file - 84 scripts/ratchets/baseline/src/ipc/autostart.rs.tsv
 file - 2 src/install/user_install.rs
@@ -4442,7 +4442,7 @@ stdout 85
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d970ac14
 file - 94 src/ipc/autostart.rs
 arg 15
 arg 9
@@ -4451,7 +4451,7 @@ stdout 238
 stderr 2
 end
 case ratchets tree
-from previous
+from previous bcd16b84
 gone scripts/ratchets/baseline/src/ipc/autostart.rs.tsv
 file - 98 scripts/ratchets/baseline/src/ipc/client.rs.tsv
 file - 2 src/ipc/autostart.rs
@@ -4462,7 +4462,7 @@ stdout 99
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5e229359
 file - 94 src/ipc/client.rs
 arg 15
 arg 9
@@ -4487,7 +4487,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4539a3b2
 file - 241 src/a.rs
 file - 242 src/a/y.rs
 arg 15
@@ -4497,7 +4497,7 @@ stdout 243
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b66881f6
 file - 2 src/a.rs
 file - 244 src/b.rs
 file - 2 src/a/x.rs
@@ -4608,7 +4608,7 @@ stdout 196
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ed5c118b
 file - 94 src/ownership/adopt.rs
 arg 15
 arg 9
@@ -4617,7 +4617,7 @@ stdout 246
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/ownership/adopt.rs.tsv
 file - 2 src/ownership/adopt.rs
 arg 15
@@ -4627,7 +4627,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 93c55843
 file - 94 src/ownership/formatter.rs
 arg 15
 arg 9
@@ -4636,7 +4636,7 @@ stdout 247
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 35efa2fc
 file - 121 scripts/ratchets/baseline/src/ownership/journal.rs.tsv
 file - 2 src/ownership/formatter.rs
 arg 15
@@ -4646,7 +4646,7 @@ stdout 122
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5d4bbfa8
 file - 94 src/ownership/journal.rs
 arg 15
 arg 9
@@ -4655,7 +4655,7 @@ stdout 248
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/ownership/journal.rs.tsv
 file - 2 src/ownership/journal.rs
 arg 15
@@ -4665,7 +4665,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 32481de1
 file - 94 src/ownership/lines.rs
 arg 15
 arg 9
@@ -4674,7 +4674,7 @@ stdout 249
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d1c6f446
 file - 250 scripts/ratchets/baseline/src/ownership/reformat.rs.tsv
 file - 2 src/ownership/lines.rs
 arg 15
@@ -4684,7 +4684,7 @@ stdout 251
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d135e477
 file - 94 src/ownership/reformat.rs
 arg 15
 arg 9
@@ -4693,7 +4693,7 @@ stdout 252
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3283db28
 gone scripts/ratchets/baseline/src/ownership/reformat.rs.tsv
 file - 253 scripts/ratchets/baseline/src/person/briefing_stats.rs.tsv
 file - 2 src/ownership/reformat.rs
@@ -4704,7 +4704,7 @@ stdout 254
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 66b624b7
 file - 94 src/person/briefing_stats.rs
 arg 15
 arg 9
@@ -4713,7 +4713,7 @@ stdout 255
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/person/briefing_stats.rs.tsv
 file - 2 src/person/briefing_stats.rs
 arg 15
@@ -4723,7 +4723,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f3ffa142
 file - 94 src/person/collisions.rs
 arg 15
 arg 9
@@ -4732,7 +4732,7 @@ stdout 256
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 05c02536
 file - 257 scripts/ratchets/baseline/src/person/count.rs.tsv
 file - 2 src/person/collisions.rs
 arg 15
@@ -4742,7 +4742,7 @@ stdout 258
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 178dfe92
 file - 94 src/person/count.rs
 arg 15
 arg 9
@@ -4751,7 +4751,7 @@ stdout 259
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/person/count.rs.tsv
 file - 2 src/person/count.rs
 arg 15
@@ -4761,7 +4761,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f3b089d0
 file - 94 src/person/diagnostics.rs
 arg 15
 arg 9
@@ -4770,7 +4770,7 @@ stdout 260
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6fa0710c
 file - 261 scripts/ratchets/baseline/src/person/git_trouble.rs.tsv
 file - 2 src/person/diagnostics.rs
 arg 15
@@ -4780,7 +4780,7 @@ stdout 262
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0764db28
 file - 94 src/person/git_trouble.rs
 arg 15
 arg 9
@@ -4789,7 +4789,7 @@ stdout 263
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 06433cd3
 gone scripts/ratchets/baseline/src/person/git_trouble.rs.tsv
 file - 264 scripts/ratchets/baseline/src/person/notify.rs.tsv
 file - 2 src/person/git_trouble.rs
@@ -4800,7 +4800,7 @@ stdout 265
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8f10faf0
 file - 94 src/person/notify.rs
 arg 15
 arg 9
@@ -4809,7 +4809,7 @@ stdout 266
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 471e472d
 gone scripts/ratchets/baseline/src/person/notify.rs.tsv
 file - 267 scripts/ratchets/baseline/src/person/report.rs.tsv
 file - 2 src/person/notify.rs
@@ -4820,7 +4820,7 @@ stdout 268
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8a49bd14
 file - 94 src/person/report.rs
 arg 15
 arg 9
@@ -4829,7 +4829,7 @@ stdout 269
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a8d08827
 gone scripts/ratchets/baseline/src/person/report.rs.tsv
 file - 270 scripts/ratchets/baseline/src/person/status_line.rs.tsv
 file - 2 src/person/report.rs
@@ -4840,7 +4840,7 @@ stdout 271
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6e5196d0
 file - 94 src/person/status_line.rs
 arg 15
 arg 9
@@ -4849,7 +4849,7 @@ stdout 272
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f8b3eed3
 gone scripts/ratchets/baseline/src/person/status_line.rs.tsv
 file - 273 scripts/ratchets/baseline/src/person/today.rs.tsv
 file - 2 src/person/status_line.rs
@@ -4860,7 +4860,7 @@ stdout 274
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 861be78b
 file - 94 src/person/today.rs
 arg 15
 arg 9
@@ -4869,7 +4869,7 @@ stdout 275
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3cce130e
 gone scripts/ratchets/baseline/src/person/today.rs.tsv
 file - 121 scripts/ratchets/baseline/src/person/tokens.rs.tsv
 file - 2 src/person/today.rs
@@ -4880,7 +4880,7 @@ stdout 122
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6161cfd3
 file - 94 src/person/tokens.rs
 arg 15
 arg 9
@@ -4889,7 +4889,7 @@ stdout 276
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/person/tokens.rs.tsv
 file - 2 src/person/tokens.rs
 arg 15
@@ -4899,7 +4899,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 936d0a7d
 file - 147 src/regions/breaks.rs
 arg 15
 arg 9
@@ -4908,7 +4908,7 @@ stdout 277
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d12f2900
 file - 253 scripts/ratchets/baseline/src/ownership.rs.tsv
 file - 2 src/regions/breaks.rs
 arg 15
@@ -4918,7 +4918,7 @@ stdout 254
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b06947b0
 file - 278 src/ownership.rs
 arg 15
 arg 9
@@ -4927,7 +4927,7 @@ stdout 279
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 50480452
 file - 280 src/ownership.rs
 arg 15
 arg 9
@@ -4936,7 +4936,7 @@ stdout 281
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 1e5ae172
 gone scripts/ratchets/baseline/src/ownership.rs.tsv
 file - 151 scripts/ratchets/baseline/src/briefing.rs.tsv
 file - 117 scripts/ratchets/baseline/src/hook.rs.tsv
@@ -4956,7 +4956,7 @@ stdout 286
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3f9760e0
 file - 278 src/ownership/adopt.rs
 arg 15
 arg 9
@@ -4965,7 +4965,7 @@ stdout 287
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2bad5d0c
 file - 288 src/ownership/adopt.rs
 arg 15
 arg 9
@@ -4974,7 +4974,7 @@ stdout 289
 stderr 2
 end
 case ratchets tree
-from previous
+from previous aaa7d96f
 file - 278 src/briefing.rs
 file - 2 src/ownership/adopt.rs
 arg 15
@@ -4984,7 +4984,7 @@ stdout 290
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0a150364
 file - 288 src/briefing.rs
 arg 15
 arg 9
@@ -4993,7 +4993,7 @@ stdout 291
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 319f9409
 file - 2 src/briefing.rs
 file - 278 src/briefing/recent.rs
 arg 15
@@ -5003,7 +5003,7 @@ stdout 290
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 48c54368
 file - 288 src/briefing/recent.rs
 arg 15
 arg 9
@@ -5012,7 +5012,7 @@ stdout 291
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 666ff7bd
 file - 2 src/briefing/recent.rs
 file - 288 src/briefing/trail.rs
 arg 15
@@ -5022,7 +5022,7 @@ stdout 291
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3da343da
 file - 2 src/briefing/trail.rs
 file - 292 src/ownership/formatter.rs
 arg 15
@@ -5032,7 +5032,7 @@ stdout 293
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 07275d0e
 file - 294 src/ownership/formatter.rs
 arg 15
 arg 9
@@ -5041,7 +5041,7 @@ stdout 293
 stderr 2
 end
 case ratchets tree
-from previous
+from previous bdfeb2d6
 file - 288 src/ownership/formatter.rs
 arg 15
 arg 9
@@ -5050,7 +5050,7 @@ stdout 295
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6ec04f30
 file - 123 src/ownership/formatter.rs
 arg 15
 arg 9
@@ -5059,7 +5059,7 @@ stdout 296
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f16664bc
 file - 297 src/hook.rs
 file - 2 src/ownership/formatter.rs
 arg 15
@@ -5069,7 +5069,7 @@ stdout 298
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 70a87cd4
 file - 292 src/hook.rs
 arg 15
 arg 9
@@ -5078,7 +5078,7 @@ stdout 299
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 67dbfbb5
 file - 278 src/hook.rs
 arg 15
 arg 9
@@ -5087,7 +5087,7 @@ stdout 300
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 32aec3a4
 file - 288 src/hook.rs
 arg 15
 arg 9
@@ -5096,7 +5096,7 @@ stdout 301
 stderr 2
 end
 case ratchets tree
-from previous
+from previous dc45faff
 file - 280 src/hook.rs
 arg 15
 arg 9
@@ -5105,7 +5105,7 @@ stdout 302
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8e2f7d9f
 file - 303 src/hook.rs
 arg 15
 arg 9
@@ -5114,7 +5114,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 25d77adc
 file - 305 src/hook.rs
 arg 15
 arg 9
@@ -5123,7 +5123,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 99e78701
 file - 306 src/hook.rs
 arg 15
 arg 9
@@ -5132,7 +5132,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous cffcbb77
 file - 294 src/hook.rs
 arg 15
 arg 9
@@ -5141,7 +5141,7 @@ stdout 299
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8e7dee1b
 file - 307 src/hook.rs
 arg 15
 arg 9
@@ -5150,7 +5150,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous eb4627c0
 file - 308 src/hook.rs
 arg 15
 arg 9
@@ -5159,7 +5159,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b8cb93a3
 file - 309 src/hook.rs
 arg 15
 arg 9
@@ -5168,7 +5168,7 @@ stdout 304
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e9311d5b
 gone scripts/ratchets/baseline/src/briefing.rs.tsv
 gone scripts/ratchets/baseline/src/briefing/recent.rs.tsv
 gone scripts/ratchets/baseline/src/hook.rs.tsv
@@ -5187,7 +5187,7 @@ stdout 312
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3eee6be1
 file - 135 src/lib.rs
 file - 313 src/ownership/journal.rs
 arg 15
@@ -5197,7 +5197,7 @@ stdout 314
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9c33d631
 gone scripts/ratchets/baseline/src/ownership/journal.rs.tsv
 file - 5 src/lib.rs
 file - 2 src/ownership.rs
@@ -5209,7 +5209,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 34cce2ef
 file - 166 src/fs.rs
 arg 15
 arg 9
@@ -5218,7 +5218,7 @@ stdout 315
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e176f526
 file - 316 src/fs.rs
 arg 15
 arg 9
@@ -5242,7 +5242,7 @@ stdout 319
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 7d8b3f44
 arg 6
 arg 320
 arg 8
@@ -5253,7 +5253,7 @@ stderr 2
 after-file - 321 scripts/ratchets/baseline/src/b/x.rs.tsv
 end
 case ratchets tree
-from previous
+from previous 38394d24
 gone src/b/x.rs
 gone src/b/y/mod.rs
 file - 322 scripts/ratchets/namespaces.tsv
@@ -5268,7 +5268,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 71348daf
 file - 241 src/a.rs
 file - 323 src/c.rs
 arg 15
@@ -5377,7 +5377,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6745b882
 file - 166 src/fs/settings_file.rs
 arg 15
 arg 9
@@ -5386,7 +5386,7 @@ stdout 325
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 0618c9d7
 file - 316 src/fs/settings_file.rs
 arg 15
 arg 9
@@ -5395,7 +5395,7 @@ stdout 326
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2d5a3647
 file - 327 scripts/ratchets/baseline/src/store.rs.tsv
 file - 2 src/fs/settings_file.rs
 arg 15
@@ -5405,7 +5405,7 @@ stdout 286
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4a65377d
 file - 328 src/store.rs
 arg 15
 arg 9
@@ -5428,7 +5428,7 @@ stdout 331
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ba44a29b
 gone src/swarm.rs
 file - 157 src/cli/mod.rs
 file - 332 src/cli/swarm.rs
@@ -5439,7 +5439,7 @@ stdout 333
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d44e15a5
 gone src/cli/mod.rs
 gone src/cli/swarm.rs
 file - 2 src/b.rs
@@ -5452,7 +5452,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4f1e6f94
 file - 335 src/lib.rs
 arg 15
 arg 9
@@ -5461,7 +5461,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fd56ed83
 file - 336 src/a.rs
 file - 75 src/lib.rs
 arg 15
@@ -5471,7 +5471,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2841ee29
 file - 337 src/a.rs
 file - 338 src/a/tests.rs
 arg 15
@@ -5481,7 +5481,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7ccfb845
 gone src/a/tests.rs
 file - 2 src/a.rs
 file - 339 src/main.rs
@@ -5509,7 +5509,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c4e28528
 file - 344 src/hook.rs
 arg 15
 arg 9
@@ -5518,7 +5518,7 @@ stdout 345
 stderr 2
 end
 case ratchets tree
-from previous
+from previous eb2a302e
 file - 346 src/hook.rs
 file - 347 src/hook/watcher/turn.rs
 arg 15
@@ -5528,7 +5528,7 @@ stdout 348
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b2d00412
 file - 349 src/mcp.rs
 file - 2 src/hook/watcher/turn.rs
 arg 15
@@ -5538,7 +5538,7 @@ stdout 350
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 67d6a4c9
 file - 351 scripts/ratchets/namespaces.tsv
 arg 15
 arg 9
@@ -5647,7 +5647,7 @@ stdout 355
 stderr 2
 end
 case ratchets tree
-from previous
+from previous dcbc299e
 file - 356 src/person/today.rs
 file - 357 src/time/clock.rs
 arg 15
@@ -5657,7 +5657,7 @@ stdout 358
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 76bb0edd
 file - 126 src/time/clock.rs
 arg 15
 arg 9
@@ -5666,7 +5666,7 @@ stdout 359
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 1c49fdab
 file - 360 src/time/clock.rs
 arg 15
 arg 9
@@ -5675,7 +5675,7 @@ stdout 361
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7f462dc6
 file - 147 src/time/clock.rs
 arg 15
 arg 9
@@ -5684,7 +5684,7 @@ stdout 362
 stderr 2
 end
 case ratchets tree
-from previous
+from previous bf8edb0f
 file - 96 src/time/clock.rs
 arg 15
 arg 9
@@ -5693,7 +5693,7 @@ stdout 363
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9993c060
 file - 364 src/time/clock.rs
 arg 15
 arg 9
@@ -5702,7 +5702,7 @@ stdout 365
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2063b04d
 file - 366 src/person/today.rs
 file - 2 src/time/clock.rs
 file - 357 src/time/local_day.rs
@@ -5713,7 +5713,7 @@ stdout 367
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9f4be3fc
 file - 126 src/time/local_day.rs
 arg 15
 arg 9
@@ -5722,7 +5722,7 @@ stdout 368
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 17c90a0d
 file - 360 src/time/local_day.rs
 arg 15
 arg 9
@@ -5731,7 +5731,7 @@ stdout 369
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 00bc6a10
 file - 147 src/time/local_day.rs
 arg 15
 arg 9
@@ -5740,7 +5740,7 @@ stdout 370
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9bdfd426
 file - 96 src/time/local_day.rs
 arg 15
 arg 9
@@ -5749,7 +5749,7 @@ stdout 371
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 831c3f9a
 file - 364 src/time/local_day.rs
 arg 15
 arg 9
@@ -5758,7 +5758,7 @@ stdout 372
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 75229275
 file - 373 src/person/today.rs
 file - 2 src/time/local_day.rs
 file - 357 src/time/zone.rs
@@ -5769,7 +5769,7 @@ stdout 374
 stderr 2
 end
 case ratchets tree
-from previous
+from previous bfb06a4c
 file - 126 src/time/zone.rs
 arg 15
 arg 9
@@ -5778,7 +5778,7 @@ stdout 375
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fbfb3d20
 file - 360 src/time/zone.rs
 arg 15
 arg 9
@@ -5787,7 +5787,7 @@ stdout 376
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c95185bd
 file - 147 src/time/zone.rs
 arg 15
 arg 9
@@ -5796,7 +5796,7 @@ stdout 377
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f432d32a
 file - 96 src/time/zone.rs
 arg 15
 arg 9
@@ -5805,7 +5805,7 @@ stdout 378
 stderr 2
 end
 case ratchets tree
-from previous
+from previous d378d1ba
 file - 364 src/time/zone.rs
 arg 15
 arg 9
@@ -5814,7 +5814,7 @@ stdout 379
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3cce130e
 gone scripts/ratchets/baseline/src/time/clock.rs.tsv
 file - 121 scripts/ratchets/baseline/src/person/tokens.rs.tsv
 file - 2 src/time.rs
@@ -5827,7 +5827,7 @@ stdout 122
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a481ea3b
 file - 380 src/person/tokens.rs
 arg 15
 arg 9

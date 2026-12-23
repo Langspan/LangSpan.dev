@@ -356,7 +356,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous cabff708
 arg 11
 arg 12
 code 0
@@ -364,7 +364,7 @@ stdout 16
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3549cad3
 gone src/mcp.rs
 file - 17 scripts/ratchets.py
 file - 18 scripts/ratchets/registries.tsv
@@ -375,7 +375,7 @@ stdout 2
 stderr 19
 end
 case ratchets tree
-from previous
+from previous 49adab72
 gone scripts/ratchets.py
 file - 20 scripts/ratchets/registries.tsv
 file - 2 src/swarm.rs
@@ -387,7 +387,7 @@ stdout 13
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ff9ffae5
 gone src/swarm.rs
 gone src/swarm/hosts.rs
 file - 22 scripts/ratchets/registries.tsv
@@ -399,7 +399,7 @@ stdout 2
 stderr 23
 end
 case ratchets tree
-from previous
+from previous 5a3bef00
 file - 24 scripts/ratchets/registries.tsv
 arg 11
 arg 12
@@ -408,7 +408,7 @@ stdout 2
 stderr 25
 end
 case ratchets tree
-from previous
+from previous 0f860a04
 file - 26 scripts/ratchets/registries.tsv
 arg 11
 arg 12
@@ -417,7 +417,7 @@ stdout 2
 stderr 27
 end
 case ratchets tree
-from previous
+from previous 7f7c1ac3
 file - 28 scripts/ratchets/registries.tsv
 arg 11
 arg 12
@@ -426,7 +426,7 @@ stdout 2
 stderr 29
 end
 case ratchets tree
-from previous
+from previous 5f8d4269
 gone src/mcp.rs
 file - 30 scripts/ratchets/registries.tsv
 arg 11
@@ -436,7 +436,7 @@ stdout 31
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5f8d4269
 arg 11
 arg 12
 code 1
@@ -444,7 +444,7 @@ stdout 31
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 5f8d4269
 arg 32
 arg 33
 arg 34
@@ -454,7 +454,7 @@ stdout 2
 stderr 35
 end
 case ratchets tree
-from previous
+from previous d8209f27
 file - 14 scripts/ratchets/registries.tsv
 file - 36 src/mcp.rs
 arg 11
@@ -464,7 +464,7 @@ stdout 37
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 86d0b41e
 gone src/mcp.rs
 file - 20 scripts/ratchets/registries.tsv
 file - 2 src/swarm.rs
@@ -476,7 +476,7 @@ stdout 39
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 905a4558
 gone src/swarm.rs
 gone src/swarm/hosts.rs
 file - 40 scripts/ratchets/registries.tsv
@@ -488,7 +488,7 @@ stdout 42
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f963370f
 gone src/install.rs
 file - 43 scripts/ratchets.py
 file - 18 scripts/ratchets/registries.tsv
@@ -499,7 +499,7 @@ stdout 2
 stderr 19
 end
 case ratchets tree
-from previous
+from previous fb4915d6
 gone scripts/ratchets.py
 file - 44 scripts/ratchets/namespaces.tsv
 file - 45 scripts/ratchets/registries.tsv
@@ -529,7 +529,7 @@ stdout 49
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 0150bed8
 file - 50 scripts/ratchets/registries.tsv
 file - 15 src/mcp.rs
 file - 7 tests/support/mod.rs
@@ -543,7 +543,7 @@ stderr 2
 after-file - 51 scripts/ratchets/registries.tsv
 end
 case ratchets tree
-from previous
+from previous f306930e
 file - 51 scripts/ratchets/registries.tsv
 arg 11
 arg 12
@@ -552,7 +552,7 @@ stdout 13
 stderr 2
 end
 case ratchets copied
-from previous
+from previous ffa64327
 file - 52 src/mcp.rs
 arg 32
 arg 33
@@ -563,7 +563,7 @@ stdout 2
 stderr 2
 end
 case ratchets tree
-from previous
+from previous ffa64327
 arg 11
 arg 12
 code 1
@@ -571,7 +571,7 @@ stdout 53
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 12ff3faf
 gone scripts/ratchets/registries.tsv
 gone tests/support/mod.rs
 file - 54 src/mcp.rs

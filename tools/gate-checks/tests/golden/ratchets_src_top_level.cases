@@ -677,7 +677,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 40d9901a
 gone src/c.rs
 file - 10 scripts/ratchets/namespaces.tsv
 file - 11 scripts/ratchets/src-top-level.tsv
@@ -688,7 +688,7 @@ stdout 2
 stderr 12
 end
 case ratchets tree
-from previous
+from previous ad574c30
 file - 13 scripts/ratchets/src-top-level.tsv
 arg 7
 arg 8
@@ -697,7 +697,7 @@ stdout 2
 stderr 14
 end
 case ratchets tree
-from previous
+from previous bbb6749c
 file - 15 scripts/ratchets/src-top-level.tsv
 arg 7
 arg 8
@@ -706,7 +706,7 @@ stdout 2
 stderr 16
 end
 case ratchets tree
-from previous
+from previous d1c42ea9
 file - 17 scripts/ratchets/src-top-level.tsv
 arg 7
 arg 8
@@ -715,7 +715,7 @@ stdout 2
 stderr 18
 end
 case ratchets tree
-from previous
+from previous 6b27b4a8
 file - 5 scripts/ratchets/src-top-level.tsv
 arg 7
 arg 8
@@ -825,7 +825,7 @@ stdout 19
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 9d1c9537
 file - 23 docs/architecture.md
 file - 24 scripts/ratchets/namespaces.tsv
 file - 2 src/planted.rs
@@ -851,7 +851,7 @@ stdout 29
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7e7b5548
 arg 7
 arg 8
 code 0
@@ -859,7 +859,7 @@ stdout 29
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 7e7b5548
 arg 30
 arg 31
 arg 32
@@ -870,7 +870,7 @@ stderr 2
 after-file - 33 scripts/ratchets/src-top-level.tsv
 end
 case ratchets tree
-from previous
+from previous 7d120900
 file - 33 scripts/ratchets/src-top-level.tsv
 arg 7
 arg 8
@@ -879,7 +879,7 @@ stdout 19
 stderr 2
 end
 case ratchets copied
-from previous
+from previous e7a6848f
 file - 10 scripts/ratchets/namespaces.tsv
 file - 2 src/b.rs
 file - 6 src/lib.rs

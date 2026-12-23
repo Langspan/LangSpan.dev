@@ -115,7 +115,7 @@ stdout 9
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 0a3b884c
 arg 10
 arg 11
 arg 12
@@ -126,7 +126,7 @@ stderr 2
 after-file - 13 scripts/ratchets/lib-aliases.tsv
 end
 case ratchets tree
-from previous
+from previous 72766113
 file - 13 scripts/ratchets/lib-aliases.tsv
 arg 7
 arg 8
@@ -135,7 +135,7 @@ stdout 14
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 69519f2a
 file - 15 src/a.rs
 file - 16 src/lib.rs
 arg 10
@@ -147,7 +147,7 @@ stdout 2
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 1c37afb9
 file - 17 scripts/ratchets/lib-aliases.tsv
 arg 7
 arg 8
@@ -156,7 +156,7 @@ stdout 2
 stderr 18
 end
 case ratchets tree
-from previous
+from previous a34d38ea
 gone src/b/kept.rs
 file - 19 scripts/ratchets/lib-aliases.tsv
 file - 20 src/a.rs
@@ -169,7 +169,7 @@ stdout 14
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7d5ea68a
 file - 23 src/a.rs
 file - 24 src/lib.rs
 arg 7
@@ -179,7 +179,7 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 4185a8bc
 file - 20 src/a.rs
 file - 26 src/lib.rs
 arg 7

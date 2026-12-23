@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -86,8 +87,14 @@ fn change(tree: &mut Tree, line: &str) {
     if line.starts_with("gone ") {
         assert!(tree.remove(path).is_some(), "{line}: no such entry");
     } else {
-        tree.insert(path.to_owned(), line.to_owned());
+        let before = tree.insert(path.to_owned(), line.to_owned());
+        assert_ne!(before.as_deref(), Some(line), "changes nothing");
     }
+}
+
+fn digest(tree: &[String]) -> String {
+    let hash = Sha256::digest(tree.join("\n"));
+    hash.iter().take(4).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Every entry of `tree` with the directories its paths imply, in the order
@@ -125,7 +132,8 @@ fn expand(cases: &[Vec<String>]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for case in cases {
         let mut rest = case[1..].iter().peekable();
-        if rest.next_if(|line| *line == "from previous").is_none() {
+        let inherited = rest.next_if(|line| line.starts_with("from previous "));
+        if inherited.is_none() {
             tree.clear();
         }
         let plants = |line: &&String| {
@@ -137,7 +145,16 @@ fn expand(cases: &[Vec<String>]) -> Vec<Vec<String>> {
             change(&mut tree, line);
         }
         let mut whole = vec![case[0].clone()];
-        whole.extend(walked(&tree));
+        let planted = walked(&tree);
+        if let Some(line) = inherited {
+            assert_eq!(
+                *line,
+                format!("from previous {}", digest(&planted)),
+                "the tree of case {} changed: check that it still tests what it did",
+                out.len()
+            );
+        }
+        whole.extend(planted);
         let mut after = tree.clone();
         for line in rest {
             match line.strip_prefix("after-") {
@@ -509,7 +526,7 @@ fn lines(text: &str) -> Vec<String> {
 fn a_case_holds_only_what_changed_since_the_previous_one() {
     let first = lines("case ratchets tree\nfile - 0 src/a.rs\nfile - 1 src/b.rs\ncode 0");
     let second = lines(
-        "case ratchets copied\nfrom previous\ngone src/b.rs\nfile x 2 src/a.rs\ndir empty\n\
+        "case ratchets copied\nfrom previous 92f8e070\ngone src/b.rs\nfile x 2 src/a.rs\ndir empty\n\
          code 1\nafter-gone empty\nafter-file - 3 out/new.rs",
     );
     let third = lines("case ratchets tree\nfile - 4 c.rs\ncode 0");
@@ -524,6 +541,27 @@ fn a_case_holds_only_what_changed_since_the_previous_one() {
             lines("case ratchets tree\nfile - 4 c.rs\ncode 0"),
         ]
     );
+}
+
+#[test]
+#[should_panic(expected = "the tree of case 1 changed")]
+fn an_edit_that_reaches_a_later_case_fails_until_that_case_changes_too() {
+    let later = lines("case ratchets tree\nfrom previous 9fd7b9e5\ncode 0");
+    let first = lines("case ratchets tree\nfile - 0 src/a.rs\ncode 0");
+    assert_eq!(
+        expand(&[first.clone(), later.clone()])[1],
+        expand(&[first])[0]
+    );
+    let edited = lines("case ratchets tree\nfile - 1 src/a.rs\ncode 0");
+    expand(&[edited, later]);
+}
+
+#[test]
+#[should_panic(expected = "changes nothing")]
+fn a_line_that_leaves_the_previous_tree_as_it_was_is_refused() {
+    let first = lines("case ratchets tree\nfile - 0 src/a.rs\ncode 0");
+    let later = lines("case ratchets tree\nfrom previous 0\nfile - 0 src/a.rs\ncode 0");
+    expand(&[first, later]);
 }
 
 #[test]

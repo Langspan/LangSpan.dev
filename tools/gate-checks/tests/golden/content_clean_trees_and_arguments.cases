@@ -74,7 +74,7 @@ stdout 9
 stderr 5
 end
 case content combined
-from previous
+from previous 5c6dadd3
 list 1 blocklist.txt
 arg 2
 arg 3
@@ -86,7 +86,7 @@ stdout 9
 stderr 5
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -97,7 +97,7 @@ stdout 5
 stderr 12
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -110,7 +110,7 @@ stdout 5
 stderr 12
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -123,7 +123,7 @@ stdout 5
 stderr 12
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -136,7 +136,7 @@ stdout 5
 stderr 12
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -150,7 +150,7 @@ stdout 5
 stderr 15
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -164,7 +164,7 @@ stdout 5
 stderr 17
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -178,7 +178,7 @@ stdout 5
 stderr 19
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt
@@ -191,7 +191,7 @@ stdout 22
 stderr 5
 end
 case content split
-from previous
+from previous 5c6dadd3
 list 10 bad.txt
 list 1 blocklist.txt
 list 11 empty.txt

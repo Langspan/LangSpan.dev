@@ -179,7 +179,7 @@ stdout 9
 stderr 10
 end
 case ratchets tree
-from previous
+from previous 1c0a129f
 file - 11 scripts/ratchets/str-ids.tsv
 file - 10 src/b.rs
 arg 7
@@ -189,7 +189,7 @@ stdout 10
 stderr 12
 end
 case ratchets tree
-from previous
+from previous 4f0e9ef7
 file - 13 crates/core/src/lib.rs
 file - 3 scripts/ratchets/str-ids.tsv
 arg 7
@@ -199,7 +199,7 @@ stdout 14
 stderr 10
 end
 case ratchets tree
-from previous
+from previous 04727dbb
 file - 15 crates/core/src/lib.rs
 arg 7
 arg 8
@@ -208,7 +208,7 @@ stdout 16
 stderr 10
 end
 case ratchets tree
-from previous
+from previous e2e4ac41
 file - 2 crates/core/src/lib.rs
 arg 7
 arg 8
@@ -217,7 +217,7 @@ stdout 9
 stderr 10
 end
 case ratchets copied
-from previous
+from previous 95b5c385
 file - 15 crates/core/src/lib.rs
 file - 17 scripts/ratchets/str-ids.tsv
 file - 18 src/a.rs
@@ -231,7 +231,7 @@ stderr 10
 after-file - 22 scripts/ratchets/str-ids.tsv
 end
 case ratchets tree
-from previous
+from previous 640ee175
 gone scripts/ratchets/str-ids.tsv
 file - 23 crates/core/src/lib.rs
 file - 24 scripts/ratchets/string-errors.tsv
@@ -243,7 +243,7 @@ stdout 26
 stderr 10
 end
 case ratchets tree
-from previous
+from previous 80b68357
 file - 10 crates/core/src/lib.rs
 file - 27 scripts/ratchets/string-errors.tsv
 arg 7
@@ -253,7 +253,7 @@ stdout 10
 stderr 28
 end
 case ratchets tree
-from previous
+from previous 3fef42ca
 file - 24 scripts/ratchets/string-errors.tsv
 file - 23 src/b.rs
 arg 7
@@ -263,7 +263,7 @@ stdout 29
 stderr 10
 end
 case ratchets tree
-from previous
+from previous 7afa9f07
 file - 30 src/a.rs
 file - 10 src/b.rs
 arg 7
@@ -273,7 +273,7 @@ stdout 31
 stderr 10
 end
 case ratchets tree
-from previous
+from previous aeb5fa70
 file - 25 src/a.rs
 arg 7
 arg 8
@@ -282,7 +282,7 @@ stdout 9
 stderr 10
 end
 case ratchets copied
-from previous
+from previous e832d694
 file - 32 crates/core/src/lib.rs
 file - 33 scripts/ratchets/string-errors.tsv
 file - 30 src/a.rs
@@ -296,7 +296,7 @@ stderr 10
 after-file - 35 scripts/ratchets/string-errors.tsv
 end
 case ratchets copied
-from previous
+from previous e82b2150
 file - 35 scripts/ratchets/string-errors.tsv
 file - 36 src/a.rs
 arg 19

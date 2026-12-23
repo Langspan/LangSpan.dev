@@ -489,7 +489,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 14910c74
 file - 10 src/checks/auto_check/timing.rs
 arg 7
 arg 8
@@ -498,7 +498,7 @@ stdout 11
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 93a50fe3
 file - 12 src/checks/auto_check/build_errors.rs
 file - 2 src/checks/auto_check/timing.rs
 arg 7
@@ -508,7 +508,7 @@ stdout 13
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3a9e146c
 file - 14 src/checks/definitions.rs
 file - 2 src/checks/auto_check/build_errors.rs
 arg 7
@@ -518,7 +518,7 @@ stdout 15
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 37298d92
 file - 16 src/integrate.rs
 file - 2 src/checks/definitions.rs
 arg 7
@@ -528,7 +528,7 @@ stdout 17
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5722ff3d
 file - 2 src/integrate.rs
 file - 18 src/checks/auto_check/timing.rs
 arg 7
@@ -538,7 +538,7 @@ stdout 19
 stderr 2
 end
 case ratchets tree
-from previous
+from previous e4ac8a1d
 file - 2 src/checks/auto_check/timing.rs
 arg 7
 arg 8
@@ -570,7 +570,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6c5e6e67
 file - 31 crates/langspan-core/src/messages/reach.rs
 arg 7
 arg 8
@@ -579,7 +579,7 @@ stdout 32
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f716f695
 file - 26 crates/langspan-core/src/messages/reach.rs
 file - 33 crates/langspan-core/src/notices/delivery.rs
 arg 7
@@ -589,7 +589,7 @@ stdout 34
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6541064e
 file - 27 crates/langspan-core/src/notices/delivery.rs
 file - 35 crates/langspan-core/src/sessions/activity.rs
 arg 7
@@ -599,7 +599,7 @@ stdout 36
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 51da7394
 file - 37 crates/langspan-core/src/messages/reach.rs
 file - 28 crates/langspan-core/src/sessions/activity.rs
 arg 7
@@ -609,7 +609,7 @@ stdout 38
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 31697abf
 file - 26 crates/langspan-core/src/messages/reach.rs
 file - 39 crates/langspan-core/src/sessions/activity.rs
 arg 7
@@ -619,7 +619,7 @@ stdout 40
 stderr 2
 end
 case ratchets tree
-from previous
+from previous baa9a021
 file - 28 crates/langspan-core/src/sessions/activity.rs
 arg 7
 arg 8
@@ -649,7 +649,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2043b61a
 file - 49 src/install/user_install/detect.rs
 arg 7
 arg 8
@@ -658,7 +658,7 @@ stdout 50
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a8b41bb3
 file - 45 src/install/user_install/detect.rs
 arg 7
 arg 8
@@ -667,7 +667,7 @@ stdout 51
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a554d546
 file - 52 src/install/user_install/detect.rs
 arg 7
 arg 8
@@ -676,7 +676,7 @@ stdout 53
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 7ff28569
 file - 18 src/install/user_install/detect.rs
 arg 7
 arg 8
@@ -685,7 +685,7 @@ stdout 54
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 408bd20f
 file - 46 src/install/plan.rs
 file - 48 src/install/user_install/detect.rs
 arg 7
@@ -695,7 +695,7 @@ stdout 55
 stderr 2
 end
 case ratchets tree
-from previous
+from previous db640e02
 file - 45 src/install/plan.rs
 arg 7
 arg 8
@@ -704,7 +704,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3b0aa2a7
 gone src/install/plan.rs
 gone src/install/service.rs
 gone src/install/user_install.rs
@@ -723,7 +723,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3d257712
 file - 62 src/ipc/client.rs
 arg 7
 arg 8
@@ -732,7 +732,7 @@ stdout 63
 stderr 2
 end
 case ratchets tree
-from previous
+from previous a4ed2392
 file - 45 src/ipc/client.rs
 arg 7
 arg 8
@@ -741,7 +741,7 @@ stdout 64
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b8d34448
 file - 57 src/git.rs
 file - 60 src/ipc/client.rs
 arg 7
@@ -751,7 +751,7 @@ stdout 65
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b8a444b4
 file - 2 src/git.rs
 file - 18 src/ipc/client.rs
 arg 7
@@ -761,7 +761,7 @@ stdout 66
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3b0aa2a7
 file - 60 src/ipc/client.rs
 arg 7
 arg 8
@@ -790,7 +790,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous c02f4192
 file - 72 src/person/value/history.rs
 arg 7
 arg 8
@@ -799,7 +799,7 @@ stdout 73
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 161fab1c
 file - 74 src/person/today.rs
 file - 2 src/person/value/history.rs
 arg 7
@@ -809,7 +809,7 @@ stdout 75
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 149d5f75
 file - 68 src/dispatch.rs
 file - 2 src/person/today.rs
 arg 7
@@ -819,7 +819,7 @@ stdout 76
 stderr 2
 end
 case ratchets tree
-from previous
+from previous fd80bdba
 file - 2 src/dispatch.rs
 file - 18 src/person/value/history.rs
 arg 7
@@ -829,7 +829,7 @@ stdout 77
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2fb66f9c
 file - 2 src/person/value/history.rs
 arg 7
 arg 8
@@ -858,7 +858,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous cca92179
 file - 85 src/time/clock.rs
 arg 7
 arg 8
@@ -867,7 +867,7 @@ stdout 86
 stderr 2
 end
 case ratchets tree
-from previous
+from previous f6283306
 file - 87 src/time/clock.rs
 arg 7
 arg 8
@@ -876,7 +876,7 @@ stdout 88
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 1c09a7cf
 file - 60 src/time/clock.rs
 arg 7
 arg 8
@@ -885,7 +885,7 @@ stdout 89
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 5ed2028b
 file - 90 src/time/clock.rs
 arg 7
 arg 8
@@ -894,7 +894,7 @@ stdout 91
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 182befc6
 file - 92 src/time/clock.rs
 arg 7
 arg 8
@@ -903,7 +903,7 @@ stdout 93
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 019ece25
 file - 83 src/time/clock.rs
 arg 7
 arg 8
@@ -932,7 +932,7 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 538dff3a
 file - 101 src/work_mix/issue_areas.rs
 arg 7
 arg 8
@@ -941,7 +941,7 @@ stdout 102
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 83778170
 file - 2 src/work_mix/issue_areas.rs
 file - 103 src/work_mix/policy.rs
 arg 7
@@ -951,7 +951,7 @@ stdout 104
 stderr 2
 end
 case ratchets tree
-from previous
+from previous b36e8869
 file - 105 src/hook.rs
 file - 100 src/work_mix/policy.rs
 arg 7
@@ -961,7 +961,7 @@ stdout 106
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 8409f7db
 file - 107 src/dispatch.rs
 file - 96 src/hook.rs
 arg 7
@@ -971,7 +971,7 @@ stdout 76
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 6763ff17
 file - 95 src/dispatch.rs
 file - 18 src/work_mix/policy.rs
 arg 7
@@ -981,7 +981,7 @@ stdout 108
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 2ed237a4
 file - 100 src/work_mix/policy.rs
 arg 7
 arg 8

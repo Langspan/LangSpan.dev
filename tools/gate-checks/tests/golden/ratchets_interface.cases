@@ -288,7 +288,7 @@ stdout 2
 stderr 7
 end
 case ratchets tree
-from previous
+from previous c9c73eac
 gone scripts/ratchets/baseline/src/lib.rs.tsv
 arg 5
 arg 6
@@ -297,7 +297,7 @@ stdout 8
 stderr 2
 end
 case ratchets tree
-from previous
+from previous 3e7e2d6c
 file - 9 src/a.rs
 arg 5
 arg 6
@@ -306,7 +306,7 @@ stdout 10
 stderr 2
 end
 case ratchets copied
-from previous
+from previous 4bf9952b
 file - 11 .github/workflows/ci.yml
 file - 2 scripts/a.py
 file - 12 scripts/fixed-sleeps.tsv
@@ -343,7 +343,7 @@ after-file - 2 scripts/ratchets/test-exec-modes.tsv
 after-file - 2 scripts/ratchets/wall-clock.tsv
 end
 case ratchets copied
-from previous
+from previous 91cc1655
 file - 28 scripts/ratchets/lib-aliases.tsv
 file - 2 scripts/ratchets/restricted-apis.tsv
 file - 29 scripts/ratchets/scripts-owners.tsv

@@ -348,7 +348,7 @@ stdout 20
 stderr 9
 end
 case ratchets tree
-from previous
+from previous f990fbdd
 file - 21 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -369,7 +369,7 @@ stdout 24
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 989e31fc
 file - 25 scripts/ratchets/restricted-apis.tsv
 file - 26 src/a.rs
 file - 27 src/b.rs
@@ -381,7 +381,7 @@ stdout 29
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 73a4cba5
 file - 30 src/c.rs
 arg 6
 arg 7
@@ -390,7 +390,7 @@ stdout 31
 stderr 9
 end
 case ratchets copied
-from previous
+from previous 989e31fc
 file - 28 src/c.rs
 arg 32
 arg 33
@@ -448,7 +448,7 @@ stdout 45
 stderr 9
 end
 case ratchets tree
-from previous
+from previous b9b36a46
 file - 46 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -457,7 +457,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 3ddd875d
 file - 9 crates/core/src/new.rs
 arg 6
 arg 7
@@ -466,7 +466,7 @@ stdout 48
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 03a7ee2d
 gone crates/core/src/new.rs
 arg 6
 arg 7
@@ -475,7 +475,7 @@ stdout 48
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 17fb6ce2
 file - 9 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -496,7 +496,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous b21a2754
 file - 51 src/hook.rs
 arg 6
 arg 7
@@ -505,7 +505,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 7870e8bb
 file - 52 src/hook.rs
 arg 6
 arg 7
@@ -514,7 +514,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous ed9ba609
 file - 53 src/hook.rs
 arg 6
 arg 7
@@ -523,7 +523,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 136a33e3
 file - 54 src/hook.rs
 arg 6
 arg 7
@@ -532,7 +532,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 7b29f903
 file - 55 src/hook.rs
 arg 6
 arg 7
@@ -541,7 +541,7 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 1bf78860
 file - 56 src/hook.rs
 arg 6
 arg 7
@@ -550,7 +550,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 23ad43cd
 file - 49 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -559,7 +559,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous fe005359
 file - 51 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -568,7 +568,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous a05efe00
 file - 52 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -577,7 +577,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous d855b45e
 file - 53 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -586,7 +586,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 0992c920
 file - 54 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -595,7 +595,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous c8ae3ebb
 file - 55 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -604,7 +604,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-from previous
+from previous d3355591
 file - 56 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -613,7 +613,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 919dd8c4
 gone src/hook/lifecycle.rs
 file - 58 crates/core/src/new.rs
 file - 9 src/graph.rs
@@ -627,7 +627,7 @@ stdout 59
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 478bdc62
 file - 60 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -636,7 +636,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 486c35c2
 file - 9 crates/core/src/new.rs
 arg 6
 arg 7
@@ -645,7 +645,7 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 354a37a0
 gone crates/core/src/new.rs
 arg 6
 arg 7
@@ -654,7 +654,7 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-from previous
+from previous f46b035f
 file - 9 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -663,7 +663,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous ee988e28
 gone scripts/ratchets/restricted-apis.tsv
 file - 62 crates/core/src/new.rs
 file - 62 src/process/bounded.rs
@@ -674,7 +674,7 @@ stdout 59
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 9414af11
 file - 60 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -683,7 +683,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous b43ba014
 file - 9 crates/core/src/new.rs
 arg 6
 arg 7
@@ -692,7 +692,7 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 1802e008
 gone crates/core/src/new.rs
 arg 6
 arg 7
@@ -701,7 +701,7 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-from previous
+from previous aaca2cfb
 file - 9 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -710,7 +710,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 5fa0a034
 gone scripts/ratchets/restricted-apis.tsv
 gone src/process/bounded.rs
 file - 63 crates/core/src/new.rs
@@ -722,7 +722,7 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 76234635
 file - 65 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -731,7 +731,7 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-from previous
+from previous ff44577f
 gone scripts/ratchets/restricted-apis.tsv
 gone src/graph/query.rs
 file - 67 crates/core/src/new.rs
@@ -743,7 +743,7 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 100f3c3e
 file - 65 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -752,7 +752,7 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-from previous
+from previous e68f3c5c
 gone scripts/ratchets/restricted-apis.tsv
 gone src/store.rs
 file - 68 crates/core/src/new.rs
@@ -764,7 +764,7 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-from previous
+from previous f1c1147b
 file - 65 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7
@@ -785,7 +785,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-from previous
+from previous 321bb40c
 file - 70 src/a.rs
 file - 4 src/elsewhere.rs
 file - 4 src/a/tests/child.rs

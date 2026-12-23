@@ -132,7 +132,7 @@ stdout 27
 stderr 28
 end
 case content combined
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
@@ -166,7 +166,7 @@ stdout 29
 stderr 20
 end
 case content split
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
@@ -201,7 +201,7 @@ stdout 31
 stderr 32
 end
 case content combined
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
@@ -236,7 +236,7 @@ stdout 33
 stderr 20
 end
 case content split
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
@@ -275,7 +275,7 @@ stdout 37
 stderr 38
 end
 case content split
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
@@ -311,7 +311,7 @@ stdout 20
 stderr 40
 end
 case content split
-from previous
+from previous a81910c4
 git
 git-blob 9
 git-blob 13
