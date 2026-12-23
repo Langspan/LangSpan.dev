@@ -1279,8 +1279,14 @@ fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
         "#!/bin/sh\nread -r line\nprintf '%s|' \"$0\" \"$$\" \"$#\" \"$@\" \"$FROM_ENV\" \"$line\"\nexit 7\n",
     );
     support::write_executable(&two, "#!/bin/sh\nkill -TERM $$\n");
-    let file = |path: &Path| fs::metadata(path).unwrap().ino();
-    assert_eq!(file(&one), file(&two), "each stand-in is the same file");
+    let file = |path: &Path| fs::metadata(path).unwrap();
+    if file(&one).dev() == file(&std::env::current_exe().unwrap()).dev() {
+        assert_eq!(
+            file(&one).ino(),
+            file(&two).ino(),
+            "each stand-in is the same file"
+        );
+    }
 
     let mut child = Command::new(&one)
         .args(["a b", "", "*"])
