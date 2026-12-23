@@ -457,6 +457,64 @@ hooked push, and a remote slower than the hook's budget refuses it. The
 check's name and command are placeholders in the refusal; the agent supplies
 the project's test command.
 
+**Moving the check into Git's `pre-push` hook (findings, 23 December 2026;
+not built).** Everything above is still what runs. The owner approved the
+move. Two rows below cannot keep today's answer, so they are decided first.
+Git's side was observed with Git 2.56.1 on macOS and local bare repositories.
+
+*What is there.* `langspan git-hook install --apply` writes one Git hook,
+`pre-commit`, where `git rev-parse --git-path hooks` points, so it follows
+`core.hooksPath` and one file serves every worktree. Nothing else installs
+it: neither `install`, `setup` nor `doctor` mentions it, so most repositories
+have none. It does not chain: a `pre-commit` LangSpan did not write is
+refused and named, with the line to call from it. Remove deletes only a file
+with LangSpan's marker. No test covers husky, pre-commit or lefthook.
+
+*Who pushes.* The commit guard asks only whether an open run record in the
+workspace has a command naming both words. That cannot be reused as it is: it
+misses a script file, and it would take a person's push for an agent's
+while an agent's command runs. Two facts together would tell: an ancestor of the hook
+is the host process of a registered session, and that session has an open
+run record, whose workspace is also the one the push is compared with. A
+person's terminal has no such ancestor. Listing processes took 20 ms (median
+of 15) on this Mac. A push detached from its host would read as a person's.
+`land` and `ship` run the repository's `pre-push` hooks too, usually under an
+agent, so the new check must let LangSpan's own pushes through.
+
+*What the hook is not told.* It does not run for `--no-verify`, `-c
+core.hooksPath=…` or `send-pack`, nor in a repository without it. An alias,
+`bash -c` and `-n` do run it. Git leaves out of its input every ref that is
+up to date, and every ref it will itself reject as not a fast-forward or as a
+stale lease.
+
+| Push | Today | From `pre-push` |
+| --- | --- | --- |
+| default branch, fast-forward | routed | same |
+| default branch moved, not fetched | routed | same |
+| **default branch moved and fetched, not forced** | routed with the landing command | **differs**: the hook gets no refs; Git rejects the push and the agent never sees the landing command |
+| **the same, with another branch in one push** | all refused | **differs**: the hook sees only the other branch, which is published (not with `--atomic`) |
+| default branch forced, `+SRC:DST` | routed, says landing never forces | same; if the remote's commit is not local, forced and not fetched look alike, so the sentence may be missing |
+| default branch deleted | refused, no command | same |
+| other branches, forced or deleted too, and tags | pass | same |
+| another remote | by that remote's own default branch | same |
+| URL of one remote, of none, of several | routed, pass, refused | same |
+| no remote named, URL shared by two remotes | refused as unknown | Git names the remote, so by destination |
+| no `REMOTE/HEAD`, or `defaultBranchPush direct` | pass | same |
+| a checkout other than the session's workspace | pass | same |
+| everything up to date | pass | same |
+| no landing configured | routed with a placeholder check | same |
+| `-f`, `--force-with-lease`, `--delete`, `-n`, `cd x &&`, `bash -c`, a prefix | refused for the form | by destination; a stale lease is the first differing row |
+| a woken session | every push refused | same, where the hook is installed |
+| **a repository without the hook** | checked | **not checked**, unless the shell hook keeps a rule |
+| `--no-verify`, `-c core.hooksPath`, `send-pack` | refused | the shell hook's rule |
+
+*To decide.* (1) For the two rejected rows, either accept Git's rejection and
+print the landing command whenever an agent's push gives the hook no refs, or
+repeat Git's dry run from its exact arguments, which costs a round trip and
+brings option reading back. (2) For a repository without the hook, either
+keep today's dry run for a push the shell reader can read plainly, or let it
+through and have `doctor` and `setup` offer the hook.
+
 **Choices in the land flow.** The turn is keyed by workspace and target, not
 by repository. A moved target needs a passing check on exactly the new combined tree before
 it is pushed, not merely a test run. The owner's `git push` is never
