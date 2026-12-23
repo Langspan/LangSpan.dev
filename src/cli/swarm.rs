@@ -67,6 +67,7 @@ pub fn run(
         ["attach", id @ ..] if id.len() <= 1 => {
             let member = options.remove("--member");
             no_unused_options(options)?;
+            check_owner(state, "attach to")?;
             if json {
                 return Err("swarm attach uses your terminal; omit --json".into());
             }
@@ -806,6 +807,11 @@ fn message(
         return Err("No member has joined yet to read it.".into());
     }
     let (from, source) = crate::shell::sender::resolve(state, &std::env::current_dir()?, None)?;
+    if from.is_none() {
+        check_owner(state, "write as the owner to").map_err(|error| {
+            format!("{error} Run `langspan swarm message` directly in the session's own shell, so it is named as the sender.")
+        })?;
+    }
     let mut sent = Vec::new();
     for (session, name) in to
         .iter()

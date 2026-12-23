@@ -392,7 +392,13 @@ fn member_and_outside_session_cannot_stop_or_end_the_owners_run() {
                 status: langspan_core::LivenessStatus::Alive,
             },
         );
-        for verb in ["stop", "end"] {
+        for (verb, words) in [
+            ("stop", vec!["stop", &run.swarm_id, "--yes"]),
+            ("end", vec!["end", &run.swarm_id, "--yes"]),
+            ("attach to", vec!["attach", &run.swarm_id]),
+            ("attach to", vec!["attach", "--member", "claude-1"]),
+            ("write as the owner to", vec!["message", "hello"]),
+        ] {
             let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
             let result = support::in_home(&mut cli, &f.home())
                 .env("PATH", f.path())
@@ -401,7 +407,8 @@ fn member_and_outside_session_cannot_stop_or_end_the_owners_run() {
                 .env_remove("LANGSPAN_SWARM_MEMBER")
                 .arg("--state-dir")
                 .arg(f.state())
-                .args(["swarm", verb, &run.swarm_id, "--yes"])
+                .arg("swarm")
+                .args(words)
                 .output()
                 .unwrap();
             assert!(!result.status.success());

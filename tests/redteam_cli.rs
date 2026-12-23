@@ -348,7 +348,7 @@ impl Drop for TmuxServer {
 }
 
 #[test]
-fn bare_langspan_is_help_in_a_pipe_and_plain_text_on_a_dumb_terminal() {
+fn bare_langspan_is_help_in_a_pipe_and_on_a_dumb_terminal() {
     let scene = Scene::new(&HOSTS, Repo::Commit);
     let (piped, help) = (cli(&scene, &[]), cli(&scene, &["--help"]));
     assert!(piped.status.success(), "{piped:?}");
@@ -361,8 +361,10 @@ fn bare_langspan_is_help_in_a_pipe_and_plain_text_on_a_dumb_terminal() {
     assert!(!tty.pump(Duration::from_secs(15)), "it waited for input");
     assert!(tty.child.child().wait().unwrap().success());
     let shown = String::from_utf8_lossy(&tty.out).into_owned();
-    assert!(shown.contains("LangSpan is not set up yet."), "{shown}");
-    assert!(shown.contains("run: langspan setup"), "{shown}");
+    assert!(
+        shown.contains("Usage: langspan [--state-dir DIR]"),
+        "{shown}"
+    );
     assert!(!shown.contains('\x1b'), "{shown}");
     assert!(!scene.connected());
 }
