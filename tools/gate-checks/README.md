@@ -14,6 +14,8 @@
 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .
 ```
 
+Nothing lowers the ratchets on a schedule. By hand, from the top of the checkout, `ratchets --tighten --all` lowers the baselines and tables it owns under `scripts/ratchets/`. It leaves `test-deadlines.tsv` alone; `test-deadlines tests --tighten` lowers that one. Run both.
+
 ## Tests
 
 It replaced `scripts/ratchets.py` and `scripts/content-check.py`, which are deleted. `tests/golden.rs` replays every case the parity suite compared against them, with the outputs they gave:
