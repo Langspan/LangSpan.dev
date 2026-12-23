@@ -83,7 +83,11 @@ struct Eager {
     rest: Duration,
     /// How many files were still unread.
     unread: u64,
+    changed: Instant,
 }
+
+/// How long after its last change a checkout is still scanned out of turn.
+const LIVELY: Duration = Duration::from_secs(120);
 
 /// The longest wait between turns. A scan looks at every file, which in a
 /// very large repository takes long enough that a turn every two seconds
@@ -108,6 +112,9 @@ pub(super) struct Owner {
     eager: BTreeMap<String, Eager>,
     /// When the next of them may be scanned. They share a fifth of a core.
     next_eager: Instant,
+    /// What a scan of each checkout takes when nothing changed and the machine
+    /// is not busy, which makes one take many times longer.
+    usual: BTreeMap<String, Duration>,
     /// The scans the indexer had no room for, the last of each checkout.
     unindexed: BTreeMap<String, IndexJob>,
     next_liveness: Instant,
@@ -175,6 +182,7 @@ impl Owner {
             next_urgent: next_scan,
             eager: BTreeMap::new(),
             next_eager: next_scan,
+            usual: BTreeMap::new(),
             unindexed: BTreeMap::new(),
             next_liveness,
             previous_workspace: None,
@@ -415,25 +423,38 @@ impl Owner {
     /// `found` is whether the scan found nothing, and what it left unread.
     fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<(bool, u64)>) {
         let last = self.eager.remove(workspace_id);
-        let Some((nothing, unread)) = found else {
-            return;
+        let began = self.scan_began;
+        let left = last.as_ref().map_or(0, |last| last.unread);
+        let (nothing, unread) = found.unwrap_or((true, left));
+        let goes_on = found.is_some() && unread > 0 && (left == 0 || unread < left);
+        let times = if goes_on { 2 } else { 5 };
+        self.next_eager = began + took * times;
+        let longest = (took * 10).max(self.scan_every / 2);
+        let (rest, changed) = match last {
+            _ if goes_on || !nothing => (took * times, began),
+            Some(last) => ((last.rest * 2).min(longest), last.changed),
+            None => return,
         };
-        let further = |last: &Eager| last.unread == 0 || unread < last.unread;
-        let goes_on = unread > 0 && last.as_ref().is_none_or(further);
-        let times = if goes_on { 2 } else { 10 };
-        self.next_eager = self.scan_began + took * times.min(5);
-        let idle = rest_unchanged(took, self.scan_every);
-        let rest = if goes_on || !nothing {
-            took * times
-        } else {
-            last.map_or(idle, |last| last.rest * 2)
-        };
-        if goes_on || rest < idle {
+        if began.duration_since(changed) < LIVELY {
             let rest = rest.max(self.scan_every / 40);
-            let due = self.scan_began + rest;
-            let eager = Eager { due, rest, unread };
+            let eager = Eager {
+                due: began + rest,
+                rest,
+                unread,
+                changed,
+            };
             self.eager.insert(workspace_id.to_owned(), eager);
         }
+    }
+
+    /// How long to rest after a turn.
+    fn rest(&mut self, workspace_id: &str, took: Duration, nothing: bool) -> Duration {
+        if !nothing {
+            return rest_after(took, 50, self.scan_every);
+        }
+        let usual = self.usual.entry(workspace_id.to_owned()).or_insert(took);
+        *usual = took.min(*usual * 2);
+        rest_unchanged(*usual, self.scan_every)
     }
 
     /// Hand the indexer what it had no room for.
@@ -457,20 +478,17 @@ impl Owner {
             let unread = scanned.snapshot.coverage.omitted;
             (scanned.checked.found_nothing(), unread)
         });
-        let next = |rest| self.scan_began + rest;
+        let began = self.scan_began;
         match self.lane {
             Lane::Urgent => {
                 let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
                 let times = if others_wait { 2 } else { 5 };
-                self.next_urgent = next(rest_after(took, times, self.urgent_after));
+                self.next_urgent = began + rest_after(took, times, self.urgent_after);
             }
             Lane::Eager => {}
             Lane::Turn => {
-                let rest = match found {
-                    Some((true, _)) => rest_unchanged(took, self.scan_every),
-                    _ => rest_after(took, 50, self.scan_every),
-                };
-                self.next_scan = next(rest);
+                let nothing = found.is_some_and(|(nothing, _)| nothing);
+                self.next_scan = began + self.rest(&workspace_id, took, nothing);
             }
         }
         self.pace(&workspace_id, took, found);
@@ -615,6 +633,7 @@ impl Owner {
         }
         self.urgent.retain(|id| id != workspace_id);
         self.eager.remove(workspace_id);
+        self.usual.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
     }

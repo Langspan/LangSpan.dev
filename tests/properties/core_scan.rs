@@ -75,26 +75,9 @@ fn six_workspaces_with_slow_scans_leave_time_for_everything_else() {
     prompted(8, vec![(0, 0)], 0, Some((300, 200)), 6).unwrap();
 }
 
-fn prompted(
-    workspaces: usize,
-    prompts: Vec<(usize, u64)>,
-    scan_ms: u64,
-    busy: Option<(u64, u64)>,
-    busy_workspaces: usize,
-) -> Result<(), TestCaseError> {
-    let scan_ms = busy.map_or(scan_ms, |(scan_ms, _)| scan_ms);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let _entered = runtime.enter();
-    let scratch = core_scratch::Scratch::new();
-    let directory = local::prepare_directory(&scratch.path().join("state")).unwrap();
-    let anchor = directory.join("anchor");
-    local::private_directory(&anchor).unwrap();
-    let mut store = Store::open(&directory.join("state.sqlite3")).unwrap();
+fn register(store: &mut Store, scratch: &std::path::Path, workspaces: usize) {
     for index in 0..workspaces {
-        let root = scratch.path().join(format!("w{index}"));
+        let root = scratch.join(format!("w{index}"));
         std::fs::create_dir(&root).unwrap();
         for (id, command) in [
             (
@@ -118,6 +101,27 @@ fn prompted(
             assert!(!matches!(done.outcome, Outcome::Error { .. }), "{id}");
         }
     }
+}
+
+fn prompted(
+    workspaces: usize,
+    prompts: Vec<(usize, u64)>,
+    scan_ms: u64,
+    busy: Option<(u64, u64)>,
+    busy_workspaces: usize,
+) -> Result<(), TestCaseError> {
+    let scan_ms = busy.map_or(scan_ms, |(scan_ms, _)| scan_ms);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let scratch = core_scratch::Scratch::new();
+    let directory = local::prepare_directory(&scratch.path().join("state")).unwrap();
+    let anchor = directory.join("anchor");
+    local::private_directory(&anchor).unwrap();
+    let mut store = Store::open(&directory.join("state.sqlite3")).unwrap();
+    register(&mut store, scratch.path(), workspaces);
     store.tap(notify::relevant);
     let clock = ManualClock {
         base: Instant::now(),
