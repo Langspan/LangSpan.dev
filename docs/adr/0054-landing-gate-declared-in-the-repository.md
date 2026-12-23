@@ -1,5 +1,9 @@
 # ADR 0054: The landing gate is declared in the repository
 
+**Amended 23 December 2026.** Promotion and "Stop the line" were removed: see
+[Promotion removed](#promotion-removed-23-december-2026). The gate and landing
+sections stand.
+
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the strict gate with full pull request parity
 before the push, a gate script taken from the candidate, the single
@@ -209,6 +213,9 @@ verification to the promotion boundary.
 
 ## Promotion
 
+**Superseded** by [Promotion removed](#promotion-removed-23-december-2026); kept as
+the record of what was built.
+
 Decided 29 November 2026 ([issue #727](https://github.com/Langspan/LangSpan.dev/issues/727)),
 replacing the dogfood setup's script that kept one pull request from `trunk`
 to `main`. This changes [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md)'s
@@ -296,6 +303,9 @@ doesn't merge the default branch back into the integration branch.
   `false`, so a repository opts in.
 
 ## Stop the line
+
+**Superseded** by [Promotion removed](#promotion-removed-23-december-2026); kept as
+the record of what was built.
 
 Decided 29 November 2026 ([issue #739](https://github.com/Langspan/LangSpan.dev/issues/739),
 part of #738).
@@ -471,3 +481,29 @@ when promoting. On a push to `main`, report a feature change that bypassed
 `trunk`, identify its tree and link the remedy. Exclude the authorized release
 workflow. This report detects an out-of-band merge after it happens. Reopen the
 branch-protection choice with the owner if a feature bypass recurs.
+
+## Promotion removed, 23 December 2026
+
+The owner removed promotion. LangSpan lands on the branch `.langspan/land.json`
+names and does nothing after the push. The line stopped only when `promote` recorded a failed check, so stop the
+line, `Fixes-promotion:` and the deferred landing queue went with it.
+
+Why: the feature carried one branch to another, which a repository that lands
+on its default branch doesn't need, and this repository stopped needing it on
+11 December ([ADR 0065](0065-delivery-pipeline.md#amendment-one-branch-11-december-2026)).
+It was one of the largest parts of the landing code.
+
+- `"promote": true` refuses every landing except one whose result sets it to
+  `false`. `false` and an absent key behave as before. `snapshot`,
+  `commit_override`, `max_batch` and `repair_checks` are ignored.
+- `langspan promote` exits 1 and says it was removed.
+- A `promotion` check record an earlier version kept stays readable and holds
+  nothing. The next landing takes each queued landing off `land-queue/`, tells
+  its session and lands none of them. `promote-follow/` and `promote-repair/`
+  are left alone.
+- `ship BRANCH --sync` still counts from the commit a squash merge carried.
+  The full verifier in `.langspan/promotion.json` still explains a landing's
+  failed tests.
+
+Revisit if users whose default branch takes only pull requests ask for more
+than `ship --pr`.

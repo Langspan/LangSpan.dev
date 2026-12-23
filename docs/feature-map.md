@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 4 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 

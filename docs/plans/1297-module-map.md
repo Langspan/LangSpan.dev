@@ -178,11 +178,8 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `install` | `binary_version.rs`, `guidance.rs`, `hermes_profile.rs`, `plan.rs`, `service.rs`, `settings.rs` | Host installation | Settled |
 | `integrate` | `catch_up.rs`, `pick.rs`, `ship.rs`, `transport.rs` | Checks and integration | Decision · Integration and landing |
 | `ipc` | `autostart.rs`, `mod.rs` | IPC | Settled |
-| `landing` | `baseline.rs`, `batch.rs`, `checkout.rs`, `deferred.rs`, `follow.rs`, `full_result.rs`, `gate.rs`, `gate_log.rs`, `hold.rs`, `line.rs` | Checks and landing | Decision · Integration and landing |
-| `landing` | `promote.rs`, `quarantine.rs`, `submission.rs`, `turn.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/follow` | `journal.rs`, `model_tests.rs`, `monitor.rs`, `obligation_tests.rs`, `push.rs`, `recovery.rs`, `recovery_tests.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/promote` | `admission.rs`, `assessment.rs`, `diagnostic.rs`, `merge_back_gate.rs`, `merge_method.rs`, `postsubmit.rs`, `queue.rs`, `reconcile.rs`, `repair.rs`, `resume.rs` | Checks and landing | Decision · Integration and landing |
-| `landing/promote` | `squash_base.rs`, `supersession.rs` | Checks and landing | Decision · Integration and landing |
+| `landing` | `baseline.rs`, `batch.rs`, `checkout.rs`, `deferred.rs`, `full_result.rs`, `gate.rs`, `gate_log.rs`, `hold.rs` | Checks and landing | Decision · Integration and landing |
+| `landing` | `quarantine.rs`, `squash_base.rs`, `submission.rs`, `turn.rs` | Checks and landing | Decision · Integration and landing |
 | `landing/submission` | `batch_run.rs`, `owner.rs`, `reviewed.rs` | Checks and landing | Decision · Integration and landing |
 | `mcp` | `activity.rs`, `args.rs`, `channel.rs`, `doctor.rs`, `frame.rs`, `subscribe.rs`, `tool_list.rs` | MCP | Settled |
 | `ownership` | `adopt.rs`, `attribution.rs`, `commit.rs`, `commit_diff.rs`, `commit_mine.rs`, `commit_notice.rs`, `formatter.rs`, `git_hook.rs`, `lines.rs`, `liveness.rs` | Line ownership | Settled |
