@@ -93,6 +93,8 @@ pub(crate) use semantic::SemanticFacts;
 #[cfg(test)]
 mod sim_tests;
 mod usage;
+#[cfg(test)]
+pub(crate) mod work;
 
 pub(crate) use baseline::{Previous, VerifiedBaseline};
 pub(crate) use event_reader::{Committed, EventReader};
@@ -545,6 +547,8 @@ impl Store {
         }
 
         let mut connection = Connection::open(path)?;
+        #[cfg(test)]
+        work::count(&mut connection, path);
         connection.busy_timeout(Duration::from_millis(250))?;
         let journal: String =
             connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;

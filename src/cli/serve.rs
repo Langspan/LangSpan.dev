@@ -52,7 +52,7 @@ pub(crate) async fn mcp(
         state_dir,
         list,
         accept_push,
-        langspan::cli::doctor::findings,
+        langspan::cli::doctor::all_findings,
     )
     .await?;
     Ok(0)

@@ -98,8 +98,24 @@ impl BootMs {
         let now = clock_gettime(SOURCE);
         let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
         let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;
-        Self(seconds.saturating_mul(1000).saturating_add(millis))
+        Self(
+            seconds
+                .saturating_mul(1000)
+                .saturating_add(millis)
+                .saturating_add(test_ahead_ms()),
+        )
     }
+}
+
+#[cfg(all(unix, debug_assertions))]
+fn test_ahead_ms() -> u64 {
+    std::env::var_os("LANGSPAN_TEST_CLOCK_AHEAD")
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map_or(0, |ms| ms.parse().unwrap_or(0))
+}
+#[cfg(all(unix, not(debug_assertions)))]
+const fn test_ahead_ms() -> u64 {
+    0
 }
 
 pub(crate) fn now_ms() -> u64 {

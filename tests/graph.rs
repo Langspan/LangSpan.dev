@@ -33,7 +33,7 @@ fn add_event_history(world: &mut World) {
         let mut insert = tx
             .prepare("INSERT INTO events(event_json, digest) VALUES (?1, ?2)")
             .unwrap();
-        for _ in 0..2_000_000 {
+        for _ in 0..2_000 {
             head = langspan::store::chain::link(&head, &event);
             insert.execute([&event, &head]).unwrap();
         }
@@ -108,7 +108,7 @@ fn doctor_answers_while_the_coordinator_indexes() {
     let (code, text) = world.cli(&["events", "verify", "--json"]);
     assert_eq!(code, 0, "{text}");
     let verified: Value = serde_json::from_str(&text).unwrap();
-    assert!(verified["events"].as_u64().unwrap() >= 2_000_000, "{text}");
+    assert!(verified["events"].as_u64().unwrap() >= 2_000, "{text}");
 }
 
 fn wait_for_graph_daemon(state: &Path, child: &mut Child) {

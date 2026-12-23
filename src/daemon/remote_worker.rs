@@ -479,6 +479,14 @@ impl LinkEpochs {
     }
 }
 
+fn attempt_due(backoff: &crate::git::remote::Backoff) -> bool {
+    #[cfg(debug_assertions)]
+    if let Some(hold) = std::env::var_os("LANGSPAN_TEST_REMOTE_HOLD") {
+        return !Path::new(&hold).exists();
+    }
+    backoff.due(Instant::now())
+}
+
 fn follow_link(entry: &mut Linked, link: &langspan_core::RemoteLink, epoch: u64) {
     if !link.enabled || entry.epoch != epoch {
         entry.baselines = Default::default();
@@ -514,7 +522,7 @@ pub(super) fn remote_worker(
                 link,
                 turned_on.get(workspace_id).copied().unwrap_or(0),
             );
-            if !entry.backoff.due(Instant::now()) {
+            if !attempt_due(&entry.backoff) {
                 continue;
             }
             let result = if link.enabled {

@@ -500,7 +500,6 @@ fn a_timed_out_check_leaves_nothing_running() {
     );
 }
 
-/// The tree `check run` printed.
 fn recorded_tree(text: &str) -> String {
     text.split("passed on tree ")
         .nth(1)
@@ -509,8 +508,6 @@ fn recorded_tree(text: &str) -> String {
         .to_owned()
 }
 
-/// In a sparse checkout, the files outside
-/// it are part of the tree, not deletions from it.
 #[test]
 fn check_run_in_a_sparse_checkout_records_heads_tree_when_nothing_changed() {
     let w = World::new();
@@ -599,8 +596,6 @@ fn check_run_with_a_required_filter_that_is_not_installed_records_the_raw_tree()
     assert_eq!(recorded_tree(&text), expected, "{text}");
 }
 
-/// A shallow clone cannot combine
-/// branches correctly, so it is refused before anything is fetched.
 #[test]
 fn integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do() {
     let w = World::new();
@@ -679,7 +674,6 @@ fn integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do() {
 }
 
 impl World {
-    /// Standard output alone, for `--json`.
     fn json(&self, args: &[&str]) -> (i32, serde_json::Value) {
         let output = self.spawn(args).wait_with_output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -819,7 +813,6 @@ impl World {
     }
 }
 
-/// A finished child's exit code, standard output and both streams together.
 fn finish(child: Child) -> (i32, String, String) {
     let output = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
