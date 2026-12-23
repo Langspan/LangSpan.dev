@@ -35,7 +35,7 @@ on:
         default: false
   # Every night on main (schedules run on the default branch). A failure
   # opens or updates one issue (job nightly-report). The benchmark
-  # harness's dry runs run in bench.yml, never in this workflow.
+  # harness's dry runs never run in this workflow.
   schedule:
     - cron: "23 3 * * *"
 # No token permission unless a job asks for it; each job reads only, except
@@ -305,8 +305,8 @@ jobs:
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
-          # The benchmark dry runs (92 to 132 s each on macOS) run in
-          # bench.yml, never here, so they are off the merge queue's path.
+          # The benchmark dry runs (92 to 132 s each on macOS) never run
+          # here; a local check runs them.
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}

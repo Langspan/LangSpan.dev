@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decides what a CI run's change touches, and writes `code`, `one_way` and `dry_runs`
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
-# jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
+# jobs start together. check.yml reads `code`; no workflow reads `dry_runs`.
 #
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
@@ -13,8 +13,8 @@
 # main, manual runs and the nightly run always check.
 #
 # The benchmark harness's dry runs (tests/benchmark_harness.rs) took about
-# 11 minutes of macOS's 18 (issue #286), so they run in bench.yml, outside
-# the merge queue, and only when the change
+# 11 minutes of macOS's 18 (issue #286), so check.yml always skips them.
+# `dry_runs` says `run` when the change
 # touches a path in BENCH_PATHS: the harness, the briefing, hook and daemon
 # code it drives, and what builds or runs the suite. The core, daemon,
 # hook, briefing and text entries name directories, so code moved into a

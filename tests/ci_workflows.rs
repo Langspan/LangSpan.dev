@@ -420,9 +420,7 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const COMPILED: &str = "gh aw compile builds this workflow from the adjacent .md. The agent has read-only repository scopes and sends writes through gh-aw safe-output jobs.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 11] = [
-        ("bench.yml", &["issues"], REPORT),
+    const EXCEPTIONS: [(&str, &[&str], &str); 8] = [
         ("coverage.yml", &["issues"], REPORT),
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
@@ -446,16 +444,6 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
             "cla.yml",
             &["contents", "statuses"],
             "Writes only the cla-signatures branch and the CLA status. It runs gate-checks cla built from hosted policy tools/gate-checks on the base branch and never runs pull request code.",
-        ),
-        (
-            "ci-doctor.lock.yml",
-            &["copilot-requests", "issues", "pull-requests"],
-            COMPILED,
-        ),
-        (
-            "agentic-wiki-writer.lock.yml",
-            &["contents", "copilot-requests", "issues", "pull-requests"],
-            COMPILED,
         ),
     ];
     let policy: serde_json::Value =
@@ -2926,8 +2914,7 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
 }
 
 /// The benchmark dry runs take 92 to 132 s each, so the required checks
-/// never run them: every job of check.yml skips them, and bench.yml runs
-/// them instead.
+/// never run them: every job of check.yml skips them.
 #[test]
 fn check_yml_never_runs_the_benchmark_dry_runs() {
     let text = workflow("check.yml");
@@ -2942,53 +2929,6 @@ fn check_yml_never_runs_the_benchmark_dry_runs() {
     assert!(
         !text.contains("outputs.dry_runs"),
         "check.yml reads dry_runs"
-    );
-}
-
-/// bench.yml runs the dry runs for a pull request or push to main that
-/// touches what they drive (scripts/ci-changes.sh decides), every night and
-/// on demand, on Linux and macOS, and never in the merge queue.
-#[test]
-fn bench_yml_runs_the_dry_runs_off_the_merge_queue() {
-    let text = workflow("bench.yml");
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("bench.yml has a top-level `on:` block");
-    for event in [
-        "  pull_request:",
-        "  push:",
-        "  schedule:",
-        "  workflow_dispatch:",
-    ] {
-        assert!(on.lines().any(|l| l == event), "bench.yml lacks {event}");
-    }
-    assert!(on.contains("    branches: [main]\n"), "{on}");
-    assert!(!on.contains("merge_group"), "the merge queue waits on it");
-    assert!(text.contains("\npermissions: {}\n"));
-    let runs = job(&text, "dry-runs");
-    for line in [
-        "        run: bash scripts/ci-changes.sh\n",
-        "      contents: read\n",
-        "        platform: [linux, macos]\n",
-        "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.changes.outputs.dry_runs == 'run'",
-        "cargo nextest run --locked --profile ci --test benchmark_harness -E 'test(/^dry_run_/)'",
-    ] {
-        assert!(runs.contains(line), "dry-runs lacks {line}");
-    }
-    assert!(!runs.contains("LANGSPAN_BENCH_DRY_RUNS"), "{runs}");
-    assert!(
-        !runs.contains("actions/cache/save"),
-        "only main's check.yml saves"
-    );
-    let report = job(&text, "nightly-report");
-    assert!(report.contains("\n    needs: [dry-runs]\n"), "{report}");
-    assert!(report.contains("github.event_name == 'schedule' && failure()"));
-    assert!(report.contains("      issues: write\n"));
-    assert!(
-        !report.contains("actions/checkout"),
-        "the issue writer runs repository code"
     );
 }
 
@@ -3264,24 +3204,14 @@ fn the_required_checks_can_read_whether_a_newer_head_superseded_their_run() {
     }
 }
 
-/// The self-hosted runner for a trusted event, GitHub's standard runner
-/// for a pull request from a fork (docs/development-process.md#self-hosted-runner).
-const TRUSTED_RUNNER: &str = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\",\"langspan-trusted\"]') || 'ubuntu-24.04'";
-
+/// A self-hosted runner keeps its disk between jobs, so no workflow uses one.
 #[test]
-fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
+fn no_workflow_uses_a_self_hosted_runner() {
     let hosted = "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n";
     // Coverage stays on GitHub's runners until a timing test in
     // tests/report.rs passes on the self-hosted machine (issue #581).
     assert!(job(&workflow("coverage.yml"), "coverage").contains(hosted));
     assert!(job(&workflow("check.yml"), "linux-tests").contains(hosted));
-    let bench = job(&workflow("bench.yml"), "dry-runs");
-    assert!(bench.contains(&format!(
-        "          - platform: linux\n            runner: ${{{{ {TRUSTED_RUNNER} }}}}\n"
-    )));
-    assert!(bench.contains(
-        "          - platform: macos\n            runner: ${{ vars.MACOS_RUNNER || 'macos-26' }}\n"
-    ));
     let dir = root().join(".github/workflows");
     let mut seen = Vec::new();
     for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
@@ -3295,13 +3225,8 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
             .filter(|line| !line.trim_start().starts_with('#'))
             .collect::<Vec<_>>()
             .join("\n");
-        let expected = match name.as_str() {
-            "bench.yml" => 1,
-            _ => 0,
-        };
-        assert_eq!(code.matches("self-hosted").count(), expected, "{name}");
-        assert_eq!(code.matches("langspan-trusted").count(), expected, "{name}");
-        assert_eq!(code.matches(TRUSTED_RUNNER).count(), expected, "{name}");
+        assert_eq!(code.matches("self-hosted").count(), 0, "{name}");
+        assert_eq!(code.matches("langspan-trusted").count(), 0, "{name}");
         seen.push(name);
     }
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
@@ -4198,7 +4123,6 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
     for path in [
         ".github/workflows/check.yml",
         ".github/workflows/macos-postmerge.yml",
-        ".github/workflows/bench.yml",
         "scripts/install-ci-tools.sh",
     ] {
         let text = read(path);
@@ -4930,7 +4854,6 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     for (name, keys) in [
         ("check.yml", 4),
         ("macos-postmerge.yml", 1),
-        ("bench.yml", 1),
         ("typescript-client.yml", 1),
         ("dst-nightly.yml", 2),
     ] {
