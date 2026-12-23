@@ -162,13 +162,6 @@ agent asked its person is not inferred.
 | `moved_on` | The next admitted write names other paths only. |
 | `stopped` | The turn stopped or the session ended first. |
 
-## Compare refuse and wait
-
-`benchmarks/coordination/holder_wait.py` compares `refuse` with `wait` on the
-`same-file-current-holder` scenario as two arms, `langspan_refuse` and
-`langspan_wait`. It keeps every run in `runs.jsonl`. `--summarize DIR` prints
-the stop rate, retries and elapsed time per arm, with sample sizes.
-
 ## Check that it worked
 
 Run `langspan policy WORKSPACE`. The `conflict` row shows the policy you set

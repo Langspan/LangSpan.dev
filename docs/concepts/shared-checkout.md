@@ -105,7 +105,7 @@ card with a *Held* wire to the other session's edit:
 
 ![Archived terminal capture: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
 
-*The capture after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
+*The capture after the second session's `git add -A` was held ([how it was captured](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/live-view-scenes/README.md)).*
 
 In the same run, A's `git add -A` was held:
 

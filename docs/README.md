@@ -132,13 +132,9 @@ take over an ended session's work.
 
 ## Evidence and decisions
 
-- [Coordination benchmark](../benchmarks/coordination/README.md): the harness
-  and how to run it. Each run's results are in `docs/evidence/`, such as the
-  [K1 private-decision run](evidence/k1-private-decision/README.md) and the
-  [K1 shared-checkout run](evidence/k1-shared-checkout/README.md).
-- [Evidence](evidence/): one folder per recorded run, with what it shows and
-  what it doesn't. A real host run is labeled as one; a run with hand-written
-  hook events says so.
+- [Evidence](evidence/): one folder per recorded run that a decision record
+  cites, with what it shows and what it doesn't. A real host
+  run is labeled as one; a run with hand-written hook events says so.
 - [Decision records](adr/README.md): each architecture decision, its context
   and its consequences, starting with
   [ADR 0001](adr/0001-local-coordination.md).

@@ -35,7 +35,7 @@ A status says how far a feature has gone:
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
-| [Product value](#product-value) | 7 | 5 | 0 | 2 |
+| [Product value](#product-value) | 6 | 5 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
@@ -588,13 +588,6 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 - **Docs:** [docs/usage/person-touches-per-merged-change.md](usage/person-touches-per-merged-change.md)
 - **Tests:** `tests/report_touches.rs`
 - **Verify:** langspan report touches --from FILE --person LOGIN
-
-### With and without LangSpan comparison
-
-`stale-comparison`: Run the STALE comparison of the same tasks with and without LangSpan and publish every attempt.
-
-- **Status:** proposed ([#967](https://github.com/Langspan/LangSpan.dev/issues/967))
-- **Docs:** [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
 
 ### Prompt-cache effect of briefings
 

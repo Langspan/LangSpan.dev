@@ -631,19 +631,6 @@
           "verify": "langspan report touches --from FILE --person LOGIN"
         },
         {
-          "id": "stale-comparison",
-          "name": "With and without LangSpan comparison",
-          "status": "proposed",
-          "issue": 967,
-          "summary": "Run the STALE comparison of the same tasks with and without LangSpan and publish every attempt.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["benchmarks/coordination/README.md"],
-          "tests": [],
-          "verify": ""
-        },
-        {
           "id": "cache-hit-rate",
           "name": "Prompt-cache effect of briefings",
           "status": "proposed",

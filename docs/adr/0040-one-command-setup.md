@@ -161,8 +161,8 @@ On 2 December 2026 the owner decided that bare `langspan` opens the native
 guide without waiting for the five-developer review. The typed-prompt guide
 remains the fallback when standard input or output is not a terminal, or the
 terminal is smaller than 58 × 14. The
-[native terminal review](../evidence/native-terminal/README.md) still measures
-the flow; its result can reverse this choice.
+review was never run; its plan was removed on 23 December 2026 and is in the
+Git history.
 
 On 3 December 2026 [ADR 0063](0063-start-a-crew-from-langspan.md) changed
 what bare `langspan` opens. In a terminal it opens the terminal interface,

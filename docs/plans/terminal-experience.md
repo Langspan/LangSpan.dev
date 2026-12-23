@@ -10,7 +10,7 @@ A developer who has never used LangSpan runs one command in a checkout and,
 without reading docs, reaches a **Verified** agent connection and sees one
 hold. They can tell three states apart: settings **Saved**, hook
 **Observed**, MCP briefing **Verified**. That is the bar the
-[native terminal review](../evidence/native-terminal/README.md) sets: at least
+[native terminal review](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/native-terminal/README.md) sets: at least
 four of five uncoached developers complete each task, and all five distinguish
 the three states.
 
@@ -832,7 +832,7 @@ without `NO_COLOR`, and with an ASCII locale. Real-terminal behavior stays in
 
 ## Measuring it
 
-Run the [native terminal review](../evidence/native-terminal/README.md) after
+Run the [native terminal review](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/native-terminal/README.md) after
 slice 5 and again after slice 8, with five developers new to the flow each
 time. Record, per participant, the time from running `langspan` to the first
 **Verified** state, and whether they can say what **Observed** means without a

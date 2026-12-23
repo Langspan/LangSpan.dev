@@ -121,7 +121,7 @@ pull-request check it already ran, and it never sets `LANGSPAN_CHECK_LANE=fast`.
 
 | Rule | Why |
 | --- | --- |
-| `LANGSPAN_BENCH_DRY_RUNS=skip` | Matches `check.yml` on `main`. No workflow runs the dry runs since `bench.yml` was removed on 23 December 2026; `cargo test --test benchmark_harness` does. |
+| No benchmark dry runs | The coordination harness and its dry runs were removed on 23 December 2026, and `LANGSPAN_BENCH_DRY_RUNS` with them. |
 | `LANGSPAN_CHECK_LANE=build`, then `shard` with `time:K/6` | Same split CI uses: one archive, every test in exactly one shard (`scripts/ci-shards.py`). |
 | Parallel shards in one checkout | Cuts wall time; each shard extracts to its own directory so nextest metadata does not race. |
 | Cheap pull-request checks beside the build; TypeScript beside the shards | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. Content still runs first so it does not scan TypeScript's `node_modules`. The TypeScript client overlaps the shards and reuses the build-lane binary. |
