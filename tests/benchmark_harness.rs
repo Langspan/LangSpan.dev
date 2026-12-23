@@ -310,7 +310,7 @@ fn holder_wait_comparison() {
 
 #[test]
 fn rework_file_equals_its_retained_records() {
-    python_suite("test_rework.py", None);
+    python_suite("test_matrix.py", Some("ReworkPerOutcome"));
 }
 
 #[test]
