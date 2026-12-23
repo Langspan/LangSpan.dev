@@ -19,8 +19,9 @@ use std::{
 use write::{write_file, write_scan_blind};
 
 const SCHEMA: i64 = 5;
-/// Files parsed in one pass. The rest wait for the next.
-pub const FILES_PER_PASS: usize = 200;
+/// Files parsed in one pass. The rest wait for the next. One pass of many
+/// files writes each page of an index once; `update`'s deadline bounds it.
+pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
@@ -236,58 +237,54 @@ impl Index {
             .count();
         let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
         let mut tried = 0;
+        self.cache_for(due.len())?;
         let batch = self.connection.unchecked_transaction()?;
-        'pass: for chunk in due.chunks(parse::CHUNK) {
-            let paths: Vec<(&str, &str)> = chunk
-                .iter()
-                .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
-                .collect();
-            let parsed = parse::parse_all(root, &paths, deadline);
-            for ((failures, (path, digest)), parsed) in chunk.iter().zip(parsed) {
-                let Some(parsed) = parsed else {
-                    break 'pass;
-                };
-                if *failures == 0 {
-                    tried += 1;
-                }
-                let file = match parsed {
-                    Parsed::File(file) => file,
-                    Parsed::Never => {
-                        retries.give_up(&batch, path, digest)?;
-                        continue;
-                    }
-                    Parsed::Moved => {
-                        retries.failed(&batch, path, digest, *failures)?;
-                        continue;
-                    }
-                    Parsed::TooLarge => {
-                        batch.execute(
-                            "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
-                            params![workspace_id, path, digest],
-                        )?;
-                        retries.clear(&batch, path)?;
-                        continue;
-                    }
-                };
-                retries.clear(&batch, path)?;
-                let before = self.baseline(workspace_id, path)?;
-                write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
-                if file.graph.partial {
-                    continue;
-                }
-                if let Some(before) = before
-                    && !(by_head.contains(*path) && !scan.dirty.contains_key(*path))
-                {
-                    notices.extend(self.notice(
-                        workspace_id,
-                        path,
-                        before,
-                        ((*digest).clone(), &file.graph),
-                    )?);
-                }
+        let paths: Vec<(&str, &str)> = due
+            .iter()
+            .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
+            .collect();
+        parse::parse_each(root, &paths, deadline, |at, parsed| {
+            let Some((failures, (path, digest))) = due.get(at) else {
+                return Ok(());
+            };
+            if *failures == 0 {
+                tried += 1;
             }
-        }
+            let file = match parsed {
+                Parsed::File(file) => file,
+                Parsed::Never => return retries.give_up(&batch, path, digest),
+                Parsed::Moved => {
+                    retries.failed(&batch, path, digest, *failures)?;
+                    return Ok(());
+                }
+                Parsed::TooLarge => {
+                    batch.execute(
+                        "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
+                        params![workspace_id, path, digest],
+                    )?;
+                    return retries.clear(&batch, path);
+                }
+            };
+            retries.clear(&batch, path)?;
+            let before = self.baseline(workspace_id, path)?;
+            write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
+            if file.graph.partial {
+                return Ok(());
+            }
+            if let Some(before) = before
+                && !(by_head.contains(*path) && !scan.dirty.contains_key(*path))
+            {
+                notices.extend(self.notice(
+                    workspace_id,
+                    path,
+                    before,
+                    ((*digest).clone(), &file.graph),
+                )?);
+            }
+            Ok::<_, Failure>(())
+        })?;
         batch.commit()?;
+        self.cache_for(0)?;
         self.unfinished = tried > 0 && tried < untried;
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
         self.checkpoint_after_batch();

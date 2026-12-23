@@ -9,7 +9,7 @@
 use crate::{Language, MAX_SOURCE_BYTES, is_reference, line, text};
 
 /// Sites returned for one file at most; past it the answer is partial.
-pub const MAX_SITES: usize = 20_000;
+const MAX_SITES: usize = 20_000;
 
 /// One identifier written as the name.
 #[derive(Debug, Clone, PartialEq, Eq)]

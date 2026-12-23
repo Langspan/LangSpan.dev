@@ -15,6 +15,11 @@ use std::{
 };
 
 const EXTRACTOR: i64 = 1;
+/// A new file's page size: half the writes of SQLite's own 4096.
+const PAGE_BYTES: i64 = 8192;
+/// The writer's page cache, four times this in a pass of `MANY_FILES`.
+const CACHE_KIB: i64 = 32 * 1024;
+const MANY_FILES: usize = 100;
 
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
@@ -134,10 +139,11 @@ impl Index {
     pub fn open(path: &Path) -> Result<Self, Failure> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_millis(250))?;
+        connection.pragma_update(None, "page_size", PAGE_BYTES)?;
         let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
-        connection.pragma_update(None, "cache_size", -32 * 1024)?;
+        connection.pragma_update(None, "cache_size", -CACHE_KIB)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA {
             let tx = connection.transaction()?;
@@ -265,6 +271,18 @@ impl Index {
             settled: HashMap::new(),
             unfinished: false,
         })
+    }
+
+    /// Hold the pages a pass over `files` files touches until its commit writes
+    /// each once, and give them back when called with 0.
+    pub(super) fn cache_for(&self, files: usize) -> Result<(), Failure> {
+        let kib = if files < MANY_FILES {
+            CACHE_KIB
+        } else {
+            4 * CACHE_KIB
+        };
+        self.connection.pragma_update(None, "cache_size", -kib)?;
+        Ok(())
     }
 
     /// Parse at most `files` per pass from now on. Only tests set it.

@@ -7,7 +7,7 @@
 //! present results as name matches, never as proven uses.
 
 use std::collections::BTreeMap;
-use tree_sitter::{Node, Parser};
+use tree_sitter::Node;
 
 mod c;
 mod calls;
@@ -21,7 +21,7 @@ mod sites;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
 pub use resolve::{resolve_direct_import, resolve_import};
-pub use sites::{List, MAX_SITES, NameSites, Role, Site, name_sites};
+pub use sites::{List, NameSites, Role, Site, name_sites};
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
@@ -247,18 +247,19 @@ pub struct FileGraph {
 /// Extract the structure of `source`. Fails only when nothing can be said:
 /// the input is too large or the parser cannot be prepared.
 pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err(format!(
-            "source exceeds {MAX_SOURCE_BYTES} bytes; it is not indexed"
-        ));
-    }
-    let mut parser = Parser::new();
-    parser
-        .set_language(&language.grammar())
-        .map_err(|error| format!("cannot load the {} grammar: {error}", language.name()))?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or("the parser returned no tree")?;
+    let (_, tree) = calls::parsed(language, source)?;
+    Ok(structure(language, &tree, source))
+}
+
+/// What `extract` and `calls` each give for `source`, from one parse. `None`
+/// when they would fail.
+pub fn extract_with_calls(language: Language, source: &[u8]) -> Option<(FileGraph, Vec<Call>)> {
+    let (mut parser, tree) = calls::parsed(language, source).ok()?;
+    let found = calls::calls_in(language, &mut parser, &tree, source);
+    Some((structure(language, &tree, source), found))
+}
+
+fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> FileGraph {
     let mut graph = FileGraph {
         partial: tree.root_node().has_error(),
         ..FileGraph::default()
@@ -313,7 +314,7 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         .references
         .sort_by(|a, b| (a.line, &a.name).cmp(&(b.line, &b.name)));
     graph.references.dedup();
-    Ok(graph)
+    graph
 }
 
 fn is_type_body(language: Language, kind: &str) -> bool {

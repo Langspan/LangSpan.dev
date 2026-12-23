@@ -13,13 +13,16 @@ use std::{
     time::Instant,
 };
 
+/// Versions at `HEAD` read from Git in one pass, each by its own process.
+const BLOBS_PER_PASS: usize = 200;
+
 type InflightEntry = (String, &'static str, String, Option<String>, bool);
 
 impl Index {
     /// Bring the workspace's in-flight set up to the scan (roadmap C7): for
     /// each file that differs from `HEAD` and is indexed at its scanned
     /// content, the exported symbols that `HEAD` lacks or has with another
-    /// signature. Reads at most `files_per_pass` blobs from Git and stops at
+    /// signature. Reads at most `BLOBS_PER_PASS` blobs from Git and stops at
     /// `deadline`. Returns whether nothing was left to compare or retry when
     /// it began.
     pub(super) fn update_inflight(
@@ -75,7 +78,7 @@ impl Index {
         let settled = retries.exhausted(&due);
         let mut reads = 0;
         for (failures, (path, head_object, digest, partial, version)) in retries.order(due) {
-            if Instant::now() >= deadline || reads >= self.files_per_pass {
+            if Instant::now() >= deadline || reads >= self.files_per_pass.min(BLOBS_PER_PASS) {
                 break;
             }
             let inflight = if partial {
