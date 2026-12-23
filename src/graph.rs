@@ -35,7 +35,6 @@ pub struct Index {
     settled: HashMap<String, Settled>,
     /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
-    changed: bool,
 }
 
 type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -82,7 +81,7 @@ pub struct Notice {
     pub dependents: Vec<String>,
 }
 
-type Failure = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 mod compact;
 mod head;
@@ -90,7 +89,6 @@ pub mod index_file;
 mod parse;
 mod query;
 pub(crate) mod semantic;
-pub(crate) mod semantic_cache;
 mod write;
 
 pub use head::InflightRow;
@@ -119,8 +117,7 @@ impl Index {
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
         self.unfinished = false;
-        self.changed = !self.is_settled(workspace_id, root, revision, scan);
-        if !self.changed {
+        if self.is_settled(workspace_id, root, revision, scan) {
             self.next_pass(workspace_id)?;
             return Ok(Vec::new());
         }
@@ -339,10 +336,6 @@ impl Index {
     /// that another with the same scan would go on at once.
     pub(crate) fn unfinished(&self) -> bool {
         self.unfinished && self.files_per_pass == FILES_PER_PASS
-    }
-
-    pub(crate) fn changed(&self) -> bool {
-        self.changed
     }
 
     fn is_settled(&self, workspace_id: &str, root: &Path, revision: u32, scan: &ScanView) -> bool {
