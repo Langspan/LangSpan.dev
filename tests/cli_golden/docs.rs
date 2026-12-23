@@ -16,8 +16,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/concepts/value-view.md",
     "docs/evidence/codex-real-host/README.md",
     "docs/evidence/demo/README.md",
-    "docs/evidence/k1-private-decision/README.md",
-    "docs/evidence/k1-shared-checkout-n10/README.md",
     "docs/evidence/m4-briefing/README.md",
     "docs/evidence/two-machine/README.md",
     "docs/IMPLEMENTATION_STATUS.md",

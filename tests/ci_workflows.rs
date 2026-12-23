@@ -2059,7 +2059,7 @@ fn an_event_without_a_known_change_runs_everything() {
 #[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
-    repo.commit("benchmarks/coordination/driver.py");
+    repo.commit("src/lib.rs");
     let head = repo.commit("src/cli.rs");
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
@@ -2740,7 +2740,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
-            "          LANGSPAN_BENCH_DRY_RUNS: skip\n".into(),
             format!("          name: junit-{platform}-${{{{ matrix.shard }}}}\n"),
         ] {
             assert!(shards.contains(&line), "{tests} lacks {line}");
@@ -2768,25 +2767,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             );
         }
     }
-}
-
-/// The benchmark dry runs take 92 to 132 s each, so the required checks
-/// never run them: every job of check.yml skips them.
-#[test]
-fn check_yml_never_runs_the_benchmark_dry_runs() {
-    let text = workflow("check.yml");
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("LANGSPAN_BENCH_DRY_RUNS:"))
-        .collect();
-    assert_eq!(lines.len(), 4, "{lines:?}");
-    for line in lines {
-        assert_eq!(line.trim(), "LANGSPAN_BENCH_DRY_RUNS: skip");
-    }
-    assert!(
-        !text.contains("outputs.dry_runs"),
-        "check.yml reads dry_runs"
-    );
 }
 
 #[test]
@@ -3392,7 +3372,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
     );
     let script = read("scripts/test-foreign-home.sh");
     for line in [
-        "    if [ \"${LANGSPAN_BENCH_DRY_RUNS:-}\" = skip ]; then skip=--skip-dry-runs; fi\n",
         "    if [ \"$selected\" != \"$expected\" ]; then\n",
         "      exit 1\n    fi\n    set -- \"$@\" -E \"$filter\"\n",
     ] {
@@ -3497,8 +3476,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
          linux\tlangspan::a\t*\t9.0\t3\n\
          linux\tlangspan::b\tgone\t30.0\t1\n\
          linux\tlangspan::b\t*\t20.0\t2\n\
-         linux\tlangspan::benchmark_harness\tdry_run_x\t50.0\t1\n\
-         linux\tlangspan::benchmark_harness\t*\t1.0\t1\n\
          linux\tlangspan\t*\t5.0\t10\n\
          macos\tlangspan::a\tslow_one\t90.0\t1\n",
     )
@@ -3520,10 +3497,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
             ],
         ),
         ("langspan::b", &[("b1", true), ("b2", true)]),
-        (
-            "langspan::benchmark_harness",
-            &[("dry_run_x", true), ("plain", true)],
-        ),
         ("langspan::c", &[("c1", true), ("c2", true)]),
         ("langspan::d", &[("only_ignored", false)]),
     ];
@@ -3533,46 +3506,41 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
         .iter()
         .flat_map(|(b, tests)| tests.iter().filter(|t| t.1).map(move |t| (*b, t.0)))
         .collect();
-    for skip in [false, true] {
-        let mut seen = vec![0; running.len()];
-        let mut counted = 0;
-        for k in 1..=4 {
-            let shard = format!("{k}/4");
-            let mut args: Vec<&std::ffi::OsStr> = vec![
-                "--times".as_ref(),
-                times.as_os_str(),
-                "assign".as_ref(),
-                "--platform".as_ref(),
-                "linux".as_ref(),
-                "--threads".as_ref(),
-                "2".as_ref(),
-                "--shard".as_ref(),
-                shard.as_ref(),
-            ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
-            args.push(list.as_os_str());
-            let (ok, stdout, stderr) = ci_shards(&args);
-            assert!(ok, "{stderr}");
-            let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
-            let count: usize = count.parse().unwrap();
-            let mine = running
-                .iter()
-                .filter(|(b, t)| selects(filter, b, t))
-                .count();
-            assert_eq!(count, mine, "shard {k}: {filter}");
-            counted += count;
-            for (i, (b, t)) in running.iter().enumerate() {
-                if selects(filter, b, t) {
-                    seen[i] += 1;
-                }
+    let mut seen = vec![0; running.len()];
+    let mut counted = 0;
+    for k in 1..=4 {
+        let shard = format!("{k}/4");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "--times".as_ref(),
+            times.as_os_str(),
+            "assign".as_ref(),
+            "--platform".as_ref(),
+            "linux".as_ref(),
+            "--threads".as_ref(),
+            "2".as_ref(),
+            "--shard".as_ref(),
+            shard.as_ref(),
+        ];
+        args.push(list.as_os_str());
+        let (ok, stdout, stderr) = ci_shards(&args);
+        assert!(ok, "{stderr}");
+        let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
+        let count: usize = count.parse().unwrap();
+        let mine = running
+            .iter()
+            .filter(|(b, t)| selects(filter, b, t))
+            .count();
+        assert_eq!(count, mine, "shard {k}: {filter}");
+        counted += count;
+        for (i, (b, t)) in running.iter().enumerate() {
+            if selects(filter, b, t) {
+                seen[i] += 1;
             }
         }
-        assert_eq!(counted, running.len());
-        for (i, n) in seen.iter().enumerate() {
-            assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
-        }
+    }
+    assert_eq!(counted, running.len());
+    for (i, n) in seen.iter().enumerate() {
+        assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -3794,8 +3762,8 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
 #[test]
 fn measured_shards_balance_the_recorded_times_on_both_platforms() {
     for (platform, threads) in [("linux", "4"), ("macos", "3")] {
-        for (shards, skip) in [("4", false), ("4", true), ("6", true)] {
-            let mut args: Vec<&std::ffi::OsStr> = vec![
+        for shards in ["4", "6"] {
+            let args: Vec<&std::ffi::OsStr> = vec![
                 "balance".as_ref(),
                 "--platform".as_ref(),
                 platform.as_ref(),
@@ -3804,9 +3772,6 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
                 "--shards".as_ref(),
                 shards.as_ref(),
             ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
             let (ok, stdout, stderr) = ci_shards(&args);
             assert!(ok, "{stderr}");
             let seconds: Vec<f64> = stdout
@@ -3819,7 +3784,7 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
             let slowest = seconds.iter().copied().fold(0.0, f64::max);
             assert!(
                 slowest <= mean * 1.2,
-                "{platform}, shards {shards}, dry runs skipped {skip}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
+                "{platform}, shards {shards}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
             );
         }
     }

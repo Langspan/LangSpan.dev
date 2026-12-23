@@ -12,4 +12,4 @@ Use a row per opportunity or defect, with a stable issue or local draft ID, evid
 | Activation and adoption | Specify the eligible user cohort, window, success event and evidence source. Verified first connection and continued use answer different questions. Preserve privacy and use authorized observations. |
 | Decision usefulness | Record what changed because of a handoff: duplicate avoided, assumption rejected, missed consumer found, claim narrowed or experiment stopped. Identify the underlying evidence and other possible causes. |
 
-When an input or denominator is unavailable, record “unobserved.” Zero requires actual observation of the entire stated window. Historical evidence for [guided onboarding](pilot/onboarding.md) supports issue-to-publication timing and a native host observation. The [intake pilot](pilot/factory.md) supports narrower local outcomes. Neither supplies a causal productivity estimate.
+When an input or denominator is unavailable, record “unobserved.” Zero requires actual observation of the entire stated window.
