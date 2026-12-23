@@ -166,12 +166,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             operation.shell.as_ref(),
             operation.pre_tool_context,
         ),
-        Phase::ShellPost => session.shell_post(
-            &ids,
-            &identity,
-            operation.shell.as_ref(),
-            operation.mid_turn_context,
-        ),
+        Phase::ShellPost => session.shell_post(&ids, &identity, operation.mid_turn_context),
     };
     if matches!(operation.phase, Phase::ShellPost)
         && config.presence
@@ -395,7 +390,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
             session.read(&ids, files.clone());
         }
         super::spool::Report::Shell => {
-            session.shell_post(&ids, &identity, None, false);
+            session.shell_post(&ids, &identity, false);
         }
     }
     if session.unreachable.get() {

@@ -325,3 +325,47 @@ fn a_directory_that_becomes_a_repository_or_stops_being_one_is_seen() {
     checkout.git(&["init", "-q", "three/four"]);
     assert_eq!(listed(&checkout.asked()), listed(&checkout.plain()));
 }
+
+#[test]
+fn hooks_that_make_a_copy_at_once_all_answer_and_leave_one_only_the_user_can_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let checkout = Checkout::new("at-once");
+    fs::write(checkout.root().join("one/new"), "n").unwrap();
+    let plain = checkout.plain();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| assert_eq!(checkout.asked(), plain));
+        }
+    });
+    let copies = checkout.copies();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&copies[0]), 0o600);
+    assert_eq!(mode(copies[0].parent().unwrap()), 0o700);
+}
+
+#[test]
+fn what_a_stopped_hook_or_a_removed_checkout_left_is_never_read_and_goes() {
+    let checkout = Checkout::new("left");
+    checkout.asked();
+    let copy = checkout.copies().remove(0);
+    let folder = copy.parent().unwrap().to_owned();
+    let half = folder.join("lsh1-index-x.1-0.new");
+    let gone = folder.join("lsh1-index-gone.lsh1-stamp-old");
+    let recent = folder.join("lsh1-index-other.lsh1-stamp-new");
+    fs::create_dir(&half).unwrap();
+    fs::write(half.join("index.lock"), "DIRC").unwrap();
+    for path in [&gone, &recent] {
+        fs::write(path, "DIRC").unwrap();
+    }
+    let hours = |n: u64| SystemTime::now() - Duration::from_secs(n * 3600);
+    times(&half, hours(1));
+    times(&gone, hours(25));
+    times(&copy, hours(1));
+    assert_eq!(checkout.asked(), checkout.plain());
+    let mut left = checkout.copies();
+    left.sort();
+    let mut expected = vec![copy, recent];
+    expected.sort();
+    assert_eq!(left, expected);
+}

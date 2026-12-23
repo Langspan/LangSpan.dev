@@ -398,6 +398,7 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         .map(|(_, _, modified)| *modified)
         .min()
         .unwrap_or(now);
+    prune_readings(state_dir);
     let mut kept = 0;
     for (path, done, modified) in entries {
         let background = done
@@ -417,6 +418,37 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         return Err("too many shell runs are recorded".into());
     }
     write_record(&record_path(state_dir, operation_id, false), record)
+}
+
+fn reading(state_dir: &Path) -> PathBuf {
+    state_dir.join("shell-reads")
+}
+
+/// Note that a command that only reads was seen before it ran. It gets no run
+/// record: it takes part in no comparison.
+pub(crate) fn start_reading(state_dir: &Path, operation_id: &str) -> std::io::Result<()> {
+    let folder = reading(state_dir);
+    crate::fs::local::private_directories(&folder)?;
+    crate::fs::local::new_private_file(&folder.join(operation_id)).map(drop)
+}
+
+/// Whether the command was seen before it ran. The note is used up.
+pub(crate) fn finish_reading(state_dir: &Path, operation_id: &str) -> bool {
+    fs::remove_file(reading(state_dir).join(operation_id)).is_ok()
+}
+
+/// Notes of commands whose end was never reported.
+fn prune_readings(state_dir: &Path) {
+    let old = |entry: &fs::DirEntry| {
+        let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
+        Some(modified.elapsed().ok()?.as_millis() > u128::from(DAY_MS))
+    };
+    let entries = fs::read_dir(reading(state_dir)).into_iter().flatten();
+    for entry in entries.flatten().take(MAX_RECORDS) {
+        if old(&entry) == Some(true) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// The record of a run, running or finished.

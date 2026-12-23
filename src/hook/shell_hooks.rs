@@ -233,8 +233,8 @@ fn new_shell_record(
 }
 
 /// The outcome after a command that has no run record.
-fn without_record(call: Option<&ShellCall>) -> Reply {
-    if call.is_some_and(|call| crate::shell::only_reads(&call.command)) {
+fn without_record(state_dir: &Path, operation_id: &str) -> Reply {
+    if crate::shell::finish_reading(state_dir, operation_id) {
         Reply::none(
             "shell_unchanged",
             "the command changed no file; nothing recorded",
@@ -307,10 +307,14 @@ impl Session<'_> {
             }
         }
         if call.is_some_and(|call| crate::shell::only_reads(&call.command)) {
-            return Reply::none(
-                "shell_observing",
-                "writes no file by its parse; changes compared after",
-            );
+            let note = "writes no file by its parse; changes compared after";
+            return match crate::shell::start_reading(&self.config.state_dir, &ids.operation_id) {
+                Ok(()) => Reply::none("shell_observing", note),
+                Err(error) => Reply::none(
+                    "shell_unobserved",
+                    format!("{note}; changes will not be observed: {error}"),
+                ),
+            };
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
@@ -439,12 +443,11 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
-        call: Option<&ShellCall>,
         context: bool,
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
-            return without_record(call);
+            return without_record(state_dir, &ids.operation_id);
         };
         let mut replaced = None;
         let (run, kept) = match record.finished_ms {

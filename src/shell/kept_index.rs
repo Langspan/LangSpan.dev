@@ -35,9 +35,13 @@ mod unix {
     use std::{
         collections::BTreeSet,
         ffi::OsStr,
-        fs::{self, File, Metadata},
-        os::unix::{ffi::OsStrExt, fs::MetadataExt},
+        fs::{self, File, Metadata, Permissions},
+        os::unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, PermissionsExt},
+        },
         path::{Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
         time::{Duration, Instant, SystemTime},
     };
 
@@ -45,6 +49,7 @@ mod unix {
     const RENEW: Duration = Duration::from_secs(10 * 60);
     /// A copy this old belongs to a checkout nobody works in.
     const UNUSED: Duration = Duration::from_secs(24 * 60 * 60);
+    static MADE: AtomicU64 = AtomicU64::new(0);
     /// Any of these points Git at another checkout or index.
     const REDIRECTS: [&str; 4] = [
         "GIT_DIR",
@@ -188,7 +193,9 @@ mod unix {
     impl Making {
         fn new(folder: &Path, checkout: &str, source: &Source) -> Option<Self> {
             private_directory(folder).ok()?;
-            let directory = folder.join(format!("{checkout}.{}.new", std::process::id()));
+            let number = MADE.fetch_add(1, Ordering::Relaxed);
+            let name = format!("{checkout}.{}-{number}.new", std::process::id());
+            let directory = folder.join(name);
             let _ = fs::remove_dir_all(&directory);
             new_private_directory(&directory).ok()?;
             let started = fs::symlink_metadata(&directory).ok()?.modified().ok()?;
@@ -208,6 +215,7 @@ mod unix {
         /// what changed meanwhile is looked at again.
         fn date(&self, modified: SystemTime) -> Option<()> {
             let file = File::options().write(true).open(self.index()).ok()?;
+            file.set_permissions(Permissions::from_mode(0o600)).ok()?;
             file.set_modified(modified).ok()?;
             rustix::fs::fsync(&file).ok()
         }
@@ -219,7 +227,8 @@ mod unix {
         }
     }
 
-    /// Remove this checkout's older copies and those nobody uses. A reader
+    /// Remove this checkout's older copies, those nobody uses (their checkout
+    /// may be gone) and what a stopped hook left half made. A reader
     /// that loses its copy meanwhile sees that and asks Git the ordinary way.
     fn prune(folder: &Path, checkout: &str, kept: &Path) {
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -228,7 +237,7 @@ mod unix {
                 continue;
             };
             let ours = entry.file_name().to_string_lossy().starts_with(checkout);
-            if meta.is_dir() && !younger(&meta, UNUSED) {
+            if meta.is_dir() && !younger(&meta, RENEW) {
                 let _ = fs::remove_dir_all(&path);
             } else if meta.is_file() && path != kept && (ours || !younger(&meta, UNUSED)) {
                 let _ = fs::remove_file(&path);

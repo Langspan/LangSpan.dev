@@ -720,7 +720,9 @@ a target after it would be relative to a directory not tracked.
 Two `git status` runs were most of what the hooks added to a command, and one
 command in seven on the development Mac only reads. For such a command neither
 hook takes a snapshot or writes a run record; the outcome is `shell_observing`
-before and `shell_unchanged` after, as it was.
+before and `shell_unchanged` after, as it was. An empty file in
+`STATE/shell-reads/`, removed after, says the hook before ran; without it the
+command was not observed.
 
 `src/shell/reads.rs` decides, and never guesses. Every part of the line must be
 a program of its list with options of its list, all literal text, joined by
@@ -756,6 +758,12 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   directory changed no earlier than its index, so nothing that changed while
   the copy was made is missed.
 - Writing a copy runs no hook and touches nothing in the Git directory.
+- A copy is made in a directory of its own and renamed when whole, so hooks at
+  work at once each answer and the last one's copy stays, and a hook stopped
+  half-way leaves nothing that is read. Its files have mode 0600 in a 0700
+  directory. Making a copy removes the checkout's older ones, any that was not
+  renewed for a day (its worktree may be gone), and half-made ones after ten
+  minutes.
 - The cache does not see an untracked directory become a repository of its own
   or stop being one. When what is listed shows either, Git is asked as before.
 - The cache relies on directory times, so it is used only on APFS, HFS+, ext4,

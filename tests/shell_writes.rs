@@ -487,6 +487,8 @@ fn a_command_that_only_reads_keeps_no_run_and_one_that_looks_like_it_is_compared
     let (_, read) = f.bash_call(ALICE, "alice-1", "sort -u a.txt | head -5");
     assert_eq!(read.unwrap().coverage, "shell_unchanged");
     assert_eq!(runs(), 0);
+    let unseen = f.bash(ALICE, "PostToolUse", "alice-unseen", "cat a.txt");
+    assert_eq!(unseen.coverage, "shell_unobserved", "{unseen:?}");
     let (_, wrote) = f.bash_call(ALICE, "alice-2", "echo z | sort -uo a.txt");
     let wrote = wrote.unwrap();
     assert_eq!(wrote.coverage, "shell_observed", "{wrote:?}");
