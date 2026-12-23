@@ -141,6 +141,9 @@ fn terminal_settings(slave: &OwnedFd) -> String {
     format!("{:?}", termios::tcgetattr(slave).unwrap())
 }
 
+/// A step that sends what Ctrl-C sends; the test terminal controls no session.
+pub(super) const CTRL_C: &str = "\u{3}";
+
 pub(super) fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str)]) -> String {
     let (mut master, slave) = pty_pair();
     termios::tcsetwinsize(
@@ -182,6 +185,11 @@ pub(super) fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str
                 break;
             }
             steps = rest;
+            if keys == CTRL_C {
+                let pid = rustix::process::Pid::from_child(&child);
+                rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+                continue;
+            }
             master.write_all(keys.as_bytes()).unwrap();
         }
     };

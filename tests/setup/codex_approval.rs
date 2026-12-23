@@ -22,7 +22,7 @@ impl Codex {
         let init = base.run(&["setup", "--home", &home, "--yes"], None);
         assert!(init.status.success(), "{}", text(&init));
         let codex = Self { base, bin };
-        codex.lists(&codex_rows_for(&codex.base.home(), "untrusted", "v1-"));
+        codex.lists(&codex_rows_for(&codex.base.home(), "untrusted", ""));
         codex.answers(write, "");
         codex
     }
@@ -84,7 +84,7 @@ fn only_the_set_that_was_shown_is_approved_and_never_by_yes_alone() {
         .join(".codex/hooks.json")
         .canonicalize()
         .unwrap();
-    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "v1-");
+    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
     let rows = list["result"]["data"][0]["hooks"].as_array_mut().unwrap();
     let ours: serde_json::Map<_, _> = rows
         .iter()
@@ -257,12 +257,16 @@ fn setup_has_nothing_to_ask_when_codex_waits_for_no_review() {
 
 /// `langspan ARGS` on a terminal; what it shows ends in its exit status.
 fn on_terminal(codex: &Codex, args: &[&str], steps: &[(&str, &str)]) -> String {
+    in_shell(codex, "\"$@\"; echo \"status $?\"", args, steps)
+}
+
+fn in_shell(codex: &Codex, script: &str, args: &[&str], steps: &[(&str, &str)]) -> String {
     let home = codex.base.home();
     let mut command = super::guide::inline_terminal(&home, &codex.base.0, "/bin/sh", "xterm");
     let path = std::env::var("PATH").unwrap();
     command
         .env("PATH", format!("{}:{path}", codex.bin.display()))
-        .args(["-c", "\"$@\"; echo \"status $?\"", "sh"])
+        .args(["-c", script, "sh"])
         .arg(env!("CARGO_BIN_EXE_langspan"))
         .args(args);
     super::guide::drive_inline(command, 60, steps)
@@ -271,17 +275,22 @@ fn on_terminal(codex: &Codex, args: &[&str], steps: &[(&str, &str)]) -> String {
 #[test]
 fn on_a_terminal_only_an_answer_about_the_hooks_approves_them() {
     let codex = Codex::new(ACCEPTS);
-    const ASKS: &str = "Choose 1 to 3: ";
+    const ASKS: &str = "Choose 1 to 2: ";
     let home = codex.base.home().to_string_lossy().into_owned();
-    for answer in ["\n", "3\n", "y\n"] {
-        let shown = on_terminal(
-            &codex,
-            &["setup", "--home", &home, "--yes"],
-            &[(ASKS, answer)],
-        );
-        assert!(shown.contains("status 0"), "{shown}");
+    let setup = ["setup", "--home", &home, "--yes"];
+    for answer in ["\n", "2\n", "y\n", "\u{4}"] {
+        let shown = on_terminal(&codex, &setup, &[(ASKS, answer)]);
+        assert!(shown.contains("status 0"), "{answer:?}\n{shown}");
         assert_eq!(codex.writes(), Vec::<Value>::new(), "{answer:?}\n{shown}");
     }
+    let shown = in_shell(
+        &codex,
+        "\"$@\" > shown; echo done",
+        &setup,
+        &[("done", "1\n")],
+    );
+    assert!(!shown.contains("Choose"), "{shown}");
+    assert_eq!(codex.writes(), Vec::<Value>::new(), "{shown}");
     let shown = on_terminal(&codex, &["setup", "--home", &home], &[(ASKS, "1\n")]);
     assert!(
         shown.contains("Codex now trusts LangSpan's hooks"),
@@ -296,8 +305,8 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     support::git(&codex.base.0, &["init", "-q"]);
     support::write_executable(codex.bin.join("tmux"), "#!/bin/sh\necho 'tmux 3.5a'\n");
     let root = codex.base.0.canonicalize().unwrap();
-    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "v1-");
-    list["result"]["data"][0]["cwd"] = root.to_str().into();
+    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
+    lists_in(&mut list, &root);
     codex.lists(&list);
     let start = ["swarm", "start", "--lead", "codex"];
 
@@ -326,46 +335,184 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
 
     let steps = [
         ("1. Yes, approve and start", "1\n"),
-        ("Codex now trusts LangSpan's hooks", "3\n"),
+        ("1. I've done it, check again", "2\n"),
     ];
     let shown = on_terminal(&codex, &start, &steps);
-    assert!(shown.contains("2. Show me in Codex"), "{shown}");
-    assert!(shown.contains("3. Don't start"), "{shown}");
+    assert!(shown.contains("2. Don't start"), "{shown}");
     assert!(shown.contains("No swarm was started."), "{shown}");
     assert!(shown.contains("status 1"), "{shown}");
     assert_eq!(codex.writes().len(), 1);
 }
 
-fn record_codex_hook_trust(home: &Path) {
+#[test]
+fn a_hook_codex_reads_otherwise_than_shown_is_named_and_nothing_is_approved() {
+    let codex = Codex::new(ACCEPTS);
+    let (_, shown) = codex.setup(&[]);
+    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
+    let rows = list["result"]["data"][0]["hooks"].as_array_mut().unwrap();
+    let event = rows[1]["eventName"].as_str().unwrap().to_owned();
+    rows[1]["currentHash"] = "sha256:other".into();
+    codex.lists(&list);
+    let (ok, shown) = codex.setup(&["--yes", "--trust-codex-hooks", &shown_set(&shown)]);
+    assert!(!ok, "{shown}");
+    assert!(
+        shown.contains(&format!("nothing was approved: {event}.")),
+        "{shown}"
+    );
+    assert_eq!(codex.writes(), Vec::<Value>::new());
+}
+
+#[test]
+fn an_approval_without_codex_on_path_changes_nothing_and_fails() {
+    let base = Base::new();
+    let home = base.home().to_string_lossy().into_owned();
+    for args in [
+        &["setup", "--yes"][..],
+        &["install", "--hosts", "codex", "--apply"],
+    ] {
+        let yes = ["--home", &home, "--trust-codex-hooks", "0123456789abcdef"];
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .args([args, &yes[..]].concat())
+            .env_clear()
+            .env("HOME", base.home())
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(text(&output).contains("codex is not on PATH"));
+        assert!(!base.home().join(".codex/hooks.json").exists());
+    }
+}
+
+/// What the start skill reads and runs: one check, one command after the yes.
+#[test]
+fn the_check_gives_a_program_one_command_that_installs_and_approves_what_it_showed() {
+    let codex = Codex::new(ACCEPTS);
+    let home = codex.base.home();
+    let root = codex.base.0.canonicalize().unwrap();
+    support::git(&root, &["init", "-q"]);
+    support::write_executable(codex.bin.join("tmux"), "#!/bin/sh\necho 'tmux 3.5a'\n");
+    let mut list = codex_rows_for(&home, "untrusted", "");
+    lists_in(&mut list, &root);
+    codex.lists(&list);
+    fs::remove_file(home.join(".codex/hooks.json")).unwrap();
+    let run = |line: &str| {
+        let exe = Path::new(env!("CARGO_BIN_EXE_langspan")).parent().unwrap();
+        let path = format!("{}:{}:/usr/bin:/bin", codex.bin.display(), exe.display());
+        Process::new("/bin/sh")
+            .args(["-c", line])
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", path)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let check = "langspan swarm check --lead codex --json < /dev/null";
+    let found = run(check);
+    let found: Value =
+        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
+    assert_eq!(found["ready"], false, "{found}");
+    let needs = found["missing"].as_array().unwrap();
+    assert_eq!(needs.len(), 1, "{found}");
+    assert_eq!(needs[0]["tool"], "codex");
+    assert_eq!(needs[0]["after_yes"], true);
+    let shown = needs[0]["show"].as_str().unwrap();
+    assert!(shown.contains(NOT_YET), "{shown}");
+    let command = needs[0]["command"].as_str().unwrap();
+    assert!(command.ends_with(&shown_set(shown)), "{command}");
+    assert!(!home.join(".codex/hooks.json").exists());
+    assert_eq!(codex.writes(), Vec::<Value>::new());
+
+    let done = run(command);
+    assert!(done.status.success(), "{}", text(&done));
+    assert_eq!(codex.writes().len(), 1, "{}", text(&done));
+    record_codex_hook_trust(&home);
+    let mut list = codex_rows_for(&home, "trusted", "");
+    lists_in(&mut list, &root);
+    codex.lists(&list);
+    let found = run(check);
+    let found: Value =
+        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
+    assert_eq!(found["ready"], true, "{found}");
+}
+
+#[test]
+fn uninstall_says_that_codex_keeps_the_approval() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    base.run(&["setup", "--home", &home, "--yes"], None);
+    record_codex_hook_trust(&base.home());
+    let removed = base.run(
+        &["uninstall", "--hosts", "codex", "--home", &home, "--apply"],
+        None,
+    );
+    let shown = text(&removed);
+    assert!(removed.status.success(), "{shown}");
+    assert!(shown.contains("needs no new yes"), "{shown}");
+}
+
+#[test]
+fn setup_leaves_claude_code_to_its_plugin_and_adds_only_the_status_line() {
+    let base = Base::new();
+    let home = base.home().to_string_lossy().into_owned();
+    let claude = base.home().join(".claude/settings.json");
+    let settings = || serde_json::from_slice::<Value>(&fs::read(&claude).unwrap()).unwrap();
+    let setup = |base: &Base| {
+        let done = base.run(&["setup", "--home", &home, "--yes"], None);
+        assert!(done.status.success(), "{}", text(&done));
+    };
+    setup(&base);
+    let mut both = settings();
+    assert!(both["hooks"]["SessionStart"].is_array(), "{both}");
+    both["enabledPlugins"] = json!({"langspan@langspan": true});
+    fs::write(&claude, both.to_string()).unwrap();
+    setup(&base);
+    let one = settings();
+    assert!(!one.to_string().contains("hook claude-code"), "{one}");
+    assert!(one["statusLine"].is_object(), "{one}");
+    let mcp = fs::read_to_string(base.home().join(".claude.json")).unwrap();
+    assert!(!mcp.contains("langspan"), "{mcp}");
+}
+
+/// Codex gives the same hooks for `cwd` as for the home.
+fn lists_in(list: &mut Value, cwd: &Path) {
+    let data = list["result"]["data"].as_array_mut().unwrap();
+    let mut there = data[0].clone();
+    there["cwd"] = cwd.to_str().into();
+    data.push(there);
+}
+
+/// The hash Codex reviews a hook under.
+fn codex_hash(event: &str, group: &Value, hook: &Value) -> String {
     use sha2::{Digest, Sha256};
-    let path = home.join(".codex/hooks.json").canonicalize().unwrap();
-    let installed: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut handler = hook.clone();
+    handler["async"] = false.into();
+    let mut identity = group.clone();
+    identity["hooks"] = json!([handler]);
+    identity["event_name"] = event.into();
+    identity.sort_all_objects();
+    let hash: String = Sha256::digest(identity.to_string())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("sha256:{hash}")
+}
+
+fn record_codex_hook_trust(home: &Path) {
     let mut config = fs::OpenOptions::new()
         .append(true)
         .open(home.join(".codex/config.toml"))
         .unwrap();
-    for (event, groups) in installed["hooks"].as_object().unwrap() {
-        let event = codex_event_key(event);
-        for (g, group) in groups.as_array().unwrap().iter().enumerate() {
-            for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
-                let mut handler = hook.clone();
-                handler["async"] = false.into();
-                let mut identity = group.clone();
-                identity["hooks"] = json!([handler]);
-                identity["event_name"] = event.clone().into();
-                identity.sort_all_objects();
-                let hash: String = Sha256::digest(identity.to_string())
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect();
-                let key = json!(format!("{}:{event}:{g}:{h}", path.display()));
-                writeln!(
-                    config,
-                    "\n[hooks.state.{key}]\ntrusted_hash = \"sha256:{hash}\""
-                )
-                .unwrap();
-            }
-        }
+    let listed = codex_rows_for(home, "untrusted", "");
+    for row in listed["result"]["data"][0]["hooks"].as_array().unwrap() {
+        writeln!(
+            config,
+            "\n[hooks.state.{}]\ntrusted_hash = {}",
+            row["key"], row["currentHash"]
+        )
+        .unwrap();
     }
 }
 
@@ -392,7 +539,10 @@ fn codex_rows_for(home: &Path, trust_status: &str, hash_prefix: &str) -> serde_j
             for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
                 let command = hook["command"].as_str().unwrap();
                 let key = format!("{}:{event_key}:{g}:{h}", source.display());
-                let hash = format!("sha256:{hash_prefix}{event_key}{g}{h}");
+                let hash = match hash_prefix {
+                    "" => codex_hash(&event_key, group, hook),
+                    other => format!("sha256:{other}{event_key}{g}{h}"),
+                };
                 rows.push(json!({
                     "key": key,
                     "currentHash": hash,

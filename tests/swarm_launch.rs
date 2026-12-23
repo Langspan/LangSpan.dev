@@ -652,10 +652,7 @@ fn a_start_is_refused_before_anything_opens() {
     env.tmux.path = Some(empty.into_os_string());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(
-        error.contains(&format!(
-            "install it with: {}",
-            langspan::tmux::install_command()
-        )),
+        error.contains("tmux is required") && error.contains(langspan::tmux::install_command()),
         "{error}"
     );
     nothing_opened();

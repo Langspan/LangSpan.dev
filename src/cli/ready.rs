@@ -8,8 +8,9 @@ pub(super) enum Codex {
     Ready,
     #[cfg(unix)]
     Ask(Box<unix::Asked>),
+    /// Nothing to ask, and why; true when Codex trusts the hooks.
     #[cfg(unix)]
-    Note(String),
+    Note(String, bool),
 }
 
 impl Codex {
@@ -36,7 +37,7 @@ impl Codex {
         match self {
             Self::Ready => {}
             Self::Ask(asked) => println!("\nCodex hooks:\n{}\n", asked.set.describe()),
-            Self::Note(note) => println!("Codex hooks:\n  {note}"),
+            Self::Note(note, _) => println!("Codex hooks:\n  {note}"),
         }
     }
 
@@ -53,12 +54,30 @@ impl Codex {
     /// how to give it. False when `digest` names another set.
     pub(super) fn settle(self, digest: Option<&str>) -> Result<bool, crate::Error> {
         #[cfg(unix)]
-        if let Self::Ask(asked) = self {
-            return asked.settle(digest);
+        match self {
+            Self::Ask(asked) => return asked.settle(digest),
+            Self::Note(_, trusted) => return Ok(trusted || digest.is_none()),
+            Self::Ready => {}
         }
         let _ = digest;
         Ok(true)
     }
+}
+
+/// Whether what is printed is read, and answered, by a person at a terminal.
+pub(super) fn on_a_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+/// A yes to Codex's hooks needs the Codex that takes it.
+pub(super) fn needs_codex(digest: Option<&str>) -> Result<(), crate::Error> {
+    #[cfg(unix)]
+    if digest.is_some() && unix::codex().is_none() {
+        return Err("codex is not on PATH, so its hooks can't be approved. Nothing was changed. Install Codex or put it on PATH, then run this again.".into());
+    }
+    let _ = digest;
+    Ok(())
 }
 
 /// Asks a numbered question; no answer, or none of the choices, is `None`.
@@ -69,7 +88,7 @@ fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
     for (n, choice) in choices.iter().enumerate() {
         text.push_str(&format!("  {}. {choice}\n", n + 1));
     }
-    let mut out = std::io::stderr();
+    let mut out = std::io::stdout();
     out.write_all(format!("{text}Choose 1 to {}: ", choices.len()).as_bytes())?;
     out.flush()?;
     let mut answer = String::new();
@@ -106,7 +125,6 @@ mod unix {
     };
     use crate::{Error, hosts::display_name, swarm::Launched};
     use std::collections::BTreeSet;
-    use std::io::IsTerminal;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
@@ -117,7 +135,7 @@ mod unix {
         pub(super) set: HookSet,
     }
 
-    fn codex() -> Option<PathBuf> {
+    pub(super) fn codex() -> Option<PathBuf> {
         crate::tmux::resolve_program("codex", std::env::var_os("PATH").as_deref())
     }
 
@@ -131,8 +149,17 @@ mod unix {
         )
     }
 
-    const UNKNOWN: &str =
-        "Codex reported no LangSpan hooks waiting for approval; review them in Codex with /hooks.";
+    /// Why nothing can be approved here, when Codex says so.
+    fn unsettled(review: Review) -> String {
+        match review {
+            Review::Approved(count) => approved(count),
+            Review::Differs(events) => format!(
+                "Codex reads these hooks differently from what LangSpan would show you, so nothing was approved: {}. Review them in Codex with /hooks.",
+                events.join(", ")
+            ),
+            Review::Unknown | Review::Waiting => "Codex reported no LangSpan hooks waiting for approval; review them in Codex with /hooks.".into(),
+        }
+    }
 
     pub(super) fn check(
         home: &UserHome,
@@ -165,11 +192,16 @@ mod unix {
         }
         match asked.review() {
             Ok(Review::Waiting) => Codex::Ask(Box::new(asked)),
-            Ok(Review::Approved(count)) => Codex::Note(approved(count)),
-            Ok(Review::Unknown) => Codex::Note(UNKNOWN.into()),
-            Err(error) => Codex::Note(format!(
-                "Codex did not answer about LangSpan's hooks: {error} Review them in Codex with /hooks."
-            )),
+            Ok(review) => {
+                let trusted = matches!(review, Review::Approved(_));
+                Codex::Note(unsettled(review), trusted)
+            }
+            Err(error) => Codex::Note(
+                format!(
+                    "Codex did not answer about LangSpan's hooks: {error} Review them in Codex with /hooks."
+                ),
+                false,
+            ),
         }
     }
 
@@ -184,8 +216,11 @@ mod unix {
                 Ok(Approval::Recorded(count)) => {
                     println!("Codex now trusts LangSpan's hooks ({count}).");
                 }
-                Ok(Approval::Nothing(Review::Approved(count))) => println!("{}", approved(count)),
-                Ok(Approval::Nothing(_)) => println!("{UNKNOWN}"),
+                Ok(Approval::Nothing(review)) => {
+                    let approved = matches!(review, Review::Approved(_));
+                    println!("{}", unsettled(review));
+                    return approved;
+                }
                 Ok(Approval::Changed) => {
                     println!("The hooks changed after they were shown, so nothing was approved.");
                     return false;
@@ -215,43 +250,22 @@ mod unix {
                 }
                 return Ok(done);
             }
-            if std::io::stdin().is_terminal() {
+            if !super::on_a_terminal() {
+                println!("{}", self.set.how_to_approve());
+                return Ok(true);
+            }
+            loop {
                 println!(
                     "\nApprove the Codex hooks shown above (set {})?",
                     self.set.digest()
                 );
-                self.ask("Yes, approve", "Not now")?;
-            } else {
-                println!("{}", self.set.how_to_approve());
-            }
-            Ok(true)
-        }
-
-        /// Asks until the hooks are approved (true) or the person leaves them.
-        fn ask(&mut self, yes: &str, no: &str) -> Result<bool, Error> {
-            loop {
-                match chosen(&[yes, "Show me in Codex", no])? {
-                    Some(1) => {
-                        if self.approve() {
-                            return Ok(true);
-                        }
-                    }
-                    Some(2) => {
-                        println!(
-                            "Opening Codex. If it doesn't show the hooks, type /hooks. Leave Codex to come back here."
-                        );
-                        codex_app::open(&self.program, Some(&self.set), &self.cwd)?;
-                        if matches!(self.review(), Ok(Review::Approved(_))) {
-                            println!("Codex has approved LangSpan's hooks.");
-                            return Ok(true);
-                        }
-                    }
-                    _ => return Ok(false),
+                if chosen(&["Yes, approve", "Not now"])? != Some(1) || self.approve() {
+                    return Ok(true);
                 }
                 if let Some(now) = self.set.reread()? {
                     self.set = now;
                 }
-                println!("\n{}\n", self.set.describe());
+                println!("\n{}", self.set.describe());
             }
         }
     }
@@ -281,21 +295,22 @@ mod unix {
                 eprintln!("{unmet}\n");
                 return Err("No swarm was started.".into());
             }
-            for (host, need) in unmet.0 {
-                let others = hosts.iter().find(|(id, _)| Some(id.as_str()) != host);
+            for (tool, need) in unmet.0 {
+                let host = hosts.iter().position(|(id, _)| id == tool);
+                let others = hosts.iter().find(|(id, _)| id != tool);
                 let without = match (host, others) {
-                    (Some(host), Some((lead, _))) if hosts[0].0 == host => format!(
+                    (Some(0), Some((lead, _))) => format!(
                         "Start without {}, led by {}",
-                        display_name(host),
+                        display_name(tool),
                         display_name(lead)
                     ),
-                    (Some(host), Some(_)) => format!("Start without {}", display_name(host)),
+                    (Some(_), Some(_)) => format!("Start without {}", display_name(tool)),
                     _ => "Don't start".into(),
                 };
                 if put_right(need, launch, &without, &mut tried)? {
                     continue;
                 }
-                hosts.retain(|(id, _)| Some(id.as_str()) != host);
+                hosts.retain(|(id, _)| id != tool);
                 if host.is_none() || hosts.is_empty() {
                     return Err("No swarm was started.".into());
                 }
@@ -311,43 +326,51 @@ mod unix {
         tried: &mut BTreeSet<String>,
     ) -> Result<bool, Error> {
         println!("\n{}", need.why);
-        match need.fix {
-            Fix::Run(command) if tried.insert(command.clone()) => {
-                if chosen(&["Yes, run it and start", without])? != Some(1) {
-                    return Ok(false);
-                }
-                run(launch.exe, &command)?;
-                Ok(true)
+        let (yes, command) = match &need.fix {
+            Fix::Run(command) => {
+                println!("This command puts it right: {command}");
+                ("Yes, run it and start", command.clone())
             }
-            Fix::Codex(Some(set)) => {
-                let program = codex().ok_or("codex is not on PATH.")?;
+            Fix::Codex(set) => {
                 println!("{}\n", set.describe());
-                let mut asked = Asked {
-                    program,
-                    cwd: launch.root.to_owned(),
-                    set,
-                };
-                asked.ask("Yes, approve and start", without)
+                ("Yes, approve and start", set.command())
             }
-            Fix::Codex(None) => {
-                if chosen(&["Show me in Codex", without])? != Some(1) {
+            Fix::Open(program, cwd) => {
+                let name = display_name(program);
+                println!(
+                    "LangSpan can open {name} here. It waits, and carries on when you leave {name}."
+                );
+                if chosen(&[&format!("Open {name}"), without])? != Some(1) {
                     return Ok(false);
                 }
-                let program = codex().ok_or("codex is not on PATH.")?;
-                codex_app::open(&program, None, launch.root)?;
-                Ok(true)
+                let program =
+                    crate::tmux::resolve_program(program, std::env::var_os("PATH").as_deref())
+                        .ok_or_else(|| format!("{program} is not on PATH."))?;
+                crate::process::terminal::hand_over(program, |command| {
+                    command.current_dir(cwd);
+                })?;
+                return Ok(true);
             }
-            Fix::Run(_) | Fix::Person => {
-                Ok(chosen(&["I've done it, check again", without])? == Some(1))
-            }
+            Fix::Person => ("", String::new()),
+        };
+        if command.is_empty() || !tried.insert(command.clone()) {
+            return Ok(chosen(&["I've done it, check again", without])? == Some(1));
         }
+        if chosen(&[yes, without])? != Some(1) {
+            return Ok(false);
+        }
+        run(launch.exe, &command)?;
+        Ok(true)
     }
 
-    /// Runs the `langspan` command that was shown, with this program.
+    /// Runs the command that was shown; `langspan` is this program.
     fn run(exe: &Path, command: &str) -> Result<(), Error> {
-        let words = command.strip_prefix("langspan ").unwrap_or(command);
+        let line = match command.strip_prefix("langspan ") {
+            Some(words) => format!("exec \"$0\" {words}"),
+            None => command.to_owned(),
+        };
         let status = crate::process::terminal::hand_over("/bin/sh", |shell| {
-            shell.arg("-c").arg(format!("exec \"$0\" {words}")).arg(exe);
+            shell.arg("-c").arg(line).arg(exe);
         })?;
         if !status.success() {
             println!("`{command}` did not finish ({status}).");

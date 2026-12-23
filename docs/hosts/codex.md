@@ -22,14 +22,26 @@ Status: verified on a real host, codex-cli 0.171.0
 2. Read the plan it prints and confirm it.
 3. Codex runs a new or changed hook only after you approve it. When `codex` is
    on your `PATH`, setup shows LangSpan's hooks and asks about them on their
-   own. Answer 1 to approve exactly those, or 2 to review them in Codex. Your
-   other hooks stay as they are. Without `codex` on your `PATH`, run `/hooks`
+   own: what they do, then each hook in full. Answer 1 to approve exactly
+   those. Your other hooks stay as they are. Without `codex` on your `PATH`, run `/hooks`
    in Codex and review them there.
 
 Without a terminal, `langspan setup --yes` leaves the hooks unapproved and
 prints the command that approves the set it showed, such as
 `langspan setup --yes --trust-codex-hooks 0123456789abcdef`. If the hooks differ by then, setup
-approves none and shows the new set.
+approves none and shows the new set. LangSpan also compares Codex's own hash of
+each hook with the one it showed, and approves none when they differ.
+
+The hooks read your prompts, edits and commands. One short line of each prompt,
+with likely secrets removed, is stored on this computer and shown to the other
+agents in the same repository, which send what they see to their own model
+provider. `--prompt-summary off` stops that. They run outside Codex's sandbox,
+with your account's access to your files.
+
+Codex keeps its own record of an approval. `langspan uninstall` leaves it, so
+installing the same hooks again needs no new yes. To have Codex ask again,
+delete the `[hooks.state]` entries that name `hooks.json` from
+`~/.codex/config.toml`.
 
 Setup writes these files:
 

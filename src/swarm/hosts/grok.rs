@@ -67,12 +67,12 @@ pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate:
     let install = detect::scoped_install_command("'' --grok yes", &home, state);
     Err(match file {
         Some(file) => Requirement {
-            why: format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
+            why: format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm.", file.display()),
             fix: Fix::Run(install),
         },
         None => Requirement {
             why: format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
-            fix: Fix::Person,
+            fix: Fix::Open("grok", home.home.clone()),
         },
     }
     .into())

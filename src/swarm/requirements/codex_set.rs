@@ -6,6 +6,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+const PROMPTS_OFF: &str = "--prompt-summary off";
+const CAN_DO: &str = "They can make an edit wait or refuse it while another agent changes the same code, hold a commit that would take another agent's work, and stop a push that should go through landing.";
+const SANDBOX: &str = "They run outside Codex's sandbox: like any program you start yourself, they can reach all your files, not only the ones Codex may change.";
+
 /// The hooks one yes covers: this program's own, for one state directory, in
 /// the person's Codex hooks file. A project's hooks are never in it, as a
 /// repository can bring those.
@@ -29,14 +33,13 @@ impl HookSet {
         state_dir: &Path,
     ) -> Option<Self> {
         let files = home.files(Vendor::Codex);
-        let install = detect::install_command(Vendor::Codex, home, state_dir);
         let set = Self {
             config_dir: files.config_dir,
             file: files.hooks,
             executable: executable.to_owned(),
             state_dir: state_dir.to_owned(),
             hooks: Vec::new(),
-            command: install.replacen("langspan install", "langspan setup", 1),
+            command: detect::install_command(Vendor::Codex, home, state_dir),
         };
         let set = Self::from(settings, set);
         (!set.hooks.is_empty()).then_some(set)
@@ -74,21 +77,26 @@ impl HookSet {
         hex
     }
 
-    /// What the person is asked to approve, with every hook in it.
+    /// What the person is asked to approve: what the hooks do, then every part
+    /// of each one that the digest covers.
     pub(crate) fn describe(&self) -> String {
-        let mut commands: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        for hook in &self.hooks {
-            let on = match hook.matcher.as_deref() {
-                Some(matcher) => format!("{} on {}", hook.event, plain(matcher)),
-                None => hook.event.clone(),
-            };
-            commands.entry(&hook.command).or_default().push(on);
-        }
+        let count = self.hooks.len();
+        let shares = !(self.hooks.iter()).all(|hook| hook.command.contains(PROMPTS_OFF));
+        let prompts = if shares {
+            "They read your prompts, edits and commands. One short line of each prompt, with likely secrets removed, is saved on this computer and shown to the other agents working in the same repository. Those agents send what they see to their own model provider. LangSpan itself sends nothing to another computer unless you turn that on."
+        } else {
+            "They read your prompts, edits and commands. No text from your prompts is saved or shown to other agents."
+        };
         let mut text = format!(
-            "Codex hasn't approved LangSpan's hooks yet. These {} hooks let Codex wait when another agent is editing the same code. They run outside Codex's sandbox. Your other hooks stay as they are.\n\nIn {}:",
-            self.hooks.len(),
+            "Codex hasn't approved LangSpan's hooks yet. These {count} hooks run LangSpan while Codex works:\n\n- {prompts}\n- {CAN_DO}\n- {SANDBOX}\n\nYour other hooks stay as they are.\n\nIn {}:",
             plain(&self.file.to_string_lossy())
         );
+        let mut commands: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for hook in &self.hooks {
+            let on = (hook.matcher.as_deref()).map_or(String::new(), |m| format!(" on {m}"));
+            let line = format!("{}{on}, {}", hook.event, hook.settings.join(", "));
+            commands.entry(&hook.command).or_default().push(line);
+        }
         for (command, events) in commands {
             for event in events {
                 text.push_str(&format!("\n  {}", plain(&event)));
@@ -99,12 +107,17 @@ impl HookSet {
         text
     }
 
+    /// The command that installs these hooks where they are missing and
+    /// approves exactly this set.
+    pub(crate) fn command(&self) -> String {
+        format!("{} --trust-codex-hooks {}", self.command, self.digest())
+    }
+
     /// How to approve it without a terminal.
     pub(crate) fn how_to_approve(&self) -> String {
-        let yes = format!(" --yes --trust-codex-hooks {}", self.digest());
         format!(
             "To approve exactly these hooks, run:\n  {}\nOr open Codex and review them with /hooks.",
-            self.command.replacen(" --apply", &yes, 1)
+            self.command()
         )
     }
 }
@@ -178,7 +191,14 @@ mod tests {
         assert_ne!(set(json!([slower])).unwrap().digest(), digest);
         assert_ne!(set(json!([ours, ours])).unwrap().digest(), digest);
         let shown = set(json!([ours])).unwrap().describe();
-        assert!(shown.contains("PreToolUse on Bash"), "{shown}");
+        assert!(
+            shown.contains("PreToolUse on Bash, time limit 600 s"),
+            "{shown}"
+        );
+        let mut extra = ours.clone();
+        extra["statusMessage"] = "hello".into();
+        let extra = set(json!([extra])).unwrap().describe();
+        assert!(extra.contains("statusMessage \"hello\""), "{extra}");
         assert!(shown.contains(ours["command"].as_str().unwrap()), "{shown}");
         assert!(shown.ends_with(&digest), "{shown}");
     }

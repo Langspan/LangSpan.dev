@@ -265,16 +265,70 @@ pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path)
 }
 
 pub(crate) fn scoped_install_command(host_args: &str, home: &UserHome, state_dir: &Path) -> String {
-    let mut command = format!("langspan install --hosts {host_args} --apply");
+    let scope = scope(home, state_dir);
+    format!("langspan install --hosts {host_args} --apply{scope}")
+}
+
+/// The options that name `home` and `state_dir` where they are not the default.
+pub(crate) fn scope(home: &UserHome, state_dir: &Path) -> String {
+    let mut scope = String::new();
     if home.explicit {
-        command.push_str(" --home ");
-        command.push_str(&install::quote(&home.home.to_string_lossy()));
+        scope.push_str(" --home ");
+        scope.push_str(&install::quote(&home.home.to_string_lossy()));
     }
     if !install::same_directory(state_dir, &home.state_dir(None)) {
-        command.push_str(" --state-dir ");
-        command.push_str(&install::quote(&state_dir.to_string_lossy()));
+        scope.push_str(" --state-dir ");
+        scope.push_str(&install::quote(&state_dir.to_string_lossy()));
     }
-    command
+    scope
+}
+
+/// Whether the first of `layers` that names LangSpan's Claude Code plugin
+/// turns it on.
+pub(crate) fn plugin_enabled(layers: &[&serde_json::Value]) -> bool {
+    layers.iter().find_map(|settings| {
+        settings
+            .pointer("/enabledPlugins/langspan@langspan")?
+            .as_bool()
+    }) == Some(true)
+}
+
+fn claude_settings(home: &UserHome) -> serde_json::Value {
+    let hooks = home.files(Vendor::ClaudeCode).hooks;
+    install::read(&hooks).ok().flatten().unwrap_or_default()
+}
+
+/// Whether the plugin already gives Claude Code the hooks and tools for
+/// `state_dir`; it always uses the default one.
+pub(crate) fn plugin_covers(home: &UserHome, state_dir: &Path) -> bool {
+    plugin_enabled(&[&claude_settings(home)])
+        && install::same_directory(state_dir, &home.state_dir(None))
+}
+
+/// Whether setup's own hooks are in Claude Code's user settings.
+pub fn claude_hooks_installed(home: &UserHome) -> bool {
+    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::ClaudeCode, hook);
+    !install::managed_hooks(&claude_settings(home), ours).is_empty()
+}
+
+/// What one install run would still add to Claude Code: the status line, where
+/// it has none, and only one LangSpan where both the plugin and setup added it.
+pub(crate) fn claude_extras(home: &UserHome, state_dir: &Path) -> Option<serde_json::Value> {
+    let twice = plugin_covers(home, state_dir) && claude_hooks_installed(home);
+    let missing = match (claude_settings(home).get("statusLine"), twice) {
+        (None, _) => {
+            "Claude Code has no status line. LangSpan's shows the swarm, held edits and landings."
+        }
+        (_, true) => {
+            "LangSpan is in Claude Code twice: from the plugin and from setup. This removes setup's."
+        }
+        _ => return None,
+    };
+    let command = install_command(Vendor::ClaudeCode, home, state_dir);
+    Some(serde_json::json!({
+        "missing": missing,
+        "command": format!("{command} --statusline on"),
+    }))
 }
 
 /// One host's report.
@@ -282,6 +336,9 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
     let files = home.files(vendor);
     let native = native_present(vendor, home);
     let (present, user_install, error) = match native {
+        _ if vendor == Vendor::ClaudeCode && plugin_covers(home, state_dir) => {
+            (Some(true), UserInstall::Current, None)
+        }
         Ok(false) if vendor != Vendor::Antigravity => (Some(false), UserInstall::None, None),
         _ => match user_install_of(vendor, &files, state_dir) {
             Ok(state) if state != UserInstall::None => (Some(true), state, None),

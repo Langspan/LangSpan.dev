@@ -657,9 +657,12 @@ pub fn user_install(
         RemovePolicy::EmptyJsonObject
     };
     for &vendor in &vendors {
+        let by_plugin = install
+            && vendor == Vendor::ClaudeCode
+            && user_install::detect::plugin_covers(&home, &state_dir);
         let server = servers
             .iter()
-            .find(|(each, _)| *each == vendor)
+            .find(|(each, _)| *each == vendor && !by_plugin)
             .map(|(_, server)| server);
         let files = home.files(vendor);
         let native = grok
@@ -672,7 +675,8 @@ pub fn user_install(
                 if is_grok {
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
-                let planned = hooks::plan_user_for(vendor, existing, registration)?;
+                let own = registration.filter(|_| !by_plugin);
+                let planned = hooks::plan_user_for(vendor, existing, own)?;
                 if vendor == Vendor::ClaudeCode {
                     user_install::plan_status_line(planned, status_line, "Claude Code")
                         .map_err(Into::into)
@@ -689,7 +693,7 @@ pub fn user_install(
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account
                 // and project state in it; LangSpan never creates it.
-                None if install => notes.push(format!(
+                None if install && !by_plugin => notes.push(format!(
                     "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
                     files.mcp.display()
                 )),
@@ -794,8 +798,10 @@ pub fn user_install(
                         RemovePolicy::EmptyBytes
                     },
                 });
-                if install {
+                if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
+                } else if let Some(settings) = hooks::read(&files.hooks)?.filter(|_| !install) {
+                    notes.extend(crate::swarm::requirements::codex::kept_approval(&files.hooks, &files.mcp, &settings));
                 }
             }
         }
@@ -856,6 +862,34 @@ pub fn user_install(
     }
     let codex_hooks = home.files(Vendor::Codex).hooks;
     Ok((changed, changed_json(plans, &host_files, &codex_hooks)))
+}
+
+/// `install` and `uninstall`; `install --apply --trust-codex-hooks SET` also
+/// passes on the yes to exactly that set of Codex hooks.
+pub fn install(
+    install: bool,
+    options: &mut BTreeMap<String, String>,
+    mode: Mode,
+) -> Result<u8, crate::Error> {
+    if !install {
+        return user_install(false, options, mode).map(|_| 0);
+    }
+    let Some(digest) = options.remove("--trust-codex-hooks") else {
+        return user_install(true, options, mode).map(|_| 0);
+    };
+    if mode != Mode::Apply {
+        return Err("--trust-codex-hooks needs --apply".into());
+    }
+    super::ready::needs_codex(Some(&digest))?;
+    let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
+    let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
+    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+    user_install(true, options, Mode::ApplyInSetup)?;
+    let codex = super::ready::Codex::check(&home, &state_dir, &executable, None);
+    if codex.waiting().is_none() {
+        codex.show();
+    }
+    Ok(u8::from(!codex.settle(Some(&digest))?))
 }
 
 /// Which of `vendors` `--mcp-tools hooked` leaves as they are.
@@ -1043,8 +1077,8 @@ fn plan_and_apply(
     verbose: bool,
     preview: bool,
 ) -> Result<u8, crate::Error> {
-    use std::io::IsTerminal;
     let digest = options.remove("--trust-codex-hooks");
+    super::ready::needs_codex(digest.as_deref())?;
     options.insert("--skill".into(), String::new());
     retired::refuse(options.get("--hosts"))?;
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
@@ -1107,7 +1141,7 @@ fn plan_and_apply(
         show_grok_import(&home);
         println!("Already set up; nothing to change.");
         next_steps(&tools);
-        return Ok(0);
+        return Ok(u8::from(!codex.settle(digest.as_deref())?));
     }
     if !verbose && (files > 0 || service_changes) {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
@@ -1116,7 +1150,7 @@ fn plan_and_apply(
         println!("Nothing was changed. To set this up, run: langspan setup");
         return Ok(0);
     }
-    let terminal = std::io::stdin().is_terminal();
+    let terminal = super::ready::on_a_terminal();
     if !yes && !(set_up && terminal) {
         if !terminal {
             println!(

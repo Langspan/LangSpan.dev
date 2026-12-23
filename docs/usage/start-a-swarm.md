@@ -33,7 +33,9 @@ hand stay coordinated as before.
 terminal it offers to put right what is missing, one question for each tool,
 or to start without that tool. For Codex hooks that wait for your approval it
 shows each hook first. Without a terminal it lists what is missing with the
-command for each, and starts nothing.
+command for each, and starts nothing. `langspan swarm check` prints the same
+list as JSON. In Claude Code, `/langspan:start GOAL` reads it and does all of
+this for you ([the plugin](../install.md#use-the-claude-code-plugin)).
 
 ## Start from your checkout
 

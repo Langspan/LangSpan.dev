@@ -1,7 +1,7 @@
 {
   "name": "langspan",
   "version": "0.70.0",
-  "description": "Coordinates Claude Code sessions that share a checkout: admission before edits, peer briefings and the langspan MCP tools. Needs the langspan binary on PATH; the plugin does not include it.",
+  "description": "Runs a team of coding agents in one checkout (/langspan:start), and coordinates the sessions that share it: admission before edits, peer briefings and the langspan MCP tools. Needs the langspan program, which /langspan:start offers to install.",
   "author": {
     "name": "LangSpan"
   },

@@ -70,18 +70,8 @@ const INSTALL_VALUES: &[&str] = &[
     "--statusline",
     "--mcp-tools",
     "--accept-push",
+    "--trust-codex-hooks",
 ];
-
-/// Those, and the Codex hooks a yes covers.
-const SETUP_VALUES: &[&str] = &{
-    let mut all = ["--trust-codex-hooks"; INSTALL_VALUES.len() + 1];
-    let mut n = 0;
-    while n < INSTALL_VALUES.len() {
-        all[n] = INSTALL_VALUES[n];
-        n += 1;
-    }
-    all
-};
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
 /// `--tag` matches the words exactly as the command's dispatch in `run`
@@ -128,6 +118,12 @@ const COMMANDS: &[Flags] = &[
         form: |words, _| words == ["swarm", "start"],
         switches: &["--headless"],
         values: &["--lead", "--with", "--goal"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words == ["swarm", "check"],
+        switches: &["--wait"],
+        values: &["--lead", "--with"],
         ..Flags::NONE
     },
     Flags {
@@ -217,7 +213,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["setup"],
         switches: &["--yes", "--skill", "--verbose", "--interactive"],
-        values: SETUP_VALUES,
+        values: INSTALL_VALUES,
         ..Flags::NONE
     },
     Flags {

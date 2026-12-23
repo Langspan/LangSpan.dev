@@ -43,6 +43,8 @@ pub(super) struct Hook {
     pub(super) command: String,
     /// `EVENT:GROUP:INDEX`, the end of the key Codex records a review under.
     pub(super) suffix: String,
+    /// What Codex reviews besides the event, the matcher and the command.
+    pub(super) settings: Vec<String>,
     pub(super) hash: String,
 }
 
@@ -56,12 +58,17 @@ pub(super) fn hooks_in(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<H
             for (h, hook) in hooks.into_iter().flatten().enumerate() {
                 if ours(hook) {
                     let text = |value: Option<&Value>| Some(value?.as_str()?.to_owned());
+                    let identity = identity(&event_key, group, hook);
                     found.push(Hook {
                         event: event.clone(),
                         matcher: text(group.get("matcher")),
                         command: text(hook.get("command")).unwrap_or_default(),
                         suffix: format!("{event_key}:{g}:{h}"),
-                        hash: hook_hash(&event_key, group, hook),
+                        settings: settings_of(&identity),
+                        hash: format!(
+                            "sha256:{}",
+                            sha256::hex(&sha256::digest(identity.to_string().as_bytes()))
+                        ),
                     });
                 }
             }
@@ -81,7 +88,8 @@ fn event_key(event: &str) -> String {
     key
 }
 
-fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
+/// What Codex hashes when it reviews a hook.
+fn identity(event: &str, group: &Value, hook: &Value) -> Value {
     let timeout = hook.get("timeout").and_then(Value::as_u64);
     let timeout = match event {
         "session_end" | "interrupt" => timeout.unwrap_or(1).clamp(1, 3),
@@ -129,10 +137,38 @@ fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
     }
     let mut identity = Value::Object(identity);
     identity.sort_all_objects();
-    format!(
-        "sha256:{}",
-        sha256::hex(&sha256::digest(identity.to_string().as_bytes()))
-    )
+    identity
+}
+
+fn settings_of(identity: &Value) -> Vec<String> {
+    let handler = identity.pointer("/hooks/0").and_then(Value::as_object);
+    handler
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| match (name.as_str(), value) {
+            ("type" | "command", _) | ("async", Value::Bool(false)) => None,
+            ("timeout", seconds) => Some(format!("time limit {seconds} s")),
+            _ => Some(format!("{name} {value}")),
+        })
+        .collect()
+}
+
+/// What Codex still has on record once LangSpan's hooks are gone from `path`,
+/// a hooks file that held them as `settings`.
+pub(crate) fn kept_approval(path: &Path, config: &Path, settings: &Value) -> Option<String> {
+    let file = install::resolved(path);
+    let recorded = recorded(config).ok()?;
+    let ours = |hook: &Value| install::is_user_managed_for(install::Vendor::Codex, hook);
+    let kept = hooks_in(settings, ours)
+        .iter()
+        .any(|hook| recorded.contains_key(&format!("{}:{}", file.display(), hook.suffix)));
+    kept.then(|| {
+        format!(
+            "Codex keeps its own record that these hooks were approved, so installing the same hooks again needs no new yes. LangSpan leaves that record alone. To have Codex ask again, delete the [hooks.state] entries that name {} from {}.",
+            file.display(),
+            config.display()
+        )
+    })
 }
 
 /// What doctor says about the hooks `ours` picks in `path`: which have no

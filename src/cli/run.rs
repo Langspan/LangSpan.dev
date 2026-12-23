@@ -12,7 +12,7 @@ use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
-use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
+use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -192,8 +192,7 @@ fn before_state_dir(
     let code = match args {
         [action] if matches!(action.as_str(), "install" | "uninstall") => {
             let mode = if apply { Mode::Apply } else { Mode::DryRun };
-            user_install(action == "install", options, mode)?;
-            0
+            langspan::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup_command(options, apply, json)?,
         [action, what] if action == "setup" && what == "repository" => {

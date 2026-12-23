@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --member NAME]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --member NAME]";
 
 pub fn run(
     state: &Path,
@@ -21,6 +21,7 @@ pub fn run(
             return end_as_owner(state, id.first().copied(), options, json);
         }
         ["join"] => return join(state, options, json),
+        ["check"] => return check(state, options, json),
         ["start"] => {
             if options.remove("--headless").is_some() {
                 return start_headless(state, options, json);
@@ -37,7 +38,7 @@ pub fn run(
             let exe = std::env::current_exe()?;
             let mut hosts = vec![(lead, 1)];
             hosts.extend(with.into_iter().map(|host| (host, 1)));
-            let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+            let terminal = super::ready::on_a_terminal();
             let launch = Launch {
                 state_dir: state,
                 workspace_id: &workspace.workspace_id,
@@ -64,6 +65,17 @@ pub fn run(
                     show_return(state, &workspace.workspace_id, id, Ok(()))?;
                 } else {
                     println!("Go there: langspan swarm attach {}", launched.swarm_id);
+                    #[cfg(unix)]
+                    if let Some(open) = swarm::requirements::window(
+                        &format!(
+                            "langspan swarm attach {} --state-dir {}",
+                            launched.swarm_id,
+                            crate::install::quote(&state.to_string_lossy())
+                        ),
+                        &workspace.root,
+                    ) {
+                        println!("Or open it in a new window: {open}");
+                    }
                 }
             }
         }
@@ -138,6 +150,55 @@ pub fn run(
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+/// What a swarm of these tools still needs, for a program to put right.
+/// `--wait` ends when nothing is left that only the person can do, or after
+/// nine minutes, within the ten a tool call of Claude Code can take.
+#[cfg(unix)]
+fn check(
+    state: &Path,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, crate::Error> {
+    use serde_json::Value;
+    use std::time::{Duration, Instant};
+    let wait = options.remove("--wait").is_some();
+    let mut hosts = vec![
+        options
+            .remove("--lead")
+            .ok_or("swarm check requires --lead HOST")?,
+    ];
+    let with = options.remove("--with").unwrap_or_default();
+    hosts.extend((with.split(',').filter(|host| !host.is_empty())).map(str::to_owned));
+    no_unused_options(options)?;
+    let cwd = std::env::current_dir()?;
+    let until = Instant::now() + Duration::from_secs(9 * 60);
+    let found = loop {
+        let found = swarm::launch::check(state, &cwd, &hosts)?;
+        let person = |need: &Value| need.get("after_yes") == Some(&Value::Bool(false));
+        let missing = found.get("missing").and_then(Value::as_array);
+        let waits = missing.is_some_and(|missing| missing.iter().any(person));
+        if !(wait && waits) || Instant::now() > until {
+            break found;
+        }
+        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_secs(2));
+    };
+    if json {
+        println!("{found}");
+    } else {
+        println!("{found:#}");
+    }
+    Ok(u8::from(found.get("ready") != Some(&Value::Bool(true))))
+}
+
+#[cfg(not(unix))]
+fn check(
+    state: &Path,
+    _options: &mut BTreeMap<String, String>,
+    _json: bool,
+) -> Result<u8, crate::Error> {
+    workspace(state).map(|_| 0)
 }
 
 fn unique_id(kind: &str, fields: &[&str]) -> String {

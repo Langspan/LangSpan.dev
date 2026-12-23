@@ -4,7 +4,10 @@ use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
-use langspan::install::{Retired, Vendor};
+use langspan::install::{
+    Retired, Vendor,
+    user_install::detect::{UserHome, claude_hooks_installed},
+};
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
@@ -18,6 +21,19 @@ fn old_hook(host: Retired, input: &[String]) -> ExitCode {
     let root = input.iter().skip_while(|word| *word != "--root").nth(1);
     crate::log_line(&host.old_hook(root.map(String::as_str)));
     ExitCode::SUCCESS
+}
+
+/// Runs one event's hook. The plugin's hook leaves the event to setup's own
+/// hooks where those are installed too, so that each runs once.
+pub(crate) fn event(input: Vec<String>) -> ExitCode {
+    if std::env::var_os("LANGSPAN_PLUGIN").is_some()
+        && UserHome::new(None).is_ok_and(|home| claude_hooks_installed(&home))
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        let _ = langspan::hook::read_stdin_until(deadline);
+        return ExitCode::SUCCESS;
+    }
+    hook(input)
 }
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {

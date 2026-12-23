@@ -14,6 +14,8 @@ use std::{
     time::Instant,
 };
 
+/// How long Codex may take to start and list its hooks on a busy computer.
+const CODEX_ANSWERS: std::time::Duration = std::time::Duration::from_secs(10);
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
 const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
@@ -128,7 +130,7 @@ const HOSTS: &[Host] = &[
                 root,
                 state,
                 workspace,
-                Instant::now() + env.tmux.call_timeout(),
+                Instant::now() + env.tmux.call_timeout().max(CODEX_ANSWERS),
             )?;
             Ok(Some(Program { path, codex_home }))
         },
@@ -223,11 +225,21 @@ fn agy_hooks(
             } else {
                 String::new()
             };
-            let fix = match rename.is_empty() {
-                true => Fix::Run(project.clone()),
-                false => Fix::Person,
-            };
-            return Err(Requirement { why: format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()), fix }.into());
+            let why = format!(
+                "Antigravity's user-level `{table}` hook group shadows the project group in {}.",
+                file.display()
+            );
+            return Err(match rename.is_empty() {
+                true => Requirement {
+                    why,
+                    fix: Fix::Run(project),
+                },
+                false => Requirement {
+                    why: format!("{why} {rename}Run `{project}`."),
+                    fix: Fix::Person,
+                },
+            }
+            .into());
         }
         let older = install::agy::older_destinations(&user, state, root, &settings)
             .map_err(|(group, event)| format!("Cannot verify the user-level Antigravity hook in {}, group `{group}`, event `{event}`. Reinstall the user hooks with a build that supports `langspan-project`, or remove the entry.", global.display()))?;
@@ -253,7 +265,7 @@ fn agy_hooks(
             fix: Fix::Person,
         },
         false => Requirement {
-            why: format!("{why} Run `{project}`."),
+            why,
             fix: Fix::Run(project),
         },
     };

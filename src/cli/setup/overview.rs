@@ -99,8 +99,7 @@ fn tools(home: &UserHome, state: &Path) -> (Vec<String>, Vec<String>) {
     let (mut connected, mut missing) = (Vec::new(), Vec::new());
     for vendor in Vendor::ALL {
         let report = detect::inspect(vendor, home, state);
-        let current = report.user_install == detect::UserInstall::Current
-            || (vendor == Vendor::ClaudeCode && claude_plugin_enabled(home));
+        let current = report.user_install == detect::UserInstall::Current;
         let name = crate::hosts::display_name(report.name);
         if current {
             connected.push(name);
@@ -117,13 +116,6 @@ fn tools(home: &UserHome, state: &Path) -> (Vec<String>, Vec<String>) {
         list.push(crate::hosts::display_name(crate::hosts::vendor::GROK_BUILD));
     }
     (connected, missing)
-}
-
-fn claude_plugin_enabled(home: &UserHome) -> bool {
-    install::read(&home.files(Vendor::ClaudeCode).hooks)
-        .ok()
-        .flatten()
-        .is_some_and(|settings| crate::swarm::launch::plugin_enabled(&[&settings]))
 }
 
 fn grok_connected(dir: &Path, state_dir: &Path) -> bool {

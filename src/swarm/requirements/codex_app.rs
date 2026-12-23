@@ -50,6 +50,8 @@ pub(crate) enum Review {
     Approved(usize),
     /// Codex reports none of them.
     Unknown,
+    /// Codex read these hooks otherwise than they were shown.
+    Differs(Vec<String>),
 }
 
 /// What came of a yes.
@@ -57,54 +59,48 @@ pub(crate) enum Review {
 pub(crate) enum Approval {
     /// Codex recorded the review of this many hooks.
     Recorded(usize),
-    /// Nothing was left to approve.
+    /// Nothing was approved, because of what Codex says.
     Nothing(Review),
     /// The hooks are no longer the ones that were shown, so nothing was approved.
     Changed,
 }
 
-fn event_name(event: &str) -> String {
-    event.replace('_', "").to_ascii_lowercase()
-}
-
-/// The set's hooks Codex wants reviewed, as `hooks.state` records them, and
-/// how many it has reviewed. A row counts only when it comes from the set's own
-/// file and matches a hook that was shown.
-fn waiting(rows: &[ReportedHook], set: &HookSet) -> (serde_json::Map<String, Value>, usize) {
+/// The set's hooks that Codex wants reviewed, as `hooks.state` records them,
+/// and what Codex says of the set. A hook counts only under its own key in the
+/// set's own file, and waits for a yes only when the hash Codex reports is the
+/// hash of what was shown.
+fn waiting(rows: &[ReportedHook], set: &HookSet) -> (serde_json::Map<String, Value>, Review) {
     let file = install::resolved(&set.file);
     let recorded = super::codex::recorded(&set.config_dir.join("config.toml")).unwrap_or_default();
-    let mut waiting = serde_json::Map::new();
+    let (mut waiting, mut differs) = (serde_json::Map::new(), Vec::new());
     let mut approved = 0;
-    for row in rows {
-        let shown = set.hooks.iter().any(|hook| {
-            event_name(&hook.event) == event_name(&row.event_name)
-                && row.command.as_deref() == Some(&hook.command)
-                && (row.matcher.is_none() || row.matcher == hook.matcher)
-        });
-        let from_file = (row.source_path.as_deref()).is_some_and(|p| install::resolved(p) == file);
-        if !shown || !from_file {
+    for hook in &set.hooks {
+        let key = format!("{}:{}", file.display(), hook.suffix);
+        let Some(row) = rows.iter().find(|row| {
+            row.key.as_deref() == Some(&key)
+                && (row.source_path.as_deref()).is_some_and(|p| install::resolved(p) == file)
+        }) else {
             continue;
-        }
-        match (row.trust_status.as_str(), &row.key, &row.current_hash) {
-            ("trusted" | "managed", ..) => approved += 1,
-            ("untrusted" | "modified", Some(key), Some(hash)) => {
-                if recorded.get(key) == Some(hash) {
-                    approved += 1;
-                } else {
-                    waiting.insert(key.clone(), json!({"trusted_hash": hash}));
-                }
-            }
-            _ => {}
+        };
+        let on_record =
+            row.current_hash.is_some() && recorded.get(&key) == row.current_hash.as_ref();
+        if on_record || matches!(row.trust_status.as_str(), "trusted" | "managed") {
+            approved += 1;
+        } else if row.current_hash.as_ref() != Some(&hook.hash)
+            || row.command.as_ref() != Some(&hook.command)
+        {
+            differs.push(hook.event.clone());
+        } else {
+            waiting.insert(key, json!({"trusted_hash": hook.hash}));
         }
     }
-    (waiting, approved)
-}
-
-fn reviewed(approved: usize) -> Review {
-    match approved {
-        0 => Review::Unknown,
-        count => Review::Approved(count),
-    }
+    let review = match (differs.is_empty(), waiting.len(), approved) {
+        (false, ..) => Review::Differs(differs),
+        (true, 0, 0) => Review::Unknown,
+        (true, 0, count) => Review::Approved(count),
+        _ => Review::Waiting,
+    };
+    (waiting, review)
 }
 
 /// Codex's own server in `cwd`, asked for its hooks; `then` gets them and may
@@ -142,11 +138,7 @@ pub(crate) fn review(
         cmd.env("CODEX_HOME", dir);
     };
     ask_codex(program, configure, cwd, deadline, move |_, rows| {
-        let (waiting, approved) = waiting(&rows, &set);
-        Ok(match waiting.is_empty() {
-            false => Review::Waiting,
-            true => reviewed(approved),
-        })
+        Ok(waiting(&rows, &set).1)
     })
 }
 
@@ -166,11 +158,11 @@ pub(crate) fn approve(
         if set.reread()?.is_some() {
             return Ok(Approval::Changed);
         }
-        let (waiting, approved) = waiting(&rows, &set);
-        let count = waiting.len();
-        if count == 0 {
-            return Ok(Approval::Nothing(reviewed(approved)));
+        let (waiting, review) = waiting(&rows, &set);
+        if review != Review::Waiting {
+            return Ok(Approval::Nothing(review));
         }
+        let count = waiting.len();
         ask(
             3,
             "config/batchWrite",
@@ -178,17 +170,6 @@ pub(crate) fn approve(
         )?;
         Ok(Approval::Recorded(count))
     })
-}
-
-/// Opens Codex at its own review in `cwd` and waits until the person leaves it.
-pub(crate) fn open(program: &Path, set: Option<&HookSet>, cwd: &Path) -> Result<(), crate::Error> {
-    crate::process::terminal::hand_over(program, |command| {
-        command.arg("--no-daemon").current_dir(cwd);
-        if let Some(set) = set {
-            command.env("CODEX_HOME", &set.config_dir);
-        }
-    })?;
-    Ok(())
 }
 
 pub(in crate::swarm) fn preflight(
@@ -240,12 +221,8 @@ pub(in crate::swarm) fn preflight(
     Err(missing(&home, &root, state, &listed)?.into())
 }
 
-const IN_CODEX: &str =
-    "Enable features.hooks and review the hooks in Codex with /hooks at that path.";
-
-/// Why `rows` do not cover `root`, and what puts it right: install the hooks,
-/// approve the ones Codex waits for, or look in Codex. A project's own hooks
-/// come with the repository, so only the person reviews those.
+/// Why `rows` do not cover `root`, and what puts it right. A project's own
+/// hooks come with the repository, so only the person reviews those.
 fn missing(
     home: &detect::UserHome,
     root: &Path,
@@ -253,40 +230,40 @@ fn missing(
     rows: &[ReportedHook],
 ) -> Result<Requirement, crate::Error> {
     let vendor = Vendor::Codex;
-    let settings = install::read(&home.files(vendor).hooks)?.unwrap_or_default();
+    let mut settings = install::read(&home.files(vendor).hooks)?.unwrap_or_default();
     let executable = install::installed_executable(&std::env::current_exe()?)?;
     let ours = |hook: &Value| own(hook, &executable, state);
     let project = install::read(&root.join(".codex/hooks.json"))?.unwrap_or_default();
     let in_project = |hook: &Value| install::is_managed_for(vendor, hook);
+    let of_project = !install::managed_hooks(&project, in_project).is_empty();
+    let installed = install::missing_events(vendor, &settings, ours).is_empty()
+        && install::stale_matchers(vendor, &settings, ours).is_empty();
+    if !installed {
+        let registration = install::UserRegistration {
+            executable: executable.clone(),
+            state_dir: state.to_owned(),
+            share_prompt: true,
+            presence: Default::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        let existing = Some(settings).filter(|settings| !settings.is_null());
+        settings = install::plan_user_for(vendor, existing, Some(&registration))?;
+    }
     let why = format!("Codex hooks do not cover {}.", root.display());
-    if !install::managed_hooks(&project, in_project).is_empty() {
-        return Ok(Requirement {
-            why: format!("{why} {IN_CODEX}"),
-            fix: Fix::Codex(None),
-        });
-    }
-    if !install::missing_events(vendor, &settings, ours).is_empty()
-        || !install::stale_matchers(vendor, &settings, ours).is_empty()
-    {
-        let command = detect::install_command(vendor, home, state);
-        return Ok(Requirement {
-            why: format!(
-                "{why} LangSpan's Codex hooks are not installed for this coordinator. Run `{command}` first."
-            ),
-            fix: Fix::Run(command),
-        });
-    }
     let set = HookSet::of(&settings, home, &executable, state)
-        .filter(|set| !waiting(rows, set).0.is_empty());
-    let why = match &set {
-        Some(_) => why,
-        None => format!(
-            "{why} Enable features.hooks and review the hooks in Codex with /hooks at that path."
-        ),
-    };
-    Ok(Requirement {
-        why,
-        fix: Fix::Codex(set),
+        .filter(|set| !of_project && (!installed || waiting(rows, set).1 == Review::Waiting));
+    Ok(match set {
+        Some(set) => Requirement {
+            why,
+            fix: Fix::Codex(set),
+        },
+        None => Requirement {
+            why: format!(
+                "{why} Only you can approve them, in Codex: type /hooks there and turn them on. If Codex has no /hooks, enable features.hooks first."
+            ),
+            fix: Fix::Open("codex", root.to_owned()),
+        },
     })
 }
 

@@ -48,6 +48,12 @@ Usage: langspan --help
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
                                  --goal starts the lead and workers on the task. With
                                  --json, print the pane details and stay in the shell
+  swarm check --lead HOST [--with HOST,...] [--wait]
+                                 Print, as JSON, what those agents still need: the
+                                 command that puts each thing right, or the place only
+                                 you can act in. Changes nothing; exits 1 when
+                                 something is missing. --wait returns once nothing is
+                                 left that only you can do, or after nine minutes
   swarm start --headless --lead SESSION [--request-id ID]
                                  Start a headless swarm for a live headless session
                                  in its registered workspace, without tmux
@@ -712,6 +718,7 @@ Usage: langspan --help
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
+          [--trust-codex-hooks SET]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -734,7 +741,9 @@ Usage: langspan --help
                                  Claude Code and Codex (default all). --accept-push on
                                  writes `mcp --accept-push on` for Claude Code, which
                                  shows a pushed message only when started with its
-                                 development channel for server:langspan enabled
+                                 development channel for server:langspan enabled.
+                                 --trust-codex-hooks approves the Codex hooks shown
+                                 under that name, as for setup
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and

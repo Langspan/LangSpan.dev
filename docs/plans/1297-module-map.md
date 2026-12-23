@@ -86,7 +86,7 @@ Retain the supported dashboard routes and fourteen embedded assets pending the o
 
 The owner decided to replace every browser and legacy terminal UI with one TUI rooted at `src/tui.rs` and `src/tui/` in the `interface` layer. Because the new TUI builds behind its CLI entry switch before the web dashboard (`src/dashboard.rs` and `src/dashboard/`) is deleted, `scripts/ratchets/src-top-level.tsv` carries a temporary +1 exception (`30` to `31` for `src_top_level_modules` and `namespace_rows`). Deleting `dashboard` in the UI-retirement slice restores both ceilings to `30` via `ratchets --tighten scripts/ratchets/src-top-level.tsv` and removes the temporary exception note.
 
-On 23 December 2026 the new TUI and the last of `dashboard` were removed in favour of the CLI and the hosts' status lines, so both ceilings are now `29` and the exception note is gone.
+On 23 December 2026 the new TUI and the last of `dashboard` were removed in favor of the CLI and the hosts' status lines, so both ceilings are now `29` and the exception note is gone.
 
 ## Adapter and binary inventory at the original baseline
 

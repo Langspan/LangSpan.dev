@@ -297,11 +297,16 @@ mod unix {
         start_with_goal(request, env, "")
     }
 
-    pub(crate) fn start_with_goal(
-        request: &StartRequest,
-        env: &Env,
-        goal: &str,
-    ) -> Result<Launched, crate::Error> {
+    /// What every member needs, found before anything is started.
+    pub(crate) struct Ready {
+        tmux: Tmux,
+        hosts: Vec<&'static hosts::Host>,
+        programs: std::collections::BTreeMap<&'static str, hosts::Program>,
+        notices: Vec<String>,
+    }
+
+    /// Checks everything a swarm needs; what is missing is an `Unmet`.
+    pub(crate) fn ready(request: &StartRequest, env: &Env) -> Result<Ready, crate::Error> {
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -321,9 +326,9 @@ mod unix {
         let mut programs = std::collections::BTreeMap::new();
         let mut unmet = Vec::new();
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)
-            .map_err(|error| unmet.push((None, Requirement::of(error.into()))));
+            .map_err(|error| unmet.push(("tmux", tmux_missing(error))));
         for &host in &hosts {
-            if programs.contains_key(host.id) || unmet.iter().any(|(id, _)| *id == Some(host.id)) {
+            if programs.contains_key(host.id) || unmet.iter().any(|(id, _)| *id == host.id) {
                 continue;
             }
             let found = host.program(
@@ -344,17 +349,67 @@ mod unix {
             }) {
                 Ok(program) => program,
                 Err(error) => {
-                    unmet.push((Some(host.id), Requirement::of(error)));
+                    unmet.push((host.id, Requirement::of(error)));
                     continue;
                 }
             };
             notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
             programs.insert(host.id, program);
         }
-        let tmux = match tmux {
-            Ok(tmux) if unmet.is_empty() => tmux,
-            _ => return Err(Unmet(unmet).into()),
+        match tmux {
+            Ok(tmux) if unmet.is_empty() => Ok(Ready {
+                tmux,
+                hosts,
+                programs,
+                notices,
+            }),
+            _ => Err(Unmet(unmet).into()),
+        }
+    }
+
+    /// Starts a coordinator where none runs, as a hook does; false when it
+    /// started none.
+    fn started_coordinator(state_dir: &Path, exe: &Path, env: &Env) -> Result<bool, crate::Error> {
+        use crate::ipc::autostart::{Outcome::Started, ensure};
+        let home = UserHome::new(env.home.clone())?;
+        let service = install::service::installed_for(&home, state_dir);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let exe = install::installed_executable(exe)?;
+        Ok(matches!(
+            ensure(state_dir, &exe, None, service, until),
+            Started { .. }
+        ))
+    }
+
+    fn tmux_missing(error: crate::tmux::TmuxError) -> Requirement {
+        use crate::tmux::TmuxError::{Missing, UnsupportedVersion};
+        let why = match &error {
+            Missing { .. } => "tmux is required to start a swarm.".to_owned(),
+            UnsupportedVersion { found, .. } => {
+                format!("tmux {found} is too old for a swarm.")
+            }
+            _ => return Requirement::of(error.into()),
         };
+        match crate::tmux::install_command() {
+            command if command.starts_with("http") => Requirement::of(error.into()),
+            command => Requirement {
+                why,
+                fix: Fix::Run(command.to_owned()),
+            },
+        }
+    }
+
+    pub(crate) fn start_with_goal(
+        request: &StartRequest,
+        env: &Env,
+        goal: &str,
+    ) -> Result<Launched, crate::Error> {
+        let Ready {
+            tmux,
+            hosts,
+            programs,
+            mut notices,
+        } = ready(request, env)?;
         if goal.trim().is_empty() {
             notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
         }
@@ -377,14 +432,22 @@ mod unix {
             .collect();
 
         let root_text = root.to_str().ok_or("The workspace path is not UTF-8.")?;
-        call(
-            &state_dir,
-            Command::WorkspaceRegister {
-                workspace_id: request.workspace_id.to_owned(),
-                root: root_text.to_owned(),
-            },
-            &[request.workspace_id, root_text],
-        )?;
+        let register = || {
+            call(
+                &state_dir,
+                Command::WorkspaceRegister {
+                    workspace_id: request.workspace_id.to_owned(),
+                    root: root_text.to_owned(),
+                },
+                &[request.workspace_id, root_text],
+            )
+        };
+        if let Err(error) = register() {
+            if !started_coordinator(&state_dir, &exe, env)? {
+                return Err(error);
+            }
+            register()?;
+        }
         call(
             &state_dir,
             Command::SwarmStart {
@@ -1163,7 +1226,7 @@ mod unix {
                 install::parse_user_hook(vendor, h)
                     .is_some_and(|hook| runnable(&hook.executable, &hook.state_dir))
             })
-        }) || super::launch::plugin_enabled(&[&local.1, &shared.1, &user.1])
+        }) || detect::plugin_enabled(&[&local.1, &shared.1, &user.1])
         {
             return Ok(());
         }
@@ -1172,7 +1235,7 @@ mod unix {
             .next_step
             .unwrap_or_else(|| detect::install_command(vendor, &home, state_dir));
         Err(Requirement {
-            why: format!("Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm. Run `{command}` first."),
+            why: "Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm.".into(),
             fix: Fix::Run(command),
         }
         .into())

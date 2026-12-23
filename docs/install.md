@@ -86,16 +86,20 @@ Each release is published to npm with provenance, after the release workflow has
 
 ## Use the Claude Code plugin
 
-The `langspan` plugin gives Claude Code LangSpan's hooks and its MCP server without `langspan setup` changing your Claude Code settings. It doesn't include the binary: install `langspan` first with the script, npm or by hand, so that `langspan` is on your `PATH`. Then, in Claude Code:
+With the `langspan` plugin you set up everything and start a swarm without leaving Claude Code:
 
 ```text
-/plugin marketplace add Langspan/LangSpan.dev
-/plugin install langspan@langspan
+/plugin install langspan --marketplace Langspan/LangSpan.dev
+/langspan:start Fix the failing parser test
 ```
+
+`/langspan:start` checks what is missing, asks you one question, does what you agreed to and starts the agents. If the `langspan` program is missing, it runs the install script above after you approve it. For Codex it shows LangSpan's hooks in full first. For what only you can do, it opens the right place, waits and carries on. Every command that changes something goes through Claude Code's own permission prompt.
+
+The plugin also gives Claude Code LangSpan's hooks and MCP server. Its hooks do nothing until `langspan` is on your `PATH`; `/mcp` lists the server as failed until then, and connects it in the next session or when you reconnect it there.
 
 The plugin registers the same ten hook events as a user-level `langspan setup` and serves `langspan mcp`; `/mcp` lists it as `plugin:langspan:langspan`. Its commands run the `langspan` on your `PATH` and name no state directory, so they use the default every other command uses: `LANGSPAN_STATE_DIR`, then `XDG_STATE_HOME/langspan`, then `~/.local/state/langspan`. Start the coordinator with that same default (`langspan setup --hosts codex`, for example, sets up another host and the login service without touching Claude Code).
 
-Use the plugin or `langspan setup` for Claude Code, not both: with both, each hook runs twice and Claude Code lists two LangSpan MCP servers. `langspan uninstall --hosts claude-code --apply` removes setup's Claude Code entries. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
+You can add the plugin beside an earlier `langspan setup`. The plugin's hooks then leave each event to setup's hooks. Claude Code lists two LangSpan MCP servers until you run `langspan setup` again, which removes setup's own hooks and MCP entry from Claude Code and keeps the status line. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
 
 <a id="install-and-connect"></a>
 
