@@ -314,7 +314,39 @@ fn write_record(path: &Path, record: &Record) -> Result<(), String> {
 /// so shortly before a run started that what it told could be of a command
 /// going at the same time.
 fn is_torn(path: &Path, modified: u64, run: &Record) -> bool {
-    modified.saturating_add(RUN_LIFETIME_MS) > run.started_ms && fs::symlink_metadata(path).is_ok()
+    modified.saturating_add(RUN_LIFETIME_MS) > run.started_ms
+        && !ended_by_a_reboot(modified, run)
+        && fs::symlink_metadata(path).is_ok()
+}
+
+/// Whether a file last written at `modified` is from before this boot, so
+/// that any command it told of has ended. The boot's wall time is the wall
+/// clock less the time since boot, now and when `run` started, whichever is
+/// earlier: a clock set back since a file was written, or forward while the
+/// run was going, never makes a file of this boot look older than the boot.
+/// Not known, it is not.
+fn ended_by_a_reboot(modified: u64, run: &Record) -> bool {
+    let booted = |wall: u64, since_boot: u64| {
+        (since_boot > 0)
+            .then(|| wall.checked_sub(since_boot))
+            .flatten()
+    };
+    booted(now_ms(), since_boot_ms())
+        .zip(booted(run.started_ms, run.started_clock_ms))
+        .is_some_and(|(now, then)| modified < now.min(then))
+}
+
+#[cfg(not(test))]
+use crate::time::clock::now_ms as since_boot_ms;
+
+#[cfg(test)]
+thread_local! {
+    static SINCE_BOOT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn since_boot_ms() -> u64 {
+    SINCE_BOOT.get().unwrap_or_else(crate::time::clock::now_ms)
 }
 
 /// A run record or edit mark, when it is readable, within the bound and
@@ -783,8 +815,8 @@ fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
 /// the note exists but cannot be read (taken as a recent overflow). A torn
-/// note is as old as its file.
-fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
+/// note is as old as its file, and says it is not whole.
+fn read_overflow(state_dir: &Path) -> Result<Option<(u64, bool)>, ()> {
     use std::io::Read;
     let path = marks(state_dir).join(OVERFLOW);
     if fs::symlink_metadata(&path).is_err() {
@@ -796,10 +828,10 @@ fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     let whole =
         file.take(32).read_to_string(&mut text).is_ok() && text.trim().len() >= OVERFLOW_DIGITS;
     if whole && let Ok(at) = text.trim().parse() {
-        return Ok(Some(at));
+        return Ok(Some((at, true)));
     }
     let age = written.map_err(|_| ())?.duration_since(UNIX_EPOCH);
-    Ok(Some(age.map_err(|_| ())?.as_millis() as u64))
+    Ok(Some((age.map_err(|_| ())?.as_millis() as u64, false)))
 }
 
 /// After an edit tool call: its files as they are now. A call whose start was
@@ -892,7 +924,10 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
     let listing = mark_listing(state_dir);
     let overflowed = match read_overflow(state_dir) {
         Ok(None) => false,
-        Ok(Some(at)) => at.saturating_add(RUN_LIFETIME_MS) > run.started_ms,
+        Ok(Some((at, whole))) => {
+            at.saturating_add(RUN_LIFETIME_MS) > run.started_ms
+                && (whole || !ended_by_a_reboot(at, run))
+        }
         Err(()) => true,
     };
     let mut incomplete = overflowed || listing.len() > MAX_RECORDS;
@@ -1688,6 +1723,70 @@ mod diff {
         assert!(!overlapping_edits(state, run).incomplete);
     }
 
+    /// ADR 0011: a torn file of a run that a reboot ended contests nothing, in
+    /// its own workspace or, as nothing can tell which it was, any other. One
+    /// written since the boot still does, however the clock was set.
+    #[test]
+    fn a_torn_file_from_before_the_boot_leaves_a_later_change_credited() {
+        let state =
+            std::env::temp_dir().join(format!("ls-torn-boot-{}-{}", std::process::id(), now_ms()));
+        crate::fs::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&marks(&state)).unwrap();
+        const MINUTE: u64 = 60_000;
+        SINCE_BOOT.set(Some(10 * MINUTE));
+        let now = now_ms();
+        let run = |workspace: &str, started_ms: u64, started_clock_ms: u64| -> Record {
+            serde_json::from_value(serde_json::json!({
+                "session_id": "mine", "workspace": workspace, "admitted": false,
+                "started_ms": started_ms, "started_clock_ms": started_clock_ms,
+                "before": {"Err": "test"}, "finished_ms": null, "changed": null,
+            }))
+            .unwrap()
+        };
+        let changed = ["a.txt".to_owned()];
+        let credited = |run: &Record| {
+            let mut writing = |_: &Record| running::Running::Writing;
+            contested(&state, "own", run, &changed, &mut writing).is_empty()
+                && !overlapping_edits(&state, run).incomplete
+        };
+        for file in [
+            record_path(&state, "peer", false),
+            record_path(&state, "peer", true),
+            mark_path(&state, "peer"),
+            marks(&state).join(OVERFLOW),
+        ] {
+            let written = |at: u64| {
+                replace_unsynced(&file, b"{\"ses").unwrap();
+                let at = UNIX_EPOCH + std::time::Duration::from_millis(at);
+                let torn = fs::OpenOptions::new().write(true).open(&file).unwrap();
+                torn.set_modified(at).unwrap();
+            };
+            let started = now - MINUTE;
+            written(now - 11 * MINUTE);
+            for workspace in ["/w", "/elsewhere"] {
+                assert!(credited(&run(workspace, started, 9 * MINUTE)), "{file:?}");
+            }
+            assert!(!credited(&run("/w", started, 0)), "boot not known");
+            SINCE_BOOT.set(Some(0));
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "boot not known");
+            SINCE_BOOT.set(Some(10 * MINUTE));
+
+            written(now - 9 * MINUTE);
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "{file:?}");
+            written(now + 50 * MINUTE);
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "set back since");
+            written(now - 39 * MINUTE);
+            let before_it_was_set = now - 31 * MINUTE;
+            assert!(
+                !credited(&run("/w", before_it_was_set, 9 * MINUTE)),
+                "set forward during the run"
+            );
+            fs::remove_file(&file).unwrap();
+        }
+        SINCE_BOOT.set(None);
+        fs::remove_dir_all(&state).unwrap();
+    }
+
     #[test]
     fn overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(
@@ -1750,7 +1849,11 @@ mod diff {
         let error = edit_finished(&state, "late", "peer", Path::new("/w"), after).unwrap_err();
         assert!(error.contains("too many edit tool calls"), "{error}");
         assert!(!mark_path(&state, "late").exists());
-        assert!(read_overflow(&state).unwrap().is_some_and(|at| at >= now));
+        assert!(
+            read_overflow(&state)
+                .unwrap()
+                .is_some_and(|(at, _)| at >= now)
+        );
         fs::remove_dir_all(&state).unwrap();
     }
 }
