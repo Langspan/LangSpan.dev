@@ -18,8 +18,6 @@ scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
 scripts/ci-step-times.sh	checks	manual	docs/evidence/ci/pipeline.md
 scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
-scripts/coverage-baseline.tsv	checks	tools/gate-checks/src/cmd/coverage_report.rs
-scripts/coverage.sh	checks	.github/workflows/coverage.yml
 scripts/demo-two-developers.sh	cli	scripts/check.sh
 scripts/fixed-sleeps.tsv	checks	tools/gate-checks/src/cmd/fixed_sleeps.rs
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
