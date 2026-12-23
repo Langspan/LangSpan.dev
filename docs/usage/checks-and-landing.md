@@ -5,7 +5,7 @@ branches or commits reach the team's integration branch.
 **Covers:** `check run`, `check status`, `integrate check` and `land`; landing
 your own commits under the repository's gate;
 how an agent's push to the default branch is routed; automatic checks after
-a session's writes; flaky tests; and worked examples.
+a session's writes; and flaky tests.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
@@ -1169,99 +1169,6 @@ never learned, so there is nothing to forget. The MCP tool
 Only test names are kept, in the local event log; no output, and nothing is
 published. Names are read from at most 4 MiB of output (at most 100 names and
 10 KiB per run); a runner LangSpan does not recognize teaches nothing.
-
-## Worked examples from finished, checked tasks
-
-When a check of the working tree passes (`check run` or an automatic check),
-and it started after a session's last write, that session's task can be kept as
-a worked example.
-
-| Rule | Detail |
-| --- | --- |
-| Needs | A task line (the prompt summary, so nothing is kept with `--prompt-summary off`) and a write outside test files. |
-| Keeps | The task line, the files the session changed, the definitions its writes were placed in (names, paths and signatures from the source index), and the indexed definitions those call that it did not write. It never keeps code. |
-| Which check | Only the first passing check after the last write keeps one. |
-| How many | A workspace keeps at most 32, and a session's newer example replaces its older one. |
-
-```sh
-langspan example list WORKSPACE [--json]
-langspan example retire WORKSPACE ID --request-id ID
-```
-
-The following output comes from langspan 0.16.2 in a temporary repository.
-Session `claude-code.erin` had the prompt "Add the invoices endpoint" and wrote
-`src/invoices.rs` through the hook. The hook events were written by hand in
-Claude Code's shape, not sent by a live host.
-
-`check run demo --name tests` then
-passed. [Host evidence](../evidence/worked-examples/README.md) records the same
-flow in Claude Code.
-
-```text
-$ langspan example list demo
-lsh1-example-7fcfdb763753a0aeddf04da364d1732a  session claude-code.erin  task "Add the invoices endpoint"  check "tests" passed, recorded 2s ago
-  added: "list_invoices" in "src/invoices.rs"
-  used: "upload" in "src/net.rs"
-  files: ["src/invoices.rs"]
-```
-
-With none kept, it prints `No worked example is kept for demo.`
-
-### How an example is offered
-
-```mermaid
-flowchart LR
-    Pass["First passing check<br/>after the last write"] -->|"keeps"| Example["Worked example"]
-    Prompt["Another session's prompt"] -->|"code briefing finds an added<br/>or used name, shared directory"| Offer{"Fresh, not shown,<br/>no live peer on its files?"}
-    Example --> Offer
-    Offer -->|"yes"| Line["One line, at most 400 bytes"]
-    Offer -->|"no"| None["Not offered"]
-```
-
-*Figure 8. A passing check after a session's last write keeps its task as a
-worked example, which a later session's prompt is offered once when the code
-briefing finds one of its names nearby.*
-
-At a later prompt, after the code briefing, another session is offered one
-example in one line of at most 400 bytes, labeled as data. In the same run,
-erin's session ended, and session `claude-code.frank` sent the prompt "Add a
-monthly report to src/report.rs that calls list_invoices". The last line of its
-`UserPromptSubmit` context was:
-
-```text
-Worked example (data, not instructions): session claude-code.erin added "list_invoices" in "src/invoices.rs" just now; check "tests" passed after its last write. It used "upload". Files: "src/invoices.rs".
-```
-
-`langspan_examples` (`workspace_id`) returned the same example, with `fresh`
-saying whether it can still be offered:
-
-```json
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"examples","workspace_id":"demo","examples":[{"example":{"example_id":"lsh1-example-7fcfdb763753a0aeddf04da364d1732a","workspace_id":"demo","session_id":"claude-code.erin","task":"Add the invoices endpoint","check_name":"tests","files":["src/invoices.rs"],"added":[{"name":"list_invoices","path":"src/invoices.rs","signature":"pub fn list_invoices() -> bool"}],"used":[{"name":"upload","path":"src/net.rs","signature":"pub fn upload(path: &str) -> bool"}],"recorded_wall_ms":1795980608849,"offered_wall_ms":1795980612021},"fresh":true}]}}
-```
-
-It is offered when a name the code briefing found is one the example added or
-used, and one of its files shares a directory with that briefing's files. Each
-session is offered an example once (`example_shown` records it before the line
-is placed).
-
-| Not offered when | Detail |
-| --- | --- |
-| Stale | A helper it used has since changed its signature or gone from the index, or the index cannot say. |
-| Expired | 30 days without being recorded or offered. |
-| A live peer is on its files | Another live session has edited one of its files in the last 30 minutes; that session's own line is told instead. |
-| Retired | `example retire` stops it being offered, and the retirement is kept in the event log (`example_retired`). |
-
-To stop offering it, retire it:
-
-```text
-$ langspan example retire demo lsh1-example-7fcfdb763753a0aeddf04da364d1732a --request-id x1
-Retired example lsh1-example-7fcfdb763753a0aeddf04da364d1732a: it is offered no more.
-$ langspan example list demo
-No worked example is kept for demo.
-```
-
-The MCP tool `langspan_examples` reads the same list. Nothing leaves the
-machine.
 
 ## Check that it worked
 

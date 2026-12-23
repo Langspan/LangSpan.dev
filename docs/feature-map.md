@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 13 | 13 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 12 | 12 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
@@ -298,17 +298,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/graph.rs`, `tests/graph_golden.rs`, `tests/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
-
-### Worked examples
-
-`worked-examples`: Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.
-
-- **Status:** released
-- **Where you meet it:** `langspan example list WORKSPACE`, `langspan example retire WORKSPACE ID`, a later session's briefing
-- **Code:** `crates/langspan-core/src/examples.rs`, `src/hook/example_offer.rs`
-- **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/worked_examples_protocol.rs`
-- **Verify:** langspan example list WORKSPACE
 
 ### Desktop notices
 

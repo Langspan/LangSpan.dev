@@ -198,7 +198,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan graph history WORKSPACE NAME` | How a definition changed, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph export WORKSPACE --out FILE` | Writes the index to a file. `langspan graph import` reads one. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan plan WORKSPACE --units FILE.json` | Splits planned work into groups that share no file and no name. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan example list WORKSPACE` | Worked examples kept from sessions whose check passed. `langspan example retire` stops offering one. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 
 ## Reports
 

@@ -5,7 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Example;
 use crate::HeldRename;
 use crate::TokenCounts;
 use crate::{WakeEnded, WakeRun, WakeSetting};
@@ -20,6 +19,40 @@ use crate::{
     UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
     is_false,
 };
+
+/// A definition by its name, file and signature, as the index gave them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ExampleDefinition {
+    pub name: String,
+    pub path: String,
+    /// The declaration up to its body, on one line. Repository text: data.
+    pub signature: String,
+}
+
+/// A finished, checked task as a build that kept worked examples logged it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Example {
+    pub example_id: String,
+    pub workspace_id: String,
+    pub session_id: String,
+    /// The session's task line: its prompt summary.
+    pub task: String,
+    /// The check that passed after its last write.
+    pub check_name: String,
+    /// Files the session changed, sorted, at most 8.
+    pub files: Vec<String>,
+    /// Definitions it added or whose signature it changed, outside test
+    /// files, sorted, at most 8.
+    pub added: Vec<ExampleDefinition>,
+    /// Definitions those call that it did not add, sorted, at most 8.
+    pub used: Vec<ExampleDefinition>,
+    /// Wall clock, for the age shown to people and for expiry.
+    pub recorded_wall_ms: u64,
+    /// Wall clock of its last offer, or of its recording before one.
+    pub offered_wall_ms: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -741,19 +774,17 @@ pub enum Event {
     HostCleared {
         host: String,
     },
-    /// A session's finished, checked task kept as a worked example (roadmap
-    /// C11): names, paths and signatures, never a body.
+    /// Worked examples are removed. This event and the next two are read from
+    /// an earlier build's log and change nothing.
     ExampleRecorded {
         example: Example,
     },
-    /// The example was offered in `session_id`'s briefing, at `wall_ms`.
     ExampleShown {
         workspace_id: String,
         example_id: String,
         session_id: String,
         wall_ms: u64,
     },
-    /// The owner retired the example: it is offered no more.
     ExampleRetired {
         workspace_id: String,
         example_id: String,

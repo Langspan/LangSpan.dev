@@ -5,7 +5,6 @@ import type {
   CheckView,
   FlakyTest,
   Landing,
-  ListedExample,
   QueuedLanding,
   Turn,
   Swarm,
@@ -65,29 +64,6 @@ export interface FlakyTestForgottenOutcome {
   workspace_id: string;
   test: string;
   forgotten: boolean;
-}
-
-/** The workspace's worked examples, newest first. */
-export interface ExamplesOutcome {
-  type: "examples";
-  workspace_id: string;
-  examples: ListedExample[];
-}
-
-/** `retired` is false when no kept example has that ID. */
-export interface ExampleRetiredOutcome {
-  type: "example_retired";
-  workspace_id: string;
-  example_id: string;
-  retired: boolean;
-}
-
-/** `shown` is false when the example is gone or was offered before. */
-export interface ExampleShownOutcome {
-  type: "example_shown";
-  session_id: string;
-  example_id: string;
-  shown: boolean;
 }
 
 /**

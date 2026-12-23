@@ -951,7 +951,6 @@ mod tests {
             "langspan_message_status",
             "langspan_collisions",
             "langspan_flaky_tests",
-            "langspan_examples",
             "langspan_recall",
             "langspan_history",
             "langspan_today",

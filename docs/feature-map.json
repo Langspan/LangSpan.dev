@@ -289,18 +289,6 @@
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
         },
         {
-          "id": "worked-examples",
-          "name": "Worked examples",
-          "status": "released",
-          "summary": "Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.",
-          "where": ["`langspan example list WORKSPACE`", "`langspan example retire WORKSPACE ID`", "a later session's briefing"],
-          "commands": ["example"],
-          "modules": ["crates/langspan-core/src/examples.rs", "src/hook/example_offer.rs"],
-          "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/worked_examples_protocol.rs"],
-          "verify": "langspan example list WORKSPACE"
-        },
-        {
           "id": "desktop-notices",
           "name": "Desktop notices",
           "status": "released",
