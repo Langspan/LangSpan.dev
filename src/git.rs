@@ -47,6 +47,18 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+impl From<String> for GitError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<&str> for GitError {
+    fn from(message: &str) -> Self {
+        Self::Failed(message.to_owned())
+    }
+}
+
 impl From<GitError> for String {
     fn from(error: GitError) -> Self {
         error.to_string()

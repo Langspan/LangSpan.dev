@@ -11,6 +11,9 @@ pub(crate) struct SemanticIndex {
     public: HashMap<String, Arc<HashSet<String>>>,
     of: Registration,
     versions: HashMap<String, Option<String>>,
+    /// Files left out because they did not fit the budget: the version and
+    /// what it weighs. One is read again when it changes or would fit.
+    over: HashMap<String, (String, usize)>,
     uses: HashMap<String, Arc<FileUses>>,
 }
 
@@ -23,6 +26,11 @@ pub(super) struct FileUses {
 }
 
 impl SemanticIndex {
+    /// Whether every current file is held, none left out for the budget.
+    pub(super) fn complete(&self) -> bool {
+        self.over.is_empty()
+    }
+
     fn file_weight(&self, path: &str) -> usize {
         let text = |s: &String| s.len() + 64;
         let public = self
@@ -147,7 +155,7 @@ impl Index {
         if !self.semantic_built(ws)? {
             return Ok(());
         }
-        let versions = self.semantic_versions(ws)?;
+        let mut versions = self.semantic_versions(ws)?;
         let mut facts = previous
             .filter(|index| &index.of == of)
             .unwrap_or_else(|| SemanticIndex {
@@ -155,9 +163,21 @@ impl Index {
                 public: HashMap::new(),
                 of: of.clone(),
                 versions: HashMap::new(),
-
+                over: HashMap::new(),
                 uses: HashMap::new(),
             });
+        let weight = facts.weight;
+        facts.over.retain(|path, (digest, needs)| {
+            let version = versions.get_mut(path);
+            let same = version
+                .as_ref()
+                .is_some_and(|version| version.as_ref() == Some(digest));
+            let keep = same && weight.saturating_add(*needs) > budget;
+            if keep && let Some(version) = version {
+                *version = None;
+            }
+            keep
+        });
         let old = std::mem::replace(&mut facts.versions, versions);
         let topology_changed = old.len() != facts.versions.len()
             || old.keys().any(|p| !facts.versions.contains_key(p));
@@ -192,7 +212,9 @@ impl Index {
             if facts.weight.saturating_add(weight) > budget {
                 facts.uses.remove(path);
                 facts.public.remove(path);
-                facts.versions.insert(path.clone(), None);
+                if let Some(Some(digest)) = facts.versions.insert(path.clone(), None) {
+                    facts.over.insert(path.clone(), (digest, weight));
+                }
             } else {
                 facts.weight += weight;
             }

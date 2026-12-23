@@ -19,6 +19,8 @@ struct Entry {
     of: Registration,
     epoch: Arc<()>,
     facts: Option<Arc<SemanticIndex>>,
+    /// Whether `facts` came of the last refresh asked for.
+    read: bool,
 }
 
 #[derive(Clone, Default)]
@@ -80,9 +82,15 @@ impl SemanticRefresh {
                         if reader.is_none() {
                             reader = Index::open_reader(&path).ok();
                         }
-                        let Some(db) = reader.as_mut() else { continue };
+                        let Some(db) = reader.as_mut() else {
+                            if let Some(entry) = lock(&published.0).get_mut(&of.workspace_id) {
+                                entry.read = false;
+                            }
+                            continue;
+                        };
                         let mut slot = previous.as_deref().cloned();
-                        if db.refresh_budgeted(&of, &mut slot, budget).is_err() {
+                        let read = db.refresh_budgeted(&of, &mut slot, budget).is_ok();
+                        if !read {
                             reader = None;
                         }
                         let mut entries = lock(&published.0);
@@ -90,6 +98,7 @@ impl SemanticRefresh {
                             && Arc::ptr_eq(&entry.epoch, &epoch)
                         {
                             entry.facts = slot.map(Arc::new);
+                            entry.read = read;
                         }
                         drop(entries);
                         drop(previous);
@@ -116,10 +125,13 @@ impl SemanticRefresh {
                         of: of.clone(),
                         epoch: Arc::new(()),
                         facts: None,
+                        read: false,
                     },
                 );
                 drop(entries);
                 drop(old);
+            } else if let Some(entry) = entries.get_mut(&of.workspace_id) {
+                entry.read = false;
             }
         }
         let mut pending = lock(&self.pending);
@@ -132,6 +144,22 @@ impl SemanticRefresh {
             pending.push_back(of.clone());
         }
         let _ = self.wake.try_send(());
+    }
+
+    /// Queue a refresh unless the index did not change and the facts already
+    /// held for this registration are complete.
+    pub(crate) fn refresh_after(&self, of: &Registration, changed: bool) {
+        let held = !changed
+            && lock(&self.cache.0)
+                .get(&of.workspace_id)
+                .is_some_and(|entry| {
+                    entry.of == *of
+                        && entry.read
+                        && entry.facts.as_ref().is_some_and(|facts| facts.complete())
+                });
+        if !held {
+            self.refresh(of);
+        }
     }
 
     pub(crate) fn imported(&self, of: &Registration) {

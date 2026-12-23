@@ -12,6 +12,9 @@ use std::{
     time::Instant,
 };
 
+/// The index holds no planner statistics, so to avoid a sort SQLite will walk every
+/// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
+/// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
     pub(super) fn public_root_symbols(
         &self,
@@ -20,7 +23,7 @@ impl Index {
     ) -> Result<std::collections::HashSet<String>, Failure> {
         self.query_all(
             "SELECT name FROM symbols WHERE workspace_id = ?1 AND path = ?2
-             GROUP BY name HAVING COUNT(*) = 1 AND MAX(public) = 1 AND MAX(root_item) = 1",
+             GROUP BY +name HAVING COUNT(*) = 1 AND MAX(public) = 1 AND MAX(root_item) = 1",
             params![ws, path],
             |row| row.get(0),
         )
@@ -64,8 +67,8 @@ impl Index {
             return Ok(None);
         }
         let names = self.query_all(
-            "SELECT callee FROM calls WHERE workspace_id = ?1 AND path = ?2
-             UNION SELECT r.name FROM refs r WHERE r.workspace_id = ?1 AND r.path = ?2
+            "SELECT callee FROM calls INDEXED BY calls_by_path WHERE workspace_id = ?1 AND path = ?2
+             UNION SELECT r.name FROM refs r INDEXED BY refs_by_path WHERE r.workspace_id = ?1 AND r.path = ?2
              AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
                  AND r.line BETWEEN i.line AND COALESCE(i.end_line, 2147483647))",
             params![ws, path],
@@ -96,10 +99,10 @@ impl Index {
             return Ok(Vec::new());
         }
         self.query_all(
-            "SELECT DISTINCT path FROM refs
+            "SELECT DISTINCT +path FROM refs
              WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
                AND (?3 IS NULL OR path != ?3)
-             ORDER BY path LIMIT ?4",
+             ORDER BY +path LIMIT ?4",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
@@ -361,7 +364,7 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
         self.query_all(
-            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND {clause} ORDER BY s.path, s.line LIMIT ?3"),
+            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND {clause} ORDER BY +s.path, s.line LIMIT ?3"),
             params![workspace_id, value, limit],
             symbol_row,
         )
@@ -399,7 +402,7 @@ impl Index {
             }
             None => {
                 "SELECT path, name, kind, line, end_line, body_digest FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2 AND ?4 IS NULL ORDER BY path, line LIMIT ?3"
+                 WHERE workspace_id = ?1 AND name = ?2 AND ?4 IS NULL ORDER BY +path, line LIMIT ?3"
             }
         };
         self.query_all(sql, params![workspace_id, name, limit + 1, path], |r| {
@@ -913,12 +916,12 @@ impl Index {
             "SELECT path, line, end_line, name FROM symbols
              WHERE workspace_id = ?1 AND name = ?2 AND kind IN ('function', 'method', 'type')
                AND path IN (SELECT value FROM json_each(?3))
-             ORDER BY path, line LIMIT ?4"
+             ORDER BY +path, line LIMIT ?4"
         } else {
             "SELECT path, line, end_line, name FROM symbols
              WHERE workspace_id = ?1 AND name = ?2 AND kind IN ('function', 'method', 'type')
                AND ?3 IS NULL
-             ORDER BY path, line LIMIT ?4"
+             ORDER BY +path, line LIMIT ?4"
         };
         self.query_all(sql, params![workspace_id, name, filter, limit], |r| {
             Ok(Definition {
@@ -1072,8 +1075,8 @@ impl Index {
 
     fn exported_names(&self, workspace_id: &str, path: &str) -> Result<Vec<String>, Failure> {
         self.query_all(
-            "SELECT DISTINCT name FROM symbols WHERE workspace_id = ?1 AND path = ?2
-             AND exported = 1 ORDER BY name",
+            "SELECT DISTINCT +name FROM symbols WHERE workspace_id = ?1 AND path = ?2
+             AND exported = 1 ORDER BY +name",
             params![workspace_id, path],
             |r| r.get(0),
         )
