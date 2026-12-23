@@ -4,7 +4,7 @@ name: TypeScript client
 # That suite includes the conformance run: every scenario vector of
 # docs/protocol/vectors through the client (test/conformance.test.ts).
 # It runs on GitHub's hosted Linux runner, not the one vars.LINUX_RUNNER
-# names. Not a required check, and no merge_group trigger, so the queue
+# names. Not a required check, so a merge
 # never waits on it. The Rust suite skips the same tests when the runner's
 # node is older than 22.18 (tests/typescript_client.rs); this job pins one
 # that runs them.

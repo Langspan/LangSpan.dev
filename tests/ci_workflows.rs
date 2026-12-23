@@ -193,9 +193,8 @@ const HOSTED_GATE: [&str; 23] = [
     "scripts/land-gate.sh",
 ];
 
-const HOSTED_WRITE_TOKEN: [&str; 3] = [
+const HOSTED_WRITE_TOKEN: [&str; 2] = [
     ".github/workflows/incident-guard.yml",
-    ".github/workflows/ratchet-tighten.yml",
     ".github/workflows/prune-landed-branches.yml",
 ];
 
@@ -462,11 +461,12 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     }
 
     let mut violations = Vec::new();
-    for writer in ["next.yml", "ratchet-tighten.yml"] {
-        if workflows.get(writer).is_none_or(BTreeSet::is_empty) {
-            violations.push(format!(
-                "The workflow scan must detect write scopes in {writer}"
-            ));
+    for (writer, scope) in [("next.yml", "issues"), ("release.yml", "app-token")] {
+        if !workflows
+            .get(writer)
+            .is_some_and(|scopes| scopes.contains(scope))
+        {
+            violations.push(format!("The workflow scan must detect {scope} in {writer}"));
         }
     }
     for (name, allowed, reason) in EXCEPTIONS {
@@ -1675,18 +1675,11 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
 }
 
 #[test]
-fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
-    let mut files = vec![root().join(".github/desired-settings.json")];
+fn no_workflow_runs_for_trunk() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
-        files.push(entry.unwrap().path());
-    }
-    assert!(!root().join("scripts/trunk-hold.py").exists());
-    for path in files {
+        let path = entry.unwrap().path();
         let text = fs::read_to_string(&path).unwrap();
         let name = path.display();
-        for retired in ["Trunk hold", "trunk-hold", "wip-limit"] {
-            assert!(!text.contains(retired), "{name} names {retired}");
-        }
         assert!(!text.contains("refs/heads/trunk"), "{name} runs for trunk");
         assert!(
             !text
@@ -1695,32 +1688,6 @@ fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
             "{name} triggers on trunk"
         );
     }
-}
-
-#[test]
-fn no_source_or_landing_fixture_requires_the_trunk_hold() {
-    let mut dirs = vec![
-        root().join("src"),
-        root().join("tests/fixtures"),
-        root().join("tests/land_gate"),
-    ];
-    let mut read_files = 0;
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if let Ok(text) = fs::read_to_string(&path) {
-                read_files += 1;
-                assert!(
-                    !text.contains("Trunk hold"),
-                    "{} names Trunk hold",
-                    path.display()
-                );
-            }
-        }
-    }
-    assert!(read_files > 100, "{read_files}");
 }
 
 /// Windows and the TypeScript client are signal only: they must not join the
@@ -4518,10 +4485,6 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
             ".github/workflows/content.yml",
             vec!["bash scripts/gate-checks.sh content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
         ),
-        (
-            ".github/workflows/ratchet-tighten.yml",
-            vec!["bash scripts/gate-checks.sh ratchets --tighten --all".to_owned()],
-        ),
     ] {
         let text = read(path);
         let build = if path.starts_with("scripts/") {
@@ -4538,16 +4501,14 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
             assert!(!text.contains(python), "{path} still runs {python}");
         }
     }
-    for name in ["content.yml", "ratchet-tighten.yml"] {
-        let text = workflow(name);
-        let install = text
-            .find("rustup toolchain install\n")
-            .unwrap_or_else(|| panic!("{name} installs no toolchain"));
-        assert!(
-            install < text.find("bash scripts/gate-checks.sh ").unwrap(),
-            "{name} builds before it installs"
-        );
-    }
+    let text = workflow("content.yml");
+    let install = text
+        .find("rustup toolchain install\n")
+        .expect("content.yml installs no toolchain");
+    assert!(
+        install < text.find("bash scripts/gate-checks.sh ").unwrap(),
+        "content.yml builds before it installs"
+    );
 }
 
 #[test]
@@ -6811,184 +6772,6 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
     }
 }
 
-#[test]
-fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
-    let text = workflow("ratchet-tighten.yml");
-    let header = text
-        .split("\non:\n")
-        .next()
-        .expect("ratchet-tighten.yml has a header before `on:`");
-    assert!(
-        header.contains("environment secrets")
-            && header.contains("ratchet-tighten")
-            && header.contains("main")
-            && header.contains("repository secrets"),
-        "workflow header must document the ratchet-tighten environment-secret requirement:\n{header}"
-    );
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("ratchet-tighten.yml has a top-level `on:` block");
-    let mut triggers: Vec<&str> = on
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix("  ")
-                .filter(|rest| !rest.starts_with(' ') && rest.trim_end().ends_with(':'))
-                .map(|rest| rest.trim_end().trim_end_matches(':'))
-        })
-        .collect();
-    triggers.sort_unstable();
-    assert_eq!(triggers, vec!["schedule", "workflow_dispatch"]);
-    assert!(text.contains("\npermissions: {}\n"));
-
-    let tighten = job(&text, "tighten");
-    assert!(tighten.contains("      contents: read\n"), "{tighten}");
-    assert!(
-        !tighten.to_lowercase().contains("secrets."),
-        "tighten must not read any secret:\n{tighten}"
-    );
-    assert!(
-        !tighten.contains(": write"),
-        "tighten must not hold write permissions:\n{tighten}"
-    );
-    assert!(tighten.contains("persist-credentials: false"), "{tighten}");
-    assert!(tighten.contains("git diff --binary"), "{tighten}");
-    assert!(
-        tighten.contains("uses: actions/upload-artifact@"),
-        "{tighten}"
-    );
-
-    let open_pr = job(&text, "open-pr");
-    assert!(
-        open_pr.contains("\n    needs: tighten\n") || open_pr.contains("\n    needs: [tighten]\n"),
-        "{open_pr}"
-    );
-    assert!(
-        open_pr.contains("\n    environment: ratchet-tighten\n"),
-        "{open_pr}"
-    );
-    assert!(open_pr.contains("\n    permissions: {}\n"), "{open_pr}");
-    assert!(open_pr.contains("persist-credentials: false"), "{open_pr}");
-    assert!(
-        open_pr.contains("uses: actions/download-artifact@"),
-        "{open_pr}"
-    );
-    assert!(
-        open_pr.contains("uses: actions/create-github-app-token@"),
-        "{open_pr}"
-    );
-    assert!(open_pr.contains("git apply --index"), "{open_pr}");
-    assert!(
-        !open_pr.contains("diff --cached --name-only"),
-        "bypassable diff --cached --name-only check must be removed:\n{open_pr}"
-    );
-    assert!(
-        open_pr.contains("git -c core.quotepath=false diff --cached --no-renames --raw"),
-        "open-pr must inspect staged entries with --no-renames --raw:\n{open_pr}"
-    );
-    assert!(
-        open_pr.contains(":100644 100644 M") && open_pr.contains(":100644 000000 D"),
-        "open-pr must enforce plain-file modify or baseline delete mode/status:\n{open_pr}"
-    );
-    let binary_guard_pos = open_pr
-        .find("GIT binary patch")
-        .expect("open-pr must reject patches containing GIT binary patch");
-    let apply_pos = open_pr
-        .find("git apply --index")
-        .expect("open-pr must apply patch with git apply --index");
-    assert!(
-        binary_guard_pos < apply_pos,
-        "GIT binary patch check must run before git apply --index"
-    );
-    let verify_step = steps(&open_pr)
-        .into_iter()
-        .find(|step| step.contains("name: Verify and apply tighten patch"))
-        .expect("open-pr has a dedicated Verify and apply tighten patch step");
-    assert!(
-        !verify_step.contains("GH_TOKEN"),
-        "Verify and apply tighten patch step must not receive GH_TOKEN:\n{verify_step}"
-    );
-    for forbidden in ["python3", "python", "bash", "sh", "cargo"] {
-        assert!(
-            !open_pr.split_whitespace().any(|word| word == forbidden),
-            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
-        );
-    }
-    for forbidden in ["./scripts/", ".py", ".sh"] {
-        assert!(
-            !open_pr.contains(forbidden),
-            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
-        );
-    }
-
-    let push_lines: Vec<&str> = open_pr
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            !trimmed.starts_with("- name:")
-                && !trimmed.starts_with("name:")
-                && trimmed.split_whitespace().any(|word| word == "push")
-        })
-        .collect();
-    assert_eq!(
-        push_lines.len(),
-        1,
-        "expected one push in open-pr: {push_lines:?}"
-    );
-    assert!(
-        push_lines[0].contains("HEAD:refs/heads/bot/ratchet-tighten"),
-        "{push_lines:?}"
-    );
-    assert!(open_pr.contains("gh pr create"), "{open_pr}");
-    assert!(open_pr.contains("--base main"), "{open_pr}");
-    assert!(!open_pr.contains("--base trunk"), "{open_pr}");
-
-    let uses: Vec<&str> = text
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            trimmed
-                .strip_prefix("uses: ")
-                .or_else(|| trimmed.strip_prefix("- uses: "))
-        })
-        .collect();
-    assert!(
-        uses.len() >= 5,
-        "expected pinned actions in both jobs: {uses:?}"
-    );
-    for entry in uses {
-        let spec = entry.split('#').next().unwrap().trim();
-        let (_, sha) = spec
-            .split_once('@')
-            .unwrap_or_else(|| panic!("unpinned action: {entry}"));
-        assert!(
-            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "action not pinned to 40-char SHA: {entry}"
-        );
-    }
-}
-
-fn ratchet_tighten_verify_script() -> String {
-    let open_pr = job(&workflow("ratchet-tighten.yml"), "open-pr");
-    let step = steps(&open_pr)
-        .into_iter()
-        .find(|s| s.contains("name: Verify and apply tighten patch"))
-        .expect("ratchet-tighten.yml open-pr has a Verify and apply tighten patch step");
-    let script: String = step
-        .lines()
-        .skip_while(|line| *line != "        run: |")
-        .skip(1)
-        .take_while(|line| line.is_empty() || line.starts_with("          "))
-        .map(|line| format!("{}\n", line.get(10..).unwrap_or("")))
-        .collect();
-    assert!(
-        script.contains("git apply --index") && script.contains("--no-renames --raw"),
-        "extracted verify script missing expected commands:\n{script}"
-    );
-    script
-}
-
 fn git_ok(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
@@ -7005,237 +6788,6 @@ fn git_ok(repo: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn init_ratchet_scratch_repo(repo: &Path) {
-    fs::create_dir_all(repo.join("src")).unwrap();
-    fs::create_dir_all(repo.join("scripts/ratchets/baseline/src")).unwrap();
-    fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
-    fs::write(repo.join("scripts/ratchets/comments.tsv"), "rs\t10\n").unwrap();
-    fs::write(repo.join("scripts/ratchets/namespaces.tsv"), "cli\tcli\n").unwrap();
-    fs::write(
-        repo.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
-        "lines\t200\n",
-    )
-    .unwrap();
-    fs::write(
-        repo.join("scripts/ratchets/baseline/src/old.rs.tsv"),
-        "lines\t160\n",
-    )
-    .unwrap();
-    git_ok(repo, &["init", "-b", "main"]);
-    git_ok(repo, &["add", "."]);
-    git_ok(repo, &["commit", "-m", "initial"]);
-}
-
-fn run_ratchet_verify_step(
-    script_path: &Path,
-    repo: &Path,
-    patch_path: &Path,
-    patch_bytes: &[u8],
-) -> std::process::Output {
-    git_ok(repo, &["checkout", "-f", "main"]);
-    git_ok(repo, &["reset", "--hard", "HEAD"]);
-    git_ok(repo, &["clean", "-fdx"]);
-    fs::write(patch_path, patch_bytes).unwrap();
-    Command::new("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail"])
-        .arg(script_path)
-        .current_dir(repo)
-        .env("PATCH", patch_path)
-        .output()
-        .expect("bash runs ratchet-tighten verify step")
-}
-
-#[test]
-fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patch() {
-    let script = ratchet_tighten_verify_script();
-    let dir = temp_dir("rt-guard");
-    let script_path = dir.join("verify.sh");
-    let patch_path = dir.join("ratchet-tighten.patch");
-    let repo = dir.join("repo");
-    fs::write(&script_path, script).unwrap();
-    init_ratchet_scratch_repo(&repo);
-
-    let capture_patch = |mutate: &dyn Fn(&Path)| -> Vec<u8> {
-        git_ok(&repo, &["checkout", "-f", "main"]);
-        git_ok(&repo, &["reset", "--hard", "HEAD"]);
-        git_ok(&repo, &["clean", "-fdx"]);
-        mutate(&repo);
-        let out = Command::new("git")
-            .args(["diff", "--cached", "--binary", "-M"])
-            .current_dir(&repo)
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        out.stdout
-    };
-
-    let valid_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/comments.tsv"), "rs\t9\n").unwrap();
-        fs::write(
-            r.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
-            "lines\t190\n",
-        )
-        .unwrap();
-        git_ok(r, &["rm", "scripts/ratchets/baseline/src/old.rs.tsv"]);
-        git_ok(
-            r,
-            &[
-                "add",
-                "scripts/ratchets/comments.tsv",
-                "scripts/ratchets/baseline/src/lib.rs.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &valid_patch);
-    assert!(
-        out.status.success(),
-        "valid tighten patch should succeed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let staged = git_ok(
-        &repo,
-        &["diff", "--cached", "--no-renames", "--name-status"],
-    );
-    assert!(
-        staged.contains("M\tscripts/ratchets/comments.tsv"),
-        "{staged}"
-    );
-    assert!(
-        staged.contains("M\tscripts/ratchets/baseline/src/lib.rs.tsv"),
-        "{staged}"
-    );
-    assert!(
-        staged.contains("D\tscripts/ratchets/baseline/src/old.rs.tsv"),
-        "{staged}"
-    );
-
-    let rename_new_patch = capture_patch(&|r| {
-        git_ok(r, &["mv", "src/lib.rs", "scripts/ratchets/baseline/x.tsv"]);
-    });
-    assert!(
-        String::from_utf8_lossy(&rename_new_patch).contains("rename from src/lib.rs"),
-        "expected rename diff"
-    );
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_new_patch);
-    assert!(
-        !out.status.success(),
-        "rename from src/lib.rs to scripts/ratchets/baseline/x.tsv must be rejected"
-    );
-
-    let rename_overwrite_patch = capture_patch(&|r| {
-        git_ok(
-            r,
-            &[
-                "mv",
-                "-f",
-                "src/lib.rs",
-                "scripts/ratchets/baseline/src/lib.rs.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_overwrite_patch);
-    assert!(
-        !out.status.success(),
-        "rename overwriting an existing baseline file must be rejected"
-    );
-
-    let symlink_new_patch = capture_patch(&|r| {
-        std::os::unix::fs::symlink(
-            "../../../src/lib.rs",
-            r.join("scripts/ratchets/baseline/x.tsv"),
-        )
-        .unwrap();
-        git_ok(r, &["add", "scripts/ratchets/baseline/x.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_new_patch);
-    assert!(
-        !out.status.success(),
-        "new symlink under scripts/ratchets/baseline/ must be rejected"
-    );
-
-    let symlink_replace_patch = capture_patch(&|r| {
-        fs::remove_file(r.join("scripts/ratchets/comments.tsv")).unwrap();
-        std::os::unix::fs::symlink("../../src/lib.rs", r.join("scripts/ratchets/comments.tsv"))
-            .unwrap();
-        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_replace_patch);
-    assert!(
-        !out.status.success(),
-        "replacing an allowed table with a symlink must be rejected"
-    );
-
-    let binary_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/comments.tsv"), b"\0\x01\x02\x03").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
-    });
-    assert!(
-        String::from_utf8_lossy(&binary_patch).contains("GIT binary patch"),
-        "expected GIT binary patch"
-    );
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &binary_patch);
-    assert!(
-        !out.status.success(),
-        "binary patch must be rejected before apply"
-    );
-    let quiet = Command::new("git")
-        .args(["diff", "--cached", "--quiet"])
-        .current_dir(&repo)
-        .status()
-        .unwrap();
-    assert!(
-        quiet.success(),
-        "binary patch must be rejected before git apply stages anything"
-    );
-
-    let mode_change_patch = capture_patch(&|r| {
-        git_ok(
-            r,
-            &[
-                "update-index",
-                "--chmod=+x",
-                "scripts/ratchets/comments.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &mode_change_patch);
-    assert!(
-        !out.status.success(),
-        "mode change to 100755 on an allowed table must be rejected"
-    );
-
-    let add_baseline_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/baseline/new.tsv"), "lines\t1\n").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/baseline/new.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &add_baseline_patch);
-    assert!(
-        !out.status.success(),
-        "adding a new file under scripts/ratchets/baseline/ must be rejected"
-    );
-
-    let delete_table_patch = capture_patch(&|r| {
-        git_ok(r, &["rm", "scripts/ratchets/comments.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &delete_table_patch);
-    assert!(
-        !out.status.success(),
-        "deleting a non-baseline table must be rejected"
-    );
-
-    let disallowed_table_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/namespaces.tsv"), "cli\tx\n").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/namespaces.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &disallowed_table_patch);
-    assert!(
-        !out.status.success(),
-        "modifying a disallowed table must be rejected"
-    );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -7900,26 +7452,13 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
     );
 }
 
-struct Approval<'a> {
-    head_ref: String,
-    head_sha: String,
-    head_repo: &'a str,
-    base_ref: &'a str,
-    compare: &'a str,
-    trunk_ref: &'a str,
-}
-
-const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
-const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
-
-fn run_approval_step(repo: &Repo, base: &str, a: &Approval) -> (bool, String, String) {
-    approval_step_with_reviews(repo, base, a, serde_json::json!([]))
-}
+/// A commit GitHub says is on the branch LangSpan lands on.
+const LANDED_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 
 fn approval_step_with_reviews(
     repo: &Repo,
-    base: &str,
-    a: &Approval,
+    head_ref: &str,
+    head_sha: &str,
     reviews: serde_json::Value,
 ) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
@@ -7950,23 +7489,13 @@ fn approval_step_with_reviews(
         ),
     )
     .unwrap();
-    let pr = format!(
-        r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
-        a.head_sha, a.head_ref, a.head_repo, a.base_ref
-    );
-    fs::write(temp.join("pr-fixture.json"), pr).unwrap();
     fs::write(temp.join("reviews-fixture.json"), reviews.to_string()).unwrap();
     support::write_executable(
         bin.join("gh"),
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *pulls/7*) cat '{pr}' ;;\n  *repos/acme/shop/git/ref/heads/trunk*) [ '{trunk_ref}' = '{fails}' ] && exit 1; echo '{trunk_ref}' ;;\n  *repos/acme/shop/compare/{trunk_sha}...*) echo '{compare}' ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *repos/acme/shop/git/ref/heads/*) echo '{LANDED_SHA}' ;;\n  *repos/acme/shop/compare/{LANDED_SHA}...*) echo behind ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
             log = log.display(),
             reviews = temp.join("reviews-fixture.json").display(),
-            pr = temp.join("pr-fixture.json").display(),
-            compare = a.compare,
-            trunk_ref = a.trunk_ref,
-            fails = TRUNK_REF_LOOKUP_FAILS,
-            trunk_sha = TRUNK_BRANCH_SHA,
         ),
     );
     let summary = temp.join("summary");
@@ -7982,13 +7511,13 @@ fn approval_step_with_reviews(
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GH_REPO", "acme/shop")
         .env("PR", "7")
-        .env("PR_HEAD_SHA", &a.head_sha)
+        .env("PR_HEAD_SHA", head_sha)
         .env("PR_AUTHOR", "owner")
-        .env("PR_HEAD_REF", &a.head_ref)
-        .env("PR_HEAD_REPO", a.head_repo)
-        .env("PR_BASE_REF", a.base_ref)
+        .env("PR_HEAD_REF", head_ref)
+        .env("PR_HEAD_REPO", "acme/shop")
+        .env("PR_BASE_REF", "main")
         .env("DEFAULT_BRANCH", "main")
-        .env("BASE_SHA", base)
+        .env("BASE_SHA", head_sha)
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
@@ -8013,19 +7542,9 @@ fn approval_step_with_reviews(
 #[test]
 fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     let repo = Repo::new();
-    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
     let head = repo.commit("tests/changed.rs");
-    let plain = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-    let (ok, summary, calls) = run_approval_step(&repo, &base, &plain);
+    let (ok, summary, calls) =
+        approval_step_with_reviews(&repo, "feature", &head, serde_json::json!([]));
     assert!(!ok, "{summary}");
     assert!(
         summary.contains("failing until a collaborator"),
@@ -8036,86 +7555,22 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     assert!(calls.contains("gate-checks fence\n"), "{calls}");
 }
 
+/// A `promote/COMMIT` pull request passed without an approval while the
+/// commit was on the branch landings go to.
 #[test]
-fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
+fn a_branch_name_never_clears_test_integrity_findings() {
     let repo = Repo::new();
     fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
-    let promoted = repo.commit("tests/landed.rs");
-    let other = repo.commit("tests/other.rs");
-    let promotion = |compare| Approval {
-        head_ref: format!("promote/{promoted}"),
-        head_sha: promoted.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare,
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-
-    for compare in ["behind", "identical"] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(ok, "{summary}");
-        assert!(summary.contains("already on `trunk`"), "{summary}");
-        assert!(
-            calls.contains("api repos/acme/shop/git/ref/heads/trunk --jq .object.sha"),
-            "{calls}"
-        );
-        assert!(
-            calls.contains(&format!(
-                "repos/acme/shop/compare/{TRUNK_BRANCH_SHA}...{promoted}"
-            )),
-            "{calls}"
-        );
-        assert!(!calls.contains("/reviews"), "{calls}");
-    }
-    let short = Approval {
-        head_ref: format!("promote/{}", &promoted[..12]),
-        ..promotion("behind")
-    };
-    let (ok, summary, _) = run_approval_step(&repo, &base, &short);
-    assert!(ok, "{summary}");
-
-    for compare in ["ahead", "diverged", ""] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(!ok, "{compare}: {summary}");
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "main"}"#).unwrap();
+    let head = repo.commit("README");
+    for head_ref in [
+        format!("promote/{head}"),
+        format!("promote/{}", &head[..12]),
+    ] {
+        let (ok, summary, calls) =
+            approval_step_with_reviews(&repo, &head_ref, &head, serde_json::json!([]));
+        assert!(!ok, "{head_ref}: {summary}");
         assert!(calls.contains("/reviews"), "{calls}");
-    }
-    for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
-        let unresolved = Approval {
-            trunk_ref,
-            ..promotion("behind")
-        };
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &unresolved);
-        assert!(!ok, "{trunk_ref:?}: {summary}");
-        assert!(!calls.contains("/compare/"), "{calls}");
-        assert!(calls.contains("/reviews"), "{calls}");
-    }
-    let unrelated = [
-        Approval {
-            head_ref: format!("promote/{other}"),
-            ..promotion("behind")
-        },
-        Approval {
-            head_repo: "fork/shop",
-            ..promotion("behind")
-        },
-        Approval {
-            base_ref: "trunk",
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: "release-please--branches--main--components--langspan".into(),
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: format!("promote/{promoted}-x"),
-            ..promotion("behind")
-        },
-    ];
-    for approval in &unrelated {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, approval);
-        assert!(!ok, "{}: {summary}", approval.head_ref);
         assert!(!calls.contains("/compare/"), "{calls}");
     }
 }
@@ -8125,18 +7580,10 @@ fn an_approval_on_the_head_clears_the_findings_and_one_on_another_commit_does_no
     let repo = Repo::new();
     let base = repo.commit("base");
     let head = repo.commit("head");
-    let pr = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
     for (reviewed, expected) in [(&head, true), (&base, false)] {
         let reviews = serde_json::json!([[{"commit_id": reviewed, "state": "APPROVED",
             "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
-        let (ok, summary, calls) = approval_step_with_reviews(&repo, &base, &pr, reviews);
+        let (ok, summary, calls) = approval_step_with_reviews(&repo, "feature", &head, reviews);
         assert_eq!(ok, expected, "{reviewed}: {summary}{calls}");
         assert!(calls.contains("/reviews"), "{calls}");
     }

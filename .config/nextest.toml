@@ -4,9 +4,8 @@
 #
 # Profiles: `default` for a local `cargo nextest run`, and `ci`, which adds
 # the JUnit report. Retries come from NEXTEST_RETRIES, which check.yml sets
-# by event: none on a pull request, so a flaky test shows, and 2 in the
-# merge queue and on main, where a test that passes on a later try is named
-# by `gate-checks flaky-tests`. A test that fails every try fails the run.
+# by event: none on a pull request, so a flaky test shows, and 2 on
+# main, where a test that passes on a later try is named by `gate-checks flaky-tests`. A test that fails every try fails the run.
 # The local landing gate and the release proof (scripts/land-gate.sh) set
 # none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
@@ -85,7 +84,7 @@ junit.path = "junit.xml"
 # the pull request. Measured on an Apple
 # M-series laptop with 4 test threads: 1,103 tests in 15 s, against 1,866
 # in about 113 s with one thread per core for the whole suite. The rest run
-# in the merge queue, on main and nightly (the `ci` profile, no filter).
+# on main and nightly (the `ci` profile, no filter).
 # A test named `slow_…` is slow for a reason its comment states, and only
 # the full lane runs it (docs/development-process.md#slow-tests).
 # scripts/check.sh's fast lane builds only the targets this filter can

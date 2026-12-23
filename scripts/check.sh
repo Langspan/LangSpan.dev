@@ -6,7 +6,7 @@
 # `full`, the default, runs everything; `fast`, a pull request's lane, runs
 # format, dependency policy, lint and the fast tests (nextest profile
 # ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
-# tests and the demonstration to the merge queue.
+# tests and the demonstration to the push to main.
 #
 # CI splits the full lane in two, so the suite is built once per platform
 # and its tests run in parallel shards (.github/workflows/check.yml), and
@@ -293,7 +293,7 @@ PY
 fi
 if [ "$lane" = fast ]; then
   leftovers
-  echo "check.sh: fast lane done; the other tests and the demonstration run in the merge queue"
+  echo "check.sh: fast lane done; the other tests and the demonstration run on main after the merge"
   exit "$tests"
 fi
 # The integration tests run the langspan binary, so the test build has just
