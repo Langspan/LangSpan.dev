@@ -99,8 +99,8 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["swarm", "view"]),
-        switches: &["--follow"],
-        values: &["--member"],
+        switches: &["--follow", "--wait"],
+        values: &["--member", "--seen"],
         ..Flags::NONE
     },
     Flags {

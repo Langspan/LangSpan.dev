@@ -28,6 +28,8 @@ mod end;
 mod interruption;
 #[path = "swarm_launch/lead.rs"]
 mod lead;
+#[path = "swarm_launch/needed.rs"]
+mod needed;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
 #[path = "swarm_launch/steps.rs"]
@@ -266,6 +268,7 @@ if [ "$1" = "--version" ]; then
   echo '2.1.337 (Claude Code)'
   exit 0
 fi
+[ "$1" = auth ] && exit
 log="{base}/claude-$$.log"
 {{
   printf 'cwd=%s\n' "$(pwd -P)"
@@ -914,6 +917,8 @@ fn a_failed_member_kill_keeps_stop_retryable() {
             "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n"
         ),
     );
+    let first = Process::new(&stub).arg("-V").output().unwrap();
+    assert!(first.status.success(), "{first:?}");
     let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
     let refused = stop();
     assert!(

@@ -142,6 +142,16 @@ pub fn state_summary_with_receipts(
         };
         *bucket += 1;
     }
+    let absent = (state.swarms.values())
+        .filter(|s| !s.stopped && s.ended.is_none() && ours(Some(&s.workspace_id)))
+        .flat_map(|s| &s.members)
+        .filter(|m| m.state == SwarmMemberState::Started);
+    for member in absent {
+        match member.wait(state, query.now_ms, true) {
+            Some(_) => summary.needs_human += 1,
+            None => summary.waiting += 1,
+        }
+    }
     summary.total = summary.active + summary.waiting + summary.needs_human;
     summary
 }

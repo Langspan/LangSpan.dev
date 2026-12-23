@@ -29,6 +29,12 @@ hand stay coordinated as before.
   launcher checks that file for this coordinator's session-start hook before
   opening panes and names the install command when it is missing.
 
+- **Signed in:** each tool is asked with its own status command (`claude auth
+  status`, `codex login status`, `agy models`, `grok models`). LangSpan reads
+  no credential. A tool that gives no clear answer is not reported as signed
+  out. Codex with another `model_provider` in its `config.toml` isn't asked,
+  because its status command only knows OpenAI's sign-in.
+
 `langspan swarm start` checks all of this before it opens anything. On a
 terminal it offers to put right what is missing, one question for each tool,
 or to start without that tool. For Codex hooks that wait for your approval it
@@ -155,7 +161,13 @@ Each agent runs under its host's permission settings. Joining a swarm grants
 no permission to commit. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
 or an idle prompt), the control pane and the window's title name it.
-`langspan swarm attach` focuses that agent's pane; answer it there. To go to
+While a member has not joined, LangSpan says so and never that no agent is
+waiting on you: that member may stand at a question LangSpan can't see. To
+hear of it where you are, run `langspan swarm view --wait`: it ends when an
+agent needs you, and prints the command that goes there and the one that waits
+for the next need. The Claude Code plugin runs it in the background and tells
+you in the conversation. `langspan swarm attach` focuses that agent's pane;
+answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
 key move between panes. To write to a member, run
 `langspan swarm message TEXT --to NAME`; without `--to`, every member that has

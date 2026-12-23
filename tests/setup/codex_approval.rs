@@ -31,6 +31,10 @@ impl Codex {
         let script = format!(
             r#"#!/bin/sh
 dir=$(dirname "$0")
+case "$*" in
+  'login status') [ ! -f "$dir/signed-out" ] || {{ echo 'Not logged in' >&2; exit 1; }}; exit 0 ;;
+  login) rm "$dir/signed-out"; exit 0 ;;
+esac
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$dir/requests"
   case "$line" in
@@ -497,6 +501,64 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
         let why = found["missing"][0]["missing"].as_str().unwrap();
         assert!(why.contains("turn them on"), "{why}");
     }
+}
+
+#[test]
+fn a_signed_out_codex_is_found_before_the_start_and_waited_for() {
+    let codex = Codex::new(ACCEPTS);
+    let home = codex.base.home();
+    let root = codex.base.0.canonicalize().unwrap();
+    support::git(&root, &["init", "-q"]);
+    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
+    record_codex_hook_trust(&home);
+    let signed_out = codex.bin.join("signed-out");
+    fs::write(&signed_out, "").unwrap();
+    let check = |more: &str| {
+        let line = format!("\"$0\" swarm check --lead codex --json{more}");
+        let mut command = Process::new("/bin/sh");
+        command
+            .args(["-c", &line, env!("CARGO_BIN_EXE_langspan")])
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
+            .current_dir(&root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        command
+    };
+    let found = |output: std::process::Output| {
+        serde_json::from_slice::<Value>(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"))
+    };
+    let first = found(check("").output().unwrap());
+    let [need] = &first["missing"].as_array().unwrap()[..] else {
+        panic!("{first}")
+    };
+    assert_eq!(
+        (&need["tool"], &need["missing"], &need["after_yes"]),
+        (
+            &json!("codex"),
+            &json!("Codex is not signed in."),
+            &json!(false)
+        )
+    );
+    assert_eq!(need["open"], need["command"], "it opens the browser itself");
+
+    let waiting = check(" --wait").spawn().unwrap();
+    let sign_in = Process::new("/bin/sh")
+        .args(["-c", need["open"].as_str().unwrap()])
+        .stdin(Stdio::null())
+        .status();
+    assert!(sign_in.unwrap().success());
+    assert!(!signed_out.exists());
+    let after = found(waiting.wait_with_output().unwrap());
+    assert_eq!(after["ready"], true, "{after}");
+
+    fs::write(&signed_out, "").unwrap();
+    let config = home.join(".codex/config.toml");
+    let own = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("model_provider = \"mine\"\n{own}")).unwrap();
+    let another = found(check("").output().unwrap());
+    assert_eq!(another["ready"], true, "{another}");
 }
 
 #[test]

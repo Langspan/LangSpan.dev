@@ -108,7 +108,7 @@ fn help() -> String {
 #[test]
 fn help_names_the_swarm_controls() {
     let text = help();
-    assert!(text.contains("swarm view [SWARM] [--follow | --member NAME]"));
+    assert!(text.contains("swarm view [SWARM] [--follow | --wait | --member NAME]"));
     assert!(text.contains("swarm end [SWARM] [--yes]"));
 }
 

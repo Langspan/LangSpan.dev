@@ -9,6 +9,7 @@ use std::path::Path;
 
 #[derive(Default, Deserialize)]
 struct Config {
+    model_provider: Option<String>,
     #[serde(default)]
     hooks: Hooks,
     #[serde(default)]
@@ -42,6 +43,13 @@ pub(super) fn recorded(config: &Path) -> Result<BTreeMap<String, String>, &'stat
 fn saved(config: &Path) -> Result<Config, &'static str> {
     let text = install::read_text(config).map_err(|_| "cannot read")?;
     toml::from_str(text.as_deref().unwrap_or_default()).map_err(|_| "cannot parse")
+}
+
+/// Whether Codex talks to another provider, which has its own key: `codex
+/// login status` says nothing about that one.
+pub(crate) fn other_provider(config: &Path) -> bool {
+    let provider = saved(config).unwrap_or_default().model_provider;
+    provider.is_some_and(|name| name != "openai")
 }
 
 /// Whether Codex runs the hook with this key once it is approved.

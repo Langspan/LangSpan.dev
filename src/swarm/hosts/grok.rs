@@ -1,4 +1,4 @@
-use super::{Fix, Host, Joins, Lead, Requirement};
+use super::{Fix, Host, Joins, Lead, Requirement, SignIn};
 use crate::hosts::vendor::GROK_BUILD;
 use crate::{install::user_install::detect, tmux};
 use langspan_core::CLAUDE_CODE_HOST;
@@ -18,6 +18,12 @@ pub(super) static GROK: Host = Host {
             grok_hooks(state, env.home.as_deref())?;
         }
         Ok(program.map(super::Program::new))
+    },
+    sign_in: SignIn {
+        ask: &["models"],
+        says: "You are not authenticated",
+        with: "login",
+        browser: false,
     },
     argv: |program, _, _| vec![program.into()],
     lead: Lead {

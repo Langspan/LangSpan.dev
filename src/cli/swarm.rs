@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --member NAME]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
 
 pub fn run(
     state: &Path,
@@ -76,6 +76,10 @@ pub fn run(
                     ) {
                         println!("Or open it in a new window: {open}");
                     }
+                    println!(
+                        "None has joined yet. This command ends when one needs you: {}",
+                        super::swarm_view::wait::command(state, &launched.swarm_id, &[])?
+                    );
                 }
             }
         }
@@ -133,23 +137,34 @@ pub fn run(
             }
         }
         ["view", id @ ..] if id.len() <= 1 => {
-            let follow = options.remove("--follow").is_some();
-            let member = options.remove("--member");
-            no_unused_options(options)?;
-            if json {
-                return Err("swarm view prints text; omit --json".into());
-            }
-            if let Some(member) = member {
-                if follow {
-                    return Err("Use --follow or --member, not both".into());
-                }
-                return super::swarm_view::show_member(state, id.first().copied(), &member);
-            }
-            return super::swarm_view::run(state, id.first().copied(), follow);
+            return view(state, id.first().copied(), options, json);
         }
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+fn view(
+    state: &Path,
+    id: Option<&str>,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, crate::Error> {
+    use super::swarm_view;
+    let follow = options.remove("--follow").is_some();
+    let wait = options.remove("--wait").is_some();
+    let member = options.remove("--member");
+    let seen = options.remove("--seen").unwrap_or_default();
+    no_unused_options(options)?;
+    if json {
+        return Err("swarm view prints text; omit --json".into());
+    }
+    match (follow, wait, member) {
+        (false, false, Some(member)) => swarm_view::show_member(state, id, &member),
+        (false, true, None) => swarm_view::wait(state, id, &seen),
+        (follow, false, None) => swarm_view::run(state, id, follow),
+        _ => Err("Use one of --follow, --wait and --member".into()),
+    }
 }
 
 #[cfg(unix)]

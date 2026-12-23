@@ -227,7 +227,8 @@ mod unix {
         pub swarm: Option<OsString>,
         /// A home to inspect instead of `HOME` and `CLAUDE_CONFIG_DIR`.
         pub home: Option<PathBuf>,
-        /// Only read files: no tool starts, as each writes files of its own.
+        /// Only read files, and ask each tool whether it is signed in: a tool
+        /// that starts for more writes files of its own.
         pub look: bool,
     }
 
@@ -328,6 +329,7 @@ mod unix {
         let mut notices = Vec::new();
         let mut programs = std::collections::BTreeMap::new();
         let mut unmet = Vec::new();
+        let signed_out = signed_out(&hosts, request.root, env);
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)
             .map_err(|error| unmet.push(("tmux", tmux_missing(error, env.tmux.path.as_deref()))));
         for &host in &hosts {
@@ -341,6 +343,8 @@ mod unix {
                 env,
                 &mut notices,
             );
+            let sign_in = signed_out.get(host.id).cloned().flatten();
+            unmet.extend(sign_in.map(|need| (host.id, need)));
             let program = match found.and_then(|program| {
                 program.ok_or_else(|| {
                     format!(
@@ -370,6 +374,23 @@ mod unix {
             }),
             _ => Err(Unmet(unmet).into()),
         }
+    }
+
+    /// Asks every tool at once: one that asks its own server is slow.
+    fn signed_out(
+        hosts: &[&'static hosts::Host],
+        root: &Path,
+        env: &Env,
+    ) -> std::collections::BTreeMap<&'static str, Option<Requirement>> {
+        let hosts: std::collections::BTreeMap<_, _> = hosts.iter().map(|h| (h.id, *h)).collect();
+        std::thread::scope(|scope| {
+            let asked: Vec<_> = (hosts.into_iter())
+                .map(|(id, host)| (id, scope.spawn(move || host.signed_out(root, env))))
+                .collect();
+            (asked.into_iter())
+                .map(|(id, answer)| (id, answer.join().ok().flatten()))
+                .collect()
+        })
     }
 
     /// Starts a coordinator where none runs, as a hook does; false when it

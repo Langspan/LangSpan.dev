@@ -141,13 +141,10 @@ fn activity(
                 Some(view) if view.swarm.ended.is_some() => {
                     "The run ended; its panes are open for review.".to_owned()
                 }
-                Some(view) => crate::cli::swarm_view::flag(view).map_or_else(
-                    || "No agent is waiting on you.".into(),
-                    |said| format!("⚑ {said}."),
-                ),
+                Some(view) => crate::cli::swarm_view::attention(view),
                 None => "Running.".into(),
             };
-            format!("Swarm {id}: {said} Go there: langspan swarm attach {id}")
+            format!("Swarm {id}: {said} · Go there: langspan swarm attach {id}")
         };
         let mut lines: Vec<String> = runs.into_iter().map(line).collect();
         lines.extend(crate::cli::swarm_view::held(

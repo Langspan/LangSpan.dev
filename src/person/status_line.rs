@@ -37,10 +37,11 @@ pub fn summary_text(
     checks_passed_today: u32,
     width: Option<usize>,
 ) -> String {
-    let attention = match summary.needs_human {
-        0 => "all clear".into(),
-        1 => "1 needs you".into(),
-        n => format!("{n} need you"),
+    let attention = match (summary.needs_human, summary.waiting) {
+        (0, 0) => "all clear".into(),
+        (0, n) => format!("{n} waiting"),
+        (1, _) => "1 needs you".into(),
+        (n, _) => format!("{n} need you"),
     };
     let base = format!("◆ langspan  {} working · {attention}", summary.active);
     let conflicts = match summary.collisions_avoided_today {

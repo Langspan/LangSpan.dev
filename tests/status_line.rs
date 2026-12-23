@@ -243,7 +243,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "◆ langspan  2 working · all clear · 1 conflict prevented"
+        "◆ langspan  2 working · 1 waiting · 1 conflict prevented"
     );
     let (output, _) = status_line(
         &fixture.state(),

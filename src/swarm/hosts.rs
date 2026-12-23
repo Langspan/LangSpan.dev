@@ -2,9 +2,10 @@ mod grok;
 
 use super::{
     Env,
-    requirements::{Fix, Requirement, codex_app},
+    requirements::{Fix, Requirement, codex, codex_app, sign_in::SignIn},
     unix::hooked,
 };
+use crate::install::{Vendor, user_install::detect::UserHome};
 use crate::tmux::{self, PaneSpec};
 use grok::GROK;
 use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, SwarmReservation};
@@ -82,6 +83,7 @@ pub(super) struct Host {
     verified_versions: &'static [&'static str],
     joins: Joins,
     preflight: Preflight,
+    sign_in: SignIn,
     argv: fn(&Path, &str, &Path) -> Vec<OsString>,
     pub(super) lead: Lead,
 }
@@ -97,6 +99,12 @@ pub(super) const CLAUDE: Host = Host {
     preflight: |binary, state, root, _, env, _| {
         hooked(state, root, env)?;
         Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()).map(Program::new))
+    },
+    sign_in: SignIn {
+        ask: &["auth", "status", "--json"],
+        says: "\"loggedIn\": false",
+        with: "auth login",
+        browser: false,
     },
     argv: |program, uuid, settings| {
         vec![
@@ -135,6 +143,12 @@ const HOSTS: &[Host] = &[
             )?;
             Ok(Some(Program { path, codex_home }))
         },
+        sign_in: SignIn {
+            ask: &["login", "status"],
+            says: "Not logged in",
+            with: "login",
+            browser: true,
+        },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
         lead: Lead {
             denied_tools: &[],
@@ -155,6 +169,12 @@ const HOSTS: &[Host] = &[
                 agy_hooks(state, root, workspace, env.home.as_deref())?;
             }
             Ok(program.map(Program::new))
+        },
+        sign_in: SignIn {
+            ask: &["models"],
+            says: "Please sign in",
+            with: "",
+            browser: false,
         },
         argv: |program, _, _| vec![program.into()],
         lead: Lead {
@@ -305,6 +325,19 @@ fn is_version(word: &str) -> bool {
 }
 
 impl Host {
+    /// What the tool says of its own sign-in, where it has one to say.
+    pub(super) fn signed_out(&self, root: &Path, env: &Env) -> Option<Requirement> {
+        let program = tmux::resolve_program(self.binary, env.tmux.path.as_deref())?;
+        let home = env.home.as_deref();
+        if self.id == CODEX_HOST {
+            let files = UserHome::new(home.map(Path::to_owned)).ok()?;
+            if codex::other_provider(&files.files(Vendor::Codex).mcp) {
+                return None;
+            }
+        }
+        self.sign_in.missing(self.id, &program, home, root)
+    }
+
     pub(super) fn notices(&self, program: Option<&Path>, home: Option<&Path>) -> Vec<String> {
         let mut notices: Vec<_> = self.version_notice(program).into_iter().collect();
         if self.id == CODEX_HOST {

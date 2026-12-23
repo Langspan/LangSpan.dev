@@ -250,7 +250,7 @@ fn fake_agy(f: &Fixture, version: &str) {
     support::write_executable(
         &path,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy {version}'; exit 0; fi\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$LANGSPAN_SWARM_MEMBER.argv.tmp\" && mv \"$LANGSPAN_SWARM_MEMBER.argv.tmp\" \"$LANGSPAN_SWARM_MEMBER.argv\"\nexec sleep 60\n"
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy {version}'; exit 0; fi\n[ \"$1\" = models ] && exit\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$LANGSPAN_SWARM_MEMBER.argv.tmp\" && mv \"$LANGSPAN_SWARM_MEMBER.argv.tmp\" \"$LANGSPAN_SWARM_MEMBER.argv\"\nexec sleep 60\n"
         ),
     );
 }

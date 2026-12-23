@@ -48,6 +48,7 @@ fn codex_member_uses_hooks_trusted_under_the_canonical_home() {
 dir=${CODEX_HOME:-$HOME/.codex}
 case "$*" in
   --version) echo 'codex-cli 0.174.0' ;;
+  login*) ;;
   *app-server*)
     read -r line
     echo '{"id":1,"result":{}}'

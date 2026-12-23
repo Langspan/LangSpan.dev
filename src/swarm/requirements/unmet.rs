@@ -12,6 +12,11 @@ use std::{
 pub(crate) enum Fix {
     Run(String),
     Codex(HookSet),
+    SignIn {
+        command: String,
+        browser: bool,
+        cwd: PathBuf,
+    },
     Open(&'static str, PathBuf),
     Page(&'static str),
     Person,
@@ -30,6 +35,7 @@ impl fmt::Display for Requirement {
             Fix::Run(command) => write!(f, " Run `{command}`."),
             Fix::Codex(set) => write!(f, " {}", set.how_to_read()),
             Fix::Page(page) => write!(f, " See {page}"),
+            Fix::SignIn { command, .. } => write!(f, " Sign in with `{command}`."),
             Fix::Open(..) | Fix::Person => Ok(()),
         }
     }
@@ -66,6 +72,17 @@ impl Requirement {
                 let command = program_in(&set.command());
                 let show = show(set)?;
                 json!({"tool": tool, "missing": why, "after_yes": true, "command": command, "show": show})
+            }
+            Fix::SignIn {
+                command,
+                browser,
+                cwd,
+            } => {
+                let open = match browser {
+                    true => Some(command.clone()),
+                    false => window(command, cwd),
+                };
+                json!({"tool": tool, "missing": why, "after_yes": false, "command": command, "open": open})
             }
             Fix::Open(program, cwd) => {
                 let (command, open) = (at(program, cwd), window(program, cwd));

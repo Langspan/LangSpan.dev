@@ -339,7 +339,11 @@ mod unix {
                 }
                 return Err("No swarm was started.".into());
             }
+            let mut left_out = BTreeSet::new();
             for (tool, need) in unmet.0 {
+                if left_out.contains(tool) {
+                    continue;
+                }
                 let host = hosts.iter().position(|(id, _)| id == tool);
                 let others = hosts.iter().find(|(id, _)| id != tool);
                 let without = match (host, others) {
@@ -354,6 +358,7 @@ mod unix {
                 if put_right(need, launch, &without, &mut tried)? {
                     continue;
                 }
+                left_out.insert(tool);
                 hosts.retain(|(id, _)| id != tool);
                 if host.is_none() || hosts.is_empty() {
                     return Err("No swarm was started.".into());
@@ -377,6 +382,10 @@ mod unix {
             Fix::Codex(set) => {
                 println!("{}\n", agreement(set)?);
                 ("Yes, approve and start", set.command())
+            }
+            Fix::SignIn { command, .. } => {
+                println!("LangSpan can start its own sign-in here, and carries on when it ends.");
+                ("Sign in now", command.clone())
             }
             Fix::Open(program, cwd) => {
                 let name = display_name(program);

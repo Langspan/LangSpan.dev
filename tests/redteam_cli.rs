@@ -154,6 +154,7 @@ impl Scene {
             .env("LANGSPAN_STATE_DIR", &self.state)
             .env("LANGSPAN_AUTOSTART", "off")
             .env("LANG", "C.UTF-8")
+            .env("LANGSPAN_TEST_TOOL_DIRS", "")
             .env("TERM", "xterm-256color");
         for (key, value) in &self.env {
             command.env(key, value);

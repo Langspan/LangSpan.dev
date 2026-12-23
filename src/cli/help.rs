@@ -71,7 +71,7 @@ Usage: langspan --help
                                  name or session ID. Each reads it at its next step
   swarm stop [SWARM] [--yes]     Stop the current swarm or a named run and close its panes.
                                  In a terminal it asks first; --yes skips the question
-  swarm view [SWARM] [--follow | --member NAME]
+  swarm view [SWARM] [--follow | --wait | --member NAME]
                                  Show who works, who waits and on what, and task progress.
                                  --follow keeps it current until you stop it; --member
                                  shows one member, with its session and workspace IDs

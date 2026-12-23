@@ -26,6 +26,10 @@ struct Tasks {
     blocked: usize,
 }
 
+pub(super) fn wait(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crate::Error> {
+    wait::run(state, id, seen)
+}
+
 pub(super) fn run(state: &Path, id: Option<&str>, follow: bool) -> Result<u8, crate::Error> {
     if follow {
         return watch(state, id);
@@ -454,10 +458,7 @@ fn swarm_lines(dashboard: &Dashboard, view: &SwarmView) -> Vec<String> {
             ));
         }
     }
-    lines.push(flag(view).map_or_else(
-        || "✓ No agent is waiting on you".into(),
-        |said| format!("⚑ {said}"),
-    ));
+    lines.push(attention(view));
     let lanes = lanes(swarm);
     let width = (lanes.iter())
         .map(|m| m.reservation.name.chars().count())
@@ -603,6 +604,31 @@ pub(super) fn waiting(view: &SwarmView) -> Option<&SwarmMember> {
     (view.swarm.members.iter()).find(|m| &m.reservation.session_id == session)
 }
 
+/// Who waits for the person. While a member has not joined, nothing can say
+/// that nobody does: it may stand at a question LangSpan does not see.
+pub(super) fn attention(view: &SwarmView) -> String {
+    if let Some(said) = flag(view) {
+        return format!("⚑ {said}");
+    }
+    let absent: Vec<_> = (view.swarm.members.iter())
+        .filter(|m| {
+            view.swarm.ended.is_none()
+                && matches!(
+                    m.state,
+                    SwarmMemberState::Reserved | SwarmMemberState::Started
+                )
+        })
+        .map(|m| crate::text::clean(&m.reservation.name, 24))
+        .collect();
+    if absent.is_empty() {
+        return "✓ No agent is waiting on you".into();
+    }
+    format!(
+        "◌ Not joined yet: {}. Whether you are needed shows once they have.",
+        absent.join(", ")
+    )
+}
+
 pub(super) fn flag(view: &SwarmView) -> Option<String> {
     let member = waiting(view)?;
     if member.reservation.lead && member.state == SwarmMemberState::Exited {
@@ -661,3 +687,4 @@ fn window_name(dashboard: &Dashboard, id: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+pub(super) mod wait;

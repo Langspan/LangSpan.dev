@@ -8,6 +8,8 @@ pub(crate) mod codex_app;
 #[cfg(unix)]
 pub(crate) mod codex_set;
 #[cfg(unix)]
+pub(in crate::swarm) mod sign_in;
+#[cfg(unix)]
 mod unmet;
 #[cfg(unix)]
 pub(crate) use unmet::{Fix, Requirement, Unmet, browse, window};

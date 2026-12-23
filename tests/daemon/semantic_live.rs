@@ -145,7 +145,7 @@ fn a_semantic_refusal_shows_as_waiting_and_clears_after_release() {
     );
     let bar = status_bar(&f, &root, &home);
     assert!(
-        bar.starts_with("◆ langspan  1 working · all clear"),
+        bar.starts_with("◆ langspan  1 working · 1 waiting"),
         "{bar}"
     );
     let open = swarm_view(&f, &root, &home);

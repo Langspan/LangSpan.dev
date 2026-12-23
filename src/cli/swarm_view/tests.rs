@@ -113,7 +113,8 @@ fn a_permission_prompt_outranks_an_idle_worker() {
 fn a_member_that_has_not_joined_after_twenty_seconds_is_flagged_with_why() {
     let mut core = Core::swarm(2, 1);
     let (text, _) = core.shown(10_000);
-    assert!(text.contains("✓ No agent is waiting on you"), "{text}");
+    assert!(!text.contains("No agent is waiting"), "{text}");
+    assert!(text.contains("◌ Not joined yet: claude-2."), "{text}");
     assert!(text.contains("◌ starting"), "{text}");
     let (text, title) = core.shown(20_003);
     assert!(
@@ -124,6 +125,44 @@ fn a_member_that_has_not_joined_after_twenty_seconds_is_flagged_with_why() {
     );
     assert!(text.contains("⚑ hasn't joined"), "{text}");
     assert!(title.contains("claude-2 waiting: not joined"), "{title}");
+}
+
+#[test]
+fn a_wait_ends_for_each_new_need_and_not_again_for_one_already_told() {
+    let mut core = Core::swarm(3, 2);
+    let keys = |core: &mut Core, now| -> Vec<String> {
+        let dashboard = core.dashboard(now);
+        let needs = wait::needs(&dashboard.swarms[0]);
+        needs.into_iter().map(|need| need.key).collect()
+    };
+    assert!(keys(&mut core, 10_000).is_empty());
+    let absent = keys(&mut core, 20_003);
+    assert!(absent[0].starts_with("claude-3:"), "{absent:?}");
+    assert_eq!(
+        keys(&mut core, 90_000),
+        absent,
+        "the same wait keeps its key"
+    );
+    core.wait(2, "idle", 90_001);
+    assert_eq!(keys(&mut core, 90_002), absent, "the lead still works");
+    core.wait(2, "permission", 90_003);
+    let both = keys(&mut core, 90_004);
+    assert_eq!(both.len(), 2, "{both:?}");
+    core.send(
+        json!({"op":"observe_session_waiting","session_id":"claude-code.agent2","waiting":null}),
+        90_005,
+    );
+    core.wait(2, "permission", 90_006);
+    let again = keys(&mut core, 90_007);
+    assert_ne!(again, both, "a later prompt is another need");
+
+    let mut core = Core::swarm(2, 2);
+    core.wait(1, "idle", 10);
+    assert!(keys(&mut core, 11).is_empty(), "an agent still works");
+    core.wait(2, "idle", 12);
+    let done = keys(&mut core, 13);
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert!(done[0].starts_with("claude-1:"), "{done:?}");
 }
 
 #[test]
