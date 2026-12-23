@@ -12,20 +12,22 @@
 //! A landing that ran leaves a small record in `land-queue/ran/`: when it
 //! was queued and ran, how many commits, and how it ended.
 
-use super::{Landed, gate};
+use super::{
+    Landed,
+    batch::{TELL_BUDGET, tell},
+    gate,
+};
 use crate::store::land_queue::{Waiting, directory, read_small, waiting};
-use langspan_core::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const RAN: &str = "ran";
 /// The ran records kept; older ones are removed when a drain ends.
 const KEPT_RAN: usize = 256;
-const TELL_BUDGET: Duration = Duration::from_secs(10);
 const SHOWN_PATHS: usize = 5;
 
 #[derive(Serialize, Deserialize)]
@@ -173,30 +175,6 @@ fn told(entry: &Waiting, outcome: &Result<gate::GatedLanding, crate::Error>) -> 
             };
             format!("{head} ended as `{tag}`.{files}{next}")
         }
-    }
-}
-
-pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
-    let request = crate::protocol::Request::new(
-        crate::ids::wire_id("queued-landing-told", &[id]),
-        Command::SendMessage {
-            workspace_id: workspace_id.to_owned(),
-            from: None,
-            to: Some(session.to_owned()),
-            text,
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            remote: false,
-            sender_source: None,
-            now: false,
-        },
-    );
-    let deadline = Instant::now() + TELL_BUDGET;
-    let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
-    if !matches!(answer, Ok(Outcome::MessageSent { .. })) {
-        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
-                format!("could not tell session {session} how its queued landing ended: {answer:?}")}));
     }
 }
 

@@ -47,12 +47,12 @@ proptest! {
         std::fs::write(repo.0.join("main"), "later change").unwrap();
         repo.run(&["add", "main"]);
         let squash = repo.commit(Some(&base), "squashed");
-        let merged: Merged = serde_json::from_value(serde_json::json!({
+        let merged: crate::checks::landing::promote::Merged = serde_json::from_value(serde_json::json!({
             "headRefName": "trunk", "headRefOid": head,
             "isCrossRepository": false, "mergeCommit": {"oid": squash}
         })).unwrap();
         let deadline = Instant::now() + std::time::Duration::from_secs(30);
-        let place = |tip| super::super::promoted(&repo.0, tip, "trunk", vec![merged.clone()], deadline);
+        let place = |tip| crate::checks::landing::promote::promoted(&repo.0, tip, "trunk", vec![merged.clone()], deadline);
         prop_assert_eq!(place(&base), (vec![], true));
         prop_assert_eq!(place(&squash), (vec![head.clone()], false));
     }

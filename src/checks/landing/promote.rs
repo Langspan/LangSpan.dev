@@ -55,12 +55,10 @@ mod reconcile;
 pub(super) mod repair;
 #[path = "promote_resume.rs"]
 mod resume;
-#[path = "promote_squash_base.rs"]
-mod squash_base;
 
+use super::squash_base;
 use crate::git::oid::Oid;
 use merge_method::MergeMethods;
-pub use squash_base::integration_branch_sync_base;
 
 use super::gate;
 use crate::{
@@ -552,7 +550,7 @@ fn open_snapshot(
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Merged {
+pub(super) struct Merged {
     number: Option<u64>,
     base_ref_name: Option<String>,
     head_repository: Option<HeadRepository>,
@@ -903,7 +901,7 @@ fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::E
 /// second return is true when a merged same-repository integration or
 /// snapshot branch cannot be placed. Unrelated PR objects are often present
 /// after fetching review branches and do not establish a missing promotion.
-fn promoted(
+pub(super) fn promoted(
     root: &Path,
     head: &str,
     onto: &str,

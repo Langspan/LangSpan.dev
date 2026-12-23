@@ -1,4 +1,5 @@
 use super::{deadline, postsubmit::Github};
+use crate::checks::landing::full_result::enrolled;
 use crate::{
     Error,
     checks::{
@@ -45,20 +46,6 @@ pub(super) struct Admission<'a> {
     pub root: &'a Path,
     pub remote: &'a str,
     pub hub: Github<'a>,
-}
-
-pub(in crate::checks::landing) fn enrolled(
-    root: &Path,
-    revision: &str,
-    deadline: Instant,
-) -> Result<bool, Error> {
-    let last = git::output(
-        root,
-        &["rev-list", "-1", revision, "--", POLICY],
-        deadline,
-        128,
-    )?;
-    Ok(!last.is_empty())
 }
 
 impl super::Pull<'_> {

@@ -45,6 +45,9 @@ const KEPT_DONE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Picking a batch's commits, before each run.
 const PICK_BUDGET: Duration = Duration::from_secs(120);
 
+/// Sending one message to a landing's session.
+pub(super) const TELL_BUDGET: Duration = Duration::from_secs(10);
+
 /// One landing that waits for a batch.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Entry {
@@ -593,7 +596,7 @@ pub(super) fn report(
                     result.failed.as_deref().unwrap_or("")
                 ),
             };
-            super::deferred::tell(state_dir, workspace_id, session, text, &entry.key);
+            tell(state_dir, workspace_id, session, text, &entry.key);
         }
     }
 }
@@ -791,5 +794,29 @@ mod tests {
         assert!(waiting(&state, "ws", &|_| true).is_empty());
         assert_eq!(fs::read(&path).unwrap(), newer);
         fs::remove_dir_all(state).unwrap();
+    }
+}
+
+pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
+    let request = crate::protocol::Request::new(
+        crate::ids::wire_id("queued-landing-told", &[id]),
+        langspan_core::Command::SendMessage {
+            workspace_id: workspace_id.to_owned(),
+            from: None,
+            to: Some(session.to_owned()),
+            text,
+            paths: Vec::new(),
+            to_paths: Vec::new(),
+            to_symbol: None,
+            remote: false,
+            sender_source: None,
+            now: false,
+        },
+    );
+    let deadline = Instant::now() + TELL_BUDGET;
+    let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
+    if !matches!(answer, Ok(langspan_core::Outcome::MessageSent { .. })) {
+        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
+                format!("could not tell session {session} how its queued landing ended: {answer:?}")}));
     }
 }

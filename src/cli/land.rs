@@ -1152,7 +1152,7 @@ pub(crate) fn ship(
                 "ship --sync takes no commits: it merges the default branch into BRANCH".into(),
             );
         }
-        base = langspan::checks::landing::promote::integration_branch_sync_base(
+        base = langspan::checks::landing::squash_base::integration_branch_sync_base(
             &root, &remote, branch,
         );
         ship::sync(&root, &remote, branch, base.as_deref())?

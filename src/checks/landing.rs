@@ -27,6 +27,7 @@ pub mod promote;
 mod quarantine;
 mod ready;
 mod retention;
+pub mod squash_base;
 mod submission;
 
 use crate::{

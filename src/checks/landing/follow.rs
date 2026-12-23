@@ -159,7 +159,7 @@ fn follow_checkout(state_dir: &Path, root: &Path, mode: Mode) -> Result<Followed
         |checkpoint| promote::with_checkpoint(state_dir, root, true, false, checkpoint),
         std::thread::sleep,
         Instant::now,
-        || promote::admission::enrolled(root, "HEAD", Instant::now() + super::GIT_BUDGET),
+        || super::full_result::enrolled(root, "HEAD", Instant::now() + super::GIT_BUDGET),
     )
 }
 
