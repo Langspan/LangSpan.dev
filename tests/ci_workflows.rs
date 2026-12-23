@@ -461,11 +461,12 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     }
 
     let mut violations = Vec::new();
-    for writer in ["next.yml", "release.yml"] {
-        if workflows.get(writer).is_none_or(BTreeSet::is_empty) {
-            violations.push(format!(
-                "The workflow scan must detect write scopes in {writer}"
-            ));
+    for (writer, scope) in [("next.yml", "issues"), ("release.yml", "app-token")] {
+        if !workflows
+            .get(writer)
+            .is_some_and(|scopes| scopes.contains(scope))
+        {
+            violations.push(format!("The workflow scan must detect {scope} in {writer}"));
         }
     }
     for (name, allowed, reason) in EXCEPTIONS {
