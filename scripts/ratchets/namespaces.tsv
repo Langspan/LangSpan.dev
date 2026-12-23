@@ -112,7 +112,6 @@ role	person::report	module
 role	person::diagnostics	module
 role	person::status_line	module
 role	person::notify	module
-namespace	dashboard	application
 namespace	hook	application
 namespace	hook_workspace	application
 role	hook::claude_code	adapter
@@ -148,8 +147,6 @@ allow	person::git_trouble	person::today
 allow	person::tokens	person::today
 allow	person::tokens	usage
 allow	usage	person::usage_report
-allow	dashboard	person::count
-allow	dashboard	checks::landing
 allow	person::report	person::today
 allow	swarm	hook_workspace
 allow	hook::between_steps	hook_workspace
@@ -175,7 +172,6 @@ allow	dispatch	work_mix::policy
 # interface
 namespace	daemon	interface
 namespace	mcp	interface
-namespace	tui	interface
 namespace	cli	interface
 role	cli::demo	module
 role	cli::skill	module
@@ -184,7 +180,7 @@ allow	cli	cli::demo
 allow	cli	cli::skill
 allow	cli	cli::task_skills
 
-# Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
+# Not yet, for the same reason: `only store daemon` (main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
 only	hook	cli	refactor	cli::skill	hook	hook::between_steps
