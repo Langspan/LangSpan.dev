@@ -39,7 +39,7 @@ local coordinator and its socket, the dashboard, remote publication through
 Git refs, and the release archives published on this repository's Releases
 page.
 
-Out of scope: Claude Code, Codex, Antigravity, Cursor and other hosts
+Out of scope: Claude Code, Codex, Grok Build, Antigravity and other hosts
 themselves; report those to their vendors.
 
 What LangSpan does and does not protect against, including the limits of

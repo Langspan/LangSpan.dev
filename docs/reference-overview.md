@@ -28,4 +28,4 @@ See [one project](usage/connect-a-native-agent.md#one-project) in connect a nati
 
 ## Current availability
 
-See [what a real host has verified](concepts/limits.md#what-a-real-host-has-verified) in limits and what isn't verified, and each host's page: [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md) and [Hermes](hosts/hermes.md). [Implementation status](IMPLEMENTATION_STATUS.md) lists the evidence for each feature.
+See [what a real host has verified](concepts/limits.md#what-a-real-host-has-verified) in limits and what isn't verified, and each host's page: [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md) and [Antigravity](hosts/antigravity.md). [Implementation status](IMPLEMENTATION_STATUS.md) lists the evidence for each feature.

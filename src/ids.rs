@@ -69,22 +69,6 @@ pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
     id.filter(|id| valid_host_id(id) && id.len() <= 64)
 }
 
-/// A host identity inside the hook ID grammar. Cursor does not document the
-/// format of its IDs, so one outside the grammar is replaced by a digest
-/// rather than dropped; distinct IDs keep distinct digests.
-pub(crate) fn host_id(id: &str) -> Option<String> {
-    if valid_host_id(id) {
-        return Some(id.to_owned());
-    }
-    if id.is_empty() || id.len() > 4096 {
-        return None;
-    }
-    Some(format!(
-        "h{}",
-        &sha256::hex(&sha256::digest(id.as_bytes()))[..32]
-    ))
-}
-
 pub(crate) fn valid_host_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100

@@ -59,7 +59,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0029](0029-break-alerts-at-write-time.md): Break alerts at write time, with argument counts (superseded in part by ADR 0067)
 - [ADR 0030](0030-automatic-checks-after-write-batches.md): Automatic checks after a session's writes
 - [ADR 0031](0031-releases.md): Releases: versions, archives and what proves where they came from
-- [ADR 0032](0032-cursor-adapter.md): Cursor hook adapter
+- [ADR 0032](0032-cursor-adapter.md): Cursor hook adapter (removed)
 - [ADR 0033](0033-gemini-cli-adapter.md): Gemini CLI as a third host
 - [ADR 0034](0034-langspan-skill.md): The LangSpan skill
 - [ADR 0035](0035-antigravity-adapter.md): Antigravity as a fifth host
@@ -77,7 +77,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
 - [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
-- [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host
+- [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host (removed)
 - [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065; promotion removed)
 - [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer

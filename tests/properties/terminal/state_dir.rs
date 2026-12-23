@@ -27,7 +27,7 @@ fn config() -> ProptestConfig {
 const HOMES: [&str; 2] = ["/nonexistent-a", "/nonexistent-b"];
 
 fn vendor() -> impl Strategy<Value = Vendor> {
-    prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex, Vendor::Cursor])
+    prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex])
 }
 
 /// The directory given to setup, spelled as an owner may.

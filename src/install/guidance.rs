@@ -16,37 +16,10 @@ const BEGIN: &str = "<!-- langspan:begin -->";
 const END: &str = "<!-- langspan:end -->";
 #[cfg(test)]
 const MAX_BYTES: usize = 1500;
-const CURSOR_RULE: &str = "---\ndescription: \"LangSpan coordinates the agent sessions working in this repository.\"\nalwaysApply: true\n---\n";
 
-/// The forms `langspan guidance --format` prints.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Format {
-    Agents,
-    CursorRules,
-}
-
-impl Format {
-    pub(crate) const USAGE: &str = "agents|cursor-rules";
-
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "agents" => Some(Self::Agents),
-            "cursor-rules" => Some(Self::CursorRules),
-            _ => None,
-        }
-    }
-}
-
-fn block() -> String {
+/// The text `langspan guidance` prints.
+pub(crate) fn block() -> String {
     format!("{BEGIN}\n{BODY}{END}\n")
-}
-
-/// The text `langspan guidance --format` prints.
-pub(crate) fn render(format: Format) -> String {
-    match format {
-        Format::Agents => block(),
-        Format::CursorRules => format!("{CURSOR_RULE}{}", block()),
-    }
 }
 
 /// The MCP tools the block names: every `langspan_*` span between backticks.
@@ -341,9 +314,6 @@ mod tests {
         assert_eq!(text.matches(BEGIN).count(), 1);
         assert_eq!(text.matches(END).count(), 1);
         assert!(!BODY.contains("langspan:"));
-        for format in [Format::Agents, Format::CursorRules] {
-            assert!(render(format).len() <= MAX_BYTES);
-        }
     }
 
     #[test]

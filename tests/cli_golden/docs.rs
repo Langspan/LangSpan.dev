@@ -99,7 +99,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/concepts/message-delivery.md", "banned"),
     ("docs/hosts/antigravity.md", "banned"),
     ("docs/hosts/claude-code.md", "banned"),
-    ("docs/hosts/cursor.md", "banned"),
     ("docs/reference/what-leaves-your-machine.md", "banned"),
     ("docs/usage/automatic-peer-briefings.md", "banned"),
     ("docs/usage/checks-and-landing.md", "banned"),
@@ -2072,21 +2071,16 @@ fn troubleshooting_quotes_setup_and_install_errors() {
     let home = scratch.0.join("owner");
     let home = home.to_str().unwrap();
     let guide = include_str!("../../docs/troubleshooting.md");
-    for args in [
-        vec!["setup", "--yes", "--home", home],
-        vec!["install", "--hosts", "hermes", "--apply", "--home", home],
-    ] {
-        let args = args.into_iter().map(String::from).collect::<Vec<_>>();
-        let output = super::run(&scratch.0, &scratch.0.join("state"), &args);
-        assert!(!output.status.success());
-        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
-        let message = error["message"]
-            .as_str()
-            .unwrap()
-            .replace(home, "~")
-            .replace('\\', "/");
-        assert!(guide.contains(&format!("`{message}`")), "{message}");
-    }
+    let args = ["setup", "--yes", "--home", home].map(String::from);
+    let output = super::run(&scratch.0, &scratch.0.join("state"), &args);
+    assert!(!output.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    let message = error["message"]
+        .as_str()
+        .unwrap()
+        .replace(home, "~")
+        .replace('\\', "/");
+    assert!(guide.contains(&format!("`{message}`")), "{message}");
 }
 
 #[test]
@@ -2102,10 +2096,8 @@ fn docs_headless_swarm_commands_and_host_registration() {
         "--headless",
         "Claude Code",
         "Codex",
-        "Cursor",
         "Antigravity",
         "Grok Build",
-        "Hermes",
     ] {
         assert!(
             section.contains(term),

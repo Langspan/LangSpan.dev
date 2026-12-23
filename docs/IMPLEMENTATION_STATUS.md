@@ -60,16 +60,11 @@ published SHA, and a failed run opens or updates the macOS `main-red`
 issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
-real host (below). Cursor CLI is verified on cursor-agent 2026.12.01-2cce722
-([capture fixtures](../fixtures/cursor-cli-2026.12.01-2cce722/README.md)); the
-editor is not yet verified. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
-(Hermes 0.23.5, a local model; events in `fixtures/hermes-0.23.5`, replayed by
-`tests/hermes.rs`): a write to a held file and a stale patch were refused
-with LangSpan's reason, and the first turn was briefed. Its hooks report the
-gateway's directory, not the session's, so the hook reads the session's
-directory from the profile's `state.db` and gives no decision without it
-(issue #719; tested against a SQLite file of the documented shape, not yet
-against a real host's `state.db`). Gemini CLI support was
+real host (below). Cursor and Hermes support was removed in December 2026
+([ADR 0032](adr/0032-cursor-adapter.md),
+[ADR 0053](adr/0053-hermes-agent-adapter.md)): an old hook exits 0 with one
+line on stderr, and `uninstall` takes the old entries out
+(`tests/removed_hosts.rs`). Gemini CLI support was
 removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `hook gemini-cli` and `--hosts gemini-cli` are refused with one line
@@ -107,9 +102,7 @@ helpers ([evidence](evidence/worked-examples/README.md)). Fewer steps to a
 first correct edit are not shown.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
-[Antigravity](adr/0035-antigravity-adapter.md) adapters; the
-[Cursor](adr/0032-cursor-adapter.md) adapter (CLI verified on cursor-agent
-2026.12.01-2cce722; editor not yet verified);
+[Antigravity](adr/0035-antigravity-adapter.md) adapters;
 [one-command setup](adr/0040-one-command-setup.md); briefings; source-version checks;
 [the end of a reply and of a tool batch](adr/0027-turn-and-batch-events.md),
 with Codex `Stop` and `SessionEnd`; [line ownership](adr/0028-line-ownership.md);
@@ -225,7 +218,7 @@ Fixed on `main` since the validation:
 - Issue #2: the main checkout's hook steps aside for a linked worktree's
   own install only on Claude Code, the one host seen running both there.
   On Codex (0.171.0 was seen running only the main checkout's hooks in a
-  linked worktree) and on Cursor and Antigravity (not observed there), it
+  linked worktree) and on Antigravity (not observed there), it
   decides under the worktree install's workspace instead; `doctor` reports
   a worktree install the host will not run. Tested with real linked
   worktrees, a real daemon and constructed events; the real Codex run in a
@@ -418,10 +411,6 @@ Fixed on `main` since the validation:
 
 **Not observed on a real host:**
 
-- Cursor's editor agent. The CLI capture for cursor-agent 2026.12.01-2cce722
-  is in `fixtures/cursor-cli-2026.12.01-2cce722/`; `beforeSubmitPrompt` under
-  `-p`, model quotes of briefings/refusals, and a live dual Claude Code +
-  Cursor host turn remain open in that README.
 - Line ownership, automatic checks, the landing queue and conflict hunks,
   shell writes, two regions of one file admitted together, user-level
   install loaded by a host, the source-graph tools, messages, and any MCP
@@ -507,7 +496,7 @@ marketplace has run.
   runs out (M2, ADR 0027).
 - The commit guard still reads the whole workspace's line journal, and a
   write hook's lookup still grows with that file's own entries (PR #57).
-- No Cursor hook has run on a real host, and aside from the #959 Antigravity
+- Aside from the #959 Antigravity
   stale whole-file write run, none of the launch-bar work after 25 November has
   a Codex or Antigravity run.
 - Comparative evidence of reduced rework or manual relay is still open. The

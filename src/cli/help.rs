@@ -559,7 +559,7 @@ Usage: langspan --help
   hosts [--home DIR]             Show each host's detection and user-level install
                                  status (none, current, outdated, other_state_dir,
                                  unknown) and its install command. Reads only
-  guidance [--format agents|cursor-rules]
+  guidance [--format agents]
                                  Print LangSpan's coordination instructions for
                                  AGENTS.md or a project rule. Without hooks they
                                  are advice, not a gate

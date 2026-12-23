@@ -70,14 +70,14 @@ fn doctor_names_a_project_mcp_file_langspan_did_not_write() {
     base.stdout(&[
         "hooks",
         "install",
-        "cursor",
+        "antigravity",
         "--workspace",
         "work",
         "--root",
         root_text,
         "--apply",
     ]);
-    let mcp = root.join(".cursor/mcp.json");
+    let mcp = root.join(".agents/mcp_config.json");
     let unreadable = format!("{}: ", mcp.display());
     for (contents, expected) in [
         ("{}", "the MCP server is not registered in"),

@@ -17,7 +17,7 @@ pub fn search_inputs(input: Option<&Value>) -> (Option<&str>, Option<&str>) {
     (field("path"), field("pattern"))
 }
 
-/// A completed search (Claude Code's and Cursor's `Grep`): the path it was
+/// A completed search (Claude Code's `Grep`): the path it was
 /// scoped to, or the directory it ran in, is where its session is looking
 /// (roadmap A13). Of the pattern, only a plain name is read, to say where
 /// the index defines it (roadmap A12, `search_context`); every other input
@@ -88,7 +88,7 @@ fn record_search(
 }
 
 /// The tool-input fields by which a read names a line range or a part of
-/// the file: Claude Code's and Cursor's `offset` and `limit`, Claude Code's
+/// the file: Claude Code's `offset` and `limit`, Claude Code's
 /// `pages`.
 const READ_RANGE_FIELDS: [&str; 3] = ["offset", "limit", "pages"];
 

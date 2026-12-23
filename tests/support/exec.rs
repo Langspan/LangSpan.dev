@@ -12,7 +12,7 @@ pub mod terminal;
 /// Points `command` at `home` as its user home, with every host location
 /// LangSpan reads inside it (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 /// `GEMINI_CLI_HOME`) and no state-directory default from the environment.
-/// Cursor's location follows `HOME`. A test that runs `doctor` or a
+/// A test that runs `doctor` or a
 /// user-level command through this sees only what it put in `home`, never
 /// the machine's own install (issue #108), nor its agents: `PATH` is
 /// [`path_without_agents`]. `home` need not exist.
@@ -26,6 +26,7 @@ pub fn in_home<'a>(
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
         .env("GEMINI_CLI_HOME", home)
+        .env_remove("HERMES_HOME")
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
@@ -36,12 +37,10 @@ pub fn in_home<'a>(
 pub fn path_without_agents() -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let kept = std::env::split_paths(&path).filter(|dir| {
-        !["claude", "codex", "grok", "cursor-agent", "agy"]
-            .iter()
-            .any(|agent| {
-                dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
-                    .exists()
-            })
+        !["claude", "codex", "grok", "agy"].iter().any(|agent| {
+            dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
+                .exists()
+        })
     });
     std::env::join_paths(kept.collect::<Vec<_>>()).unwrap()
 }

@@ -1025,8 +1025,8 @@ and tells the sessions the result once.*
 
 After a session writes files and reaches the end of a tool batch (Claude
 Code's `PostToolBatch`) or of its reply (`Stop` on Claude Code and Codex), the
-daemon runs the command. The hook never waits for it. Cursor and Antigravity
-have no such event hooked, so their sessions start no automatic check.
+daemon runs the command. The hook never waits for it. Antigravity has no
+such event hooked, so its sessions start no automatic check.
 
 | Rule | Detail |
 | --- | --- |

@@ -1,13 +1,21 @@
 # ADR 0032: Cursor hook adapter
 
-**Status:** Implemented. **Not verified against a real Cursor run.** The adapter was built from Cursor's documentation and from the bundled source of the installed CLI. No event in its fixtures came from a Cursor run; the steps to capture one are below. Until a capture is taken and the fixtures are replaced, every statement in this ADR about what Cursor sends or does with a reply is a reading of documentation or code, not an observation.
+**Status:** Removed, 23 December 2026. LangSpan supports Claude Code, Codex,
+Grok Build and Antigravity. The adapter, its fixtures and its capture script
+are gone; the text below is the record of what was built. A hook an earlier
+version installed exits 0 with one line on stderr, `langspan uninstall
+--hosts cursor --apply` takes the entries out, and stored events and sessions
+of Cursor still load. One guard stays: Cursor also runs Claude Code's hooks,
+so the Claude Code adapter refuses a payload that carries `cursor_version`.
+
+**Status before removal:** Implemented. **Not verified against a real Cursor run.** The adapter was built from Cursor's documentation and from the bundled source of the installed CLI. No event in its fixtures came from a Cursor run; the steps to capture one are below. Until a capture is taken and the fixtures are replaced, every statement in this ADR about what Cursor sends or does with a reply is a reading of documentation or code, not an observation.
 
 **Amended 4 December 2026.** The Cursor CLI capture records `Read`, `Write`,
 `Shell` running `ls`, session start and session end. The print run supplied no
 `beforeSubmitPrompt` event. `Delete` and the editor hooks still need native
 captures. Revisit when the editor has a capture or a new CLI version changes the
 event contract.
-[Captured CLI 2026.12.01-2cce722](../../fixtures/cursor-cli-2026.12.01-2cce722)
+The capture was in `fixtures/cursor-cli-2026.12.01-2cce722`.
 
 ## Context
 
