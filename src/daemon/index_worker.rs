@@ -14,30 +14,46 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-impl crate::store::SemanticFacts for crate::graph::semantic::SemanticIndex {
-    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool {
-        match base {
-            Some(digest) => self.public_symbol(path, name, digest),
-            None => self.known_public(path, name),
+pub(super) struct GraphFacts {
+    path: std::path::PathBuf,
+    reader: std::cell::RefCell<Option<crate::graph::Index>>,
+}
+
+impl GraphFacts {
+    pub(super) fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            path,
+            reader: std::cell::RefCell::default(),
         }
     }
 
-    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool {
-        self.direct_use(module, name, path)
+    fn ask(
+        &self,
+        question: impl FnOnce(&crate::graph::Index) -> Result<bool, crate::graph::Failure>,
+    ) -> bool {
+        let mut reader = self.reader.borrow_mut();
+        if reader.is_none() {
+            *reader = crate::graph::Index::open_reader(&self.path).ok();
+        }
+        let answer = reader.as_ref().map(question);
+        if matches!(answer, Some(Err(_))) {
+            *reader = None;
+        }
+        matches!(answer, Some(Ok(true)))
     }
 }
 
-impl crate::store::SemanticSource for crate::graph::semantic_cache::SemanticCache {
-    fn snapshot(
-        &self,
-        of: &Registration,
-    ) -> Option<std::sync::Arc<dyn crate::store::SemanticFacts>> {
-        self.snapshot(of)
-            .map(|facts| facts as std::sync::Arc<dyn crate::store::SemanticFacts>)
+impl crate::store::SemanticFacts for GraphFacts {
+    fn built(&self, of: &Registration) -> bool {
+        self.ask(|index| index.built_for(of))
     }
 
-    fn forget(&self, workspace: &str) {
-        self.forget(workspace);
+    fn public_symbol(&self, of: &Registration, path: &str, name: &str, base: Option<&str>) -> bool {
+        self.ask(|index| index.public_symbol(of, path, name, base))
+    }
+
+    fn direct_use(&self, of: &Registration, module: &str, name: &str, path: &str) -> bool {
+        self.ask(|index| index.direct_use(of, module, name, path))
     }
 }
 
@@ -432,7 +448,6 @@ pub(super) fn index_worker(
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
-    semantic: Option<crate::graph::semantic_cache::SemanticRefresh>,
 ) {
     super::remote_worker::panic_in_thread_for_test();
     let mut index = match index {
@@ -458,11 +473,6 @@ pub(super) fn index_worker(
                         message,
                     }
                 });
-            if matches!(outcome, Outcome::GraphImported { applied: true, .. })
-                && let Some(worker) = &semantic
-            {
-                worker.imported(&request.of);
-            }
             let _ = request.reply.send(Response {
                 version: PROTOCOL_VERSION,
                 request_id: request.request_id,
@@ -479,9 +489,6 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
-                if let Some(worker) = &semantic {
-                    worker.prune(&prune.live, &prune.forget);
-                }
                 unfinished.clear();
                 run_prune(&mut index, &mut scans, &mut next_retain, prune);
                 continue;
@@ -511,11 +518,6 @@ pub(super) fn index_worker(
         ) {
             Ok(notices) => {
                 again = index.unfinished();
-                if let Some(worker) = &semantic
-                    && !index.unfinished()
-                {
-                    worker.refresh_after(of, index.changed());
-                }
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
                     return;
@@ -730,9 +732,8 @@ mod tests {
         let (jobs, received) = mpsc::sync_channel(0);
         let (_transfers, transfers) = mpsc::sync_channel(1);
         let (sender, asked) = mpsc::sync_channel(64);
-        let worker = std::thread::spawn(move || {
-            index_worker(received, transfers, sender, Ok(index), 1, None)
-        });
+        let worker =
+            std::thread::spawn(move || index_worker(received, transfers, sender, Ok(index), 1));
         for id in ["second", "third"] {
             let of = Registration {
                 workspace_id: id.into(),

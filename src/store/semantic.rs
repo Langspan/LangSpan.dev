@@ -1,23 +1,20 @@
 use super::Store;
 use crate::ids::registration::Registration;
 use langspan_core::{Command, Decision, Outcome, SemanticStatus};
-use std::sync::Arc;
 
-pub(crate) trait SemanticFacts: Send + Sync {
-    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool;
-    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool;
+pub(crate) trait SemanticFacts: Send {
+    fn built(&self, of: &Registration) -> bool;
+    fn public_symbol(&self, of: &Registration, path: &str, name: &str, base: Option<&str>) -> bool;
+    fn direct_use(&self, of: &Registration, module: &str, name: &str, path: &str) -> bool;
 }
 
-pub(crate) trait SemanticSource: Send + Sync {
-    fn snapshot(&self, of: &Registration) -> Option<Arc<dyn SemanticFacts>>;
-    fn forget(&self, workspace: &str);
-}
+type Built<'a> = (&'a dyn SemanticFacts, Registration);
 
 impl Store {
-    pub(super) fn semantic_snapshot(&self, workspace: &str) -> Option<Arc<dyn SemanticFacts>> {
-        self.semantic_cache
-            .as_ref()?
-            .snapshot(&Registration::of(&self.state, workspace)?)
+    pub(super) fn built_index(&self, workspace: &str) -> Option<Built<'_>> {
+        let facts = self.semantic_facts.as_deref()?;
+        let of = Registration::of(&self.state, workspace)?;
+        facts.built(&of).then_some((facts, of))
     }
 
     pub(super) fn decide_admission(
@@ -25,7 +22,7 @@ impl Store {
         cmd: &Command,
         id: &str,
         now: u64,
-    ) -> (Decision, Option<Arc<dyn SemanticFacts>>) {
+    ) -> (Decision, Option<Registration>) {
         let session = match cmd {
             Command::Admit { session_id, .. }
             | Command::AdmitExpected { session_id, .. }
@@ -38,13 +35,14 @@ impl Store {
             .sessions()
             .get(session.as_str())
             .map(|s| s.workspace_id.as_str());
-        let snapshot = workspace.and_then(|ws| self.semantic_snapshot(ws));
+        let built = workspace.and_then(|ws| self.built_index(ws));
         let lookup = |module: &str, name: &str, path: &str, base: Option<&str>| {
-            snapshot.as_ref().is_some_and(|index| {
-                index.public_symbol(module, name, base) && index.direct_use(module, name, path)
+            built.as_ref().is_some_and(|(facts, of)| {
+                facts.public_symbol(of, module, name, base)
+                    && facts.direct_use(of, module, name, path)
             })
         };
-        let mut decision = if self.semantic_blocking && snapshot.is_some() {
+        let mut decision = if self.semantic_blocking && built.is_some() {
             self.semantic_claims
                 .decide(&self.state, cmd, id, now, &lookup)
         } else {
@@ -57,12 +55,13 @@ impl Store {
             semantic_status, ..
         } = &mut decision.outcome
         {
-            *semantic_status = Some(if snapshot.is_some() {
+            *semantic_status = Some(if built.is_some() {
                 SemanticStatus::Warm
             } else {
                 SemanticStatus::Cold
             });
         }
-        (decision, snapshot)
+        let of = built.map(|(_, of)| of);
+        (decision, of)
     }
 }

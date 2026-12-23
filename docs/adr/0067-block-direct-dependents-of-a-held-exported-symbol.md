@@ -76,13 +76,12 @@ off. The hook's existing wait for a holder (policy `wait`,
 for this refusal. Nobody is asked to approve or override it.
 
 **Where the rule lives.** The decision is made in `langspan-core`'s pure
-admission. Core has no graph dependency. The daemon keeps an in-memory
-index per workspace (each exported symbol's module, and the files whose
-imports resolve to it). It is loaded from the graph database, refreshed
-from indexer passes on touched files, and passed to admission as facts. The
-check stays within the refusal latency cap. The index for an ended
-session's worktree is dropped when the session unregisters or the worktree
-is removed.
+admission. Core has no graph dependency. The daemon answers its questions
+(is this symbol exported from this module, does this file use it) from the
+graph database, one file at a time and only when another session holds a
+claim. The check stays within the refusal latency cap. Until 23 December
+2026 the daemon instead kept an in-memory index per workspace, loaded in full
+at every start; see "Daemon integration".
 
 **The outcome and the error code.** Core answers with a new string-coded
 outcome, `semantic_conflict`. Its data names the holder session, the
@@ -127,10 +126,12 @@ deterministic simulation tests show that:
 
 ## Daemon integration
 
-The indexer signals a separate graph reader after a pass or an applied import.
-The reader coalesces updates per registration, shares immutable snapshots
-with admission and discards a completed refresh if its registration has
-retired. Status reports the temperature for each workspace. A conflict
+Admission reads the graph database through its own read-only connection. Each
+question is one short transaction over the rows of the files it names, checked
+against the workspace's current registration, so its cost does not grow with
+the repository or the number of worktrees. While a pass is still to parse a
+file, the version before it stays the evidence, so a held file's edit does not
+lift its block in between. A version the pass could not read is none. Status reports the temperature for each workspace. A conflict
 receipt carries the temperature at the original decision. The dashboard
 lists recent semantic refusals in `semantic_conflicts`, apart from literal
 conflicts, each with its symbol, edge, holder scope, requested scope and
@@ -153,12 +154,12 @@ The production daemon enforces this rule by default and advertises
 the refusal, so the hook's wait sees the semantic holder and resumes on
 release or handoff.
 
-The reader shares unchanged per-file evidence between snapshots. Its budget
-for retained names and import targets is 16 MiB per root and 128 MiB across
-roots, charging each string its length plus 64 bytes. Path inventories,
-resolved paths and temporary SQLite allocations are additional. Files over
-budget contribute no semantic refusal evidence and are reconsidered on a
-later pass. A warm status means the registered graph has been built.
+The in-memory index this replaced read every file of every registered
+worktree after a start, in one transaction per worktree. With 12 worktrees
+those transactions were open for 10 to 18 s in all, and the indexer's log
+checkpoint found the log busy meanwhile. It also left out files over 16 MiB
+of names per root, which are now evidence like any other. A warm status means
+the registered graph has been built.
 
 ## Consequences
 

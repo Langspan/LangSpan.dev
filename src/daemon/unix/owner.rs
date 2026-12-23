@@ -488,9 +488,6 @@ impl Owner {
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
-        if let Some(cache) = &self.parts.store.semantic_cache {
-            cache.forget(workspace_id);
-        }
         self.urgent.retain(|id| id != workspace_id);
         self.scan_errors.remove(workspace_id);
     }
