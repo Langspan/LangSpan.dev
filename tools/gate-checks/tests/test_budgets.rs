@@ -122,11 +122,11 @@ fn a_binary_override_and_an_invariant_note_allow_a_longer_limit() {
     let tree = Tree::new(
         "binary",
         &format!(
-            "{DEFAULT}\n[[profile.default.overrides]]\nfilter = \"binary(benchmark_harness) | binary(=claude_push)\"\nslow-timeout = {{ period = \"120s\", terminate-after = 4 }}\n"
+            "{DEFAULT}\n[[profile.default.overrides]]\nfilter = \"binary(long_runs) | binary(=claude_push)\"\nslow-timeout = {{ period = \"120s\", terminate-after = 4 }}\n"
         ),
     );
     tree.write(
-        "tests/benchmark_harness.rs",
+        "tests/long_runs.rs",
         "const RUN_LIMIT: Duration = Duration::from_secs(400);\n",
     );
     tree.write(
