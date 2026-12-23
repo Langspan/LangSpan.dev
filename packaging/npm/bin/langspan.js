@@ -6,10 +6,12 @@ const os = require('node:os');
 const path = require('node:path');
 
 const binary = path.join(__dirname, '..', 'vendor', 'langspan');
-const child = spawn(binary, process.argv.slice(2), { stdio: 'inherit' });
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+let child;
 const forward = (signal) => child.kill(signal);
+// Listen before the binary starts: a signal in between would end only the launcher.
 for (const signal of signals) process.on(signal, forward);
+child = spawn(binary, process.argv.slice(2), { stdio: 'inherit' });
 
 child.once('error', (error) => {
   console.error(
