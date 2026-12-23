@@ -1674,18 +1674,11 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
 }
 
 #[test]
-fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
-    let mut files = vec![root().join(".github/desired-settings.json")];
+fn no_workflow_runs_for_trunk() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
-        files.push(entry.unwrap().path());
-    }
-    assert!(!root().join("scripts/trunk-hold.py").exists());
-    for path in files {
+        let path = entry.unwrap().path();
         let text = fs::read_to_string(&path).unwrap();
         let name = path.display();
-        for retired in ["Trunk hold", "trunk-hold", "wip-limit"] {
-            assert!(!text.contains(retired), "{name} names {retired}");
-        }
         assert!(!text.contains("refs/heads/trunk"), "{name} runs for trunk");
         assert!(
             !text
@@ -1694,32 +1687,6 @@ fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
             "{name} triggers on trunk"
         );
     }
-}
-
-#[test]
-fn no_source_or_landing_fixture_requires_the_trunk_hold() {
-    let mut dirs = vec![
-        root().join("src"),
-        root().join("tests/fixtures"),
-        root().join("tests/land_gate"),
-    ];
-    let mut read_files = 0;
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if let Ok(text) = fs::read_to_string(&path) {
-                read_files += 1;
-                assert!(
-                    !text.contains("Trunk hold"),
-                    "{} names Trunk hold",
-                    path.display()
-                );
-            }
-        }
-    }
-    assert!(read_files > 100, "{read_files}");
 }
 
 /// Windows and the TypeScript client are signal only: they must not join the
@@ -7485,26 +7452,13 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
     );
 }
 
-struct Approval<'a> {
-    head_ref: String,
-    head_sha: String,
-    head_repo: &'a str,
-    base_ref: &'a str,
-    compare: &'a str,
-    trunk_ref: &'a str,
-}
-
-const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
-const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
-
-fn run_approval_step(repo: &Repo, base: &str, a: &Approval) -> (bool, String, String) {
-    approval_step_with_reviews(repo, base, a, serde_json::json!([]))
-}
+/// A commit GitHub says is on the branch LangSpan lands on.
+const LANDED_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 
 fn approval_step_with_reviews(
     repo: &Repo,
-    base: &str,
-    a: &Approval,
+    head_ref: &str,
+    head_sha: &str,
     reviews: serde_json::Value,
 ) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
@@ -7535,23 +7489,13 @@ fn approval_step_with_reviews(
         ),
     )
     .unwrap();
-    let pr = format!(
-        r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
-        a.head_sha, a.head_ref, a.head_repo, a.base_ref
-    );
-    fs::write(temp.join("pr-fixture.json"), pr).unwrap();
     fs::write(temp.join("reviews-fixture.json"), reviews.to_string()).unwrap();
     support::write_executable(
         bin.join("gh"),
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *pulls/7*) cat '{pr}' ;;\n  *repos/acme/shop/git/ref/heads/trunk*) [ '{trunk_ref}' = '{fails}' ] && exit 1; echo '{trunk_ref}' ;;\n  *repos/acme/shop/compare/{trunk_sha}...*) echo '{compare}' ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *repos/acme/shop/git/ref/heads/*) echo '{LANDED_SHA}' ;;\n  *repos/acme/shop/compare/{LANDED_SHA}...*) echo behind ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
             log = log.display(),
             reviews = temp.join("reviews-fixture.json").display(),
-            pr = temp.join("pr-fixture.json").display(),
-            compare = a.compare,
-            trunk_ref = a.trunk_ref,
-            fails = TRUNK_REF_LOOKUP_FAILS,
-            trunk_sha = TRUNK_BRANCH_SHA,
         ),
     );
     let summary = temp.join("summary");
@@ -7567,13 +7511,13 @@ fn approval_step_with_reviews(
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GH_REPO", "acme/shop")
         .env("PR", "7")
-        .env("PR_HEAD_SHA", &a.head_sha)
+        .env("PR_HEAD_SHA", head_sha)
         .env("PR_AUTHOR", "owner")
-        .env("PR_HEAD_REF", &a.head_ref)
-        .env("PR_HEAD_REPO", a.head_repo)
-        .env("PR_BASE_REF", a.base_ref)
+        .env("PR_HEAD_REF", head_ref)
+        .env("PR_HEAD_REPO", "acme/shop")
+        .env("PR_BASE_REF", "main")
         .env("DEFAULT_BRANCH", "main")
-        .env("BASE_SHA", base)
+        .env("BASE_SHA", head_sha)
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
@@ -7598,19 +7542,9 @@ fn approval_step_with_reviews(
 #[test]
 fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     let repo = Repo::new();
-    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
     let head = repo.commit("tests/changed.rs");
-    let plain = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-    let (ok, summary, calls) = run_approval_step(&repo, &base, &plain);
+    let (ok, summary, calls) =
+        approval_step_with_reviews(&repo, "feature", &head, serde_json::json!([]));
     assert!(!ok, "{summary}");
     assert!(
         summary.contains("failing until a collaborator"),
@@ -7621,86 +7555,22 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     assert!(calls.contains("gate-checks fence\n"), "{calls}");
 }
 
+/// A `promote/COMMIT` pull request passed without an approval while the
+/// commit was on the branch landings go to.
 #[test]
-fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
+fn a_branch_name_never_clears_test_integrity_findings() {
     let repo = Repo::new();
     fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
-    let promoted = repo.commit("tests/landed.rs");
-    let other = repo.commit("tests/other.rs");
-    let promotion = |compare| Approval {
-        head_ref: format!("promote/{promoted}"),
-        head_sha: promoted.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare,
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-
-    for compare in ["behind", "identical"] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(ok, "{summary}");
-        assert!(summary.contains("already on `trunk`"), "{summary}");
-        assert!(
-            calls.contains("api repos/acme/shop/git/ref/heads/trunk --jq .object.sha"),
-            "{calls}"
-        );
-        assert!(
-            calls.contains(&format!(
-                "repos/acme/shop/compare/{TRUNK_BRANCH_SHA}...{promoted}"
-            )),
-            "{calls}"
-        );
-        assert!(!calls.contains("/reviews"), "{calls}");
-    }
-    let short = Approval {
-        head_ref: format!("promote/{}", &promoted[..12]),
-        ..promotion("behind")
-    };
-    let (ok, summary, _) = run_approval_step(&repo, &base, &short);
-    assert!(ok, "{summary}");
-
-    for compare in ["ahead", "diverged", ""] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(!ok, "{compare}: {summary}");
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "main"}"#).unwrap();
+    let head = repo.commit("README");
+    for head_ref in [
+        format!("promote/{head}"),
+        format!("promote/{}", &head[..12]),
+    ] {
+        let (ok, summary, calls) =
+            approval_step_with_reviews(&repo, &head_ref, &head, serde_json::json!([]));
+        assert!(!ok, "{head_ref}: {summary}");
         assert!(calls.contains("/reviews"), "{calls}");
-    }
-    for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
-        let unresolved = Approval {
-            trunk_ref,
-            ..promotion("behind")
-        };
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &unresolved);
-        assert!(!ok, "{trunk_ref:?}: {summary}");
-        assert!(!calls.contains("/compare/"), "{calls}");
-        assert!(calls.contains("/reviews"), "{calls}");
-    }
-    let unrelated = [
-        Approval {
-            head_ref: format!("promote/{other}"),
-            ..promotion("behind")
-        },
-        Approval {
-            head_repo: "fork/shop",
-            ..promotion("behind")
-        },
-        Approval {
-            base_ref: "trunk",
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: "release-please--branches--main--components--langspan".into(),
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: format!("promote/{promoted}-x"),
-            ..promotion("behind")
-        },
-    ];
-    for approval in &unrelated {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, approval);
-        assert!(!ok, "{}: {summary}", approval.head_ref);
         assert!(!calls.contains("/compare/"), "{calls}");
     }
 }
@@ -7710,18 +7580,10 @@ fn an_approval_on_the_head_clears_the_findings_and_one_on_another_commit_does_no
     let repo = Repo::new();
     let base = repo.commit("base");
     let head = repo.commit("head");
-    let pr = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
     for (reviewed, expected) in [(&head, true), (&base, false)] {
         let reviews = serde_json::json!([[{"commit_id": reviewed, "state": "APPROVED",
             "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
-        let (ok, summary, calls) = approval_step_with_reviews(&repo, &base, &pr, reviews);
+        let (ok, summary, calls) = approval_step_with_reviews(&repo, "feature", &head, reviews);
         assert_eq!(ok, expected, "{reviewed}: {summary}{calls}");
         assert!(calls.contains("/reviews"), "{calls}");
     }

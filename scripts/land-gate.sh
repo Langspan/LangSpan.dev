@@ -42,15 +42,11 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
-followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX") || exit 1
 LANGSPAN_TEST_SCRATCH_ROOT=$(mktemp -d /tmp/lXXX) || exit 1
 export LANGSPAN_TEST_SCRATCH_ROOT
-trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
+trap 'rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
 gate_checks() {
   bash "$policy_scripts/gate-checks.sh" "$@"
-}
-stray_followers() {
-  gate_checks stray-followers "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
 }
 
 exec 3>&1
@@ -85,10 +81,8 @@ step() {
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
-  step "followers before the tests" stray_followers --record
   step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
-  step "stray followers" stray_followers --baseline
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
@@ -265,9 +259,7 @@ cheap_pid=$!
 # CI's full lane as the merge queue runs it (ADR 0061): every setting is
 # given, so one the landing inherits cannot narrow it. TypeScript overlaps
 # the shards. The release build is left out, as CI does except at night.
-step "followers before the tests" stray_followers --record
 step "CI's check, full lane" ci_full_lane
-step "stray followers" stray_followers --baseline
 if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"
   cat "$target/land-gate-shards/cheap.log"

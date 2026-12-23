@@ -960,8 +960,8 @@ test fixtures in a job with no write token; `packaging/about.toml` and
 and `packaging/npm/README.md`, `LICENSE` and `NOTICE`, text that nothing
 executes.
 
-**Gate enforcement.** What decides whether a commit may land or be
-promoted, and what could switch that off:
+**Gate enforcement.** What decides whether a commit may land, and what
+could switch that off:
 
 - `tools/gate-checks`, `scripts/gate-checks.sh`,
   `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
@@ -996,9 +996,8 @@ promoted, and what could switch that off:
 - `test-integrity.yml`: the required
   `Test integrity` check, its approval rule (a human collaborator, or a
   reviewer app in `REVIEWER_APPS` for findings on modified (not deleted)
-  golden files only, when no hosted policy path changed) and the pass it
-  gives a promotion already on `trunk`, and the checker the landing gate runs on
-  every landing (`gate-checks test-integrity`, under `tools/gate-checks`
+  golden files only, when no hosted policy path changed), and the checker the
+  landing gate runs on every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
   verification, run from the tree of `main`, and
