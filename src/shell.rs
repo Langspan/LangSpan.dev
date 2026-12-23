@@ -298,9 +298,23 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
     ))
 }
 
+/// Replace a file about commands in flight. It is not synced: no command
+/// outlives a power loss, the only thing that can leave the file torn, and a
+/// torn file is read as an incomplete observation (`is_torn`).
+fn replace_unsynced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    crate::fs::local::replace_file(path, bytes, false)
+}
+
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
+    replace_unsynced(path, &bytes).map_err(|e| format!("run record: {e}"))
+}
+
+/// Whether a record that could not be read is there all the same, written
+/// so shortly before a run started that what it told could be of a command
+/// going at the same time.
+fn is_torn(path: &Path, modified: u64, run: &Record) -> bool {
+    modified.saturating_add(RUN_LIFETIME_MS) > run.started_ms && fs::symlink_metadata(path).is_ok()
 }
 
 /// A run record or edit mark, when it is readable, within the bound and
@@ -413,7 +427,7 @@ pub(crate) fn contested(
 ) -> Vec<String> {
     let now = now_ms();
     let mut contested = BTreeSet::new();
-    for (path, _, _) in listing(state_dir) {
+    for (path, _, modified) in listing(state_dir) {
         let Some(other_id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
@@ -421,6 +435,9 @@ pub(crate) fn contested(
             continue;
         }
         let Some(other) = read_json::<Record>(&path) else {
+            if is_torn(&path, modified, run) {
+                contested.extend(changed.iter().cloned());
+            }
             continue;
         };
         if other.session_id == run.session_id || other.started_ms > now {
@@ -548,7 +565,7 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        crate::fs::local::replace_file(&note_path(&directory, path), &bytes, true)
+        replace_unsynced(&note_path(&directory, path), &bytes)
             .map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
@@ -626,7 +643,7 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
+    replace_unsynced(path, &bytes).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -663,27 +680,23 @@ pub fn edit_started(
     before: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
     prepare_edit(state_dir, operation_id, session_id, root, before)
-        .and_then(|edit| edit.publish(None))
+        .and_then(PreparedEdit::publish)
         .map_err(|e| e.to_string())
 }
 
+/// An edit's mark, or the overflow note in its place, not yet written.
 pub(crate) enum PreparedEdit {
-    Start(crate::fs::local::PreparedFile),
-    Overflow(crate::fs::local::PreparedFile),
+    Start(PathBuf, Vec<u8>),
+    Overflow(PathBuf, u64),
 }
 
 impl PreparedEdit {
-    pub(crate) fn publish(self, by: Option<std::time::Instant>) -> Result<(), crate::Error> {
+    pub(crate) fn publish(self) -> Result<(), crate::Error> {
         match self {
-            Self::Start(mark) => Ok(mark.publish(by)?),
-            Self::Overflow(note) => {
-                note.publish(by).map_err(|e| {
-                    format!(
-                        "too many edit tool calls are recorded; the overflow note failed too: {e}"
-                    )
-                })?;
-                Err("too many edit tool calls are recorded".into())
+            Self::Start(path, mark) => {
+                Ok(replace_unsynced(&path, &mark).map_err(|e| format!("edit mark: {e}"))?)
             }
+            Self::Overflow(state_dir, now) => Err(mark_overflowed(&state_dir, now).into()),
         }
     }
 }
@@ -718,14 +731,7 @@ pub(crate) fn prepare_edit(
         }
     }
     if kept >= MAX_RECORDS {
-        let note = crate::fs::local::prepare_file(
-            &marks(state_dir).join(OVERFLOW),
-            now.to_string().as_bytes(),
-        )
-        .map_err(|e| {
-            format!("too many edit tool calls are recorded; the overflow note failed too: {e}")
-        })?;
-        return Ok(PreparedEdit::Overflow(note));
+        return Ok(PreparedEdit::Overflow(state_dir.to_owned(), now));
     }
     let mark = EditMark {
         session_id: session_id.into(),
@@ -747,8 +753,8 @@ pub(crate) fn prepare_edit(
     };
     let bytes = serde_json::to_vec(&mark)?;
     Ok(PreparedEdit::Start(
-        crate::fs::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
-            .map_err(|e| format!("edit mark: {e}"))?,
+        mark_path(state_dir, operation_id),
+        bytes,
     ))
 }
 
@@ -767,14 +773,17 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 /// The file naming the last time an edit call went unmarked. It has no
 /// `.json` extension, so it is never listed or counted as a mark.
 const OVERFLOW: &str = "overflow";
+/// A time in milliseconds since 1970 has this many digits from 2001 on; one
+/// with fewer was cut short.
+const OVERFLOW_DIGITS: usize = 13;
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::fs::local::replace_file(path, now.to_string().as_bytes(), true)
-        .map_err(|e| e.to_string())
+    replace_unsynced(path, now.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
-/// the note exists but cannot be read (taken as a recent overflow).
+/// the note exists but cannot be read (taken as a recent overflow). A torn
+/// note is as old as its file.
 fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     use std::io::Read;
     let path = marks(state_dir).join(OVERFLOW);
@@ -782,9 +791,15 @@ fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
         return Ok(None);
     }
     let file = crate::fs::local::private_file(&path, false).map_err(|_| ())?;
+    let written = file.metadata().and_then(|meta| meta.modified());
     let mut text = String::new();
-    file.take(32).read_to_string(&mut text).map_err(|_| ())?;
-    text.trim().parse().map(Some).map_err(|_| ())
+    let whole =
+        file.take(32).read_to_string(&mut text).is_ok() && text.trim().len() >= OVERFLOW_DIGITS;
+    if whole && let Ok(at) = text.trim().parse() {
+        return Ok(Some(at));
+    }
+    let age = written.map_err(|_| ())?.duration_since(UNIX_EPOCH);
+    Ok(Some(age.map_err(|_| ())?.as_millis() as u64))
 }
 
 /// After an edit tool call: its files as they are now. A call whose start was
@@ -880,10 +895,14 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
         Ok(Some(at)) => at.saturating_add(RUN_LIFETIME_MS) > run.started_ms,
         Err(()) => true,
     };
-    let incomplete = overflowed || listing.len() > MAX_RECORDS;
+    let mut incomplete = overflowed || listing.len() > MAX_RECORDS;
     let marks = listing
         .into_iter()
-        .filter_map(|(path, _)| read_json::<EditMark>(&path))
+        .filter_map(|(path, modified)| {
+            let mark = read_json::<EditMark>(&path);
+            incomplete |= mark.is_none() && is_torn(&path, modified, run);
+            mark
+        })
         .filter(|mark| {
             mark.session_id != run.session_id
                 && run.workspace == mark.workspace
@@ -1628,6 +1647,47 @@ mod diff {
     /// The marks a shell run is compared with are incomplete when an edit
     /// went unmarked at the cap within a shell call's lifetime of the run,
     /// or the directory holds more marks than a listing reads.
+    /// What a power loss can leave of files that are not synced: nothing,
+    /// zeros, or a part. None of it reads as "no other command ran".
+    fn torn_files_are_incomplete(state: &Path, run: &Record) {
+        let changed = ["a.txt".to_owned()];
+        let contested = |run: &Record| {
+            contested(state, "own", run, &changed, &mut |_| {
+                running::Running::Writing
+            })
+        };
+        let mut later = run.clone();
+        later.started_ms = run.started_ms + RUN_LIFETIME_MS + 60_000;
+        let peer = Record {
+            session_id: "peer".into(),
+            finished_ms: Some(run.started_ms),
+            changed: Some(Vec::new()),
+            ..run.clone()
+        };
+        let record = serde_json::to_vec(&peer).unwrap();
+        let mark = serde_json::to_vec(&edit(run.started_ms, None, &[])).unwrap();
+        let time = run.started_ms.to_string().into_bytes();
+        for (path, whole) in [
+            (record_path(state, "peer", false), &record),
+            (record_path(state, "peer", true), &record),
+            (mark_path(state, "peer"), &mark),
+            (marks(state).join(OVERFLOW), &time),
+        ] {
+            let is_run = whole == &record;
+            for left in [Vec::new(), vec![0; whole.len()], whole[..5].to_vec()] {
+                replace_unsynced(&path, &left).unwrap();
+                assert!(load(state, "peer").is_none());
+                assert_eq!(contested(run) == changed, is_run, "{path:?} {left:?}");
+                assert_eq!(overlapping_edits(state, run).incomplete, !is_run);
+                assert!(contested(&later).is_empty());
+                assert!(!overlapping_edits(state, &later).incomplete);
+            }
+            fs::remove_file(&path).unwrap();
+        }
+        assert!(contested(run).is_empty());
+        assert!(!overlapping_edits(state, run).incomplete);
+    }
+
     #[test]
     fn overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(
@@ -1676,6 +1736,8 @@ mod diff {
         fs::write(&note, "not a time").unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         fs::remove_file(&note).unwrap();
+
+        torn_files_are_incomplete(&state, &run);
 
         let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {

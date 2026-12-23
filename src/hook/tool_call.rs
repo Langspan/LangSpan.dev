@@ -201,7 +201,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     }
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
-            edit.and_then(|mark| mark.publish(Some(deadline)))
+            edit.and_then(crate::shell::PreparedEdit::publish)
                 .map_err(|e| e.to_string()),
         ),
         (Phase::Post(_), _, Some(after)) => Some(crate::shell::edit_finished(
