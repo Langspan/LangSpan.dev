@@ -274,12 +274,11 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-Stores written before `0.53.0` are refused on open; stop the daemon and move
+Stores last written before `0.70.0` are refused on open; stop the daemon and move
 only these files out of the state directory: `state.sqlite3`, and
 `state.sqlite3-wal` and `state.sqlite3-shm` if present
-([Upgrading from before 0.53.0](retries-and-recovery.md#upgrading-from-before-0530)).
-If a `0.53.0` or `0.54.0` store still holds unchained rows from an interrupted
-background chain, the coordinator listens first and finishes chaining them in
+([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).
+If a store still holds unchained rows, the coordinator listens first and finishes chaining them in
 the background, 512 at a time between requests, so startup doesn't hold up the
 hooks.
 

@@ -75,17 +75,6 @@ fn verdict(events: u64, head: Option<String>, broken_at: Option<u64>, unchained:
     }
 }
 
-fn has_digests(connection: &Connection) -> StoreResult<bool> {
-    Ok(connection
-        .query_row(
-            "SELECT 1 FROM pragma_table_info('events') WHERE name = 'digest'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some())
-}
-
 /// The rows a compaction deleted, ending at the row whose sequence keys it.
 struct Gap {
     /// The digest of the kept row the run followed, or [`GENESIS`].
@@ -576,9 +565,6 @@ fn immutable_uri(path: &Path) -> Option<String> {
 }
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {
-    if !has_digests(connection)? {
-        return Err("this store's events carry no digests; it was written before LangSpan 0.12.0 and LangSpan >= 0.53.0 can no longer upgrade it".into());
-    }
     let read = connection.unchecked_transaction()?;
     let gaps = gaps(&read)?;
     let mut statement = read.prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")?;

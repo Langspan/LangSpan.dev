@@ -108,15 +108,13 @@ use sql::{
 /// The SQLite schema marker this build writes.
 const SCHEMA_VERSION: i64 = 4;
 
-const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 53, 0];
-const MIN_COMPATIBLE_STORE_TEXT: &str = "0.53.0";
-
-pub(crate) const OLDEST_WRITER_UNKNOWN: &str = "unknown, before 0.55";
+/// The oldest release whose stores this build opens.
+const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
+const MIN_COMPATIBLE_STORE_TEXT: &str = "0.70.0";
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
-/// the store names the build that can. A table, not a schema change: builds
-/// without it ignore it.
+/// the store names the build that can.
 const NEWEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS newest_writer (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     version TEXT NOT NULL
@@ -189,13 +187,7 @@ fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error +
     .into()
 }
 
-fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> StoreResult<String> {
-    if version < SCHEMA_VERSION {
-        return Err(refuse_older_store(
-            &format!("LangSpan < 0.2.0 (schema version {version})"),
-            path,
-        ));
-    }
+fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<String> {
     let has_table = connection
         .query_row(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'newest_writer'",
@@ -204,63 +196,23 @@ fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> St
         )
         .optional()?
         .is_some();
-    if !has_table {
-        return Err(refuse_older_store(
-            "LangSpan < 0.6.0 (no newest_writer recorded)",
-            path,
-        ));
-    }
-    let recorded: Option<Value> = connection
-        .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
-        .optional()?;
-    let Some(recorded) = recorded else {
-        return Err(refuse_older_store(
-            "LangSpan < 0.6.0 (no newest_writer recorded)",
-            path,
-        ));
+    let recorded: Option<Value> = if has_table {
+        connection
+            .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+            .optional()?
+    } else {
+        None
     };
-    let recorded = match recorded {
-        Value::Text(text) => text,
-        other => {
-            return Err(refuse_older_store(
-                &format!("an unrecognized LangSpan version ({})", value_label(other)),
-                path,
-            ));
-        }
+    let written = match recorded {
+        Some(Value::Text(text)) => match release(&text) {
+            Some(written) if written >= MIN_COMPATIBLE_STORE => return Ok(text),
+            Some(_) => format!("LangSpan {text}"),
+            None => format!("an unrecognized LangSpan version ({text:?})"),
+        },
+        Some(other) => format!("an unrecognized LangSpan version ({})", value_label(other)),
+        None => "an unknown LangSpan version (none recorded)".into(),
     };
-    match release(&recorded) {
-        Some(written) if written >= MIN_COMPATIBLE_STORE => {}
-        Some(_) => return Err(refuse_older_store(&format!("LangSpan {recorded}"), path)),
-        None => {
-            return Err(refuse_older_store(
-                &format!("an unrecognized LangSpan version ({recorded:?})"),
-                path,
-            ));
-        }
-    }
-    let has_digest = connection
-        .query_row(
-            "SELECT 1 FROM pragma_table_info('events') WHERE name = 'digest'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some();
-    let has_chain_gaps = connection
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'chain_gaps'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some();
-    if !has_digest || !has_chain_gaps {
-        return Err(refuse_older_store(
-            &format!("LangSpan {recorded} (upgrade to 0.53 did not finish)"),
-            path,
-        ));
-    }
-    Ok(recorded)
+    Err(refuse_older_store(&written, path))
 }
 
 fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
@@ -283,7 +235,7 @@ fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Opt
         }
         return Ok(None);
     }
-    check_upgrade_floor(connection, version, path).map(Some)
+    check_upgrade_floor(connection, path).map(Some)
 }
 
 fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> StoreResult<()> {
@@ -1070,7 +1022,6 @@ impl Store {
         build_version: &str,
         faults: &dyn Faults,
     ) -> StoreResult<(State, u64)> {
-        connection.execute_batch(NEWEST_WRITER)?;
         let newest = connection
             .query_row("SELECT version FROM newest_writer", [], |row| {
                 row.get::<_, String>(0)
@@ -1100,27 +1051,11 @@ impl Store {
             )?;
         }
         faults.at(FaultPoint::BetweenWriters)?;
-        connection.execute_batch(OLDEST_WRITER)?;
         let oldest: Option<String> = connection
             .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
             .optional()?;
-        match oldest {
-            None => {
-                connection.execute(
-                    "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
-                    [OLDEST_WRITER_UNKNOWN],
-                )?;
-            }
-            Some(existing) => {
-                if let (Some(recorded), Some(this_ver)) = (release(&existing), this)
-                    && this_ver < recorded
-                {
-                    connection.execute(
-                        "UPDATE oldest_writer SET version = ?1 WHERE id = 1",
-                        [build_version],
-                    )?;
-                }
-            }
+        if this < oldest.as_deref().and_then(release) {
+            connection.execute("UPDATE oldest_writer SET version = ?1", [build_version])?;
         }
         Ok(recovered)
     }
@@ -2436,7 +2371,7 @@ mod tests {
                 .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
                 .unwrap();
             conn.execute_batch(
-                "CREATE TABLE oldest_writer (
+                "CREATE TABLE IF NOT EXISTS oldest_writer (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     version TEXT NOT NULL
                  );
@@ -2480,8 +2415,8 @@ mod tests {
     #[test]
     fn an_at_next_build_reopens_the_store_it_created() {
         for build_version in [
-            "0.56.1-next.20261210153000.ab12cd3",
-            "0.56.1-next.20261210153000.g1234567",
+            "0.70.1-next.20261210153000.ab12cd3",
+            "0.70.1-next.20261210153000.g1234567",
         ] {
             let directory = std::env::temp_dir().join(format!(
                 "langspan-at-next-{}-{}-{}",
@@ -2512,7 +2447,7 @@ mod tests {
                 .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(newest, build_version);
-            assert_eq!(release(build_version), Some([0, 56, 1]));
+            assert_eq!(release(build_version), Some([0, 70, 1]));
             std::fs::remove_dir_all(&directory).unwrap();
         }
     }
