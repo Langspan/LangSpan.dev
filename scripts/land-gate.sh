@@ -256,7 +256,7 @@ mkdir -p "$target/land-gate-shards"
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &
 cheap_pid=$!
 
-# CI's full lane as the merge queue runs it (ADR 0061): every setting is
+# CI's full lane as a push to main runs it (ADR 0061): every setting is
 # given, so one the landing inherits cannot narrow it. TypeScript overlaps
 # the shards. The release build is left out, as CI does except at night.
 step "CI's check, full lane" ci_full_lane
