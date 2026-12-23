@@ -7,7 +7,7 @@ use langspan_core::InterfaceChange;
 use langspan_graph::{Change, FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, Transaction, params};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     io::Read,
     path::Path,
@@ -137,6 +137,7 @@ impl Index {
         let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
+        connection.pragma_update(None, "cache_size", -32 * 1024)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA {
             let tx = connection.transaction()?;
@@ -261,6 +262,8 @@ impl Index {
             connection,
             checkpoint_pending: false,
             files_per_pass: FILES_PER_PASS,
+            settled: HashMap::new(),
+            unfinished: false,
         })
     }
 
@@ -280,6 +283,8 @@ impl Index {
             connection,
             checkpoint_pending: false,
             files_per_pass: FILES_PER_PASS,
+            settled: HashMap::new(),
+            unfinished: false,
         })
     }
 
@@ -458,20 +463,6 @@ impl Index {
             params![workspace_id, path, not_in_head == Some(true)],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-    }
-
-    /// Whether `path` was clean (equal to `HEAD`) at the scan that last listed it.
-    pub(super) fn was_clean(
-        &self,
-        workspace_id: &str,
-        path: &str,
-    ) -> Result<Option<bool>, Failure> {
-        let dirty: Option<Option<bool>> = self.query_opt(
-            "SELECT dirty FROM files WHERE workspace_id = ?1 AND path = ?2",
-            params![workspace_id, path],
-            |r| r.get(0),
-        )?;
-        Ok(dirty.flatten().map(|d| !d))
     }
 
     /// Files moved whole in this scan (roadmap D7), old path to new: a removed
@@ -780,6 +771,7 @@ impl Index {
             }
         };
         if apply {
+            self.settled.remove(ws);
             self.retry_checkpoint()?;
             self.start_again_at(ws, &of.root, of.revision)?;
         }
@@ -894,6 +886,109 @@ fn write_line(
         .into());
     }
     out.write_all(&line)?;
+    Ok(())
+}
+
+/// Replace what the index holds of `path` with `file`, its version `digest`.
+pub(super) fn write_file(
+    tx: &Connection,
+    workspace_id: &str,
+    path: &str,
+    digest: &str,
+    file: &super::parse::ParsedFile,
+    now_ms: u64,
+) -> Result<(), Failure> {
+    let graph = &file.graph;
+    for table in ["symbols", "refs", "imports", "calls"] {
+        tx.prepare_cached(&format!(
+            "DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"
+        ))?
+        .execute(params![workspace_id, path])?;
+    }
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest,public,root_item)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?;
+    for (symbol, body) in graph.symbols.iter().zip(&file.bodies) {
+        insert.execute(params![
+            workspace_id,
+            path,
+            symbol.name,
+            symbol.kind.name(),
+            symbol.line,
+            symbol.end_line,
+            symbol.signature,
+            symbol.exported,
+            body,
+            symbol.public,
+            file.language != Language::Rust || graph.rust_root_items.contains(&symbol.bytes.start)
+        ])?;
+    }
+    let mut insert = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    for (call, caller) in file.calls.iter().zip(&file.callers) {
+        insert.execute(params![
+            workspace_id,
+            path,
+            caller,
+            call.name,
+            call.line,
+            call.args
+        ])?;
+    }
+    let mut insert = tx.prepare_cached("INSERT INTO refs VALUES (?1, ?2, ?3, ?4)")?;
+    for reference in &graph.references {
+        insert.execute(params![workspace_id, path, reference.name, reference.line])?;
+    }
+    let mut insert = tx.prepare_cached("INSERT INTO imports VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    for import in &graph.imports {
+        insert.execute(params![
+            workspace_id,
+            path,
+            import.name,
+            import.line,
+            import.end_line
+        ])?;
+    }
+    tx.prepare_cached(
+        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL,
+            partial_since = CASE WHEN NOT ?4 THEN NULL
+                WHEN partial = 1 AND partial_since IS NOT NULL THEN partial_since
+                ELSE ?5 END
+         WHERE workspace_id = ?1 AND path = ?2",
+    )?
+    .execute(params![
+        workspace_id,
+        path,
+        digest,
+        graph.partial,
+        now_ms as i64
+    ])?;
+    if graph.partial {
+        return Ok(());
+    }
+    tx.prepare_cached("DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2")?
+        .execute(params![workspace_id, path])?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO baselines(workspace_id, path, name, kind, signature,
+            block_digest, line, end_line)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    )?;
+    for symbol in graph.symbols.iter().filter(|symbol| symbol.exported) {
+        insert.execute(params![
+            workspace_id,
+            path,
+            symbol.name,
+            symbol.kind.name(),
+            symbol.signature,
+            symbol.block_digest,
+            symbol.line,
+            symbol.end_line
+        ])?;
+    }
+    tx.prepare_cached(
+        "UPDATE files SET baseline_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
+    )?
+    .execute(params![workspace_id, path, digest])?;
     Ok(())
 }
 
@@ -1033,7 +1128,7 @@ pub struct ScanBlind {
 }
 
 /// One complete scan as the indexer needs it.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanView {
     pub files: BTreeMap<String, String>,
     pub unobserved: BTreeSet<String>,

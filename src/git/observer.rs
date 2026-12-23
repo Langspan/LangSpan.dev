@@ -1,5 +1,8 @@
 //! Bounded, read-only observations of physical Git workspaces.
 
+#[cfg(unix)]
+pub(crate) mod memo;
+
 use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -89,7 +92,7 @@ pub struct Change {
 
 /// The first three bound what a scan versions: past them it is partial and
 /// says so. The last two bound what it lists: past them it fails.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Files versioned per scan, changed ones first.
     pub max_files: usize,
@@ -178,46 +181,57 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    check_deadline(deadline)?;
     #[cfg(not(unix))]
     {
         let _ = (root, limits);
+        check_deadline(deadline)?;
         Err("Git observer requires Unix".into())
     }
     #[cfg(unix)]
-    {
-        let identity = crate::git::identity(root, deadline)?;
-        let registered = std::fs::canonicalize(root)
-            .map_err(|error| format!("cannot resolve observed workspace: {error}"))?;
-        if registered != identity.root {
-            return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
-        }
-        let root_text = identity
-            .root
-            .to_str()
-            .ok_or("workspace root is not UTF-8")?;
-        let common_dir = identity
-            .common_dir
-            .to_str()
-            .ok_or("Git common directory is not UTF-8")?;
-        let started = Instant::now();
-        let clean_until = started + deadline.saturating_duration_since(started) / 2;
-        let listing = listing(&identity.root, deadline, limits)?;
-        let index = parse_index(&listing.index)?;
-        let head_files = parse_tree(&listing.tree)?;
-        let untracked = parse_paths(&listing.untracked)?;
-        let mut coverage = langspan_core::ScanCoverage::default();
-        let mut unobserved = BTreeSet::new();
+    Ok(scan_with_memo(
+        root,
+        deadline,
+        limits,
+        &mut memo::Memo::default(),
+    )?)
+}
+
+/// What Git's index, `HEAD` and untracked list name.
+#[cfg(unix)]
+struct Listed {
+    index: BTreeMap<String, Indexed>,
+    head_files: BTreeMap<String, Entry>,
+    untracked: BTreeSet<String>,
+}
+
+#[cfg(unix)]
+impl Listed {
+    fn of(listing: &Listing) -> Result<Self, crate::git::GitError> {
+        Ok(Self {
+            index: parse_index(&listing.index)?,
+            head_files: parse_tree(&listing.tree)?,
+            untracked: parse_paths(&listing.untracked)?,
+        })
+    }
+
+    /// The paths a scan reads, in order. Submodules and sparse files are
+    /// counted in `coverage` and named in `unobserved` instead.
+    fn candidates(
+        &self,
+        coverage: &mut langspan_core::ScanCoverage,
+        unobserved: &mut BTreeSet<String>,
+    ) -> Vec<String> {
         let mut candidates = Vec::new();
-        for path in index
+        for path in self
+            .index
             .keys()
-            .chain(head_files.keys())
-            .chain(untracked.iter())
+            .chain(self.head_files.keys())
+            .chain(self.untracked.iter())
             .collect::<BTreeSet<_>>()
         {
-            let indexed = index.get(path);
+            let indexed = self.index.get(path);
             if indexed.is_some_and(|indexed| indexed.entry.gitlink)
-                || head_files.get(path).is_some_and(|head| head.gitlink)
+                || self.head_files.get(path).is_some_and(|head| head.gitlink)
             {
                 coverage.submodules += 1;
                 if coverage.submodule_paths.len() < langspan_core::COVERAGE_PATHS {
@@ -233,148 +247,257 @@ pub fn scan_with_limits(
             }
             candidates.push(path.clone());
         }
-        let listed_change = |path: &String| match index.get(path) {
-            None => true,
-            Some(indexed) => {
-                indexed.conflicted
-                    || head_files
-                        .get(path)
-                        .is_none_or(|head| head != &indexed.entry)
-            }
-        };
-        let mut changed: Option<BTreeSet<String>> = None;
-        if candidates.len() > limits.max_files {
-            let reported = changed_paths(&identity.root, deadline, limits)?;
-            candidates.sort_by_key(|path| !(listed_change(path) || reported.contains(path)));
-            changed = Some(reported);
-        }
-        let root_fd = rustix::fs::open(
-            &identity.root,
-            rustix::fs::OFlags::RDONLY
-                | rustix::fs::OFlags::DIRECTORY
-                | rustix::fs::OFlags::NOFOLLOW
-                | rustix::fs::OFlags::CLOEXEC,
-            rustix::fs::Mode::empty(),
-        )
-        .map_err(|error| format!("cannot open physical workspace: {error}"))?;
-        let clean_budget = limits.max_total_bytes / 2;
-        let mut total_bytes = 0;
-        let mut clean_bytes = 0;
-        let mut skip_clean = false;
-        let mut files = BTreeMap::new();
-        let mut unread = BTreeMap::new();
-        let mut head_objects = BTreeMap::new();
-        for path in candidates {
-            let indexed = index.get(&path);
-            let mut too_large = false;
-            let observed = loop {
-                check_deadline(deadline)?;
-                if !skip_clean && Instant::now() >= clean_until {
-                    skip_clean = true;
-                }
-                if skip_clean && changed.is_none() {
-                    changed = Some(changed_paths(&identity.root, deadline, limits)?);
-                }
-                let is_changed = listed_change(&path)
-                    || changed.as_ref().map(|changed| changed.contains(&path)) != Some(false);
-                if files.len() >= limits.max_files || skip_clean && !is_changed {
-                    break None;
-                }
-                if indexed.is_none() && !untracked.contains(&path) {
-                    break Some(Observed::missing());
-                }
-                let maybe_clean = !is_changed || changed.is_none() && !listed_change(&path);
-                let mut budget = limits.max_total_bytes.saturating_sub(total_bytes);
-                if maybe_clean {
-                    budget = budget.min(clean_budget.saturating_sub(clean_bytes));
-                }
-                let before = total_bytes;
-                match observe_file(
-                    &root_fd,
-                    &path,
-                    deadline,
-                    limits,
-                    budget,
-                    indexed.map(|indexed| indexed.entry.object.len()),
-                    &mut total_bytes,
-                )? {
-                    Reading::File(observed) => {
-                        if maybe_clean {
-                            clean_bytes += total_bytes - before;
-                        }
-                        break Some(observed);
-                    }
-                    Reading::TooLarge => {
-                        too_large = true;
-                        coverage.too_large += 1;
-                        if coverage.too_large_paths.len() < langspan_core::COVERAGE_PATHS {
-                            coverage.too_large_paths.push(path.clone());
-                        }
-                        break None;
-                    }
-                    Reading::OverBudget if changed.is_none() => skip_clean = true,
-                    Reading::OverBudget => {
-                        skip_clean = true;
-                        break None;
-                    }
-                }
-            };
-            let Some(mut observed) = observed else {
-                if !too_large {
-                    coverage.omitted += 1;
-                }
-                let reason = if too_large {
-                    Unread::TooLarge
-                } else {
-                    Unread::Omitted
-                };
-                unread.insert(path.clone(), reason);
-                unobserved.insert(path);
-                continue;
-            };
-            let mut dirty = observed.version.kind == FileKind::Missing || indexed.is_none();
-            if let Some(indexed) = indexed {
-                dirty |= listed_change(&path)
-                    || observed.version.kind != indexed.entry.kind
-                    || observed.version.kind == FileKind::Regular
-                        && observed.executable != (indexed.entry.mode == "100755");
-                if !dirty {
-                    dirty = observed.blob.as_deref() != Some(&indexed.entry.object);
-                }
-                observed.version.conflicted = indexed.conflicted;
-            }
-            observed.version.dirty = dirty;
-            if dirty
-                && observed.version.kind == FileKind::Regular
-                && let Some(head) = head_files.get(&path)
-                && head.kind == FileKind::Regular
-                && !head.gitlink
-            {
-                head_objects.insert(path.clone(), head.object.clone());
-            }
-            files.insert(path, observed.version);
-        }
-        // Do not turn partial enumeration or index/ref movement into deletions.
-        // Working file contents are point-in-time reads, not an atomic tree.
-        if listing != self::listing(&identity.root, deadline, limits)? {
-            return Err("Git repository metadata changed during observation; observation is incomplete; retry".into());
-        }
-        check_deadline(deadline)?;
-        Ok(Snapshot {
-            root: root_text.into(),
-            common_dir: common_dir.into(),
-            head: listing.head,
-            head_tree: listing.head_tree,
-            branch: listing.branch,
-            files,
-            branches: listing.branches,
-            coverage,
-            unobserved,
-            unread,
-            head_objects,
-            scanned_from_ms: None,
+        candidates
+    }
+
+    /// Whether the index alone shows `path` as different from `HEAD`.
+    fn changed(&self, path: &str) -> bool {
+        self.index.get(path).is_none_or(|indexed| {
+            indexed.conflicted
+                || self
+                    .head_files
+                    .get(path)
+                    .is_none_or(|head| head != &indexed.entry)
         })
     }
+
+    /// What was read at `path` as a scan reports it, and the blob `HEAD` has
+    /// there when a regular file differs from it.
+    fn version(&self, path: &str, observed: Observed) -> (FileVersion, Option<String>) {
+        let indexed = self.index.get(path);
+        let mut version = observed.version;
+        version.dirty = version.kind == FileKind::Missing || indexed.is_none();
+        if let Some(indexed) = indexed {
+            version.dirty |= self.changed(path)
+                || version.kind != indexed.entry.kind
+                || version.kind == FileKind::Regular
+                    && observed.executable != (indexed.entry.mode == "100755")
+                || observed.blob.as_deref() != Some(&indexed.entry.object);
+            version.conflicted = indexed.conflicted;
+        }
+        let head = self.head_files.get(path).filter(|head| {
+            version.dirty
+                && version.kind == FileKind::Regular
+                && head.kind == FileKind::Regular
+                && !head.gitlink
+        });
+        let object = head.map(|head| head.object.clone());
+        (version, object)
+    }
+}
+
+#[cfg(unix)]
+fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
+    use rustix::fs::{Mode, OFlags};
+    Ok(rustix::fs::open(
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|error| format!("cannot open physical workspace: {error}"))?)
+}
+
+/// The checkout at `root`, with its listing when `memo` still holds it.
+#[cfg(unix)]
+fn checkout(
+    root: &Path,
+    deadline: Instant,
+    memo: &memo::Memo,
+) -> Result<(crate::git::Identity, Option<std::rc::Rc<Listing>>), crate::git::GitError> {
+    let kept = std::fs::canonicalize(root)
+        .ok()
+        .and_then(|root| memo.listing(&root));
+    let (identity, kept) = match kept {
+        Some((identity, listing)) => (identity, Some(listing)),
+        None => (crate::git::identity(root, deadline)?, None),
+    };
+    let registered = std::fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve observed workspace: {error}"))?;
+    if registered != identity.root {
+        return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
+    }
+    Ok((identity, kept))
+}
+
+/// What is at `path`, from `memo` when it is the very file last read. That
+/// counts as read too, so a scan's bounds fall where they would without it.
+#[cfg(unix)]
+fn recall_or_read(
+    memo: &mut memo::Memo,
+    near: &mut memo::Near,
+    (root, path): (&rustix::fd::OwnedFd, &str),
+    deadline: Instant,
+    (limits, budget): (Limits, u64),
+    object_length: Option<usize>,
+    total: &mut u64,
+) -> Result<Reading, crate::git::GitError> {
+    if let Some((observed, size)) = memo
+        .unchanged(near, root, path, object_length)
+        .filter(|(_, size)| *size <= budget.min(limits.max_file_bytes as u64))
+    {
+        add_bytes(total, size as usize, limits)?;
+        return Ok(Reading::File(observed));
+    }
+    let before = memo::stamp_below(root, path);
+    let reading = observe_file(root, path, deadline, limits, budget, object_length, total)?;
+    if let Reading::File(observed) = &reading {
+        memo.keep_file(path, observed, before, memo::stamp_below(root, path));
+    }
+    Ok(reading)
+}
+
+/// `scan_with_limits`, reading only what changed since the scan that last
+/// used `memo`. Its answer is the one a scan without a memo gives.
+#[cfg(unix)]
+pub(crate) fn scan_with_memo(
+    root: &Path,
+    deadline: Instant,
+    limits: Limits,
+    memo: &mut memo::Memo,
+) -> Result<Snapshot, crate::git::GitError> {
+    check_deadline(deadline)?;
+    let (identity, kept) = checkout(root, deadline, memo)?;
+    let remembered = kept.is_some();
+    let root_text = identity
+        .root
+        .to_str()
+        .ok_or("workspace root is not UTF-8")?;
+    let common_dir = identity
+        .common_dir
+        .to_str()
+        .ok_or("Git common directory is not UTF-8")?;
+    let started = Instant::now();
+    let clean_until = started + deadline.saturating_duration_since(started) / 2;
+    let listing = match kept {
+        Some(listing) => listing,
+        None => std::rc::Rc::new(listing(&identity.root, deadline, limits)?),
+    };
+    let root_fd = open_root(&identity.root)?;
+    if remembered && let Some(snapshot) = memo.whole(&root_fd, limits) {
+        return Ok(snapshot);
+    }
+    let listed = Listed::of(&listing)?;
+    let mut coverage = langspan_core::ScanCoverage::default();
+    let mut unobserved = BTreeSet::new();
+    let mut candidates = listed.candidates(&mut coverage, &mut unobserved);
+    let began = remembered
+        .then(|| memo.began(&root_fd, listed.index.keys().chain(listed.untracked.iter())));
+    let mut changed: Option<BTreeSet<String>> = None;
+    if candidates.len() > limits.max_files {
+        let reported = changed_paths(&identity.root, deadline, limits)?;
+        candidates.sort_by_key(|path| !(listed.changed(path) || reported.contains(path)));
+        changed = Some(reported);
+    }
+    let mut near = memo::Near::default();
+    let mut total_bytes = 0;
+    let mut clean_bytes = 0;
+    let mut skip_clean = false;
+    let mut ran_late = false;
+    let mut files = BTreeMap::new();
+    let mut unread = BTreeMap::new();
+    let mut head_objects = BTreeMap::new();
+    for path in candidates {
+        let indexed = listed.index.get(&path);
+        let mut too_large = false;
+        let observed = loop {
+            check_deadline(deadline)?;
+            if !skip_clean && Instant::now() >= clean_until {
+                skip_clean = true;
+                ran_late = true;
+            }
+            if skip_clean && changed.is_none() {
+                changed = Some(changed_paths(&identity.root, deadline, limits)?);
+            }
+            let is_changed = listed.changed(&path)
+                || changed.as_ref().map(|changed| changed.contains(&path)) != Some(false);
+            if files.len() >= limits.max_files || skip_clean && !is_changed {
+                break None;
+            }
+            if indexed.is_none() && !listed.untracked.contains(&path) {
+                break Some(Observed::missing());
+            }
+            let maybe_clean = !is_changed || changed.is_none() && !listed.changed(&path);
+            let mut budget = limits.max_total_bytes.saturating_sub(total_bytes);
+            if maybe_clean {
+                budget = budget.min((limits.max_total_bytes / 2).saturating_sub(clean_bytes));
+            }
+            let before = total_bytes;
+            let object_length = indexed.map(|indexed| indexed.entry.object.len());
+            let reading = recall_or_read(
+                memo,
+                &mut near,
+                (&root_fd, &path),
+                deadline,
+                (limits, budget),
+                object_length,
+                &mut total_bytes,
+            )?;
+            match reading {
+                Reading::File(observed) => {
+                    if maybe_clean {
+                        clean_bytes += total_bytes - before;
+                    }
+                    break Some(observed);
+                }
+                Reading::TooLarge => {
+                    too_large = true;
+                    coverage.too_large += 1;
+                    if coverage.too_large_paths.len() < langspan_core::COVERAGE_PATHS {
+                        coverage.too_large_paths.push(path.clone());
+                    }
+                    break None;
+                }
+                Reading::OverBudget if changed.is_none() => skip_clean = true,
+                Reading::OverBudget => {
+                    skip_clean = true;
+                    break None;
+                }
+            }
+        };
+        let Some(observed) = observed else {
+            let reason = if too_large {
+                Unread::TooLarge
+            } else {
+                coverage.omitted += 1;
+                Unread::Omitted
+            };
+            unread.insert(path.clone(), reason);
+            unobserved.insert(path);
+            continue;
+        };
+        let (version, head_object) = listed.version(&path, observed);
+        head_objects.extend(head_object.map(|object| (path.clone(), object)));
+        files.insert(path, version);
+    }
+    // Do not turn partial enumeration or index/ref movement into deletions.
+    // Working file contents are point-in-time reads, not an atomic tree.
+    let still = remembered && memo.unmoved();
+    if !still {
+        let again = self::listing(&identity.root, deadline, limits)?;
+        if !memo.confirm(&identity, &listing, &again, deadline, limits) {
+            return Err("Git repository metadata changed during observation; observation is incomplete; retry".into());
+        }
+    }
+    check_deadline(deadline)?;
+    memo.keep_only(&files);
+    let snapshot = Snapshot {
+        root: root_text.into(),
+        common_dir: common_dir.into(),
+        head: listing.head.clone(),
+        head_tree: listing.head_tree.clone(),
+        branch: listing.branch.clone(),
+        files,
+        branches: listing.branches.clone(),
+        coverage,
+        unobserved,
+        unread,
+        head_objects,
+        scanned_from_ms: None,
+    };
+    if let Some(began) = began.filter(|_| still && !ran_late) {
+        memo.keep_whole(&root_fd, began, limits, &snapshot);
+    }
+    Ok(snapshot)
 }
 
 #[cfg(unix)]

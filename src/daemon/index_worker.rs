@@ -382,6 +382,40 @@ fn retain_if_due(
         };
 }
 
+/// The next job sent, or, when none waits, one a pass left unfinished: it goes
+/// on with the scan in hand rather than wait for the next.
+fn next_work(
+    jobs: &mpsc::Receiver<IndexWork>,
+    unfinished: &mut std::collections::VecDeque<IndexJob>,
+) -> Result<IndexWork, mpsc::RecvTimeoutError> {
+    let wait = Duration::from_millis(if unfinished.is_empty() { 50 } else { 0 });
+    jobs.recv_timeout(wait).or_else(|error| {
+        if error == mpsc::RecvTimeoutError::Disconnected {
+            return Err(error);
+        }
+        unfinished.pop_front().map(IndexWork::Update).ok_or(error)
+    })
+}
+
+fn observe_anchors(sender: &mpsc::SyncSender<Job>, of: &Registration, generation: u64) {
+    ask_as(
+        sender,
+        Some(of.clone()),
+        super::coordinator_wire_id(
+            "anchors",
+            &[
+                &of.workspace_id,
+                &of.revision.to_string(),
+                &generation.to_string(),
+                &now_ms().to_string(),
+            ],
+        ),
+        Command::ObserveNoteAnchors {
+            workspace_id: of.workspace_id.clone(),
+        },
+    );
+}
+
 /// The index's single writer. It only ever reads working trees and its
 /// own file; what it learns reaches coordination state as a request to
 /// the state owner, like any other client's.
@@ -406,6 +440,7 @@ pub(super) fn index_worker(
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();
+    let mut unfinished = std::collections::VecDeque::<IndexJob>::new();
     let mut scans =
         std::collections::HashMap::<String, (Registration, crate::graph::ScanView)>::new();
     loop {
@@ -431,7 +466,7 @@ pub(super) fn index_worker(
                 outcome,
             });
         }
-        let work = match jobs.recv_timeout(Duration::from_millis(50)) {
+        let work = match next_work(&jobs, &mut unfinished) {
             Ok(work) => work,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -441,17 +476,23 @@ pub(super) fn index_worker(
                 if let Some(worker) = &semantic {
                     worker.prune(&prune.live, &prune.forget);
                 }
+                unfinished.clear();
                 run_prune(&mut index, &mut scans, &mut next_retain, prune);
                 continue;
             }
             IndexWork::Update(job) => job,
         };
+        unfinished.retain(|left| left.of.workspace_id != job.of.workspace_id);
         if super::unix::retired(&job.of.root) {
             continue;
         }
-        retain_if_due(&mut index, &mut scans, &mut next_retain, &job.live);
+        if !job.live.is_empty() {
+            retain_if_due(&mut index, &mut scans, &mut next_retain, &job.live);
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
+        let changed = !index.is_settled(&of.workspace_id, &of.root, of.revision, &job.scan);
+        let mut updated = false;
         match index.update(
             &of.workspace_id,
             &of.root,
@@ -461,8 +502,11 @@ pub(super) fn index_worker(
             deadline,
         ) {
             Ok(notices) => {
-                if let Some(worker) = &semantic {
-                    worker.refresh(of);
+                updated = true;
+                if let Some(worker) = &semantic
+                    && !index.unfinished()
+                {
+                    worker.refresh_after(of, changed);
                 }
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
@@ -493,22 +537,7 @@ pub(super) fn index_worker(
                         },
                     );
                 }
-                ask_as(
-                    &sender,
-                    Some(of.clone()),
-                    super::coordinator_wire_id(
-                        "anchors",
-                        &[
-                            &of.workspace_id,
-                            &of.revision.to_string(),
-                            &generation.to_string(),
-                            &now_ms().to_string(),
-                        ],
-                    ),
-                    Command::ObserveNoteAnchors {
-                        workspace_id: of.workspace_id.clone(),
-                    },
-                );
+                observe_anchors(&sender, of, generation);
             }
             Err(error) => {
                 let detail = error.to_string();
@@ -519,6 +548,13 @@ pub(super) fn index_worker(
                     last_failure = Some(detail);
                 }
             }
+        }
+        if updated && index.unfinished() {
+            unfinished.push_back(IndexJob {
+                of: job.of.clone(),
+                scan: job.scan.clone(),
+                live: Vec::new(),
+            });
         }
         scans.insert(job.of.workspace_id.clone(), (job.of, job.scan));
     }

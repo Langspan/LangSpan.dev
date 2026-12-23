@@ -15,11 +15,51 @@ pub(super) struct ScanResult {
     pub(super) snapshot: StoreResult<(Snapshot, VerifiedBaseline)>,
 }
 
+/// What the last scan of each checkout read. A checkout not scanned for
+/// `MEMO_FOR` was removed or retired.
+#[cfg(unix)]
+#[derive(Default)]
+struct Memos(std::collections::HashMap<std::path::PathBuf, (Instant, observer::memo::Memo)>);
+
+#[cfg(unix)]
+const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
+
+#[cfg(unix)]
+impl Memos {
+    fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
+        self.0.retain(|_, (used, _)| used.elapsed() < MEMO_FOR);
+        let (used, memo) = self
+            .0
+            .entry(root.to_path_buf())
+            .or_insert_with(|| (Instant::now(), observer::memo::Memo::default()));
+        *used = Instant::now();
+        memo.begin(crate::store::wall_now_ms());
+        Ok(observer::scan_with_memo(
+            root,
+            deadline,
+            observer::Limits::default(),
+            memo,
+        )?)
+    }
+}
+
+#[cfg(not(unix))]
+#[derive(Default)]
+struct Memos;
+
+#[cfg(not(unix))]
+impl Memos {
+    fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
+        Ok(observer::scan(root, deadline)?)
+    }
+}
+
 pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanResult>) {
+    let mut memos = Memos::default();
     for (of, previous) in jobs {
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let mut snapshot = observer::scan(&of.root, Instant::now() + Duration::from_secs(2))?;
+            let mut snapshot = memos.scan(&of.root, Instant::now() + Duration::from_secs(2))?;
             snapshot.scanned_from_ms = Some(from);
             let baseline = VerifiedBaseline::check(&of.root, previous, &snapshot)?;
             Ok((snapshot, baseline))

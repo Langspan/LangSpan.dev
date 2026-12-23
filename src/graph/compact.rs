@@ -32,6 +32,7 @@ impl Index {
             };
             delete_workspaces(&tx, &gone)?;
             tx.commit()?;
+            self.settled.retain(|id, _| !gone.contains(id));
             forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
         }
         self.compact_pages()?;
@@ -57,6 +58,7 @@ impl Index {
             };
             delete_workspaces(&tx, &gone)?;
             tx.commit()?;
+            self.settled.retain(|id, _| !gone.contains(id));
             forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
         }
         self.compact_pages()?;

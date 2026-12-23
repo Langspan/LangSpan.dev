@@ -8,15 +8,15 @@
 
 use head::Retries;
 use langspan_core::InterfaceChange;
-use langspan_graph::MAX_SOURCE_BYTES;
-use langspan_graph::{FileGraph, Language};
+use langspan_graph::FileGraph;
+use parse::Parsed;
 use rusqlite::{Connection, params};
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    path::{Path, PathBuf},
     time::Instant,
 };
-use write::{innermost, read_exact_version, write_scan_blind};
+use write::{write_file, write_scan_blind};
 
 const SCHEMA: i64 = 5;
 /// Files parsed in one pass. The rest wait for the next.
@@ -28,6 +28,18 @@ pub struct Index {
     checkpoint_pending: bool,
     /// `FILES_PER_PASS`, except where a test sets another.
     files_per_pass: usize,
+    /// The scan each workspace's index already matches in full: nothing was
+    /// left to parse, compare or retry. The same scan again has no work, so
+    /// `update` only counts the pass.
+    settled: HashMap<String, Settled>,
+    /// Whether the last `update` parsed files and left others untried.
+    unfinished: bool,
+}
+
+struct Settled {
+    root: PathBuf,
+    revision: u32,
+    scan: ScanView,
 }
 
 /// What an export wrote.
@@ -70,6 +82,7 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 mod compact;
 mod head;
 pub mod index_file;
+mod parse;
 mod query;
 pub(crate) mod semantic;
 pub(crate) mod semantic_cache;
@@ -100,19 +113,30 @@ impl Index {
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
+        if self.is_settled(workspace_id, root, revision, scan) {
+            self.unfinished = false;
+            self.next_pass(workspace_id)?;
+            return Ok(Vec::new());
+        }
+        self.settled.remove(workspace_id);
+        self.unfinished = false;
         self.start_again_at(workspace_id, root, revision)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
         type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
-        let mut indexed: Indexed = {
+        let mut indexed = Indexed::new();
+        let mut scanned: HashMap<String, (String, Option<bool>)> = HashMap::new();
+        {
             let mut statement = self.connection.prepare_cached(
-                "SELECT path, digest, oversize_digest FROM files WHERE workspace_id = ?1",
+                "SELECT path, digest, oversize_digest, scan_digest, dirty
+                 FROM files WHERE workspace_id = ?1",
             )?;
-            statement
-                .query_map([workspace_id], |row| {
-                    Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
-                })?
-                .collect::<Result<_, _>>()?
-        };
+            let mut rows = statement.query([workspace_id])?;
+            while let Some(row) = rows.next()? {
+                let path: String = row.get(0)?;
+                scanned.insert(path.clone(), (row.get(3)?, row.get(4)?));
+                indexed.insert(path, (row.get(1)?, row.get(2)?));
+            }
+        }
         let removed: Vec<String> = indexed
             .keys()
             .filter(|path| !files.contains_key(*path) && !unobserved.contains(*path))
@@ -123,7 +147,10 @@ impl Index {
         let mut by_head: BTreeSet<String> = BTreeSet::new();
         if scan.vs_head {
             for path in files.keys().chain(removed.iter()) {
-                if self.was_clean(workspace_id, path)? == Some(true) {
+                if scanned
+                    .get(path)
+                    .is_some_and(|(_, dirty)| *dirty == Some(false))
+                {
                     by_head.insert(path.clone());
                 }
             }
@@ -174,16 +201,18 @@ impl Index {
             }
         }
         for (path, digest) in files {
+            let dirty = scan.vs_head.then(|| scan.dirty.contains_key(path));
+            if scanned
+                .get(path)
+                .is_some_and(|(version, was)| version == digest && *was == dirty)
+            {
+                continue;
+            }
             transaction.execute(
                 "INSERT INTO files(workspace_id, path, scan_digest, dirty) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
                     dirty = excluded.dirty",
-                params![
-                    workspace_id,
-                    path,
-                    digest,
-                    scan.vs_head.then(|| scan.dirty.contains_key(path))
-                ],
+                params![workspace_id, path, digest, dirty],
             )?;
         }
         write_scan_blind(&transaction, workspace_id, &scan.blind)?;
@@ -191,154 +220,111 @@ impl Index {
 
         let pass = self.next_pass(workspace_id)?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::INDEX, pass)?;
-        let pending = retries.order(
-            files
+        let waiting: Vec<_> = files
+            .iter()
+            .filter(|(path, digest)| {
+                let (indexed, oversize) = indexed.get(*path).cloned().unwrap_or_default();
+                indexed.as_ref() != Some(digest) && oversize.as_ref() != Some(digest)
+            })
+            .map(|(path, digest)| ((path, digest), path.as_str(), digest.clone()))
+            .collect();
+        let mut settled = removed.is_empty() && retries.exhausted(&waiting);
+        let pending = retries.order(waiting);
+        let untried = pending
+            .iter()
+            .filter(|(failures, _)| *failures == 0)
+            .count();
+        let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
+        let mut tried = 0;
+        let batch = self.connection.unchecked_transaction()?;
+        'pass: for chunk in due.chunks(parse::CHUNK) {
+            let paths: Vec<(&str, &str)> = chunk
                 .iter()
-                .filter(|(path, digest)| {
-                    let (indexed, oversize) = indexed.get(*path).cloned().unwrap_or_default();
-                    indexed.as_ref() != Some(digest) && oversize.as_ref() != Some(digest)
-                })
-                .map(|(path, digest)| ((path, digest), path.as_str(), digest.clone())),
-        );
-        for (failures, (path, digest)) in pending.into_iter().take(self.files_per_pass) {
-            if Instant::now() >= deadline {
-                break;
-            }
-            let Some(language) = Language::for_path(path) else {
-                retries.give_up(&self.connection, path, digest)?;
-                continue;
-            };
-            let scanned = crate::git::observer::Limits::default().max_file_bytes;
-            let Some(bytes) = read_exact_version(root, path, digest, scanned) else {
-                retries.failed(&self.connection, path, digest, failures)?;
-                continue;
-            };
-            if bytes.len() > MAX_SOURCE_BYTES {
-                self.connection.execute(
-                    "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
-                    params![workspace_id, path, digest],
-                )?;
-                retries.clear(&self.connection, path)?;
-                continue;
-            }
-            let Ok(mut graph) = langspan_graph::extract(language, &bytes) else {
-                retries.give_up(&self.connection, path, digest)?;
-                continue;
-            };
-            retries.clear(&self.connection, path)?;
-            langspan_graph::digest_blocks(&mut graph, &bytes, |block| {
-                crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
-            });
-            // Same bound and parser as `extract`, so it fails only where that
-            // did; a file without calls stores none.
-            let calls = langspan_graph::calls(language, &bytes).unwrap_or_default();
-            let before = self.baseline(workspace_id, path)?;
-            let transaction = self.connection.transaction()?;
-            for table in ["symbols", "refs", "imports", "calls"] {
-                transaction.execute(
-                    &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                    params![workspace_id, path],
-                )?;
-            }
-            for symbol in &graph.symbols {
-                let body = bytes.get(symbol.bytes.clone()).unwrap_or_default();
-                transaction.execute(
-                    "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest,public,root_item) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                    params![
-                        workspace_id,
-                        path,
-                        symbol.name,
-                        symbol.kind.name(),
-                        symbol.line,
-                        symbol.end_line,
-                        symbol.signature,
-                        symbol.exported,
-                        crate::ids::sha256::hex(&crate::ids::sha256::digest(body)),
-                        symbol.public,
-                        language != Language::Rust || graph.rust_root_items.contains(&symbol.bytes.start)
-                    ],
-                )?;
-            }
-            for (call, caller) in calls.iter().zip(innermost(&graph.symbols, &calls)) {
-                transaction.execute(
-                    "INSERT INTO calls VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![workspace_id, path, caller, call.name, call.line, call.args],
-                )?;
-            }
-            for reference in &graph.references {
-                transaction.execute(
-                    "INSERT INTO refs VALUES (?1, ?2, ?3, ?4)",
-                    params![workspace_id, path, reference.name, reference.line],
-                )?;
-            }
-            for import in &graph.imports {
-                transaction.execute(
-                    "INSERT INTO imports VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        workspace_id,
-                        path,
-                        import.name,
-                        import.line,
-                        import.end_line
-                    ],
-                )?;
-            }
-            transaction.execute(
-                "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL,
-                    partial_since = CASE WHEN NOT ?4 THEN NULL
-                        WHEN partial = 1 AND partial_since IS NOT NULL THEN partial_since
-                        ELSE ?5 END
-                 WHERE workspace_id = ?1 AND path = ?2",
-                params![workspace_id, path, digest, graph.partial, now_ms as i64],
-            )?;
-            if !graph.partial {
-                transaction.execute(
-                    "DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2",
-                    params![workspace_id, path],
-                )?;
-                for symbol in graph.symbols.iter().filter(|symbol| symbol.exported) {
-                    transaction.execute(
-                        "INSERT INTO baselines(workspace_id, path, name, kind, signature,
-                            block_digest, line, end_line)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                        params![
-                            workspace_id,
-                            path,
-                            symbol.name,
-                            symbol.kind.name(),
-                            symbol.signature,
-                            symbol.block_digest,
-                            symbol.line,
-                            symbol.end_line
-                        ],
-                    )?;
+                .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
+                .collect();
+            let parsed = parse::parse_all(root, &paths, deadline);
+            for ((failures, (path, digest)), parsed) in chunk.iter().zip(parsed) {
+                let Some(parsed) = parsed else {
+                    break 'pass;
+                };
+                if *failures == 0 {
+                    tried += 1;
                 }
-                transaction.execute(
-                    "UPDATE files SET baseline_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
-                    params![workspace_id, path, digest],
-                )?;
-            }
-            transaction.commit()?;
-            if graph.partial {
-                continue;
-            }
-            if let Some(before) = before
-                && !(by_head.contains(path) && !scan.dirty.contains_key(path))
-            {
-                notices.extend(self.notice(
-                    workspace_id,
-                    path,
-                    before,
-                    (digest.clone(), &graph),
-                )?);
+                let file = match parsed {
+                    Parsed::File(file) => file,
+                    Parsed::Never => {
+                        retries.give_up(&batch, path, digest)?;
+                        continue;
+                    }
+                    Parsed::Moved => {
+                        retries.failed(&batch, path, digest, *failures)?;
+                        continue;
+                    }
+                    Parsed::TooLarge => {
+                        batch.execute(
+                            "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
+                            params![workspace_id, path, digest],
+                        )?;
+                        retries.clear(&batch, path)?;
+                        continue;
+                    }
+                };
+                retries.clear(&batch, path)?;
+                let before = self.baseline(workspace_id, path)?;
+                write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
+                if file.graph.partial {
+                    continue;
+                }
+                if let Some(before) = before
+                    && !(by_head.contains(*path) && !scan.dirty.contains_key(*path))
+                {
+                    notices.extend(self.notice(
+                        workspace_id,
+                        path,
+                        before,
+                        ((*digest).clone(), &file.graph),
+                    )?);
+                }
             }
         }
-        self.update_inflight(workspace_id, root, scan, pass, deadline)?;
+        batch.commit()?;
+        self.unfinished = tried > 0 && tried < untried;
+        settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
         self.checkpoint_after_batch();
+        if settled {
+            self.settled.insert(
+                workspace_id.to_owned(),
+                Settled {
+                    root: root.to_path_buf(),
+                    revision,
+                    scan: scan.clone(),
+                },
+            );
+        }
         for notice in &mut notices {
             notice.pass = pass;
         }
         Ok(notices)
+    }
+
+    /// Whether the last `update` stopped with files it had not tried yet, so
+    /// that another with the same scan would go on at once.
+    pub(crate) fn unfinished(&self) -> bool {
+        self.unfinished && self.files_per_pass == FILES_PER_PASS
+    }
+
+    /// Whether the index already holds everything `scan` says, so that an
+    /// `update` with it would change nothing.
+    pub(crate) fn is_settled(
+        &self,
+        workspace_id: &str,
+        root: &Path,
+        revision: u32,
+        scan: &ScanView,
+    ) -> bool {
+        self.settled.get(workspace_id).is_some_and(|settled| {
+            settled.root == root && settled.revision == revision && settled.scan == *scan
+        })
     }
 }
 
@@ -349,6 +335,7 @@ mod review_regressions {
     use super::*;
     use super::{head::*, query::*, write::*};
     use langspan_core::{GraphCoverage, SymbolRef};
+    use langspan_graph::{Language, MAX_SOURCE_BYTES};
     use rusqlite::OptionalExtension;
     use std::fs;
     use std::time::Duration;

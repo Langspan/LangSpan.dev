@@ -20,7 +20,8 @@ impl Index {
     /// each file that differs from `HEAD` and is indexed at its scanned
     /// content, the exported symbols that `HEAD` lacks or has with another
     /// signature. Reads at most `files_per_pass` blobs from Git and stops at
-    /// `deadline`.
+    /// `deadline`. Returns whether nothing was left to compare or retry when
+    /// it began.
     pub(super) fn update_inflight(
         &mut self,
         workspace_id: &str,
@@ -28,7 +29,7 @@ impl Index {
         scan: &ScanView,
         pass: i64,
         deadline: Instant,
-    ) -> Result<(), Failure> {
+    ) -> Result<bool, Failure> {
         let compared: BTreeMap<String, (String, Option<String>)> = self.query_all(
             "SELECT path, digest, head_object FROM inflight_files WHERE workspace_id = ?1",
             [workspace_id],
@@ -71,6 +72,7 @@ impl Index {
             ));
         }
 
+        let settled = retries.exhausted(&due);
         let mut reads = 0;
         for (failures, (path, head_object, digest, partial, version)) in retries.order(due) {
             if Instant::now() >= deadline || reads >= self.files_per_pass {
@@ -133,7 +135,7 @@ impl Index {
             )?;
             tx.commit()?;
         }
-        Ok(())
+        Ok(settled)
     }
 
     /// Exported symbols indexed for `path` that `head` lacks or exports with a
@@ -226,7 +228,8 @@ impl Index {
         let limit = i64::try_from(max_files.saturating_add(1)).unwrap_or(i64::MAX);
         let count: i64 = self.query_one(
             "SELECT COUNT(*) FROM (
-                 SELECT path FROM symbols WHERE workspace_id = ?1 AND name = ?2
+                 SELECT path FROM symbols INDEXED BY symbols_by_name
+                 WHERE workspace_id = ?1 AND name = ?2
                  UNION
                  SELECT path FROM refs WHERE workspace_id = ?1 AND name = ?2
                  LIMIT ?3
@@ -338,6 +341,18 @@ impl Retries {
             stage,
             pass,
             by_path,
+        })
+    }
+
+    /// Whether every one of `items` was given up on at its present version, so
+    /// no later pass will try one again.
+    pub(super) fn exhausted<T>(&self, items: &[(T, &str, String)]) -> bool {
+        items.iter().all(|(_, path, version)| {
+            self.by_path
+                .get(*path)
+                .is_some_and(|(failed, failures, _)| {
+                    failed == version && *failures >= Self::ATTEMPTS
+                })
         })
     }
 
