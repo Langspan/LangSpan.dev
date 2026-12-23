@@ -70,8 +70,6 @@ impl Checkout {
         crate::git::output(&self.root(), &STATUS, deadline, 1 << 20).unwrap()
     }
 
-    /// Every directory as if it last changed long ago, so that Git trusts
-    /// what it noted of it.
     fn settle(&self) {
         let then = SystemTime::now() - Duration::from_secs(3600);
         let mut waiting = vec![self.root()];
@@ -113,16 +111,13 @@ const FOLDERS: [&str; 3] = ["one", "one/two", "three/four"];
 #[derive(Debug, Clone)]
 enum Step {
     Write(&'static str, &'static str),
-    /// Same length, and the times it had.
     Swap(&'static str),
     Remove(&'static str),
     Ignore(&'static str, &'static str),
     Folder(&'static str),
-    /// A new file, and its directory given the time it had.
     Slip(&'static str, u8),
     Move(&'static str),
     Repository(&'static str),
-    /// No longer a repository; its files are this checkout's.
     Absorb(&'static str),
     Git(&'static [&'static str]),
     Commit,
@@ -207,7 +202,6 @@ fn take(checkout: &Checkout, step: &Step) {
     }
 }
 
-/// What is listed, less the repositories inside: no caller looks at those.
 fn listed(printed: &[u8]) -> Vec<String> {
     let nested = |entry: &&[u8]| !(entry.starts_with(b"? ") && entry.ends_with(b"/"));
     let entries = printed.split(|byte| *byte == 0).filter(nested);
@@ -227,7 +221,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// Whatever happened to the checkout, one listing after another.
     #[test]
     fn a_kept_index_answers_as_the_users_own(steps in prop::collection::vec(step(), 1..20)) {
         let checkout = Checkout::new("steps");

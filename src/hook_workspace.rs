@@ -261,8 +261,7 @@ fn user_event_root(
     Ok(git.root)
 }
 
-/// Registers this root and returns the ID the coordinator has it under. The request is this
-/// run's own, so the answer is never an earlier run's receipt.
+/// Returns the ID this root is registered under. The request ID is new, so no old receipt answers.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
@@ -272,7 +271,7 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) ->
             &Request::new(
                 wire_id(
                     "workspace",
-                    &[&derived, &root_text, &crate::hook::run_nonce()],
+                    &[&derived, &root_text, &crate::time::clock::run_nonce()],
                 ),
                 Command::WorkspaceRegister {
                     workspace_id: derived,

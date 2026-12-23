@@ -113,8 +113,6 @@ impl Reader {
         self.operands.contains(&operands)
     }
 
-    /// Whether these letters need the next word for a value; `None` when one
-    /// is not listed.
     fn takes_value(&self, letters: &str) -> Option<bool> {
         if self.count_alone() && letters.bytes().all(|b| b.is_ascii_digit()) {
             return Some(false);
@@ -129,7 +127,6 @@ impl Reader {
         Some(false)
     }
 
-    /// `head -5`, `tail -5`.
     fn count_alone(&self) -> bool {
         matches!(self.name, "head" | "tail")
     }

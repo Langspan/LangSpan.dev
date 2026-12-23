@@ -424,20 +424,16 @@ fn reading(state_dir: &Path) -> PathBuf {
     state_dir.join("shell-reads")
 }
 
-/// Note that a command that only reads was seen before it ran. It gets no run
-/// record: it takes part in no comparison.
 pub(crate) fn start_reading(state_dir: &Path, operation_id: &str) -> std::io::Result<()> {
     let folder = reading(state_dir);
     crate::fs::local::private_directories(&folder)?;
     crate::fs::local::new_private_file(&folder.join(operation_id)).map(drop)
 }
 
-/// Whether the command was seen before it ran. The note is used up.
 pub(crate) fn finish_reading(state_dir: &Path, operation_id: &str) -> bool {
     fs::remove_file(reading(state_dir).join(operation_id)).is_ok()
 }
 
-/// Notes of commands whose end was never reported.
 fn prune_readings(state_dir: &Path) {
     let old = |entry: &fs::DirEntry| {
         let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;

@@ -26,7 +26,6 @@ const PROGRAMS: [&str; 20] = [
     "sed", "grep", "tee", "touch", "cp", "mv", "true", "basename",
 ];
 
-/// Options and operands, with those by which one of `PROGRAMS` writes.
 const WORDS: [&str; 44] = [
     "a.txt",
     "b.txt",
@@ -232,7 +231,6 @@ fn a_command_that_looks_harmless_and_writes_does_not_only_read() {
 proptest! {
     #![proptest_config(config(512))]
 
-    /// Joined to a reader in any order, a writer is never hidden by it.
     #[test]
     fn a_reader_beside_a_writer_does_not_hide_it(
         reader in prop::sample::select(&HARMLESS[..]),
@@ -245,7 +243,6 @@ proptest! {
         prop_assert!(!only_reads(&line), "{}", line);
     }
 
-    /// Nothing before or after an expansion makes it look like literal text.
     #[test]
     fn an_expansion_anywhere_is_never_literal(
         before in "[a-z ./\\\\-]{0,12}",

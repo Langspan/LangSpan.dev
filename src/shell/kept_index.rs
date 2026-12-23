@@ -1,16 +1,9 @@
-//! `git status` from LangSpan's own copy of a checkout's index, with Git's
-//! untracked cache in it, so directories nothing was added to are not listed
-//! again ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
-//!
-//! The cache has to be written into an index, and the user's is not ours to
-//! write. A copy belongs to one state of that index: when it is replaced, so
-//! is the copy. Whatever is out of the ordinary is asked as if there was none.
+//! `git status` from a private copy of the index that holds Git's untracked
+//! cache ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
 
 use crate::git::GitError;
 use std::{path::Path, time::Instant};
 
-/// What `git ARGS`, a `status` of the checkout `root` that lists every
-/// untracked file, prints.
 pub(crate) fn status(
     state_dir: &Path,
     (root, git_dir): (&Path, &Path),
@@ -45,12 +38,9 @@ mod unix {
         time::{Duration, Instant, SystemTime},
     };
 
-    /// A copy older than this is made again, with what changed since.
     const RENEW: Duration = Duration::from_secs(10 * 60);
-    /// A copy this old belongs to a checkout nobody works in.
     const UNUSED: Duration = Duration::from_secs(24 * 60 * 60);
     static MADE: AtomicU64 = AtomicU64::new(0);
-    /// Any of these points Git at another checkout or index.
     const REDIRECTS: [&str; 4] = [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -63,8 +53,6 @@ mod unix {
         "-c",
         "status.showUntrackedFiles=all",
     ];
-    /// Writing a copy must run no hook and leave no shared index beside the
-    /// user's.
     const APART: [&str; 6] = [
         "-c",
         "core.hooksPath=/dev/null",
@@ -124,9 +112,7 @@ mod unix {
         (source.unmoved() && repositories_still(root, &printed)).then_some(printed)
     }
 
-    /// Whether every untracked directory listed as another repository is one
-    /// now, and none that holds a listed file is. The cache sees neither
-    /// change, and would hide files or show another repository's.
+    /// The cache does not see a directory become a repository or stop being one.
     fn repositories_still(root: &Path, printed: &[u8]) -> bool {
         let mut plain = BTreeSet::new();
         printed
@@ -177,10 +163,8 @@ mod unix {
             .is_ok_and(|then| then.elapsed().is_ok_and(|age| age < limit))
     }
 
-    /// A copy in a directory of its own until Git has filled it.
     struct Making {
         directory: PathBuf,
-        /// By the file system's clock, before the copy was read.
         started: SystemTime,
     }
 
@@ -209,10 +193,7 @@ mod unix {
             self.directory.join("index")
         }
 
-        /// Git compares the content of a file, and lists a directory, that
-        /// changed no earlier than the index did. So a copy is as old as what
-        /// it was made from, and a filled one as old as its reading's start:
-        /// what changed meanwhile is looked at again.
+        /// Git looks again at whatever changed no earlier than its index did.
         fn date(&self, modified: SystemTime) -> Option<()> {
             let file = File::options().write(true).open(self.index()).ok()?;
             file.set_permissions(Permissions::from_mode(0o600)).ok()?;
@@ -227,9 +208,6 @@ mod unix {
         }
     }
 
-    /// Remove this checkout's older copies, those nobody uses (their checkout
-    /// may be gone) and what a stopped hook left half made. A reader
-    /// that loses its copy meanwhile sees that and asks Git the ordinary way.
     fn prune(folder: &Path, checkout: &str, kept: &Path) {
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -245,15 +223,14 @@ mod unix {
         }
     }
 
-    /// Whether a directory's own times show that an entry came or went, which
-    /// the untracked cache relies on and FAT does not keep.
+    /// FAT, for one, keeps no directory times.
     #[cfg(target_os = "macos")]
     fn stamps_folders(root: &Path) -> bool {
         rustix::fs::statfs(root).is_ok_and(|stat| {
             let name: Vec<u8> = stat
                 .f_fstypename
                 .iter()
-                .map(|letter| letter.to_ne_bytes()[0])
+                .map(|letter| letter.cast_unsigned())
                 .take_while(|letter| *letter != 0)
                 .collect();
             matches!(name.as_slice(), b"apfs" | b"hfs")

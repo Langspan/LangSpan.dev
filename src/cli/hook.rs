@@ -138,13 +138,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             }
         };
         let mut config = langspan::hook::Config {
-            state_dir: state_dir(&mut options)?,
-            workspace_id,
-            root,
-            vendor,
             user_level,
             native_grok,
-            registered: false,
             ttl_ms: number(&mut options, "--ttl-ms", 30_000)?,
             budget: std::time::Duration::from_millis(number(&mut options, "--budget-ms", 1500)?),
             share_prompt: switch(&mut options, "--prompt-summary")?,
@@ -153,6 +148,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             presence_window_ms: presence.window_ms(),
             outline_reads: outline_reads(&mut options)?,
             usage: usage(&mut options)?,
+            ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
         };
         no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;

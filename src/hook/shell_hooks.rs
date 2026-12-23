@@ -232,7 +232,6 @@ fn new_shell_record(
     }
 }
 
-/// The outcome after a command that has no run record.
 fn without_record(state_dir: &Path, operation_id: &str) -> Reply {
     if crate::shell::finish_reading(state_dir, operation_id) {
         Reply::none(
