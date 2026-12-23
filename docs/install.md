@@ -72,10 +72,10 @@ The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). Af
 
 ## Use npm
 
-Run onboarding directly with `npx langspan`. To keep the CLI installed and open onboarding when installation succeeds, run:
+Set up directly with `npx langspan setup`. To keep the CLI installed, run:
 
 ```shell
-npm install -g langspan && langspan
+npm install -g langspan && langspan setup
 ```
 
 The package needs Node.js 18 or later and supports the four targets above.

@@ -24,14 +24,14 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 The script checks the download against the release's `SHA256SUMS`. It
 installs `langspan` in `~/.local/bin` without root and, in an interactive
-terminal, shows what setup would do. If the script prints a line that adds
+terminal, runs `langspan setup`, which asks before it changes anything. If the script prints a line that adds
 `~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
 ## 2. Connect your agent
 
-Run:
+If the script did not run setup, run:
 
 ```shell
 langspan setup
