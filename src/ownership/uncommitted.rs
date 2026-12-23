@@ -86,6 +86,16 @@ pub(crate) fn sessions_with_changes(
     .ok()
     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
     .filter(|head| !head.is_empty());
+    let peers: BTreeSet<&str> = writers
+        .iter()
+        .filter(|(session, _)| !crate::ids::is_own(me, session))
+        .flat_map(|(_, paths)| paths.iter().copied())
+        .take(path_limit)
+        .collect();
+    let peers: Vec<&str> = peers.into_iter().collect();
+    let committed = head.as_deref().map_or_else(BTreeMap::new, |head| {
+        super::head_files::contents(root, &peers, head, deadline)
+    });
     let mut changes: BTreeMap<&str, Option<Lines>> = BTreeMap::new();
     let mut left: BTreeSet<String> = BTreeSet::new();
     for (session, paths) in &writers {
@@ -97,7 +107,10 @@ pub(crate) fn sessions_with_changes(
                 if changes.len() >= path_limit || Instant::now() >= deadline {
                     break;
                 }
-                let lines = journal::uncommitted_lines(root, path, head.as_deref(), deadline);
+                let lines = match committed.get(*path) {
+                    Some(before) => journal::lines_since(root, path, before),
+                    None => journal::uncommitted_lines(root, path, head.as_deref(), deadline),
+                };
                 changes.insert(path, lines);
             }
             let changed = changes.get(path).and_then(Option::as_ref);

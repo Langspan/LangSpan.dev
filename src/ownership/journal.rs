@@ -681,9 +681,13 @@ pub(crate) fn uncommitted_lines(
     head: Option<&str>,
     deadline: Instant,
 ) -> Option<Lines> {
-    let before = head_content(root, path, head, deadline)?;
+    lines_since(root, path, &head_content(root, path, head, deadline)?)
+}
+
+/// `uncommitted_lines` of a file whose committed content is `before`.
+pub(crate) fn lines_since(root: &Path, path: &str, before: &[u8]) -> Option<Lines> {
     let after = read_file(root, path)?.unwrap_or_default();
-    diff_lines(&before, &after)
+    diff_lines(before, &after)
 }
 
 /// A file's version in `HEAD` (missing when `HEAD` does not have it), `None`
