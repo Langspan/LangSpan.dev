@@ -33,7 +33,7 @@ fn add_event_history(world: &mut World) {
         let mut insert = tx
             .prepare("INSERT INTO events(event_json, digest) VALUES (?1, ?2)")
             .unwrap();
-        for _ in 0..2_000_000 {
+        for _ in 0..2_000 {
             head = langspan::store::chain::link(&head, &event);
             insert.execute([&event, &head]).unwrap();
         }
@@ -73,6 +73,7 @@ fn doctor_answers_while_the_coordinator_indexes() {
     support::in_home(&mut doctor, &world.base)
         .current_dir(world.work())
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_DOCTOR_CHAIN_SPENT", "1")
         .arg("--state-dir")
         .arg(world.base.join("state"))
         .args(["doctor", "--json"]);
@@ -100,15 +101,14 @@ fn doctor_answers_while_the_coordinator_indexes() {
     let detail = chain["detail"].as_str().unwrap();
     assert_eq!(chain["ok"], true, "{detail}");
     assert!(
-        (detail.contains("events chained, head")
-            || detail.contains("source indexing is incomplete"))
+        detail.contains("source indexing is incomplete")
             && detail.contains("langspan events verify"),
         "{detail}"
     );
     let (code, text) = world.cli(&["events", "verify", "--json"]);
     assert_eq!(code, 0, "{text}");
     let verified: Value = serde_json::from_str(&text).unwrap();
-    assert!(verified["events"].as_u64().unwrap() >= 2_000_000, "{text}");
+    assert!(verified["events"].as_u64().unwrap() >= 2_000, "{text}");
 }
 
 fn wait_for_graph_daemon(state: &Path, child: &mut Child) {

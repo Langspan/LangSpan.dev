@@ -188,8 +188,7 @@ pub fn findings(
             Some(state)
         }
     };
-    let verify_deadline =
-        index_pending.then(|| std::time::Instant::now() + std::time::Duration::from_secs(1));
+    let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time());
     if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
         note(ok, text);
     }
@@ -687,6 +686,14 @@ fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> 
     }
 }
 
+fn chain_time() -> std::time::Duration {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("LANGSPAN_TEST_DOCTOR_CHAIN_SPENT").is_some() {
+        return std::time::Duration::ZERO;
+    }
+    std::time::Duration::from_secs(1)
+}
+
 /// What `doctor` says about the event log's hash chain (roadmap J9): its
 /// head digest, for a person to write down elsewhere, or the first event
 /// that no longer checks. Read from the store file, beside the coordinator
@@ -740,19 +747,30 @@ fn event_log_finding(
 
 #[cfg(test)]
 #[test]
-fn an_event_log_check_past_its_deadline_is_informational() {
+fn an_event_log_check_past_its_deadline_stops_reading_and_is_informational() {
     let dir = std::env::temp_dir().join(format!("ls-doctor-chain-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("state.sqlite3");
     drop(crate::store::Store::open(&path).unwrap());
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
-             INSERT INTO events(event_json) SELECT '{\"n\":' || i || '}' FROM n;",
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
+    let mut head: String = tx.query_row(latest, [], |row| row.get(0)).unwrap();
+    for n in 0..600 {
+        let event = format!("{{\"n\":{n}}}");
+        head = crate::store::chain::link(&head, &event);
+        let digest = if n == 500 { "broken" } else { &head };
+        tx.execute(
+            "INSERT INTO events(event_json, digest) VALUES (?1, ?2)",
+            [&event, digest],
         )
         .unwrap();
+    }
+    tx.commit().unwrap();
+    drop(db);
+    let (ok, text) = event_log_finding(&dir, None).unwrap();
+    assert!(!ok && text.contains("broken at event"), "{text}");
     let (ok, text) = event_log_finding(&dir, Some(std::time::Instant::now())).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(ok, "{text}");
