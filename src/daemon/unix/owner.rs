@@ -111,8 +111,11 @@ impl Owner {
     pub(super) fn start(mut parts: Parts, clock: &impl Clock) -> Self {
         let handoffs = notify::Handoffs::default();
         crate::daemon::wake_worker::record_interrupted(&mut parts.store);
-        let (scan_every, urgent_after) =
-            scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
+        let (scan_every, urgent_after) = scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        );
         let next_scan = clock.instant();
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();

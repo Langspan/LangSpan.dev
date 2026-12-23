@@ -30,7 +30,7 @@ pub const HOOK_QUIET_MS: u64 = 10 * 60 * 1000;
 /// test can see the list come back without waiting ten minutes. Not a
 /// setting: it is undocumented for users and can only shorten the period.
 pub(super) fn quiet_ms() -> u64 {
-    std::env::var("LANGSPAN_TEST_HOOK_QUIET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_HOOK_QUIET_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map_or(HOOK_QUIET_MS, |ms| ms.clamp(1_000, HOOK_QUIET_MS))

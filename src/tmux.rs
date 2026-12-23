@@ -48,7 +48,11 @@ fn parse_call_timeout_override(value: Option<&str>) -> Option<Duration> {
 
 #[cfg(debug_assertions)]
 fn call_timeout_from_env() -> Option<Duration> {
-    parse_call_timeout_override(std::env::var(CALL_TIMEOUT_OVERRIDE_ENV).ok().as_deref())
+    parse_call_timeout_override(
+        crate::text::test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)
+            .ok()
+            .as_deref(),
+    )
 }
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).

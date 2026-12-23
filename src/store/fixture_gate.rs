@@ -6,7 +6,7 @@ use std::{
 };
 
 pub(crate) fn configured(database: &Path, switch: &str, marker: &str) -> Option<PathBuf> {
-    (std::env::var_os(switch).as_deref() == Some(std::ffi::OsStr::new("1")))
+    (crate::text::test_setting::var_os(switch).as_deref() == Some(std::ffi::OsStr::new("1")))
         .then(|| database.with_file_name(marker))
 }
 

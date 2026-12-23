@@ -128,7 +128,7 @@ pub fn watch_within(
 ) -> Watched {
     let started = Instant::now();
     let grace = grace_of(
-        std::env::var("LANGSPAN_TEST_WATCH_GRACE_MS")
+        crate::text::test_setting::var("LANGSPAN_TEST_WATCH_GRACE_MS")
             .ok()
             .as_deref(),
     );

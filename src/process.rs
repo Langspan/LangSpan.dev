@@ -457,7 +457,7 @@ mod host_name_tests {
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
 /// a real host's session does not find that host (issue #1145).
 pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
-    if let Ok(pid) = std::env::var("LANGSPAN_TEST_HOST_PID") {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -43,7 +43,7 @@ pub(super) struct Wakes {
 /// One second, or `LANGSPAN_TEST_WAKE_SECOND_MS` (1..=1000) in debug builds.
 fn second() -> Duration {
     #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("LANGSPAN_TEST_WAKE_SECOND_MS")
+    if let Some(ms) = crate::text::test_setting::var("LANGSPAN_TEST_WAKE_SECOND_MS")
         .ok()
         .and_then(|ms| ms.parse::<u64>().ok())
         .filter(|ms| (1..=1000).contains(ms))

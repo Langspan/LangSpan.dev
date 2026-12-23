@@ -281,7 +281,11 @@ mod unix {
     /// exit and never reads the variable.
     #[cfg(debug_assertions)]
     fn idle_limit() -> Option<Duration> {
-        idle_limit_of(std::env::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok().as_deref())
+        idle_limit_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS")
+                .ok()
+                .as_deref(),
+        )
     }
     #[cfg(not(debug_assertions))]
     fn idle_limit() -> Option<Duration> {
@@ -462,7 +466,9 @@ mod unix {
     #[cfg(debug_assertions)]
     #[allow(clippy::panic, reason = "the test-only switch exists to panic")]
     fn panic_for_test(request_id: &str) {
-        if std::env::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref() == Ok(request_id) {
+        if crate::text::test_setting::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref()
+            == Ok(request_id)
+        {
             panic!("LANGSPAN_TEST_PANIC_ON_REQUEST named request {request_id}");
         }
     }
@@ -562,9 +568,9 @@ mod unix {
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
             store.semantic_facts = Some(Box::new(GraphFacts::new(graph_path.clone())));
-            store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
-                .as_deref()
-                != Some(std::ffi::OsStr::new("1"));
+            store.semantic_blocking =
+                crate::text::test_setting::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF").as_deref()
+                    != Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
