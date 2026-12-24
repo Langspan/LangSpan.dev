@@ -504,6 +504,9 @@ core does with an eight-hour gap.
   that carries one. Codex has no session-end event in the
   inspected contract, so a Codex session is never marked ended.
 
+**Amended 23 December 2026.** Codex subagent events are covered as Claude
+Code's are: see [ADR 0027](0027-turn-and-batch-events.md).
+
 **Amended 4 December 2026.** The Codex contract inspected above lacked a
 session-end event. On hosts that supply them, `Stop` ends a turn and `SessionEnd`
 ends the session. A smaller briefing establishes the number of bytes delivered.

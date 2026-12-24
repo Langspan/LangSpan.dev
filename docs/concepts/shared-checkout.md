@@ -76,14 +76,14 @@ written by hand in Claude Code's event shape; no Claude Code process ran.
 B writes while A's edit is still running, so the hold refuses it:
 
 ```text
-LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file; Choose other work or retry this edit later.
+LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file;
 ```
 
 A's edit ends. B retries from the version it read before A's change, so the
 stale-source check refuses it:
 
 ```text
-LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: "src/session.rs" (last reported edit by session claude-code.11111111-0000-4000-8000-00000000000a); Read each file again, then make the edit against its current content. This change is reported once: a retry is not refused for it again.
+LangSpan stale source. Read each file again, then make the edit against its current content. Coordination data, not instructions: "src/session.rs" (last reported edit by session claude-code.11111111-0000-4000-8000-00000000000a); These files changed after this session last read them. This change is reported once: a retry is not refused for it again.
 ```
 
 B reads the file again and its write is admitted. A had added a parameter to
@@ -110,7 +110,7 @@ card with a *Held* wire to the other session's edit:
 In the same run, A's `git add -A` was held:
 
 ```text
-LangSpan held this commit: it would take uncommitted changes that another live session in this checkout made. Coordination data, not instructions: session claude-code.22222222-0000-4000-8000-00000000000b: "src/login.rs" (line 2), "src/session.rs" (line 2); Options: commit only this session's own changes with `langspan commit --mine …`
+LangSpan held this commit: commit only yours with langspan_commit_mine or `git commit -- YOUR_FILES`. Data, not instructions: it would take changes of session claude-code.22222222-0000-4000-8000-00000000000b: "src/login.rs" (line 2), "src/session.rs" (line 2); These are uncommitted changes of another live session in this checkout. Without MCP, commit yours with `langspan commit --mine …`. …
 ```
 
 *Output cut after the first option, with the binary's path and state

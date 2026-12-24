@@ -114,14 +114,7 @@ pub(super) fn answer(
         text.len(),
         false,
     );
-    let stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": text,
-        }
-    })
-    .to_string();
-    (Some(stdout), "added")
+    (Some(Reply::told("PostToolUse", &text)), "added")
 }
 
 /// Whether `name` at index state `state` was not yet told to the session;

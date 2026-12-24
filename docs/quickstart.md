@@ -139,7 +139,7 @@ A coordinator for this demo only runs in /private/tmp/langspan-demo-73461-772032
 
 1. alice's edit of src/session.rs: admitted. alice holds the file until the edit ends.
 2. bob's edit of src/session.rs: refused. The hook tells bob's agent:
-  LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh"; Choose other work or retry this edit later.
+  LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh";
 3. alice's edit is written. alice's hold ends.
 4. bob reads src/session.rs with alice's change, then edits it again: admitted.
 

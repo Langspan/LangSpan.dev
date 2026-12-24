@@ -7,6 +7,7 @@ use super::{Registration, UserRegistration, Vendor, is_managed_for, is_user_mana
 
 fn remove_managed(
     vendor: Vendor,
+    events: &[&str],
     table: &str,
     settings: &mut Map<String, Value>,
     prune_empty: bool,
@@ -16,7 +17,7 @@ fn remove_managed(
     let Some(Value::Object(hooks)) = settings.get_mut(table) else {
         return 0;
     };
-    for event in vendor.hook_events() {
+    for &event in events {
         let Some(Value::Array(groups)) = hooks.get_mut(event) else {
             continue;
         };
@@ -124,6 +125,10 @@ pub(super) fn plan_hooks(
     outline_reads: bool,
 ) -> Result<Value, String> {
     let user = file != HookFile::Project;
+    let events = match file {
+        HookFile::Grok => super::grok::EVENTS.to_vec(),
+        _ => vendor.hook_events(),
+    };
     let ours = &|hook: &Value| ours(hook) || is_watcher(vendor, hook, user, ours);
     let mut settings = match existing {
         None => Map::new(),
@@ -139,7 +144,7 @@ pub(super) fn plan_hooks(
         }
         let disabled =
             settings.get(old).and_then(|group| group.get("enabled")) == Some(&Value::Bool(false));
-        let removed = remove_managed(vendor, old, &mut settings, true, ours);
+        let removed = remove_managed(vendor, &events, old, &mut settings, true, ours);
         if command.is_some() && removed > 0 && disabled {
             settings
                 .entry(super::ANTIGRAVITY_PROJECT_GROUP)
@@ -158,6 +163,7 @@ pub(super) fn plan_hooks(
     }
     remove_managed(
         vendor,
+        &events,
         table,
         &mut settings,
         command.is_none() || file == HookFile::Grok,
@@ -169,11 +175,11 @@ pub(super) fn plan_hooks(
             .or_insert_with(|| Value::Object(Map::new()))
             .as_object_mut()
             .ok_or_else(|| format!("settings `{table}` must be a JSON object"))?;
-        let tool_events = vendor.events().len();
-        for (index, event) in vendor.hook_events().into_iter().enumerate() {
-            if file == HookFile::Grok && !super::grok::supports_event(event) {
-                continue;
-            }
+        let tool_events = match file {
+            HookFile::Grok => super::grok::TOOL_EVENTS,
+            _ => vendor.events().len(),
+        };
+        for (index, event) in events.into_iter().enumerate() {
             let groups = hooks
                 .entry(event)
                 .or_insert_with(|| Value::Array(Vec::new()))

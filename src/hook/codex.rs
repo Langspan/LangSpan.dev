@@ -42,6 +42,12 @@ fn host_identity(value: Option<&str>) -> Result<String, Reply> {
     }
 }
 
+fn event_session(event: &HostEvent) -> Result<(String, Option<String>), Reply> {
+    let host = host_identity(event.session_id.as_deref())?;
+    hook::own_session(SOURCE, &host, event.agent_id.as_deref())
+        .ok_or_else(|| unsupported("subagent identity is outside supported grammar"))
+}
+
 fn parse_event(
     body: &[u8],
     config: &Config,
@@ -65,17 +71,13 @@ fn parse_event(
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,
         _ => {
-            return Err(unsupported(
+            return Err(Reply::none(
+                "unknown_tool",
                 "Codex adapter supports only native apply_patch and Bash calls",
             ));
         }
     };
-    if event.agent_id.is_some() {
-        return Err(unsupported(
-            "Codex subagent identity is not covered by this adapter",
-        ));
-    }
-    let host_session = host_identity(event.session_id.as_deref())?;
+    let id = event_session(&event)?;
     let tool_use_id = host_identity(event.tool_use_id.as_deref())?;
     let is_pre = match event.hook_event_name.as_str() {
         "PreToolUse" => true,
@@ -87,7 +89,7 @@ fn parse_event(
         }
     };
     if is_shell {
-        return parse_shell(&event, host_session, tool_use_id, is_pre, config, deadline);
+        return parse_shell(&event, id, tool_use_id, is_pre, config, deadline);
     }
     let phase = if is_pre {
         Phase::Pre
@@ -112,7 +114,7 @@ fn parse_event(
         .as_object()
         .is_some_and(|object| object.len() == 1 && object.contains_key("command"))
     {
-        return Err(unsupported(
+        return Err(Reply::not_read(
             "Codex apply_patch input has fields outside the supported command contract",
         ));
     }
@@ -120,7 +122,7 @@ fn parse_event(
         .get("command")
         .and_then(Value::as_str)
         .ok_or_else(|| unsupported("Codex apply_patch input has no string command"))?;
-    let raw_paths = patch_paths(command).map_err(unsupported)?;
+    let raw_paths = patch_paths(command).map_err(Reply::not_read)?;
     let cwd = event
         .cwd
         .as_deref()
@@ -137,7 +139,7 @@ fn parse_event(
         SOURCE,
         Some(cwd),
         target.as_deref(),
-        (host_session, None),
+        id,
         crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let paths: BTreeSet<_> = raw_paths
@@ -182,7 +184,7 @@ fn parse_event(
 /// PostToolUse fires once the process has exited; workspace changes are found by comparison.
 fn parse_shell(
     event: &HostEvent,
-    host_session: String,
+    id: (String, Option<String>),
     tool_use_id: String,
     is_pre: bool,
     config: &Config,
@@ -193,7 +195,7 @@ fn parse_shell(
         .as_ref()
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("Codex Bash input has no string command"))?;
+        .ok_or_else(|| Reply::not_read("Codex Bash input has no string command"))?;
     let cwd = event
         .cwd
         .as_deref()
@@ -204,7 +206,7 @@ fn parse_shell(
         SOURCE,
         Some(cwd),
         command,
-        (host_session, None),
+        id,
         crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let operation = hook::shell_operation(
@@ -253,13 +255,8 @@ fn patch_result(text: &str) -> Option<ToolResult> {
 }
 
 fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
-    if event.agent_id.is_some() {
-        return Err(Reply::none(
-            "unsupported",
-            "Codex subagent identity is not covered by this adapter",
-        ));
-    }
     match event.hook_event_name.as_str() {
+        "SubagentStop" if event.agent_id.is_some() => Ok(TurnKind::SubagentStop),
         "Stop" => Ok(TurnKind::Stop { failure: None }),
         _ => Err(Reply::none(
             "unsupported",
@@ -270,6 +267,13 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
 
 /// Runs the Codex hook adapter with the caller's remaining deadline.
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
+    let mut reply = dispatch(input, config, deadline);
+    let settled = hook::settle_ended_workers(config, deadline);
+    reply.detail.push_str(&settled);
+    reply
+}
+
+fn dispatch(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
     }
@@ -449,23 +453,18 @@ mod tests {
             "*** Begin Patch\n*** Delete File: inside.txt\n*** Delete File: ../outside.txt\n*** End Patch"
         );
         let mut subagent = f.event(false);
-        subagent["agent_id"] = serde_json::json!("agent-example");
+        subagent["agent_id"] = serde_json::json!("");
         let mut relative_cwd = f.event(false);
         relative_cwd["cwd"] = serde_json::json!("relative");
         let mut unknown_input = f.event(false);
         unknown_input["tool_input"]["workdir"] = serde_json::json!("elsewhere");
-        for event in [
-            no_id,
-            no_session,
-            shell,
-            outside,
-            subagent,
-            relative_cwd,
-            unknown_input,
-        ] {
+        for event in [no_id, no_session, outside, subagent, relative_cwd] {
             let reply = f.run_json(&event);
             assert_eq!(reply.coverage, "unsupported", "{}", reply.detail);
             assert!(reply.stdout.is_empty());
+        }
+        for (event, coverage) in [(shell, "unknown_tool"), (unknown_input, "not_read")] {
+            assert_eq!(f.run_json(&event).coverage, coverage);
         }
     }
 

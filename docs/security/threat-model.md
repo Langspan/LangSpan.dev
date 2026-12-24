@@ -203,8 +203,8 @@ tests don't yet run there, so no Windows run has exercised these checks in
 Claude Code covers `Edit`/`Write`; Codex covers canonical `apply_patch` additions,
 updates, deletions and moves. A move claims source and destination in one set.
 Both hosts' `Bash` calls are covered partly, as described under "Shell
-commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, unsupported
-paths and Codex subagent envelopes receive no coordination decision. Missing or
+commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, and
+unsupported paths receive no coordination decision. Missing or
 unrecognized post results remain unknown. Real Codex host acceptance is not
 inferred from the source-derived fixtures.
 
@@ -468,7 +468,7 @@ file or network path is added.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | A stop names its session by the host-supplied session ID, as every hook event does. Any same-user process that can reach the owner-only socket can stop a session and so complete its open tool admissions early; it could already complete them one by one with `complete`. A stop releases only the named session's tool admissions, never another session's or a manual admission. A Codex event that names a subagent is refused, so a Codex subagent's stop is never taken for its parent's. |
+| Spoofing | A stop names its session by the host-supplied session ID, as every hook event does. Any same-user process that can reach the owner-only socket can stop a session and so complete its open tool admissions early; it could already complete them one by one with `complete`. A stop releases only the named session's tool admissions, never another session's or a manual admission. A Codex event that names a subagent belongs to a session of the subagent's own, so its stop is never taken for its parent's. |
 | Tampering (prompt injection) | Of the new payloads only `session_id`, `agent_id`, `cwd`, StopFailure's `error` and each batch call's `tool_use_id` are read. `last_assistant_message`, `error_details`, `background_tasks`, tool inputs and tool results are never read or stored. `error` is kept only as 1 to 40 lower-case letters or underscores, otherwise as `unknown`; the core refuses any other value. A batch's briefing is the existing bounded, labeled briefing. |
 | Repudiation | Each stop is a `session_stopped` event naming the admissions it released, after one `lease_completed` per admission; each batch is a `tool_batch_observed` event. A Codex snapshot is a `source_observed` event with origin `snapshot`. |
 | Information disclosure | Recorded: session, lease and operation IDs, a call count, an error type, and for a snapshot a SHA-256 of the file, as for any version. No model output, prompt text or file content. |
@@ -479,7 +479,7 @@ Guarded by tests (`tests/hosts/turn_events.rs`, `crates/langspan-core/tests/core
 only the stopping session's open tool admissions are released; a parent's
 stop leaves a running subagent's admissions open; free text is never kept as
 a failure; a stop prints nothing; an unknown session is not registered by a
-stop; Codex subagent events are refused; Claude Code edits get no snapshot.
+stop; a Codex subagent's stop ends that subagent alone; Claude Code edits get no snapshot.
 
 ## Shell commands
 

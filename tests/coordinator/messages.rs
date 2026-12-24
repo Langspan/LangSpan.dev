@@ -827,6 +827,76 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
     );
 }
 
+#[test]
+fn a_grok_session_is_told_only_where_grok_shows_the_text() {
+    let f = Fixture::new();
+    let grok = |event: &Value| f.run_with("claude-code", event, false, &["--caller", "grok"]);
+    let read = |call: &str| {
+        grok(&json!({
+            "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PostToolUse",
+            "tool_name": "read_file", "tool_use_id": call,
+            "tool_input": {"target_file": f.root().join("a.txt")},
+            "tool_response": {"type": "ReadFile", "FileContent": {}},
+        }))
+    };
+    let alice = format!("claude-code.{ALICE}");
+    f.start_session("claude-code", BOB);
+    let bob = format!("claude-code.{BOB}");
+    let note = "Login form half done";
+    f.send(&["handoff", &bob, note, "--request-id", "h1"]);
+
+    let start = grok(&lifecycle("SessionStart", ALICE, &f.root()));
+    assert!(!mentions(&start, note), "{:?}", start.context);
+    let stop = [
+        "message",
+        "work",
+        "Stop before b.txt",
+        "--to",
+        &alice,
+        "--request-id",
+        "m1",
+    ];
+    f.send(&stop);
+    let prompt = grok(&lifecycle("UserPromptSubmit", ALICE, &f.root()));
+    assert!(!mentions(&prompt, "Stop before"), "{:?}", prompt.context);
+    let pending = [(alice.clone(), "pending".to_owned())];
+    assert_eq!(recipient_statuses(&f.status("m1")), pending);
+
+    let mut subagent = lifecycle("SubagentStart", ALICE, &f.root());
+    subagent["agent_id"] = json!(CAROL);
+    let carol = grok(&subagent);
+    assert_eq!(carol.event_name.as_deref(), Some("SubagentStart"));
+    let own = format!("Your LangSpan session ID is claude-code.{CAROL}.");
+    assert!(mentions(&carol, &own), "{:?}", carol.context);
+    assert!(!mentions(&carol, note), "a subagent takes no handoff");
+
+    let denied = grok(&json!({
+        "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PermissionDenied",
+        "tool_name": "run_terminal_command", "tool_use_id": "d1",
+        "tool_input": {"command": "python3 check.py"},
+    }));
+    assert_eq!(denied.stdout, "", "Grok shows no text of a denial");
+    assert_eq!(recipient_statuses(&f.status("m1")), pending);
+
+    let told = read("r1");
+    assert_eq!(told.event_name.as_deref(), Some("PostToolUse"));
+    assert!(mentions(&told, note), "{:?}", told.context);
+    assert!(mentions(&told, "Stop before b.txt"), "{:?}", told.context);
+    let delivered = [(alice.clone(), "delivered".to_owned())];
+    assert_eq!(recipient_statuses(&f.status("m1")), delivered);
+    assert_eq!(read("r2").stdout, "", "once");
+    f.send(&[
+        "message",
+        "work",
+        "Now b.txt",
+        "--to",
+        &alice,
+        "--request-id",
+        "m2",
+    ]);
+    assert!(mentions(&read("r3"), "Now b.txt"));
+}
+
 /// A tripwire note (B12) reaches each other session in the result of its first
 /// write of the file, once, and never the session that recorded it. It needs
 /// the real hook and coordinator: delivery is the hook's reply.

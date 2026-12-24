@@ -469,7 +469,13 @@ fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
     bash["tool_name"] = json!("Bash");
     let mut outside = f.event("PreToolUse", ALICE, "toolu_out", "a.txt");
     outside["tool_input"]["file_path"] = json!(f.base.join("outside.txt"));
-    for event in [no_identity, bash, outside] {
+    for time in ["once", "each time"] {
+        let unread = f.hook(&bash);
+        assert_eq!(unread.coverage, "not_read");
+        let told = "LangSpan could not read this Bash call, so this change was not checked";
+        assert!(unread.stdout.contains(told), "{time}: {}", unread.stdout);
+    }
+    for event in [no_identity, outside] {
         let run = f.hook(&event);
         assert_eq!(
             (run.coverage.as_str(), run.stdout.as_str()),

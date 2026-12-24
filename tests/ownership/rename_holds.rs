@@ -471,7 +471,7 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     });
     let reason = held.1.reason();
     let expected = format!(
-        r#""parse_config" (renamed to "load_config") is used in worktree "{}" (claude-code session bob, not committed): "src/main.rs""#,
+        r#""parse_config" (now "load_config") is used by claude-code session bob in "src/main.rs", in worktree "{}", not committed"#,
         w.root("tree").display()
     );
     assert!(
@@ -510,10 +510,11 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     assert_eq!(patch.coverage, "held_rename", "{}", patch.detail);
     let reason = patch.reason();
-    assert!(
-        reason.contains(r#""parse_config" (removed) is used in worktree"#),
-        "{reason}"
+    let removed = format!(
+        r#""parse_config" (removed) is used by claude-code session bob in "src/main.rs", in worktree "{}", not committed"#,
+        w.root("tree").display()
     );
+    assert!(reason.contains(&removed), "{reason}");
 
     let deleted = w.codex_patch(
         "erin",
@@ -522,10 +523,7 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     assert_eq!(deleted.coverage, "held_rename", "{}", deleted.detail);
     let reason = deleted.reason();
-    assert!(
-        reason.contains(r#""parse_config" (removed) is used in worktree"#),
-        "{reason}"
-    );
+    assert!(reason.contains(&removed), "{reason}");
     assert!(!reason.contains("other_name"), "{reason}");
     let unread = w.codex_patch(
         "erin",

@@ -132,6 +132,20 @@ installed under `--state-dir`, pass the same `--state-dir`. When it finds no
 running session, the error names the directory it looked in and, if a
 LangSpan hook installed in the checkout names another one, that one.
 
+### Files a running subagent changed
+
+A file that one of the session's subagents changed is left out whole while
+that subagent runs, and the result names the subagent (`partial`, exit 3).
+Wait until the subagent ends, then commit again. To take the file anyway, name
+it: `langspan commit --mine -m "..." PATH`. The result then says whose lines
+went along. A plain `git commit` is held once if it would take uncommitted
+lines of a subagent known to run, and again only after the subagent writes.
+
+| Subagent of | Once it has ended |
+| --- | --- |
+| Claude Code, Codex | The parent's next `commit --mine` takes its files. |
+| Grok Build, Antigravity | It is a session of its own: take its work with `langspan commit --mine --adopt ID -m "..."`. |
+
 ### Files no session wrote
 
 A file a command generated while another session's command ran (a script
@@ -683,9 +697,9 @@ A reformat that changes tokens still leaves lines nobody's. So before such a
 command runs, the Bash pre-tool hook holds it, once, when other live sessions
 have uncommitted changes in files it may rewrite. The hold is a `deny` with
 coverage `denied_rewrite`, on every host. Its text is "LangSpan held this
-command: it may rewrite files that another live session in this checkout has
-not committed.", then each session and at most eight of its files, then how
-many more, then how to scope the command to your own files.
+command: scope it to the files you changed, or coordinate with the other
+session (langspan_send_message).", then each session and at most eight of its
+files, then how many more, then how to scope the command to your own files.
 
 | Command | Held |
 | --- | --- |

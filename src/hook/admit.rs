@@ -717,7 +717,7 @@ impl Session<'_> {
                         crate::regions::Edit::Hunks(hunks) => {
                             crate::regions::breaks::patched(text, hunks)?
                         }
-                        crate::regions::Edit::Write(_) => return None,
+                        _ => return None,
                     };
                     Some((content, Some(lines)))
                 }),
@@ -795,24 +795,11 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     let Some(context) = context else {
         return;
     };
-    let held = serde_json::from_str::<Value>(&reply.stdout)
-        .ok()
-        .and_then(|value| {
-            value["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .map(str::to_owned)
-        });
-    let context = match held {
+    let context = match crate::hosts::port::context(reply) {
         Some(held) => format!("{held}\n\n{context}"),
         None => context,
     };
-    reply.stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": context,
-        }
-    })
-    .to_string();
+    reply.stdout = Reply::told(event, &context);
 }
 
 fn replaced_write(failure: &Failure) -> Option<Reply> {
@@ -820,17 +807,8 @@ fn replaced_write(failure: &Failure) -> Option<Reply> {
         return None;
     };
     let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str()).then(|| Reply {
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        ..Reply::none("denied_replaced", reason)
-    })
+    (code == ErrorCode::SessionReplaced.as_str())
+        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
 }
 
 /// The distinct call names a write puts in its files.
@@ -847,9 +825,10 @@ pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
 ) -> Vec<String> {
+    use crate::regions::Edit;
     let mut whole_file: Vec<String> = edits
         .iter()
-        .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
+        .filter(|(_, edit)| matches!(edit, Edit::Write(_) | Edit::CutWrite))
         .map(|(path, _)| path.clone())
         .collect();
     for (path, _) in contents {

@@ -647,6 +647,15 @@ fn a_parent_sees_its_subagents_files_but_not_their_task_lines() {
 }
 
 #[test]
+fn a_session_registered_again_without_a_parent_keeps_the_one_it_has() {
+    let mut state = ready();
+    register(&mut state, "child", None, false);
+    register(&mut state, "child", Some("alice"), false);
+    register(&mut state, "child", None, false);
+    assert_eq!(state.sessions()["child"].parent.as_deref(), Some("alice"));
+}
+
+#[test]
 fn a_subagents_edit_of_a_file_its_parent_read_is_still_a_stale_read() {
     use langspan_core::{FileState, ObservedFile, SourceOrigin};
     let mut state = ready();

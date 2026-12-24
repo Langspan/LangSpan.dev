@@ -36,6 +36,7 @@ mod shell_overwrite;
 mod spool;
 pub(crate) mod swarm;
 mod tool_call;
+pub mod unknown_tool;
 mod wait;
 mod workspace;
 use crate::briefing::context;

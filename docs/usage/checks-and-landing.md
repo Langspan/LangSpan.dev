@@ -911,8 +911,7 @@ An agent's `git push` that would update the remote's default branch (the branch
 time, with the landing command to run instead:
 
 ```text
-LangSpan: push routed to landing. main is the default branch of the remote, and a push to it goes through landing: ...
-Run `langspan --state-dir DIR land WORKSPACE --onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND` ...
+LangSpan: push routed to landing. Run `langspan --state-dir DIR land WORKSPACE --onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND` ... main is the default branch of the remote, and a push to it goes through landing: ...
 ```
 
 ```mermaid

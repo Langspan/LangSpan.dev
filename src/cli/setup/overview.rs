@@ -119,9 +119,7 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
             install::same_directory(&hook.state_dir, state_dir) && hook.executable.is_file()
         })
     };
-    install::missing_events(Vendor::ClaudeCode, &settings, ours)
-        .into_iter()
-        .all(|event| !grok::supports_event(event))
+    grok::complete(&settings, ours)
 }
 
 #[cfg(unix)]

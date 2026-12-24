@@ -67,7 +67,8 @@ the files it committed.
 `git diff -U0 --no-renames` (and `git ls-files --others` for new files) and
 split into hunks. A line belongs to the sessions whose entries for that file
 added it (or, for a removed line, removed it); a session's subagents (IDs
-`PARENT.AGENT`) count as the session itself. A hunk is:
+`PARENT.AGENT`) count as the session itself. The amendment at step 2 below
+limits that for a commit. A hunk is:
 
 - this session's, when each of its lines is this session's and not every one
   is also another's;
@@ -207,6 +208,16 @@ untracked files); the hook detail says which.
 1. Refuse during a merge, rebase, cherry-pick or revert, and before the
    first commit.
 2. Diff `HEAD` against the working tree, add untracked files, attribute.
+   **Amended 23 December 2026:** a file that a subagent of this session
+   changed is left out whole until the subagent has ended, and the report
+   names the subagent (`running` in `--json`): an agent can name its parent's
+   ID, and a commit with it took a running sibling's half-done work. Naming
+   the file takes it anyway, so a subagent that hangs does not lock its parent
+   out. When the coordinator cannot say whether the subagent has ended, it
+   counts as running; files no subagent changed are committed as before.
+   The guard above holds the parent's plain commit once for a running
+   subagent's uncommitted lines, whatever the command's text; when the
+   coordinator cannot say whether the subagent runs, it holds nothing.
 3. Any hunk whose owner is not known is left out and listed in `refused`
    with its path, lines, reason and the other sessions that wrote some of
    it. The session's other hunks are still committed (result `partial`,

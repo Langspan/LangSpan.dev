@@ -784,8 +784,8 @@ fn adopt_reason(
 }
 
 /// Of `left`, the sessions a briefing names as having left uncommitted
-/// work: of `session_id`'s workspace, over, not adopted, and neither the
-/// session nor one of its own subagents.
+/// work: of `session_id`'s workspace, over, not adopted, and none whose ID
+/// begins with its own: its commit takes those lines already.
 pub(crate) fn left_work(
     state: &State,
     session_id: &str,
@@ -809,8 +809,7 @@ pub(crate) fn left_work(
         let Some(session) = state.sessions.get(id) else {
             continue;
         };
-        if id == session_id
-            || session.parent.as_deref() == Some(session_id)
+        if matches!(id.strip_prefix(session_id), Some(own) if own.is_empty() || own.starts_with('.'))
             || session.workspace_id != me.workspace_id
             || !finished(state, id)
             || state.adoptions.contains_key(id)
@@ -899,16 +898,15 @@ pub(crate) fn decide_session_register(
     headless: &bool,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let previous = state
-        .sessions
-        .get(session_id)
-        .filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
+    let known = state.sessions.get(session_id);
+    let previous =
+        known.filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
     let anchor = state.clock_anchor;
     let session = Session {
         session_id: session_id.clone(),
         workspace_id: workspace_id.clone(),
         generation: state.generation,
-        parent: parent.clone(),
+        parent: parent.clone().or_else(|| known?.parent.clone()),
         headless: *headless,
         last_contact_wall_ms: previous.map_or_else(
             || anchor.map_or(0, |a| a.wall(now_ms.max(a.clock_ms))),

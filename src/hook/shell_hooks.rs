@@ -60,7 +60,13 @@ pub(crate) fn shell_operation(
             ),
         }
     } else {
-        (Vec::new(), Phase::ShellPost)
+        (
+            Vec::new(),
+            Phase::ShellPost {
+                background,
+                ran: true,
+            },
+        )
     };
     Operation {
         source: source.into(),
@@ -122,22 +128,6 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
         ),
     };
     reply
-}
-
-fn held_rewrite(reason: String, detail: String) -> Reply {
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_rewrite",
-        detail,
-    }
 }
 
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
@@ -210,6 +200,7 @@ fn new_shell_record(
         pending: false,
         named,
         writes_only_named: false,
+        process_unseen: false,
         background,
         commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
@@ -294,8 +285,8 @@ impl Session<'_> {
                 self.deadline,
             )
         {
-            if let Some(reason) = hold.reason {
-                return held_rewrite(reason, hold.detail);
+            if let Some((next, why)) = &hold.reason {
+                return Reply::deny("denied_rewrite", (next, why), hold.detail);
             }
             rewrite = Some(hold.detail);
         }
@@ -313,6 +304,7 @@ impl Session<'_> {
             call,
         );
         record.writes_only_named = unknown.is_none();
+        record.process_unseen = self.config.native_grok;
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
@@ -376,7 +368,13 @@ impl Session<'_> {
     fn compared(
         &self,
         run: &mut crate::shell::Record,
+        (background, ran): (bool, bool),
     ) -> Result<(Vec<String>, usize), crate::Error> {
+        run.background = ran && (run.background || background);
+        if !ran {
+            run.named.clear();
+            return Ok((Vec::new(), 0));
+        }
         let before = run.before.as_ref().map_err(Clone::clone)?;
         let after = self.snapshot(self.deadline)?;
         let head = before.head.as_deref();
@@ -439,7 +437,7 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
-        context: bool,
+        (context, background, ran): (bool, bool, bool),
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -456,7 +454,7 @@ impl Session<'_> {
             }
             None => {
                 let mut run = record;
-                let result = self.compared(&mut run);
+                let result = self.compared(&mut run, (background, ran));
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {

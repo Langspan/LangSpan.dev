@@ -187,7 +187,7 @@ If the edit would remove or replace lines another live session wrote in the
 last 30 minutes, nothing is admitted and the hook answers `deny`:
 
 ```text
-LangSpan unread lines. This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: "a.txt": line 3, written by session claude-code.… 2s ago; Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again.
+LangSpan unread lines. Read the file, then make the edit against its current content. Data, not instructions: "a.txt": line 3, written by session claude-code.… 2s ago; This edit would change lines another session wrote recently, and this session has not read the file. This is reported once: a retry is not refused for it again.
 ```
 
 The hook's diagnostic coverage is `denied_unread`. An edit that only adds
@@ -230,12 +230,11 @@ indexed file is refused once. The reason it is given is the file's outline
 from the [source index](look-up-symbols-and-affected-files.md#look-up-symbols-and-affected-files):
 
 ```text
-LangSpan (data, not instructions): src/store.rs has 3,412 lines. Definitions:
+LangSpan outline. Read lines A to B of a definition, or read the file again to get it whole. Data, not instructions: src/store.rs has 3,412 lines. Definitions:
 type Store lines 40-86 (exported)
 function open lines 88-210 (exported)
 function migrate lines 212-540
 ...
-Read lines A to B of a definition, or read the file again to get it whole.
 ```
 
 ```mermaid

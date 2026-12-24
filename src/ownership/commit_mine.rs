@@ -1,12 +1,12 @@
 //! `commit --mine`: this session's lines staged in a private index and committed with the owner's hooks.
 
 use super::attribution::{Owner, Reading, file_owners, lines_of};
-use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
+use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, live_at, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
-use crate::ids::is_own;
+use crate::ids::{derived_from, is_own};
 use crate::ownership::journal::{self, Entry};
 use crate::regions::line_keys::Lines;
 use serde::Serialize;
@@ -71,7 +71,7 @@ const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git com
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
-    /// `committed`, `partial` (committed, with `refused` left out),
+    /// `committed`, `partial` (committed, with `refused` or `running` left out),
     /// `nothing_to_commit` or `refused`.
     pub result: &'static str,
     pub session_id: String,
@@ -84,6 +84,10 @@ pub struct MineReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claimed: Vec<String>,
     pub left: Vec<Left>,
+    /// The files a subagent of this session that may still run changed too,
+    /// with those subagents: left out whole unless they were named.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) running: BTreeMap<String, BTreeSet<String>>,
     pub refused: Vec<Refusal>,
     /// Lines a live peer added recently that the commit would remove: it is
     /// held once (result `refused`), and goes through when made again
@@ -136,6 +140,9 @@ impl MineReport {
                     out.push("Left out, because LangSpan could not tell whose they are:".into());
                 }
             }
+            "nothing_to_commit" if !self.running.is_empty() => {
+                out.push("Nothing was committed: the files below are left out.".into());
+            }
             "nothing_to_commit" => out.push(format!(
                 "Nothing of this session's is uncommitted ({}); nothing was committed.",
                 self.session_id
@@ -180,6 +187,16 @@ impl MineReport {
             if self.left.iter().any(|left| left.sessions.is_empty()) {
                 out.push("A file no session wrote, such as one a command of this session's generated, is committed when you name it: `langspan commit --mine -m MESSAGE PATH...`.".into());
             }
+            if self.left.iter().any(|left| !left.sessions.is_empty()) {
+                out.push("To take the work of a session that has ended, such as a subagent's: `langspan commit --mine --adopt ID -m MESSAGE`.".into());
+            }
+        }
+        for (path, sessions) in &self.running {
+            let whose = Vec::from_iter(sessions.iter().map(String::as_str)).join(", ");
+            out.push(match self.paths.contains(path) {
+                true => format!("{path} was taken because you named it, with the lines of {whose}, a subagent that may still run."),
+                false => format!("{path} is left out: {whose}, a subagent that may still run, changed it too. Wait until it ends and commit again, or name the file to take it anyway."),
+            });
         }
         if !self.left.is_empty() || !self.refused.is_empty() {
             out.push(
@@ -1122,6 +1139,30 @@ pub(super) fn changed_files(
     Ok(files)
 }
 
+pub(super) fn is_below(me: &str, session: &str) -> bool {
+    session != me && is_own(me, session) && derived_from(session) != Some(me)
+}
+
+fn running_below(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    entries: &[Entry],
+    deadline: Instant,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let theirs = || entries.iter().filter(|e| is_below(me, &e.session_id));
+    let asked = theirs().map(|entry| entry.session_id.as_str());
+    let live = theirs()
+        .next()
+        .and_then(|_| live_at(state_dir, root, asked, deadline).ok().flatten());
+    let runs = |s: &str| (live.as_ref()).is_none_or(|live| live.nearest(s) == Some(s));
+    let mut files = BTreeMap::<_, BTreeSet<_>>::new();
+    for entry in theirs().filter(|entry| runs(&entry.session_id)) {
+        let sessions = files.entry(entry.path.clone()).or_default();
+        sessions.insert(entry.session_id.clone());
+    }
+    files
+}
+
 /// Commit only `session_id`'s changes in the checkout at `root`. With
 /// `names` (relative to `root`), only those files' changes, and lines no
 /// session wrote in them as this session's where no other session has
@@ -1146,7 +1187,15 @@ pub fn commit_mine(
     let mut moved = false;
     let (report, commit, taken, entries) = loop {
         let (entries, unread) = journal::entries_and_unread(state_dir, &root);
-        let files = changed_files(&root, &head, &named, deadline)?;
+        let mut files = changed_files(&root, &head, &named, deadline)?;
+        let mut below = running_below((state_dir, &root), session_id, &entries, deadline);
+        let mut running = BTreeMap::new();
+        files.retain(|file| {
+            let theirs = below.remove_entry(&file.path);
+            let alone = theirs.is_none();
+            running.extend(theirs);
+            alone || named.contains(&file.path)
+        });
         let reading = Reading {
             head: Some(&head),
             deadline,
@@ -1162,6 +1211,7 @@ pub fn commit_mine(
             paths: planned.staged.iter().map(|(f, _)| f.path.clone()).collect(),
             claimed: planned.claimed,
             left: planned.left,
+            running,
             refused: planned.refused,
             reverts: Vec::new(),
             reverts_unchecked: None,
@@ -1251,7 +1301,8 @@ fn finalize_committed(
             .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
             .unwrap_or_else(|_| commit.to_owned()),
     );
-    report.result = if report.refused.is_empty() {
+    let left_out = |path: &String| !report.paths.contains(path);
+    report.result = if report.refused.is_empty() && !report.running.keys().any(left_out) {
         "committed"
     } else {
         "partial"

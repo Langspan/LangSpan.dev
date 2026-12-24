@@ -34,7 +34,7 @@ Claude Code 2.1.330 and Codex 0.171.0 as installed.
 | Claude Code `PostToolBatch` | `tool_calls`: `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (the serialized result the model sees) per call | Every call of a batch resolved, before the next model request | `additionalContext` with `hookEventName: "PostToolBatch"`, injected once before the next model call |
 | Codex `Stop` | `turn_id`, `stop_hook_active`, `last_assistant_message` | The turn finished | `decision: "block"` starts a new continuation prompt. "Exit 0 with no output is treated as success" |
 | Codex `SessionEnd` | `reason` (always `other`) | The main thread closed, was archived or deleted, or was idle and unopened for 30 minutes. Never for subagents | None; advisory. Timeout default 1 s, at most 3 s |
-| Codex `SubagentStop` | `turn_id`, `agent_id`, `agent_type`, `agent_transcript_path`, `stop_hook_active`, `last_assistant_message` | A subagent finished | Not registered: see below |
+| Codex `SubagentStop` | `turn_id`, `agent_id`, `agent_type`, `agent_transcript_path`, `stop_hook_active`, `last_assistant_message` | A subagent finished | See the amendment below |
 
 Sources: [Claude Code hooks reference](https://code.claude.com/docs/en/hooks)
 and [Codex hooks](https://developers.openai.com/codex/hooks) (sections
@@ -119,6 +119,21 @@ with a 3-second host timeout, Codex's maximum for that event. A Codex event
 that names an `agent_id` is refused: Codex gives a subagent's events the
 parent's session ID, so a subagent's stop must not end the parent's reply.
 Codex `SubagentStop` is not registered for the same reason.
+
+**Amended 23 December 2026.** Codex's published hook input schema lists
+`agent_id` on `PreToolUse` and `PostToolUse` as well as `SubagentStop`. A
+Codex event that names one now belongs to a session of its own below the
+parent's, as a Claude Code subagent's does, and `SubagentStop` is registered
+and ends that session alone. Codex 0.174.0 sent these fields for
+two real subagents ([`fixtures/codex-0.174.0-subagents.jsonl`](../../fixtures/codex-0.174.0-subagents.jsonl),
+16 of the session's 58 events, with paths and IDs replaced). Left out are model
+requests, MCP calls, the subagent launches and `SubagentStart`, none of which
+LangSpan registered then.
+
+`SubagentStart` is now registered too. It briefs the subagent, with its own session ID
+first: Codex gives a subagent its parent's, and a commit with that ID takes the
+work of every subagent below the parent. Codex's published schema lets this
+event add context; no real run has shown it yet.
 
 **Codex's first edit of a file: a snapshot instead of a read.** When a Codex
 `apply_patch` is admitted and the admission lists files with no recorded

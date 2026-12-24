@@ -621,7 +621,7 @@ fn a_headless_claude_code_or_grok_session_ends_when_its_host_exits() {
                 }
             }
             if phase == "PostToolUse" {
-                event["tool_response"] = json!({"filePath": path});
+                event["tool_response"] = json!({"filePath": path, "EditsApplied": {}});
             }
             event
         });

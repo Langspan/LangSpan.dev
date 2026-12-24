@@ -170,7 +170,7 @@ impl Drop for Home {
 }
 
 #[test]
-fn setup_ignores_invalid_grok_home_with_grok_on_path() {
+fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
     for value in ["missing-relative", ".", "missing-absolute", "absolute-file"] {
         let h = Home::new();
         let cwd = h.base.join("cwd");
@@ -203,10 +203,11 @@ fn setup_ignores_invalid_grok_home_with_grok_on_path() {
             .unwrap();
         assert!(output.status.success(), "{value}: {output:?}");
         assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0, "{value}");
-        assert!(h.home.join(NATIVE).is_file(), "{value}");
-        assert!(h.home.join(CONFIG).is_file(), "{value}");
-        if value == "missing-absolute" {
-            assert!(!grok_home.exists());
+        let own = value == "missing-absolute";
+        for file in [NATIVE, CONFIG] {
+            let there = grok_home.join(file.strip_prefix(".grok/").unwrap());
+            assert_eq!(there.is_file(), own, "{value}: Grok reads its named home");
+            assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");
@@ -320,6 +321,8 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
         .unwrap()
         .remove("PostToolBatch")
         .unwrap();
+    expected["SubagentStart"] = expected["SubagentStop"].clone();
+    expected["PermissionDenied"] = expected["PreToolUse"].clone();
     let mut native = h.settings(NATIVE);
     for groups in native["hooks"].as_object_mut().unwrap().values_mut() {
         for group in groups.as_array_mut().unwrap() {
@@ -335,6 +338,15 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     assert_eq!(native, json!({"hooks": expected}));
     let path = h.home.join(NATIVE);
     let first = fs::read(&path).unwrap();
+    let mut nine = h.settings(NATIVE);
+    for event in ["SubagentStart", "PermissionDenied"] {
+        nine["hooks"]
+            .as_object_mut()
+            .unwrap()
+            .remove(event)
+            .unwrap();
+    }
+    fs::write(&path, nine.to_string()).unwrap();
     let other = h.home.join(".grok/hooks/other.json");
     let foreign = b"{ \"hooks\": {} }\r\n";
     fs::write(&other, foreign).unwrap();
@@ -458,7 +470,7 @@ fn doctor_reports_missing_and_installed_native_hooks_only_when_grok_exists() {
     let before = h.cli(&["doctor"]);
     assert!(
         before.contains(&format!(
-            "FIX grok: LangSpan's hooks are not in {}; run langspan install --apply",
+            "FIX grok: LangSpan's hooks are missing or out of date in {}; run langspan install --apply",
             path.display()
         )),
         "{before}"

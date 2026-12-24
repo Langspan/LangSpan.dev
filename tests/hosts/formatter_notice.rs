@@ -17,7 +17,7 @@ use serde_json::json;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
-const NOTICE: &str = "LangSpan held this command: it may rewrite files";
+const NOTICE: &str = "LangSpan held this command: scope it to the files you changed";
 
 impl World {
     fn with_sources(files: &[&str]) -> Self {

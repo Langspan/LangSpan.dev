@@ -28,7 +28,10 @@ const FILES: &[(&str, &str)] = &[
     ("README.md", "hello\n"),
     ("src/lib.rs", "fn greet() {}\n"),
     ("notes.txt", "alpha\nbeta\n"),
+    ("cart.py", CART),
 ];
+
+const CART: &str = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
 
 impl World {
     /// These files in a plain directory: no Git here.
@@ -121,6 +124,30 @@ impl World {
             last = Some(self.hook("codex", self.codex_captured(number)));
         }
         last.unwrap()
+    }
+    fn grok_captured(&self, number: usize) -> Value {
+        let line = include_str!("../../fixtures/grok-build-1.0.116.jsonl")
+            .lines()
+            .nth(number - 1)
+            .unwrap()
+            .replace("/work/demo", self.work().to_str().unwrap());
+        serde_json::from_str(&line).unwrap()
+    }
+    fn grok(&self, event: &Value) -> HookRun {
+        let (state, work) = (self.state_dir(), self.work());
+        let extra = ["--caller", "grok"];
+        support::hook_run(&state, "claude-code", "work", &work, &extra, event)
+    }
+    fn grok_edits(&self, number: usize) {
+        let input = &self.grok_captured(number)["tool_input"];
+        let (old, new) = (&input["old_string"], &input["new_string"]);
+        let path = self.work().join("cart.py");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(
+            path,
+            text.replace(old.as_str().unwrap(), new.as_str().unwrap()),
+        )
+        .unwrap();
     }
     /// The capture's peer: the Claude Code `Write` of `notes.txt` that
     /// `scripts/capture-codex.sh` sends between the two Codex turns, with the
@@ -233,6 +260,312 @@ fn coordination(events: impl IntoIterator<Item = Value>) -> Vec<String> {
 
 fn claude(session: &str) -> String {
     format!("claude-code.{session}")
+}
+
+const GROK: &str = "claude-code.00000000-0000-7000-8000-00000000000a";
+const GROK_FIRST: &str = "claude-code.00000000-0000-7000-8000-00000000000b";
+const GROK_SECOND: &str = "claude-code.00000000-0000-7000-8000-00000000000c";
+
+#[test]
+fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
+    let f = World::in_a_plain_directory();
+    let mut answers = Vec::new();
+    for number in 1..=29 {
+        let event = f.grok_captured(number);
+        let before = event["hook_event_name"] == "PreToolUse";
+        let tool = event["tool_name"].as_str().unwrap_or_default().to_owned();
+        if number == 10 || number == 22 {
+            f.grok_edits(number);
+        }
+        let run = f.grok(&event);
+        if !(tool == "grep" || before && tool == "read_file") {
+            assert_ne!(run.coverage, "unsupported", "event {number}: {run:?}");
+        }
+        if !tool.is_empty() || number == 13 || number == 23 {
+            answers.push((number, run.coverage));
+        }
+        if number == 9 {
+            let held = [(vec!["cart.py".to_owned()], LeaseStatus::Active)];
+            assert_eq!(f.leases(GROK_FIRST), held);
+        }
+    }
+    let of = |number| {
+        let found = answers.iter().find(|(at, _)| *at == number);
+        found.unwrap().1.as_str()
+    };
+    for (number, coverage) in [
+        (4, "read_recorded"),
+        (8, "read_recorded"),
+        (9, "admitted"),
+        (10, "observed"),
+        (13, "subagent_ended"),
+        (20, "read_recorded"),
+        (21, "admitted"),
+        (22, "observed"),
+        (23, "subagent_ended"),
+    ] {
+        assert_eq!(of(number), coverage, "event {number}: {answers:?}");
+    }
+    let state = f.state();
+    let mut sessions: Vec<_> = state
+        .sessions()
+        .values()
+        .map(|session| (session.session_id.as_str(), session.parent.as_deref()))
+        .collect();
+    sessions.sort_unstable();
+    assert_eq!(
+        sessions,
+        [
+            (GROK, None),
+            (GROK_FIRST, Some(GROK)),
+            (GROK_SECOND, Some(GROK))
+        ]
+    );
+}
+
+#[test]
+fn a_grok_parents_commit_says_how_to_take_an_ended_subagents_file() {
+    let f = World::files("ls-turn-grok-adopt", &[("cart.py", CART)]);
+    let f = f.committed().started(&[]);
+    let work = f.work();
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
+        support::git(&work, &["config", key, value]);
+    }
+    for number in 1..=13 {
+        if number == 10 {
+            f.grok_edits(number);
+        }
+        f.grok(&f.grok_captured(number));
+    }
+    let root = work.to_str().unwrap();
+    let commit = [
+        "commit",
+        "--mine",
+        "--session",
+        GROK,
+        "-m",
+        "p",
+        "--root",
+        root,
+    ];
+    let (_, out, _) = f.cli(&commit);
+    assert!(out.contains(&format!("cart.py ({GROK_FIRST})")), "{out}");
+    assert!(
+        out.contains("`langspan commit --mine --adopt ID -m MESSAGE`"),
+        "{out}"
+    );
+    let (code, out, error) = f.cli(&[&commit[..], &["--adopt", GROK_FIRST]].concat());
+    assert_eq!(code, 0, "{out}{error}");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "", "{out}");
+}
+
+#[test]
+fn another_agent_is_refused_a_file_a_grok_subagent_edits_until_it_read_the_result() {
+    let f = World::in_a_plain_directory();
+    for number in 1..=9 {
+        f.grok(&f.grok_captured(number));
+    }
+    let peer = |call: &str| f.claude_tool(BOB, None, "PreToolUse", call, "cart.py");
+    let held = peer("call-held");
+    assert_eq!(held.coverage, "denied", "{held:?}");
+    assert!(held.stdout.contains(GROK_FIRST), "{held:?}");
+    f.grok_edits(10);
+    assert_eq!(f.grok(&f.grok_captured(10)).coverage, "observed");
+    let input = json!({"file_path": f.work().join("cart.py"), "content": "x\n"});
+    let late = f.tool_event(BOB, "PreToolUse", "call-late", "Write", input);
+    let late = f.hook("claude-code", late);
+    assert_eq!(late.coverage, "denied_stale", "{late:?}");
+    assert!(late.stdout.contains(GROK_FIRST), "{late:?}");
+}
+
+#[test]
+fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
+    let f = World::in_a_plain_directory();
+    f.grok(&f.grok_captured(4));
+    let held = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(held.coverage, "admitted", "{held:?}");
+    let run = f.grok(&f.grok_captured(9));
+    assert_eq!(run.coverage, "denied", "{run:?}");
+    assert_eq!(run.event_name().as_deref(), Some("PreToolUse"));
+    assert_eq!(run.decision().as_deref(), Some("deny"));
+    let reply: Value = serde_json::from_str(&run.stdout).unwrap();
+    let reason = &reply["hookSpecificOutput"]["permissionDecisionReason"];
+    assert!(reason.as_str().unwrap().contains("cart.py"), "{reply}");
+}
+
+#[test]
+fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
+    let f = World::in_a_plain_directory();
+    let events: Vec<Value> = include_str!("../../fixtures/grok-build-1.0.116-refused.jsonl")
+        .replace("/work/demo", f.work().to_str().unwrap())
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let refused = &events[0]["tool_use_id"];
+    let of_refused = events.iter().filter(|e| e["tool_use_id"] == *refused);
+    assert_eq!(of_refused.count(), 1, "no result: Grok did not make it");
+    let peer = |phase: &str| {
+        f.claude_tool(BOB, None, phase, "call-b", "cart.py")
+            .coverage
+    };
+    assert_eq!(peer("PreToolUse"), "admitted");
+    let mut answers = vec![f.grok(&events[0]).coverage];
+    assert_eq!(peer("PostToolUse"), "observed");
+    answers.extend(events[1..].iter().map(|event| f.grok(event).coverage));
+    assert_eq!(answers[0], "denied");
+    assert_eq!(answers[2..], ["read_recorded", "admitted", "observed"]);
+}
+
+#[test]
+fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
+    let regions = |cut: bool| {
+        let f = World::in_a_plain_directory();
+        f.grok(&f.grok_captured(8));
+        let mut event = f.grok_captured(9);
+        event["toolInputTruncated"] = json!(cut);
+        let run = f.grok(&event);
+        assert_eq!(run.coverage, "admitted", "{run:?}");
+        let state = f.state();
+        state.leases().values().next().unwrap().regions.clone()
+    };
+    assert!(!regions(false).is_empty(), "its lines are known");
+    assert!(regions(true).is_empty(), "the cut text was read");
+}
+
+fn grok_write(f: &World, cut: bool) -> String {
+    let mut event = f.grok_captured(9);
+    event["tool_name"] = json!("write");
+    event["tool_use_id"] = json!("call-write");
+    let file = event["tool_input"]["file_path"].clone();
+    event["tool_input"] = json!({"file_path": file, "content": "TAX = 0.25\n"});
+    event["toolInputTruncated"] = json!(cut);
+    f.grok(&event).coverage
+}
+
+#[test]
+fn a_cut_grok_write_of_a_file_the_agent_never_read_is_refused_too() {
+    for cut in [false, true] {
+        assert_eq!(
+            grok_write(&World::in_a_plain_directory(), cut),
+            "denied_stale",
+            "cut: {cut}"
+        );
+    }
+}
+
+#[test]
+fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
+    const READ: usize = 8;
+    const EDIT: usize = 10;
+    let missing = json!({"file_path": "cart.py", "message": "The string to replace was not found in the file"});
+    for (number, result, counts) in [
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "NoMatchesFound": missing}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "MultipleMatchesFound": "found multiple times"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "InvalidInput": "Old string and new string are the same"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!("The string to replace was not found in the file"),
+            false,
+        ),
+        (
+            READ,
+            json!({"type": "ReadFile", "FileTooLarge": "too large"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "EditsApplied": {}}),
+            true,
+        ),
+        (
+            EDIT,
+            json!("The file cart.py has been updated successfully."),
+            true,
+        ),
+        (EDIT, json!("The file cart.py has been created."), true),
+        (EDIT, json!("Wrote file successfully to cart.py"), true),
+        (READ, json!("1\u{2192}TAX = 0.2"), true),
+    ] {
+        let f = World::in_a_plain_directory();
+        if number == EDIT {
+            assert_eq!(f.grok(&f.grok_captured(9)).coverage, "admitted");
+        }
+        let mut done = f.grok_captured(number);
+        done["tool_response"] = result.clone();
+        f.grok(&done);
+        let next = if counts { "admitted" } else { "denied_stale" };
+        assert_eq!(grok_write(&f, false), next, "event {number}: {result}");
+    }
+}
+
+#[test]
+fn a_grok_edit_whose_result_has_an_unknown_form_is_told_each_time_and_holds_nothing() {
+    let f = World::in_a_plain_directory();
+    for result in [Value::Null, json!({"EditsMade": {}})] {
+        let call = json!(f.call_id());
+        let [mut edit, mut done] = [9, 10].map(|number| f.grok_captured(number));
+        (edit["tool_use_id"], done["tool_use_id"]) = (call.clone(), call);
+        assert_eq!(f.grok(&edit).coverage, "admitted");
+        done["tool_response"] = result;
+        let done = f.grok(&done);
+        assert_eq!(done.coverage, "not_read", "{done:?}");
+        let says = "LangSpan could not read this search_replace call";
+        assert_eq!(done.stdout.matches(says).count(), 1, "{done:?}");
+    }
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "admitted", "{peer:?}");
+}
+
+#[test]
+fn a_grok_read_by_hash_lines_is_not_called_a_change() {
+    let f = World::in_a_plain_directory();
+    for tool in ["hashline_read", "hashline_grep"] {
+        let mut read = f.grok_captured(8);
+        read["tool_name"] = json!(tool);
+        let read = f.grok(&read);
+        let unread = ["not_read", "unknown_tool"].contains(&read.coverage.as_str());
+        assert!(!unread, "{tool}: {read:?}");
+        assert_eq!(read.stdout, "", "{tool}: {read:?}");
+    }
+}
+
+#[test]
+fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
+    let f = World::in_a_plain_directory();
+    f.grok(&f.grok_captured(8));
+    let mut event = f.grok_captured(9);
+    assert_eq!(f.grok(&event).coverage, "admitted");
+    event["hook_event_name"] = json!("PermissionDenied");
+    assert_eq!(f.grok(&event).coverage, "observed");
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "admitted", "{peer:?}");
+}
+
+#[test]
+fn a_grok_command_its_own_permissions_deny_is_credited_with_no_change() {
+    let f = World::files("ls-turn-denied", FILES);
+    let f = f.committed().started(&[]);
+    let mut event = f.grok_captured(25);
+    event["tool_input"] = json!({"command": "python3 check.py"});
+    assert_eq!(f.grok(&event).coverage, "shell_observing");
+    fs::write(f.work().join("a.txt"), "by the person\n").unwrap();
+    event["hook_event_name"] = json!("PermissionDenied");
+    let denied = f.grok(&event);
+    assert_eq!(denied.coverage, "shell_unchanged", "{denied:?}");
+    let credited = |event: &Event| matches!(event, Event::OperationObserved { .. });
+    assert!(!f.events().iter().any(credited), "{:?}", f.events());
 }
 
 #[test]
@@ -473,11 +806,165 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
     assert!(!f.state().activity()[CODEX_A].ended);
 
-    let mut sub = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "Stop",
-                         "turn_id": "t", "agent_id": "agent-1"});
-    assert_eq!(f.hook("codex", sub.clone()).coverage, "unsupported");
-    sub["hook_event_name"] = json!("SubagentStop");
-    assert_eq!(f.hook("codex", sub).coverage, "unsupported");
+    let nameless = json!({"session_id": ALICE, "cwd": f.work(), "turn_id": "t",
+                          "hook_event_name": "SubagentStop"});
+    assert_eq!(f.hook("codex", nameless).coverage, "unsupported");
+}
+
+#[test]
+fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
+    let cart = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
+    let f = World::files("ls-turn-sub", &[("cart.py", cart)]);
+    let f = f.committed().started(&[]);
+    let captured = |number: usize| -> Value {
+        let line = include_str!("../../fixtures/codex-0.174.0-subagents.jsonl")
+            .lines()
+            .nth(number - 1)
+            .unwrap()
+            .replace("/work/demo", f.work().to_str().unwrap());
+        serde_json::from_str(&line).unwrap()
+    };
+    let with = |number: usize, input: &Value| {
+        let mut event = captured(number);
+        event["tool_input"] = input.clone();
+        f.hook("codex", event)
+    };
+    let parent = CODEX_A.to_owned();
+    let (one, two) = (
+        format!("{parent}.00000000-0000-7000-8000-00000000000b"),
+        format!("{parent}.00000000-0000-7000-8000-00000000000c"),
+    );
+
+    for number in 1..=6 {
+        let run = f.hook("codex", captured(number));
+        assert_ne!(run.coverage, "unsupported", "event {number}: {run:?}");
+    }
+    let docstring = captured(7)["tool_input"].clone();
+    let first = f.hook("codex", captured(7));
+    assert_eq!(first.coverage, "admitted", "{}", first.detail);
+    let second = with(9, &docstring);
+    assert_eq!(second.coverage, "denied", "{}", second.detail);
+    assert!(second.stdout.contains("00000000000b"), "{}", second.stdout);
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "denied", "{peer:?}");
+    assert!(peer.stdout.contains(&one), "{peer:?}");
+    for (own, held) in [(&one, 1), (&two, 0), (&parent, 0)] {
+        assert_eq!(f.leases(own).len(), held, "{own}");
+    }
+    let sessions = f.state().sessions().clone();
+    for own in [&one, &two] {
+        assert_eq!(sessions[own].parent.as_deref(), Some(CODEX_A));
+    }
+
+    let made = |number: usize| {
+        let mut event = captured(number);
+        event["tool_use_id"] = json!("call-made");
+        event["tool_input"] = json!({"command": "printf 'made\\n' > made.txt"});
+        f.hook("codex", event)
+    };
+    assert_eq!(made(5).coverage, "admitted");
+    fs::write(f.work().join("made.txt"), "made\n").unwrap();
+    assert_eq!(made(6).coverage, "shell_observed");
+    let wrote: Vec<_> = f
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::OperationObserved { observation } if observation.paths == ["made.txt"] => {
+                Some(observation.session_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(wrote, std::slice::from_ref(&two));
+
+    let stop = f.hook("codex", captured(11));
+    assert_eq!(stop.coverage, "subagent_ended", "{}", stop.detail);
+    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
+    let ended = |own: &String| f.state().activity().get(own).is_some_and(|a| a.ended);
+    assert!(ended(&one) && !ended(&two) && !ended(&parent));
+    let mut again = captured(9);
+    again["tool_use_id"] = json!("call-again");
+    let again = f.hook("codex", again);
+    assert_eq!(again.coverage, "admitted", "{}", again.detail);
+}
+
+#[test]
+fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
+    let f = World::files("ls-turn-told", &[("cart.py", CART)]);
+    let f = f.committed().started(&[]);
+    let work = f.work();
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
+        support::git(&work, &["config", key, value]);
+    }
+    let host = CODEX_A.strip_prefix("codex.").unwrap();
+    let event = |agent: &str, name: &str| {
+        json!({"session_id": host, "agent_id": agent, "agent_type": "default",
+            "turn_id": "t", "cwd": work, "hook_event_name": name})
+    };
+    let mut told = Vec::new();
+    for (agent, file) in [("one", "one.py"), ("two", "two.py")] {
+        let start = f.hook("codex", event(agent, "SubagentStart"));
+        assert_eq!(start.event_name().as_deref(), Some("SubagentStart"));
+        let said = start.context().expect("the subagent is told its ID");
+        let own = said.lines().next().unwrap();
+        let own = own.strip_prefix("Your LangSpan session ID is ").unwrap();
+        told.push(own.strip_suffix('.').unwrap().to_owned());
+
+        let patch = format!("*** Begin Patch\n*** Add File: {file}\n+x = 1\n*** End Patch");
+        for name in ["PreToolUse", "PostToolUse"] {
+            let mut event = event(agent, name);
+            event["tool_name"] = json!("apply_patch");
+            event["tool_use_id"] = json!(format!("call-{agent}"));
+            event["tool_input"] = json!({"command": patch});
+            if name == "PostToolUse" {
+                fs::write(work.join(file), "x = 1\n").unwrap();
+                let done = format!("Success. Updated the following files:\nA {file}\n");
+                event["tool_response"] = json!(done);
+            }
+            let run = f.hook("codex", event);
+            assert!(
+                ["admitted", "observed"].contains(&&*run.coverage),
+                "{run:?}"
+            );
+        }
+    }
+    assert_eq!(told, [format!("{CODEX_A}.one"), format!("{CODEX_A}.two")]);
+
+    let root = work.to_str().unwrap();
+    let parent = [
+        "commit",
+        "--mine",
+        "--session",
+        CODEX_A,
+        "-m",
+        "p",
+        "--root",
+        root,
+    ];
+    let (code, out, error) = f.cli(&parent);
+    assert_eq!(code, 0, "nothing to commit: {out}{error}");
+    for (own, file) in told.iter().zip(["one.py", "two.py"]) {
+        assert!(out.contains(&format!("{file} is left out: {own}")), "{out}");
+    }
+    let (code, out, error) = f.cli(&[
+        "commit",
+        "--mine",
+        "--session",
+        &told[0],
+        "-m",
+        "one",
+        "--root",
+        root,
+    ]);
+    assert_eq!(code, 0, "{out}{error}");
+    let left = support::git(&work, &["status", "--porcelain"]);
+    assert_eq!(left.trim(), "?? two.py", "{out}");
+
+    let stop = f.hook("codex", event("two", "SubagentStop"));
+    assert_eq!(stop.coverage, "subagent_ended", "{stop:?}");
+    let (code, out, error) = f.cli(&parent);
+    assert_eq!(code, 0, "{out}{error}");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "", "{out}");
 }
 
 #[test]
@@ -665,4 +1152,84 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
         state.intents().contains_key(&claude(ALICE)),
         "the intent stays set"
     );
+}
+
+#[test]
+fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
+    let f = World::in_a_plain_directory();
+    let (state, work) = (f.state_dir(), f.work());
+    let claude = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"];
+    let grok = ["search_replace", "write", "run_terminal_command"];
+    for (vendor, extra, tools) in [
+        ("claude-code", &[][..], &claude[..]),
+        ("claude-code", &["--caller", "grok"], &grok),
+        ("codex", &[], &["apply_patch", "Bash"]),
+    ] {
+        for (tool, time) in tools.iter().flat_map(|tool| [(tool, 1), (tool, 2)]) {
+            let event = json!({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": work,
+                "tool_name": tool, "tool_use_id": f.call_id(), "tool_input": {}});
+            let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+            let says = format!("LangSpan could not read this {tool} call");
+            assert!(
+                run.stdout.contains(&says),
+                "{vendor} {tool} {time}: {run:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
+    let f = World::in_a_plain_directory();
+    let (state, work) = (f.state_dir(), f.work());
+    let says = "LangSpan could not read this rewrite_all call, so this change was not checked: read the file again before you write it.";
+    let calls = |vendor: &str, extra: &[&str], session: &str| {
+        let event = json!({"session_id": session, "hook_event_name": "PreToolUse", "cwd": work,
+            "tool_name": "rewrite_all", "tool_use_id": f.call_id(), "tool_input": {}});
+        let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+        assert_eq!(run.coverage, "unknown_tool", "{run:?}");
+        assert_eq!(run.decision(), None, "{run:?}");
+        run.stdout.matches(says).count()
+    };
+    for (vendor, extra, own) in [
+        ("claude-code", &[][..], "c1"),
+        ("claude-code", &["--caller", "grok"], "g1"),
+        ("codex", &[], "x1"),
+    ] {
+        assert_eq!(calls(vendor, extra, own), 1, "{vendor} {extra:?}");
+        assert_eq!(calls(vendor, extra, own), 0, "{vendor}: once a session");
+    }
+    let event = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [work],
+        "toolCall": {"name": "rewrite_all", "args": {}}});
+    let args = ["--event", "PreToolUse"];
+    let run = support::hook_run(&state, "antigravity", "work", &work, &args, &event);
+    assert_eq!(run.stdout, r#"{"decision":"allow"}"#, "{run:?}");
+    let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
+    assert!(
+        counted.contains("rewrite_all") && counted.contains(" 4 in the last day"),
+        "{counted}"
+    );
+
+    let day = std::time::Duration::from_secs(25 * 3600);
+    for mark in fs::read_dir(state.join("unknown-tools")).unwrap() {
+        let mark = fs::File::open(mark.unwrap().path()).unwrap();
+        mark.set_modified(std::time::SystemTime::now() - day)
+            .unwrap();
+    }
+    assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
+}
+
+#[test]
+fn a_read_that_names_no_file_is_not_called_a_change() {
+    let f = World::in_a_plain_directory();
+    let read = json!({"session_id": ALICE, "hook_event_name": "PostToolUse", "cwd": f.work(),
+        "tool_name": "Read", "tool_use_id": "r1", "tool_input": {}});
+    let read = f.hook("claude-code", read);
+    assert_eq!((&*read.coverage, &*read.stdout), ("unsupported", ""));
+    let step = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [f.work()],
+        "toolCall": {"name": "view_file", "args": {}}});
+    let args = ["--event", "PostToolUse"];
+    let state = f.state_dir();
+    let step = support::hook_run(&state, "antigravity", "work", &f.work(), &args, &step);
+    assert_eq!(step.coverage, "unsupported", "{step:?}");
 }

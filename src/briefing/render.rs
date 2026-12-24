@@ -515,7 +515,7 @@ fn interface_impact_text(impact: &langspan_core::InterfaceImpact) -> String {
     let by = impact
         .by_session
         .as_deref()
-        .map(|session| format!(" (last edited by session {})", clean(session, 48)))
+        .map(|session| format!(" (last edited by session {})", clean(session, 128)))
         .unwrap_or_default();
     format!(
         "Interface change in {}{by}, {}: {}. Your files that mention these names (a name match, not a checked use): {}",

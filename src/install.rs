@@ -114,10 +114,8 @@ impl Vendor {
 
     /// Session events with no tool matcher: discovery and peer briefings,
     /// the end of a reply and of a tool batch ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)).
-    /// Codex has no StopFailure or PostToolBatch, and its SubagentStop names
-    /// a subagent whose tool events carry the parent's session ID, which this
-    /// adapter does not cover. Antigravity has no session-end event, and its
-    /// `Stop` requires a decision, so it is not registered (ADR 0035).
+    /// Codex has no StopFailure or PostToolBatch. Antigravity has no session-end
+    /// event, and its `Stop` requires a decision, so it is not registered (ADR 0035).
     fn lifecycle_events(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[
@@ -133,6 +131,8 @@ impl Vendor {
                 "SessionStart",
                 "UserPromptSubmit",
                 "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "SessionEnd",
                 "PermissionRequest",
             ],
@@ -207,7 +207,7 @@ impl Vendor {
     }
 
     /// The generated body of a marked command, if it carries this marker.
-    fn unmark(self, command: &str, user: bool) -> Option<&str> {
+    pub(crate) fn unmark(self, command: &str, user: bool) -> Option<&str> {
         command.strip_suffix(match user {
             true => self.user_marker(),
             false => self.marker(),
@@ -729,11 +729,19 @@ pub fn missing_events(
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
     let table = vendor.installed_table(settings);
-    vendor
-        .hook_events()
-        .into_iter()
+    missing_of(&vendor.hook_events(), &settings[table], ours)
+}
+
+fn missing_of(
+    events: &[&'static str],
+    hooks: &Value,
+    ours: impl Fn(&Value) -> bool,
+) -> Vec<&'static str> {
+    events
+        .iter()
+        .copied()
         .filter(|event| {
-            !settings[table][*event]
+            !hooks[*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -1399,7 +1407,7 @@ mod tests {
             assert!(group.get("matcher").is_none(), "{event} takes no matcher");
         }
         let codex = plan_for(Vendor::Codex, None, Some(&registration("/r"))).unwrap();
-        for event in ["Stop", "SessionEnd"] {
+        for event in ["Stop", "SubagentStart", "SubagentStop", "SessionEnd"] {
             assert!(
                 is_managed_for(Vendor::Codex, &codex["hooks"][event][0]["hooks"][0]),
                 "{event}"
@@ -1407,7 +1415,7 @@ mod tests {
         }
         assert_eq!(codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
         assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
-        for event in ["StopFailure", "SubagentStop", "PostToolBatch"] {
+        for event in ["StopFailure", "PostToolBatch"] {
             assert!(codex["hooks"].get(event).is_none(), "{event}");
         }
         assert!(missing_events(Vendor::ClaudeCode, &claude, is_managed).is_empty());

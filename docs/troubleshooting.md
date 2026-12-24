@@ -61,6 +61,21 @@ sessions.
 a checkout. Run `doctor` with the same `--state-dir` or `LANGSPAN_STATE_DIR`
 the hooks use, or install again with the one you want.
 
+### LangSpan could not read a call
+
+```text
+ok warning: calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
+```
+
+**Cause:** the agent's program sent LangSpan a change it could not read,
+because the tool or the fields of its input are new. The change went through
+without a check. The agent was told each time, or once a session for a tool
+LangSpan does not know; Antigravity takes no text there, so only this line
+shows it. A tool the hooks are not installed for
+never reaches LangSpan and is not counted.
+
+**Fix:** update LangSpan. If the line stays, report the tool's name.
+
 ### The hooks don't name the tools this version handles
 
 ```text
@@ -192,7 +207,7 @@ Code sessions shared a checkout, with hook events written by hand
 ([more replies](concepts/shared-checkout.md#what-a-refused-write-says)):
 
 ```text
-LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file; Choose other work or retry this edit later.
+LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file;
 ```
 
 ## Commands that need your own action

@@ -135,7 +135,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
         }
-        let reply = match input {
+        let reply = match &input {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Antigravity => antigravity::run_until(
@@ -158,7 +158,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 )
             },
         };
-        Ok(write_reply(reply, &config.state_dir, deadline))
+        Ok(write_reply(reply, &input, &config, deadline))
     })();
     match result {
         Ok(code) => ExitCode::from(code),
@@ -177,9 +177,11 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 
 fn write_reply(
     reply: langspan::hook::Reply,
-    state_dir: &std::path::Path,
+    event: &std::io::Result<Vec<u8>>,
+    config: &langspan::hook::Config,
     deadline: std::time::Instant,
 ) -> u8 {
+    let reply = langspan::hook::unknown_tool::told(reply, event, config);
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
         crate::log_line(
             &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
@@ -191,7 +193,7 @@ fn write_reply(
             drop(lock);
             let id = crate::check::unique("waiting", &[session_id]);
             let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::ipc::client::call_until(state_dir, &request, deadline);
+            let _ = langspan::ipc::client::call_until(&config.state_dir, &request, deadline);
             continue;
         }
         let langspan_core::Command::ConfirmMessageOutput {
@@ -216,7 +218,7 @@ fn write_reply(
             langspan::hook::wire_id(prefix, &ids),
             command.clone(),
         );
-        match langspan::ipc::client::call_until(state_dir, &request, deadline) {
+        match langspan::ipc::client::call_until(&config.state_dir, &request, deadline) {
             Ok(answer)
                 if matches!(
                     answer.outcome,

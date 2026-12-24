@@ -61,18 +61,15 @@ impl UserHome {
     }
 
     pub(crate) fn detected_grok_home(&self) -> Option<PathBuf> {
-        if let Some(dir) = self
-            .env_path("GROK_HOME")
-            .filter(|dir| dir.is_absolute() && dir.is_dir())
-        {
-            return Some(dir);
-        }
-        let dir = self.home.join(".grok");
-        let present = dir.is_dir()
+        let usual = self.home.join(".grok");
+        let named = self.env_path("GROK_HOME");
+        let named = named.filter(|dir| dir.is_absolute() && (dir.is_dir() || !dir.exists()));
+        let present = usual.is_dir()
+            || named.as_ref().is_some_and(|dir| dir.is_dir())
             || self.binary_present("grok", |path| {
                 std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
             });
-        present.then_some(dir)
+        present.then(|| named.unwrap_or(usual))
     }
 
     /// Where `vendor` keeps its user files in this home.

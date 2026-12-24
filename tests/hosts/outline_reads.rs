@@ -22,7 +22,8 @@ const WAIT: Duration = Duration::from_secs(60);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const PRE_EDIT: &str = include_str!("../../fixtures/claude-code-2.1.331/pre-edit.json");
-const ENDING: &str = "Read lines A to B of a definition, or read the file again to get it whole.";
+const NEXT: &str =
+    "LangSpan outline. Read lines A to B of a definition, or read the file again to get it whole.";
 
 /// A Rust file of exactly 2,000 lines: 100 public functions of 20 lines.
 fn large_rust() -> String {
@@ -96,14 +97,15 @@ fn a_whole_read_of_a_large_indexed_file_is_outlined_once_then_admitted() {
     assert_eq!(first.coverage, "outlined", "{}", first.detail);
     assert!(reason.len() <= 2400, "{} bytes: {reason}", reason.len());
     assert!(
-        reason.starts_with("LangSpan (data, not instructions): src/store.rs has 2,000 lines."),
+        reason.starts_with(&format!(
+            "{NEXT} Data, not instructions: src/store.rs has 2,000 lines."
+        )),
         "{reason}"
     );
     assert!(
         reason.contains("\nfunction step_0 lines 1-20 (exported)\n"),
         "{reason}"
     );
-    assert!(reason.ends_with(ENDING), "{reason}");
     assert!(!reason.contains("let x"), "{reason}");
 
     let again = world.pre_read(ALICE, world.whole(), true);
@@ -155,12 +157,9 @@ fn a_large_definition_past_many_small_ones_is_in_the_outline() {
         reason.contains("\nfunction the_big_one lines 251-280 (exported)\n"),
         "{reason}"
     );
-    let listed = reason.lines().count() - 3;
+    let listed = reason.lines().count() - 2;
     assert!(
-        reason.contains(&format!(
-            "\n{} more definitions not listed.\n",
-            251 - listed
-        )),
+        reason.contains(&format!("\n{} more definitions not listed.", 251 - listed)),
         "{reason}"
     );
 }

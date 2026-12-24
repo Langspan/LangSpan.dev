@@ -165,6 +165,8 @@ fn codex_registration_covers_patch_shell_session_and_permission_events_only() {
             "SessionStart",
             "UserPromptSubmit",
             "Stop",
+            "SubagentStart",
+            "SubagentStop",
             "SessionEnd",
             "PermissionRequest"
         ]

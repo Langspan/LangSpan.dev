@@ -840,6 +840,66 @@ fn a_running_background_command_contests_changes_no_command_names() {
     assert_eq!(credited(&f, BOB), ["b.txt"]);
 }
 
+#[test]
+fn a_grok_command_that_still_runs_contests_changes_no_command_names() {
+    for (wait, moved) in [(0, false), (30_000, true)] {
+        let f = Fixture::new();
+        for phase in ["PreToolUse", "PostToolUse"] {
+            let mut event = json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "run_terminal_command", "tool_use_id": "alice-dev",
+                "tool_input": {"command": "npm run dev -- --port 4000", "block_until_ms": wait},
+            });
+            if phase == "PostToolUse" {
+                event["isBackgrounded"] = moved.into();
+            }
+            let state = f.base.join("state");
+            let extra = ["--caller", "grok"];
+            support::hook_run(&state, "claude-code", "work", &f.work(), &extra, &event);
+        }
+        for call in ["carol-1", "carol-2"] {
+            let command = format!("for f in {call}.txt*; do printf g > $f; done");
+            let (_, carol) = f.bash_call(CAROL, call, &command);
+            assert_eq!(
+                carol.unwrap().coverage,
+                "contested",
+                "{call} {wait} {moved}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_grok_command_that_was_denied_contests_no_change() {
+    for command in ["npm run dev -- --port 4000", "printf g > carol.txt"] {
+        let f = Fixture::new();
+        let grok = |phase: &str| {
+            let event = json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "run_terminal_command", "tool_use_id": "alice-dev",
+                "tool_input": {"command": command, "block_until_ms": 0},
+            });
+            let extra = ["--caller", "grok"];
+            let state = f.base.join("state");
+            support::hook_run(&state, "claude-code", "work", &f.work(), &extra, &event)
+        };
+        let change = "for f in carol.txt*; do printf c > carol.txt; done";
+        grok("PreToolUse");
+        f.bash(CAROL, "PreToolUse", "carol-1", change);
+        grok("PermissionDenied");
+        f.shell(change);
+        let during = f.bash(CAROL, "PostToolUse", "carol-1", change);
+        assert_eq!(during.coverage, "shell_observed", "{command}: {during:?}");
+        let (_, after) = f.bash_call(
+            CAROL,
+            "carol-2",
+            "for f in d.txt*; do printf d > d.txt; done",
+        );
+        let after = after.unwrap();
+        assert_eq!(after.coverage, "shell_observed", "{command}: {after:?}");
+    }
+}
+
 /// A background Bash call of `command` by `session`, started and returned.
 fn background(f: &Fixture, session: &str, call: &str, command: &str) {
     for phase in ["PreToolUse", "PostToolUse"] {

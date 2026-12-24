@@ -119,6 +119,8 @@ impl Home {
                 "PostToolUse" => "post_tool_use",
                 "SessionStart" => "session_start",
                 "SessionEnd" => "session_end",
+                "SubagentStart" => "subagent_start",
+                "SubagentStop" => "subagent_stop",
                 "UserPromptSubmit" => "user_prompt_submit",
                 "Stop" => "stop",
                 other => panic!("unexpected installed event {other}"),
@@ -977,7 +979,10 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
             ".claude/settings.json",
             &["Stop", "StopFailure", "SubagentStop", "PostToolBatch"][..],
         ),
-        (".codex/hooks.json", &["Stop", "SessionEnd"][..]),
+        (
+            ".codex/hooks.json",
+            &["Stop", "SubagentStart", "SubagentStop", "SessionEnd"][..],
+        ),
     ] {
         for event in events {
             assert!(
@@ -2936,14 +2941,23 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
     for ((_, file), before) in files.iter().zip(&before) {
         let after = read(file);
         assert!(!after.contains(OLD), "{file}: {after}");
+        let own = own.to_str().unwrap();
+        let since: &[&str] = match *file {
+            ".codex/hooks.json" => &["SubagentStart", "SubagentStop"],
+            _ => &[],
+        };
         let watchers = before.matches("--mode between-steps").count();
         assert_eq!(watchers, usize::from(*file == ".claude/settings.json"));
         assert!(!after.contains("between-steps") && !after.contains("asyncRewake"));
         assert_eq!(
-            after.matches(own.to_str().unwrap()).count(),
-            before.matches(OLD).count() - watchers,
+            after.matches(own).count(),
+            before.matches(OLD).count() - watchers + since.len(),
             "{file}: each entry but the removed watcher's is taken over, none doubled or lost"
         );
+        for event in since {
+            assert!(!before.contains(event), "{event} is new since 0.70.0");
+            assert_eq!(home.installed_command(file, event).matches(own).count(), 1);
+        }
     }
     run(&["uninstall"]);
     let same = |file: &str, own: &str| {
