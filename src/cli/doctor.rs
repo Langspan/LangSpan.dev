@@ -37,7 +37,9 @@ fn status_timeout() -> std::time::Duration {
 fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::ClientError) -> String {
     let directory = state_dir.display();
     match error {
-        crate::ipc::client::ClientError::Refused(detail) if detail.contains("state owner") => {
+        crate::ipc::client::ClientError::Refused(detail)
+            if detail.starts_with(langspan_core::ErrorCode::CoordinationUnavailable.as_str()) =>
+        {
             format!(
                 "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
             )

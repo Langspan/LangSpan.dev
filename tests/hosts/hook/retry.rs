@@ -76,7 +76,10 @@ fn busy(request: &Request) -> Response {
         lease_valid: None,
         outcome: Outcome::Error {
             code: "coordination_unavailable".into(),
-            message: "workspace reader busy; retry the identical request ID".into(),
+            message: format!(
+                "workspace reader busy; send it again with the same request ID, {:?}",
+                request.request_id
+            ),
         },
     }
 }

@@ -162,7 +162,7 @@ fn run_seed(seed: u64) -> Reach {
     }
 
     let requests = 1 + rng.below(40) as usize;
-    let refusal: String = ErrorCode::CoordinationUnavailable.into();
+    let refusal: String = langspan_core::ErrorCode::CoordinationUnavailable.into();
     let (mut refused, mut answered, mut queued) = (0, 0, Vec::new());
     for index in 0..requests {
         let (reply, mut reply_rx) = oneshot::channel();
