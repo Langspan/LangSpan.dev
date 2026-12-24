@@ -1,8 +1,8 @@
 //! The shell hooks: a shell tool call's operation, and the session's steps
 //! before and after the command runs (what it may write, what it changed).
 use super::{
-    BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, add_alert,
-    failure_reply, file_key, file_state, input_fingerprint, observed_files, wire_id,
+    BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, TurnNews,
+    add_alert, failure_reply, file_key, file_state, input_fingerprint, observed_files, wire_id,
 };
 use crate::ownership::worktree;
 use crate::protocol::Response;
@@ -12,7 +12,7 @@ use std::{path::Path, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellContext {
-    pub(crate) mid_turn_context: bool,
+    pub(crate) turn_news: TurnNews,
     /// The host gives the model context from the pre-tool reply, so a break
     /// alert can reach it (ADR 0029).
     pub(crate) pre_tool_context: bool,
@@ -20,7 +20,7 @@ pub(crate) struct ShellContext {
 
 impl ShellContext {
     pub(crate) const NONE: Self = Self {
-        mid_turn_context: false,
+        turn_news: TurnNews::Nothing,
         pre_tool_context: false,
     };
 }
@@ -77,7 +77,7 @@ pub(crate) fn shell_operation(
         edits: Vec::new(),
         input_fingerprint: input_fingerprint(SHELL_TOOL, &json!({ "command": command })),
         phase,
-        mid_turn_context: context.mid_turn_context,
+        turn_news: context.turn_news,
         parent,
         snapshot_unknown: false,
         shell: Some(ShellCall {

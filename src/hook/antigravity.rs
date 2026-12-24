@@ -458,7 +458,7 @@ fn tool_call(
             phase,
             // `PostToolUse` takes no context; news reaches the model at the
             // next `PreInvocation` instead.
-            mid_turn_context: false,
+            turn_news: hook::TurnNews::Nothing,
             parent: event.parent(&config.workspace_id),
             snapshot_unknown: false,
             shell: None,
@@ -702,7 +702,7 @@ mod tests {
         assert!(matches!(pre.phase, Phase::Pre));
         assert!(matches!(post.phase, Phase::Post(ToolResult::Succeeded)));
         assert_eq!(pre.edits.len(), 1, "a replace states what it changes");
-        assert!(!pre.mid_turn_context && !pre.pre_tool_context);
+        assert!(pre.turn_news == hook::TurnNews::Nothing && !pre.pre_tool_context);
         let ids = hook::identities_for(SOURCE, &pre.host_session, &pre.tool_use_id);
         assert_eq!(ids.session_id, format!("antigravity.{}", pre.host_session));
         langspan_core::validate_request_id(&ids.session_id).unwrap();

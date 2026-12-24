@@ -69,7 +69,7 @@ use context::{
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
 pub(crate) use context::{
-    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
+    interface_impact_line, messages_of, render_briefing_placed, session_label, shown_notice_ids,
 };
 pub(crate) use deny::*;
 pub use lifecycle::*;
@@ -113,6 +113,13 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
 /// What a write states about each file: its edits, and whole contents.
 type Writes<'a> = (&'a [(String, crate::regions::Edit)], &'a [(String, String)]);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnNews {
+    Nothing,
+    Messages,
+    All,
+}
+
 pub struct Operation {
     pub source: String,
     pub host_session: String,
@@ -124,9 +131,7 @@ pub struct Operation {
     /// file with no entry is held whole.
     pub edits: Vec<(String, crate::regions::Edit)>,
     pub phase: Phase,
-    /// The host accepts context on a completed tool call, so news that
-    /// arrived since the last prompt can reach the model mid-turn.
-    pub mid_turn_context: bool,
+    pub(crate) turn_news: TurnNews,
     /// For a host subagent, the LangSpan session ID of the conversation that
     /// started it. `host_session` is then the subagent's own identity.
     pub parent: Option<String>,

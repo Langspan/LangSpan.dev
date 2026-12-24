@@ -558,6 +558,35 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
         "Now b.txt",
     );
     assert!(mentions(&read("r3"), "Now b.txt"));
+
+    let failed = json!({"type": "ReadFile", "FileNotFound": {}});
+    for (tool, event, response, told) in [
+        ("todo_write", "PostToolUse", json!({}), true),
+        ("read_file", "PostToolUse", failed, true),
+        ("grep", "PostToolUse", json!({}), true),
+        ("todo_write", "PostToolUseFailure", json!({}), true),
+        ("todo_write", "PermissionDenied", json!({}), false),
+    ] {
+        let id = format!("{tool}-{event}");
+        f.send_line(
+            &format!("message work _ --to {alice} --request-id {id}"),
+            &format!("After {id}"),
+        );
+        let run = grok(&json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": event,
+            "tool_name": tool, "tool_use_id": id,
+            "tool_input": {}, "tool_response": response,
+        }));
+        assert_eq!(mentions(&run, &format!("After {id}")), told, "{run:?}");
+        assert!(
+            !mentions(&run, "could not read"),
+            "{id}: {:?}",
+            run.context()
+        );
+        let status = if told { "delivered" } else { "pending" };
+        let expected = [(alice.clone(), status.to_owned())];
+        assert_eq!(recipient_statuses(&f.status(&id)), expected);
+    }
 }
 
 /// A tripwire note (B12) reaches each other session in the result of its first

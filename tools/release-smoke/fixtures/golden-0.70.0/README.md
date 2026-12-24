@@ -1,6 +1,6 @@
 # Golden store from LangSpan 0.70.0
 
-`release-smoke upgrade` restores this store and checks that a candidate binary reads it, runs `doctor` and `replay` cleanly, and keeps its event chain intact. `release-smoke perf` times `replay` on it.
+`release-smoke upgrade` restores this store and checks that a candidate binary reads it, runs `doctor` and `replay` cleanly, and keeps its event chain intact.
 
 ## Files
 

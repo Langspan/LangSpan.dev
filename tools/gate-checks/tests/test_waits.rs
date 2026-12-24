@@ -143,6 +143,10 @@ fn a_limit_nextest_never_lets_run_out_is_refused() {
 #[test]
 fn a_kill_time_that_cannot_be_read_stops_the_check() {
     let tree = Tree::new("unreadable");
+    std::fs::remove_file(tree.0.join(".config/nextest.toml")).unwrap();
+    let (code, out) = tree.ratchets(&["--check"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains(".config/nextest.toml"), "{out}");
     for (text, expected) in [
         ("[profile.default]\n", "no slow-timeout"),
         (

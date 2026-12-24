@@ -2,6 +2,7 @@
 //! as the words a hook places in the model's context, within byte budgets.
 mod messages;
 mod placement;
+pub(crate) use placement::messages_of;
 use placement::{keep_placed, none_placed};
 mod tasks;
 use crate::shell::sender::unnamed;
