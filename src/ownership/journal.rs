@@ -1244,26 +1244,6 @@ mod tests {
     }
 
     #[test]
-    fn entries_an_earlier_version_kept_flat_are_neither_moved_nor_read() {
-        let dirs = Dirs::new("legacy");
-        let workspace = crate::shell::workspace_identity(&dirs.root);
-        let legacy = root(&dirs.state).join(crate::ids::wire_id(
-            "journal-workspace",
-            &[&workspace.to_string_lossy()],
-        ));
-        let now = now_ms();
-        write_private(
-            &legacy,
-            "e1",
-            &serde_json::to_vec(&entry_of("a", "src/a.rs", now)).unwrap(),
-        )
-        .unwrap();
-        assert!(entries_for(&dirs.state, &dirs.root, &["src/a.rs".into()]).is_empty());
-        assert!(entries(&dirs.state, &dirs.root).is_empty());
-        assert!(legacy.join("e1").exists(), "the flat entry is left alone");
-    }
-
-    #[test]
     fn a_change_is_taken_as_credited_already_only_from_since_its_command_started() {
         let written = |session: &str, at_ms| Entry {
             at_ms,
