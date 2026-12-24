@@ -780,6 +780,15 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
 }
 
 #[test]
+fn a_prompt_is_told_when_supported_files_are_not_read() {
+    let big = format!("// {}\n", "x".repeat(5 * 1024 * 1024));
+    let w = World::with(&[("big.rs", &big)]);
+    w.wait_for_coverage(|c| c["current_files"] == 4 && c["blind_in_scope"] == 1);
+    let context = w.prompt("claude-code", "alice", ASK, &[]).context.unwrap();
+    assert!(context.contains("the index is partial: 1 "), "{context}");
+}
+
+#[test]
 fn without_rank_the_code_context_answer_is_unchanged() {
     let w = World::with(&THREE_UPLOADS);
     w.wait_for_index();
