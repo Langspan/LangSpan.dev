@@ -400,16 +400,16 @@ cases! {
     ],
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
-        AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
-        GraphPath, GraphMap, GraphContext, GraphInflight,
-        CheckCalls, PlanWork,
+        AcknowledgeInterface, GraphReferences,
+        GraphContext,
+        CheckCalls,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
-        History,
+
     ],
 }
 

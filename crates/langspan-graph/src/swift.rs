@@ -1,26 +1,20 @@
 //! Swift (`.swift`, roadmap D6): definitions, the export rule, signatures,
-//! imports, call sites and parameter counts.
+//! call sites and parameter counts.
 
 use crate::calls::{
     Arity, Call, child_of_kinds, enclosing_hidden, first_non_meta, has_child_text, is_field_child,
-    make_call, make_symbol, named_child_of_kinds, push_import, valid_name,
+    make_call, make_symbol, named_child_of_kinds, valid_name,
 };
 use crate::{
     FileGraph, SIGNATURE_BYTES, Symbol, SymbolKind, between, end_line, has_child_kind, line,
-    one_line, text,
+    one_line,
 };
 use tree_sitter::Node;
 
-/// Swift's imports and definitions. `None` when `node` is neither, so the
+/// Swift's definitions. `None` when `node` is none, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
-    if kind == "import_declaration" {
-        if let Some(path) = named_child_of_kinds(node, &["identifier"]) {
-            push_import(graph, text(path, source), node);
-        }
-        return None;
-    }
     if matches!(kind, "simple_identifier" | "type_identifier") {
         return names_definition(node).then_some(None);
     }

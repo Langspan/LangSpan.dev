@@ -2,8 +2,7 @@
 
 **For:** developers who want many agents to work in one checkout of a
 repository without overwriting each other.
-**Covers:** what `langspan setup` changes, its options and output, and the
-demo that shows a refusal without an agent.
+**Covers:** what `langspan setup` changes, its options and output.
 **Before you start:** install `langspan` from a
 [release](install-a-release.md#install-a-release) or a
 [source build](build-from-source.md#build-from-source). Close Claude Code
@@ -43,6 +42,7 @@ The plan is about a screen long:
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
 | Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Landing | Agents work in folders of their own; what they commit goes into one line, is checked together and is pushed to the main branch when it passes. `langspan line off` turns it off in a repository. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`. |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
@@ -61,15 +61,17 @@ langspan setup repository --onto develop --check "make check" --yes
 
 `--yes` also registers the checkout as a workspace. `--remote` names another
 remote. When landings would go to
-the release branch, setup asks about that on its own first, and with `--yes`
-you also add `--release-branch`. Commit
+the release branch, the plan says so. Commit
 `.langspan/land.json` on the integration branch to use it. Landing needs a
 remote and at least one commit; everything else works without them.
 
 ## What setup installs
 
-After a yes, setup applies the install, starts the coordinator and runs
-`langspan doctor`. Later a hook starts the coordinator when it finds none
+After a yes, setup applies the install, turns on
+[landing](checks-and-landing.md#landing-by-itself), starts the coordinator and
+runs `langspan doctor`. When an agent runs setup, landing stays off until you
+run `langspan setup` in a terminal of your own; an installation from before
+landing was part of setup is told so once. Later a hook starts the coordinator when it finds none
 ([how it starts](start-the-coordinator.md)).
 
 On Claude Code, setup also installs task skills for landing, recovery and
@@ -111,52 +113,6 @@ Next, Claude Code: start a new session in your repository.
 
 To give each agent its own worktree instead, see
 [when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
-
-## See a refusal without an agent
-
-To see LangSpan refuse an overlapping edit before you open an agent, run:
-
-```sh
-langspan demo
-```
-
-The demo needs no agent CLI or sign-in, and it takes no options. It makes a
-temporary directory with a home, a state directory and a small workspace of
-its own, and starts a coordinator there. It then sends that coordinator two
-example Claude Code sessions, `alice` and `bob`, through the same hook code
-an installed hook runs.
-
-```mermaid
-sequenceDiagram
-    participant A as alice
-    participant C as Demo coordinator
-    participant B as bob
-    A->>C: edits src/session.rs
-    C-->>A: admitted, holds the file
-    B->>C: edits the same function
-    C-->>B: refused, with the reason
-    A->>C: edit written
-    C-->>A: hold ends
-    B->>C: reads alice's change, edits again
-    C-->>B: admitted
-```
-
-*Figure 2. In `langspan demo`, `bob`'s overlapping edit is refused while
-`alice` holds the file, and admitted once `bob` has read her change.*
-
-| Step | What happens |
-| --- | --- |
-| 1 | `alice` edits `src/session.rs` and holds the file. |
-| 2 | `bob` edits the same function. The hook refuses the edit and prints the exact reason that `bob`'s agent would receive. |
-| 3 | `alice`'s edit is written, and the hold ends. |
-| 4 | `bob` reads the file with `alice`'s change and edits it again. The hook admits that edit. |
-
-The demo then stops its coordinator and removes the temporary directory. It
-doesn't connect to your coordinator, read your state directory or host
-settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. Killing the demo also stops the coordinator and any
-helpers in its process group. After an interruption, remove the temporary
-directory named on the demo's second line if it still exists.
 
 ## Check that it worked
 

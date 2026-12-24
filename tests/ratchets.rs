@@ -1,6 +1,6 @@
 //! The architecture ratchets (docs/development-process.md#ratchets): file
 //! size, function length, module dependencies and public surface may not
-//! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks.
+//! grow past `scripts/ratchets/counters.tsv`, as tools/gate-checks checks.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -122,7 +122,7 @@ fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
     );
     assert!(
         lacking.is_empty(),
-        "these jobs run tests/ratchets.rs, whose file-ceilings check fails closed with no base, \
+        "these jobs run tests/ratchets.rs, which names the new places by comparing with a base, \
          but check out a bare commit at depth 1: give the checkout `fetch-depth: 2` (the parent \
          is the base) or `ref: main`: {lacking:#?}"
     );
@@ -186,14 +186,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     assert_eq!(
         declared, listed,
         "mod lines of src/lib.rs against namespaces.tsv"
-    );
-    assert!(
-        root.join("scripts/ratchets/src-top-level.tsv").is_file(),
-        "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
-    );
-    assert!(
-        root.join("scripts/ratchets/scripts-owners.tsv").is_file(),
-        "scripts/ratchets/scripts-owners.tsv must exist to hold scripts/ ownership and ceiling"
     );
 }
 
@@ -654,25 +646,6 @@ fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
         for key in entries(&builder.cache()) {
             assert_eq!(entries(&builder.cache().join(&key)), [""; 0], "{undo}");
         }
-    }
-}
-
-#[test]
-fn swarm_uses_the_process_adapter() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = vec![root.join("src/swarm.rs")];
-    test_sources(&root.join("src/swarm"), &mut sources);
-    for path in sources {
-        let source = fs::read_to_string(&path).unwrap();
-        let bypasses: Vec<_> = ["rustix::process", "/bin/ps"]
-            .into_iter()
-            .filter(|pattern| source.contains(pattern))
-            .collect();
-        assert!(
-            bypasses.is_empty(),
-            "{} bypasses src/process with {bypasses:?}",
-            path.strip_prefix(root).unwrap().display()
-        );
     }
 }
 
@@ -1345,7 +1318,7 @@ fn a_release_build_reads_no_test_setting() {
                 .map(|name| format!("{}: {name}", path.display()))
         })
         .collect();
-    let gated: [(&str, &str, &[&str]); 8] = [
+    let gated: [(&str, &str, &[&str]); 7] = [
         (
             "src/cli/hook.rs",
             "#[cfg(debug_assertions)]\nfn effective_budget(",
@@ -1381,11 +1354,6 @@ fn a_release_build_reads_no_test_setting() {
             "#[cfg(debug_assertions)]\nfn test_ahead_ms(",
             &["CLOCK_AHEAD"],
         ),
-        (
-            "src/tmux.rs",
-            "test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)",
-            &["SWARM_CALL_MS"],
-        ),
     ];
     let mut known = Vec::new();
     for (path, gate, names) in gated {
@@ -1406,7 +1374,7 @@ fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
     format!("\n{program}").contains(&line)
 }
 
-const JOINED: [&str; 9] = [
+const JOINED: [&str; 8] = [
     "awareness",
     "coordinator",
     "hosts",
@@ -1415,22 +1383,18 @@ const JOINED: [&str; 9] = [
     "ownership",
     "quick",
     "shipped",
-    "swarm",
 ];
 
-const ALONE: [&str; 14] = [
+const ALONE: [&str; 11] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
-    "demo",
-    "engineering_knowledge",
     "formal_model_sources",
     "install_script",
     "protocol_conformance",
     "ratchets",
     "readme_and_agent_docs",
     "setup",
-    "swarm_launch",
     "tool_count_in_docs",
     "versions_in_docs",
 ];

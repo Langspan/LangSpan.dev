@@ -3,7 +3,7 @@
 //! writes what it gave, in order, on its own thread, while the rest is parsed.
 
 use super::write::read_exact_version;
-use langspan_graph::{Call, FileGraph, Language, MAX_SOURCE_BYTES};
+use langspan_graph::{FileGraph, Language, MAX_SOURCE_BYTES};
 use std::{
     collections::BTreeMap,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
@@ -21,7 +21,6 @@ const MAX_THREADS: usize = 8;
 /// One file's rows, as its exact scanned version gives them.
 pub(super) struct ParsedFile {
     pub(super) graph: FileGraph,
-    pub(super) calls: Vec<Call>,
     /// The digest of each symbol's body.
     pub(super) bodies: Vec<String>,
 }
@@ -50,7 +49,7 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
     if bytes.len() > MAX_SOURCE_BYTES {
         return Parsed::TooLarge;
     }
-    let Some((mut graph, calls)) = langspan_graph::extract_with_calls(language, &bytes) else {
+    let Ok(mut graph) = langspan_graph::extract(language, &bytes) else {
         return Parsed::Never;
     };
     langspan_graph::digest_blocks(&mut graph, &bytes, hex);
@@ -59,11 +58,7 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
         .iter()
         .map(|symbol| hex(bytes.get(symbol.bytes.clone()).unwrap_or_default()))
         .collect();
-    Parsed::File(Box::new(ParsedFile {
-        graph,
-        calls,
-        bodies,
-    }))
+    Parsed::File(Box::new(ParsedFile { graph, bodies }))
 }
 
 /// Parse each of `files`, a path with its scanned digest, and `write` each in
@@ -214,7 +209,6 @@ mod tests {
                     return Err(format!("{at} was not parsed"));
                 };
                 assert_eq!(file.graph.symbols[0].name, format!("f{at}"));
-                assert_eq!(file.calls[0].name, "g");
                 seen.push(at);
                 if at == stop_at {
                     return Err("stop".to_owned());

@@ -30,9 +30,8 @@ In the full lane on Linux (job 13 min 6 s), the check step took 12 min
 | Format, dependency policy, unused dependencies, lint, docs | 56 s |
 | Build the test binaries | 2 min 7 s |
 | Run 2,087 tests | 5 min 20 s (319.7 s) |
-| Doc tests and the demonstration on the debug binary | 13 s |
+| Doc tests | 13 s, with a demonstration since removed |
 | Release build | 3 min 37 s |
-| Demonstration on the release binary | 10 s |
 
 On macOS (job 29 min 10 s), installing the tools took 7 min 17 s, building
 the test binaries 3 min 58 s, running 2,084 tests 10 min 23 s (623.0 s) and

@@ -10,7 +10,7 @@ use langspan_core::{
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 25] = [
+const GONE: [&str; 26] = [
     "conflict_table_loaded",
     "example_recorded",
     "example_retired",
@@ -26,6 +26,7 @@ const GONE: [&str; 25] = [
     "remote_published",
     "remote_withdrawn",
     "reserved",
+    "session_limited",
     "trail_recorded",
     "trail_taken",
     "usage_recorded",
@@ -43,7 +44,7 @@ const LEAVING: [&str; 2] = ["policy_set", "refusal_settled"];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.
-fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
+fn snapshot_fields() -> [(&'static str, Value, bool); 18] {
     let intent = json!([{"kind": "rename", "symbol": "send", "to": "transmit"}]);
     let trail = json!({"work": [{"session_id": "alice", "workspace_id": "work", "at_ms": 5,
         "generation": 1, "summary": "a task", "read": ["src/api.rs"], "taken_by": "dana"}]});
@@ -103,6 +104,12 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
             json!([{"path": "src/big.rs", "digest": "3".repeat(64)}]),
             false,
         ),
+        ("/state/activity/alice/briefed", json!("9f86d081"), false),
+        (
+            "/state/activity/alice/limited",
+            json!({"kind": "rate_limit", "at_ms": 5}),
+            false,
+        ),
         ("/state/intents/typed/parts", intent, false),
         ("/state/intents/typed/changes", json!(["http.api"]), false),
         ("/state/intents/typed/reads", json!(["db.schema"]), false),
@@ -135,6 +142,7 @@ fn a_log_and_snapshot_with_what_removed_features_kept_still_load() {
             ("intent_set", "/intent/reads", json!(["db.schema"])),
             ("landed", "/landing/adapted", json!(["4".repeat(40)])),
             ("briefing_delivered", "/paths", json!(["src/api.rs"])),
+            ("briefing_delivered", "/signature", json!("9f86d081")),
             ("message_sent", "/message/remote", json!(true)),
         ] {
             if kind == name {

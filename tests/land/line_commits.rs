@@ -135,7 +135,7 @@ fn while_the_line_is_off_only_the_named_commits_land() {
     assert_eq!(world.on_main(), ["one.txt", "base"]);
 
     let mut killed = world.is_checked(&world.made("two.txt", "2\n"));
-    let (on, said) = world.line(&world.person(), &["on"]);
+    let (on, said) = world.switches_on(&[]);
     assert!(!on && said.contains("a landing is at work"), "{said}");
     killed.kill().unwrap();
     killed.wait().unwrap();
@@ -255,9 +255,16 @@ fn a_broken_checkout_of_the_check_is_made_again_and_a_full_disk_blames_nobody() 
 fn without_a_check_file_the_answer_names_the_check_that_was_found() {
     let world = World::new();
     world.without_settings(&[("Makefile", "test:\n\ttest ! -e bad.txt\n")]);
-    let (done, said) = world.land(&[&world.made("good.txt", "1\n")]);
-    assert!(done && said.contains("`make test`"), "{said}");
+    let good = world.made("good.txt", "1\n");
+    let (done, said) = world.land(&[&good]);
+    assert!(!done && said.contains("`make test`"), "{said}");
+    assert_eq!(world.on_main()[0], "project");
+    let file = said.lines().find(|line| line.starts_with('{')).unwrap();
+    fs::create_dir_all(world.person().join(".langspan")).unwrap();
+    let check = world.made(".langspan/land.json", file);
+    let (done, said) = world.land(&[&good, &check]);
+    assert!(done, "{said}");
     let (done, said) = world.land(&[&world.made("bad.txt", "1\n")]);
     assert!(!done, "{said}");
-    assert_eq!(world.on_main()[0], "good.txt");
+    assert_eq!(world.on_main()[..2], [".langspan/land.json", "good.txt"]);
 }

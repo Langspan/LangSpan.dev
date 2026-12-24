@@ -20,7 +20,6 @@ fn scan(index: &mut crate::graph::Index, workspace_id: &str, root: &std::path::P
             root,
             0,
             &scan,
-            1_000,
             Instant::now() + Duration::from_secs(10),
         )
         .unwrap();
@@ -209,14 +208,7 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
             ..Default::default()
         };
         index
-            .update(
-                id,
-                root,
-                0,
-                &scan,
-                1_000,
-                Instant::now() + Duration::from_secs(10),
-            )
+            .update(id, root, 0, &scan, Instant::now() + Duration::from_secs(10))
             .unwrap();
     };
 

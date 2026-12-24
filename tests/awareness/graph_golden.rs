@@ -167,25 +167,10 @@ impl Daemon {
 
     /// One answer to each kind of question, coverage included.
     fn answers(&self) -> Vec<Value> {
-        let mut asked: Vec<Vec<&str>> = ["upload", "gate", "main", "half", "report", "send"]
+        ["upload", "gate", "main", "half", "report", "send"]
             .iter()
-            .map(|name| vec!["graph", "symbol", "app", name, "--detail"])
-            .collect();
-        asked.push(vec![
-            "graph",
-            "impact",
-            "app",
-            "src/upload.rs",
-            "--depth",
-            "2",
-        ]);
-        for name in ["upload", "gate", "report"] {
-            asked.push(vec!["graph", "references", "app", name]);
-            asked.push(vec!["graph", "symbol", "app", name, "--rank"]);
-        }
-        asked.push(vec!["graph", "path", "app", "main", "upload"]);
-        asked.push(vec!["graph", "map", "app"]);
-        asked.iter().map(|args| self.outcome(args)).collect()
+            .map(|name| self.outcome(&["graph", "references", "app", name]))
+            .collect()
     }
 }
 
@@ -212,7 +197,7 @@ fn the_fixed_repository_gives_the_golden_answers() {
     let first = Daemon::start(base.0.join("state"), &work);
     let deadline = Instant::now() + WAIT;
     loop {
-        let coverage = first.outcome(&["graph", "symbol", "app", "upload"])["coverage"].clone();
+        let coverage = first.outcome(&["graph", "references", "app", "upload"])["coverage"].clone();
         if coverage["current_files"] == coverage["indexable_files"]
             && coverage["indexable_files"] == 5
         {

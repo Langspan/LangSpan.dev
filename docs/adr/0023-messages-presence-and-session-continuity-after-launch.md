@@ -1,6 +1,8 @@
 # ADR 0023: Richer messages, presence, wake and session continuity wait
 
 **Status:** Not now. Decided 25 November 2026.
+**Removed on 24 December 2026:** `graph symbol --detail`, which listed notes with
+their definition. Briefings and `recall` still tell them.
 
 ## Context
 
@@ -24,7 +26,7 @@ events and can follow them.
 | A13 | Reads, greps and shell calls shown to peers as presence | Reads recorded as versions only | Built 25 November 2026 ([issue #18](https://github.com/Langspan/LangSpan.dev/issues/18)), ahead of the condition below: presence, see [ADR 0004](0004-automatic-peer-briefing.md). To limit the volume, it is at most 4 paths per peer, dropped first at the cap, and never news mid-turn. Not yet run on a host |
 | A14 | Briefing for a repository first reached mid-session | Workspace from the event's working directory | Partly built 28 November 2026 ([issue #19](https://github.com/Langspan/LangSpan.dev/issues/19)), ahead of the condition below, for user-level Claude Code, Cursor and Codex installs (Codex on its patch and shell calls): a file's own Git toplevel picks the workspace, and the host session becomes a session of its own there, `<host session>.w<8 hex>`, registered with the plain session as its parent. Its first briefing there is headed "First work in REPO in this session." (a marker file in the state directory keeps it to once). `SessionEnd` ends every session of the host session. A real-host run is not done |
 | A15 | Mid-turn delivery on Codex | Successful patches and the next prompt | Codex CLI 0.172.0 delivered patch context mid-turn. Bash completion has no exit status in the captured post hook. The mixed-host run remains pending. [Native evidence](../evidence/codex-mid-turn/README.md) |
-| A16 | Instant message push into an open session | Next hook or opt-in push | The recipient can enable push on a supported host under [ADR 0048](0048-push-a-message-into-an-open-session.md). The original decision deferred the host messaging boundary |
+| A16 | Instant message push into an open session | Next hook | Built as an opt-in, removed on 24 December 2026 ([ADR 0048](0048-push-a-message-into-an-open-session.md)) |
 | A17 | Wake: an unattended agent started for an untaken message | The message waits for the next session | Built under [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md) and removed on 23 December 2026: nobody used it |
 | B12 | Tripwire that fires into the next editor's tool result | Notes told at the next prompt | Not now |
 | C3 | Start-of-session recency: changed modules, renames, hotspots, abandoned work | Peers' recent edits and task lines | Built 25 November 2026 ([issue #42](https://github.com/Langspan/LangSpan.dev/issues/42)), ahead of the condition below: see "Recent change at session start (C3)" below. Not yet run on a host |
@@ -41,11 +43,9 @@ events and can follow them.
 | E12 | Delivery and seen receipts the sender can ask for (added by the second review) | `langspan messages status`, MCP `langspan_message_status`: each recipient `delivered` (with `via` and age), `pending` or `ended` | Built 26 November 2026 ([issue #67](https://github.com/Langspan/LangSpan.dev/issues/67)), ahead of the condition below: delivery receipts only, read-only, from core state and the event log; see "Delivery status (E12)" in [ADR 0009](0009-agent-messages-and-handoff.md). No "seen" state: delivered means placed in context, not acted on. Not yet run on a host |
 | E13 | Show a shortened message in full (added by the second review) | A cut line ends with `… (cut; langspan messages show -- WORKSPACE ID)` within its 700 bytes; `langspan messages show` and MCP `langspan_show_message` return the message as sent, read-only, from its `message_sent` event | Built 25 November 2026 ([issue #68](https://github.com/Langspan/LangSpan.dev/issues/68)), ahead of the condition below: no new event or storage, and `retracted` reports a later E11 withdrawal; see [ADR 0009](0009-agent-messages-and-handoff.md). Not yet run on a host. Recorded condition: messages are capped at 400 bytes when sent, so a delivered line is cut only when quoting takes it past 700 bytes |
 
-**Amended 4 December 2026.** A16 and E9 now have separate owner grants. A
-recipient can opt in to immediate push on a supported host. Bounded messages over Git require
-a separate remote-message opt-in. Revisit when another host or transport widens a
-grant. [ADR 0048](0048-push-a-message-into-an-open-session.md)
-[ADR 0041](0041-cross-machine-messages.md)
+**Amended 4 December 2026.** E9 has an owner grant. Bounded messages over Git require
+a separate remote-message opt-in. Revisit when another transport widens the
+grant. [ADR 0041](0041-cross-machine-messages.md)
 
 ## Recent change at session start (C3)
 

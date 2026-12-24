@@ -44,7 +44,6 @@ fn scan(
             root,
             0,
             &view,
-            1,
             std::time::Instant::now() + budget,
         )
         .unwrap();
@@ -103,17 +102,17 @@ fn index_checkout(
     scan(index, &folder, workspace, &checkout(versions), true);
 }
 
-/// Every answer that reads mentions or calls, for every name and path.
+/// Every answer that reads mentions, for every name and path.
 fn answers(index: &Index, workspace: &str) -> Vec<String> {
     let mut all = Vec::new();
     for name in ["f0", "f1", "f2", "shared"] {
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 50).unwrap()
+            index.references(workspace, name, 50).unwrap()
         ));
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 1).unwrap()
+            index.references(workspace, name, 1).unwrap()
         ));
         all.push(format!(
             "{:?}",
@@ -135,19 +134,8 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
             "{:?}",
             index.name_in_more_than(workspace, name, 1).unwrap()
         ));
-        for mut symbol in index.symbol(workspace, name, 50).unwrap() {
-            index.add_detail(workspace, &mut symbol).unwrap();
-            all.push(format!("{symbol:?}"));
-        }
-        let far = std::time::Instant::now() + Duration::from_secs(20);
-        all.push(format!(
-            "{:?}",
-            index
-                .symbol_paths(workspace, (name, "f0"), 4, 100, far)
-                .unwrap()
-        ));
+        all.push(format!("{:?}", index.symbol(workspace, name, 50).unwrap()));
     }
-    all.push(format!("{:?}", index.map(workspace, 1).unwrap()));
     all
 }
 
@@ -163,16 +151,20 @@ fn number(index: &Index, sql: &str) -> i64 {
 fn astray(index: &Index) -> i64 {
     number(
         index,
-        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN (SELECT content FROM files WHERE content NOTNULL))
+        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN
+                (SELECT content FROM files WHERE content NOTNULL UNION SELECT baseline FROM files WHERE baseline NOTNULL))
               + (SELECT count(*) FROM files WHERE content NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM files WHERE baseline NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM symbols WHERE content NOT IN (SELECT id FROM contents))
               + (SELECT count(*) FROM mentions WHERE content NOT IN (SELECT id FROM contents))",
     )
 }
 
-fn sizes(index: &Index) -> (i64, i64) {
+fn sizes(index: &Index) -> (i64, i64, i64) {
     (
         number(index, "SELECT count(*) FROM contents"),
         number(index, "SELECT count(*) FROM mentions"),
+        number(index, "SELECT count(*) FROM symbols"),
     )
 }
 
@@ -183,15 +175,18 @@ fn opened() -> (core_scratch::Scratch, Index) {
 }
 
 #[test]
-fn a_second_checkout_with_the_same_files_adds_no_mentions() {
+fn ten_checkouts_of_the_same_files_keep_their_definitions_and_mentions_once() {
     let (scratch, mut index) = opened();
     let files = [Some(0), Some(1), Some(2), None];
     index_checkout(&mut index, scratch.path(), "one", &files);
     let alone = sizes(&index);
     assert!(alone.0 == 3 && alone.1 > 0, "{alone:?}");
-    index_checkout(&mut index, scratch.path(), "two", &files);
+    for n in 2..=10 {
+        let id = format!("w{n}");
+        index_checkout(&mut index, scratch.path(), &id, &files);
+        assert_eq!(answers(&index, "one"), answers(&index, &id));
+    }
     assert_eq!(sizes(&index), alone);
-    assert_eq!(answers(&index, "one"), answers(&index, "two"));
 }
 
 #[test]
@@ -233,7 +228,7 @@ fn a_removed_checkout_takes_the_contents_that_only_it_had() {
     assert_eq!(answers(&index, "two"), before);
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
     index.forget(&["two".to_owned()]).unwrap();
-    assert_eq!(sizes(&index), (0, 0));
+    assert_eq!(sizes(&index), (0, 0, 0));
 }
 
 #[test]
@@ -335,7 +330,7 @@ fn an_edit_cut_short_changes_nothing() {
         ..ScanView::default()
     };
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    let cut = index.update("one", &folder, 0, &view, 1, far).unwrap_err();
+    let cut = index.update("one", &folder, 0, &view, far).unwrap_err();
     assert!(cut.to_string().contains("cut short"), "{cut}");
     drop(index);
     let mut index = Index::open(&scratch.path().join("graph.sqlite3")).unwrap();
@@ -344,7 +339,7 @@ fn an_edit_cut_short_changes_nothing() {
         (before, held, 0)
     );
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    index.update("one", &folder, 0, &view, 1, far).unwrap();
+    index.update("one", &folder, 0, &view, far).unwrap();
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
 }
 
@@ -589,7 +584,7 @@ proptest! {
                 .collect()
         };
         let before = rows(&index);
-        prop_assert!(before.keys().any(|(table, _)| table == "symbols"));
+        prop_assert!(before.keys().any(|(table, _)| table == "files"));
         let live: BTreeSet<String> = (0..kept.len())
             .filter(|n| kept[*n])
             .map(|n| format!("w{n}"))

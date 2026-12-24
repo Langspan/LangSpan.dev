@@ -12,12 +12,13 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
-    RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
-    current_session, error, interface_hold, is_hex_digest, known_session, known_versions,
-    last_peer_edit, lines, look, normalized_files, normalized_paths, policy, presence_setting,
-    recent, status_line, validate::ensure, validate_batch, validate_canonical_paths, validate_id,
-    validate_known_workspace, validate_tool_identity, wrote_since_boundary,
+    Command, CoreError, Decision, Event, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
+    RefusalKind, SPARE_KNOWN, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId,
+    activity_mut, current_session, drop_unowed, error, interface_hold, is_hex_digest,
+    known_session, known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths,
+    policy, presence_setting, recent, status_line, validate::ensure, validate_batch,
+    validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
+    wrote_since_boundary,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1322,7 +1323,9 @@ pub(crate) fn apply_source_observed(
             },
         );
     }
-    activity.known.truncate(MAX_KNOWN);
+    drop_unowed(&mut activity.known, SPARE_KNOWN, |version| {
+        (0, version.at_ms)
+    });
     if show_presence {
         let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
         look(activity, PresenceKind::Read, &paths, *at_ms);

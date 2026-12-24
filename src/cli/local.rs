@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify`, `replay` and `demo`.
+//! `events verify` and `replay`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -373,21 +373,5 @@ pub(crate) fn status_mine(
     let session = running_session(state_dir, &root, session)?;
     let status = langspan::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
     print_output(&status, json, |s| s.text())?;
-    Ok(0)
-}
-
-/// `demo`: a real refusal in a temporary workspace, with no agent.
-pub(crate) fn demo(options: &BTreeMap<String, String>, json: bool) -> Result<u8, langspan::Error> {
-    if json {
-        return Err("--json is not valid for `demo`".into());
-    }
-    if options.contains_key("--state-dir") {
-        return Err(
-            "`demo` uses a temporary state directory of its own; leave out --state-dir".into(),
-        );
-    }
-    no_unused_options(options)?;
-    let executable = std::env::current_exe()?;
-    langspan::cli::run_demo(&executable, &mut std::io::stdout().lock())?;
     Ok(0)
 }

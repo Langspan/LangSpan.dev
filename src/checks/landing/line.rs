@@ -4,19 +4,16 @@ use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{GIT_BUDGET, checkout, gate_log};
 use crate::{
     Error,
-    checks::integrate::{NOTED, Ran, is_ancestor, push_candidate, remote_tip},
+    checks::integrate::{NOTED, Ran, is_ancestor, is_one_place, push_candidate, remote_tip},
     fs::local,
     git::{
         self,
         landing_policy::{CONFIG_PATH, Policy},
         line_writer::{Answer, LineWriter},
     },
-    install::user_install::{
-        detect::UserHome,
-        own_folders::{ALLOWED, allow, not_allowed},
-    },
     ownership::own_folder::{
-        CALLED, LANDS, ON, folders_of, made_for, own_place, retention_days, sender_of, unfinished,
+        CALLED, LANDS, NOT_ON, OFF, ON, STARTING, folders_of, has_agreed, made_for, own_place,
+        retention_days, sender_of, unfinished,
     },
     process::{
         bounded::{poll_until, wait_for_deadline},
@@ -43,6 +40,8 @@ const LOCK: &str = "land.lock";
 const UNSIGNED: &str = "unsigned";
 const REFUSED: &str = "refused";
 const STUCK: &str = "stuck";
+const ASKED: &str = "asked";
+const ASKS_AGAIN: Duration = Duration::from_secs(60 * 60);
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
@@ -86,11 +85,10 @@ pub(super) fn named(at: &Path, commit: &str) -> String {
 }
 
 fn from_head(root: &Path) -> Result<(String, String), Error> {
-    if !found_check::has(root, "HEAD", CONFIG_PATH) {
-        return found_check::target_the_remote_names(root);
+    match Policy::find(root, "HEAD", soon())? {
+        Some(config) => Ok((config.remote, config.onto)),
+        None => found_check::target_the_remote_names(root),
     }
-    let config = Policy::read(root, "HEAD", soon())?;
-    Ok((config.remote, config.onto))
 }
 
 pub(super) fn saved(own: &Path) -> Option<(String, String)> {
@@ -192,6 +190,31 @@ impl Place {
         Some(format!("langspan: {why} Tell the person."))
     }
 
+    /// Once in an hour at most, and once for each folder.
+    pub(super) fn asks(&self, by: &str) -> Result<Option<String>, Error> {
+        let Some(main) = commit_at(&self.root, &self.main) else {
+            return Ok(None);
+        };
+        let asked = self.own.join(ASKED);
+        let earlier = std::fs::read_to_string(&asked).unwrap_or_default();
+        let age = asked
+            .metadata()
+            .ok()
+            .and_then(|note| note.modified().ok()?.elapsed().ok());
+        let is_known = earlier.lines().any(|one| one == by);
+        if is_known
+            || age.is_some_and(|age| age < ASKS_AGAIN)
+            || found_check::policy_at(&self.root, &main, &self.tip()?).is_some()
+        {
+            return Ok(None);
+        }
+        std::fs::write(asked, format!("{earlier}{by}\n"))?;
+        let missing = found_check::is_missing(&self.root, &main, (&self.remote, &self.onto));
+        Ok(Some(format!(
+            "langspan: your piece waits: {missing}\nAsk the person once which command it is. Then commit that file here, and all that waits is checked and lands."
+        )))
+    }
+
     pub(super) fn is_off(&self) -> bool {
         let target = saved(&self.own);
         let here = (self.remote.clone(), self.onto.clone());
@@ -236,7 +259,10 @@ impl Place {
     }
 
     pub(super) fn call(&self) -> Result<(), Error> {
-        Ok(std::fs::write(self.own.join(CALLED), "")?)
+        Ok(crate::ownership::own_folder::call(
+            &self.state_dir,
+            &self.own,
+        )?)
     }
 
     pub(super) fn is_called(&self) -> bool {
@@ -247,8 +273,8 @@ impl Place {
         self.own.join(CALLED).metadata().ok()?.modified().ok()
     }
 
-    fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
-        let config = found_check::check_of(&self.root, &self.own, main)?;
+    fn check(&self, by: (&Policy, &str, &str), commit: &str) -> Result<Option<Passed>, Error> {
+        let config = by.0;
         let log = self.own.join("check.log");
         let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
@@ -259,7 +285,7 @@ impl Place {
             copy_included(&persons(&self.root)?, dir)?;
             let mut argv = config.gate.clone();
             let packages = Packages::put_back(&self.own, dir, &mut argv);
-            let ran = checkout::run_policy(dir, main, &argv, limit, &log, &env)?;
+            let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
                 packages.keep(dir)?;
             }
@@ -280,7 +306,7 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit): Passed) -> Result<bool, Error> {
+    fn push(&self, Passed(commit): Passed) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
@@ -288,7 +314,7 @@ impl Place {
         let (remote, onto) = (&self.remote, &self.onto);
         match push_candidate(&self.root, remote, onto, &commit, soon())? {
             None => {}
-            Some(refusal) if refusal.stale() => return Ok(false),
+            Some(refusal) if refusal.stale() => return Ok(None),
             Some(refusal) if refusal.is_final() => {
                 let why = format!(
                     "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. If it takes only pull requests, push the commits to a branch of their own and open one with `gh pr create`. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
@@ -299,8 +325,13 @@ impl Place {
             }
             Some(refusal) => return Err(refusal.cause.into()),
         }
+        if is_one_place(&self.root, remote, soon()) {
+            run(&self.root, &["update-ref", &self.main, &commit])?;
+            return Ok(Some(commit));
+        }
         let main = self.fetch()?;
-        Ok(is_ancestor(&self.root, &commit, &main, soon())?)
+        let moved = main == commit || is_ancestor(&self.root, &commit, &main, soon())?;
+        Ok(moved.then_some(main))
     }
 }
 
@@ -374,14 +405,13 @@ pub fn line(
     form: &[&str],
     say: &mut dyn FnMut(String),
 ) -> Result<u8, Error> {
-    if let ["on" | "off", ..] = form
-        && (crate::process::marker() || crate::process::started_by_agent() != Some(false))
-    {
+    if matches!(form, ["on" | "off", ..]) && crate::process::may_be_an_agents() {
         return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
     }
     match form {
-        ["on"] => say(on(state_dir, cwd, false)?),
-        ["on", "unsigned"] => say(on(state_dir, cwd, true)?),
+        ["on"] => say(on_again(state_dir, cwd, false)?),
+        ["on", "unsigned"] => say(on_again(state_dir, cwd, true)?),
+        ["start"] => start(state_dir, cwd)?,
         ["off"] => say(off(state_dir, cwd)?),
         ["folder", path] => say(make(state_dir, cwd, path.as_ref(), None)?),
         ["folder", path, session] => say(make(state_dir, cwd, path.as_ref(), Some(session))?),
@@ -405,7 +435,36 @@ pub fn line(
     Ok(0)
 }
 
+/// What a session's start does in a repository where the line was never switched.
+fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
+    let found = git::identity(cwd, soon())?;
+    let own = own_place(&std::path::absolute(state_dir)?, &found.common_dir);
+    let is_wanted = || has_agreed(state_dir) && !own.join(OFF).exists();
+    if !is_wanted() {
+        return Err("landing is not agreed to, or it is off here".into());
+    }
+    let started = on(state_dir, cwd, false);
+    if !is_wanted() {
+        let _ = std::fs::remove_file(own.join(ON));
+    }
+    if let Err(why) = &started {
+        let has = |args: &[&str]| run(&found.root, args).is_ok_and(|said| !said.is_empty());
+        let can_land = has(&["remote"]) && has(&["rev-parse", "HEAD"]);
+        let why = if can_land {
+            why.to_string()
+        } else {
+            String::new()
+        };
+        std::fs::write(own.join(NOT_ON), why)?;
+    }
+    let _ = std::fs::remove_file(own.join(STARTING));
+    started.map(drop)
+}
+
 fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
+    if !has_agreed(state_dir) {
+        return Err("landing is not set up on this machine: run `langspan setup` first".into());
+    }
     let place = Place::with(state_dir, cwd, |_, root| from_head(root))?;
     if !place.root.join(".git").is_dir() {
         return Err("run this in the repository's main checkout".into());
@@ -416,7 +475,13 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
     }
     let target = (&*place.remote, &*place.onto);
-    let check = found_check::look(&place.root, &place.own, &main, target)?;
+    let check = match found_check::policy_at(&place.root, &main, &main) {
+        Some(_) => String::new(),
+        None => format!(
+            "\nBut {}",
+            found_check::is_missing(&place.root, &main, target)
+        ),
+    };
     place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
     set_hook(state_dir, &place.root, &place.own)?;
@@ -424,20 +489,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
     local::private_directory(&folders)?;
-    let home = UserHome::new(None)?;
-    let planned = allow(&home, &folders, true, false)?;
-    if planned.is_some() {
-        let note = folders.as_os_str().as_encoded_bytes();
-        std::fs::write(place.own.join(ALLOWED), note)?;
-        allow(&home, &folders, true, true)?;
-    }
     let folders = folders.display();
-    let allowed = planned.map_or_else(String::new, |file| {
-        format!(
-            "\nClaude Code may now also write in {folders}: that is a new entry under permissions.additionalDirectories in {}, and `langspan line off` takes it out again.",
-            file.display()
-        )
-    });
     let lock = place.lock()?;
     place.is_whole()?;
     std::fs::write(
@@ -446,7 +498,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     )?;
     std::fs::write(place.own.join(ON), root)?;
     drop(lock);
-    for old in [REFUSED, STUCK] {
+    for old in [REFUSED, STUCK, NOT_ON] {
         let _ = std::fs::remove_file(place.own.join(old));
     }
     place.call()?;
@@ -454,24 +506,34 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         format!("for {days} days")
     });
     Ok(format!(
-        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{check}{left_out}{signs}{allowed}",
+        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{check}{left_out}{signs}",
         place.onto
     ))
 }
 
+fn on_again(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
+    let said = on(state_dir, cwd, unsigned)?;
+    let common = git::identity(cwd, soon())?.common_dir;
+    let off = own_place(&std::path::absolute(state_dir)?, &common).join(OFF);
+    if off.exists() {
+        std::fs::remove_file(off)?;
+    }
+    Ok(said)
+}
+
 fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
     let place = Place::with(state_dir, cwd, |own, root| {
-        saved(own).map_or_else(|| from_head(root), Ok)
-    });
-    let place = place.map_err(|why| format!("the line is not on here: {why}"))?;
+        let target = saved(own).or_else(|| from_head(root).ok());
+        Ok(target.unwrap_or_default())
+    })?;
+    std::fs::write(place.own.join(OFF), "")?;
     let on = place.own.join(ON);
     let root = std::fs::read_to_string(&on).map_or(place.root.clone(), PathBuf::from);
     if on.exists() {
         std::fs::remove_file(on)?;
     }
-    not_allowed(&UserHome::new(None)?, &place.own, true)?;
     let mut said = format!(
-        "Off for {}. What agents commit from now on stays in their folders.",
+        "Off for {} until you run `langspan line on`. What agents commit from now on stays where they commit it.",
         root.display()
     );
     let waits = place.waits_for(&place.main).unwrap_or_default();
@@ -513,7 +575,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             return Ok(());
         }
         let (started, called) = (Instant::now(), place.called());
-        let landed = place.rounds(&mut taken, &is_off, say);
+        let landed = place.rounds(None, &mut taken, &is_off, say);
         if until == Until::Tried || is_gone() {
             return landed;
         }
@@ -523,12 +585,16 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
         let is_idle = || {
             let _lock = place.lock().ok()?;
             let waits = place.waits_for(&place.main).ok()?;
-            (until == Until::NothingWaits && waits.is_empty()).then_some(())
+            let is_idle = until == Until::NothingWaits && waits.is_empty();
+            if is_idle {
+                let _ = std::fs::remove_file(place.own.join(CALLED));
+            }
+            is_idle.then_some(())
         };
         match landed.or_else(|why| is_idle().ok_or(why)) {
             _ if is_off() => continue,
             Ok(()) if until == Until::NothingWaits => {
-                if called.is_none() {
+                if called.is_none() || is_idle().is_some() {
                     return Ok(());
                 }
                 let _ = std::fs::remove_file(place.own.join(CALLED));
@@ -557,6 +623,12 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
     }
 }
 
+enum Next {
+    Rest,
+    Again,
+    On(String),
+}
+
 impl Place {
     pub(super) fn lander(&self) -> Result<File, Error> {
         let only = local::private_file(&self.own.join(LOCK), true)?;
@@ -573,11 +645,20 @@ impl Place {
 
     pub(super) fn rounds(
         &self,
+        mut main: Option<String>,
         taken: &mut bool,
         is_off: &dyn Fn() -> bool,
         say: &mut dyn FnMut(String),
     ) -> Result<(), Error> {
-        while !is_off() && self.round(taken, say)? {}
+        while !is_off() {
+            let now = main.take().map_or_else(|| self.fetch(), Ok)?;
+            match self.round(&now, taken, say)? {
+                Next::Rest => break,
+                Next::Again => {}
+                Next::On(pushed) if self.tip()? == pushed => break,
+                Next::On(pushed) => main = Some(pushed),
+            }
+        }
         Ok(())
     }
 
@@ -616,7 +697,7 @@ impl Place {
             }
         }
         let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
-        let range = format!("{main}..{}", self.tip()?);
+        let range = format!("{main}..{LINE}^1");
         let ask = ["log", "--reverse", "--first-parent", format, &range];
         let listed = run(&self.root, &ask)?;
         let read = |line: &str| {
@@ -630,49 +711,59 @@ impl Place {
         Ok(listed.lines().map(read).collect())
     }
 
-    fn round(&self, taken: &mut bool, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
-        let main = self.fetch()?;
-        let pieces = self.waiting(&main, &[], say)?;
+    fn round(
+        &self,
+        main: &str,
+        taken: &mut bool,
+        say: &mut dyn FnMut(String),
+    ) -> Result<Next, Error> {
+        let pieces = self.waiting(main, &[], say)?;
         let Some(last) = pieces.last() else {
-            return Ok(false);
+            return Ok(Next::Rest);
         };
+        let find = |at| Ok::<_, Error>(Policy::find(&self.root, at, soon())?.map(|by| (by, at)));
+        let found = find(main)?.map_or_else(|| find(&last.commit), |one| Ok(Some(one)))?;
+        let Some((policy, from)) = &found else {
+            let target = (&*self.remote, &*self.onto);
+            say(found_check::is_missing(&self.root, main, target));
+            return Ok(Next::Rest);
+        };
+        let by = (policy, *from, main);
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let commit = passed.0.clone();
             let moved = self.push(passed)?;
-            *taken &= !moved;
-            say(match moved {
+            *taken &= moved.is_none();
+            say(match moved.is_some() {
                 true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),
                 false => format!("{onto} moved during the check: the line is made again"),
             });
-            Ok::<_, Error>(moved)
+            Ok::<_, Error>(moved.map_or(Next::Again, Next::On))
         };
-        if let Some(passed) = self.check(&main, &last.commit)? {
-            push(passed, pieces.len())?;
-            return Ok(true);
+        if let Some(passed) = self.check(by, &last.commit)? {
+            return push(passed, pieces.len());
         }
         let at = |nth: usize| pieces.get(nth - 1).ok_or("no such piece");
         let (mut good, mut low, mut high) = (None, 0, pieces.len());
         while high - low > 1 {
             let middle = usize::midpoint(low, high);
-            match self.check(&main, &at(middle)?.commit)? {
+            match self.check(by, &at(middle)?.commit)? {
                 Some(passed) => (good, low) = (Some(passed), middle),
                 None => high = middle,
             }
         }
         if let Some(passed) = good {
-            if !push(passed, low)? {
-                return Ok(true);
+            if matches!(push(passed, low)?, Next::Again) {
+                return Ok(Next::Again);
             }
-        } else if self.check(&main, &main)?.is_none() {
+        } else if self.check(by, main)?.is_none() {
             let (onto, log) = (&self.onto, self.own.join("check.log"));
             let why = "itself fails its check, so nobody is blamed and nothing lands";
             return Err(format!("{onto} {why}: {}", log.display()).into());
         }
         let suspect = at(high)?;
-        if let Some(passed) = self.check(&main, &suspect.commit)? {
-            push(passed, high - low)?;
-            return Ok(true);
+        if let Some(passed) = self.check(by, &suspect.commit)? {
+            return push(passed, high - low);
         }
         let checked = self.own.join("check.log");
         if std::mem::replace(taken, true) {
@@ -693,6 +784,6 @@ impl Place {
             "{piece} fails the check twice and is taken out; {}",
             gate_log::failure(&log)
         ));
-        Ok(true)
+        Ok(Next::Again)
     }
 }

@@ -19,59 +19,16 @@ Usage: langspan --help
                                  --trust-codex-hooks approves exactly the set shown
                                  under that name; if the hooks differ, none
   setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--release-branch] [--yes]
+        [--yes]
                                  Show this checkout's landing policy, or the one it
                                  would write. Asks once; without a terminal it needs
-                                 --yes, which also registers the workspace. Landing on
-                                 the remote's default branch is asked about on its own;
-                                 with --yes it needs --release-branch
-  demo                           Show a real refusal with no agent: two example
-                                 sessions edit one file in a temporary workspace,
-                                 with a coordinator of the demo's own. Removes
-                                 everything it made
+                                 --yes, which also registers the workspace
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked] [--host claude-code|codex] [--accept-push on]
+  mcp [--tools all|hooked] [--host claude-code|codex]
                                  Serve MCP over stdin/stdout using the coordinator.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
-                                 each still answers when called. --accept-push on lets
-                                 a message sent with --now reach the Claude Code
-                                 session at once, through its channel
-  swarm start --lead HOST [--with HOST,...] [--goal TEXT]
-                                 Start up to four agents in tmux panes in this
-                                 workspace. Choose claude-code, codex, antigravity or grok per pane.
-                                 --goal starts the lead and workers on the task. With
-                                 --json, print the pane details and stay in the shell
-  swarm check --lead HOST [--with HOST,...] [--wait]
-                                 Print, as JSON, what those agents still need: the
-                                 command that puts each thing right, or the place only
-                                 you can act in. Changes nothing; exits 1 when
-                                 something is missing. --wait returns once nothing is
-                                 left that only you can do, or after nine minutes
-  swarm start --headless --lead SESSION [--request-id ID]
-                                 Start a headless swarm for a live headless session
-                                 in its registered workspace, without tmux
-  swarm join --session SESSION --request-id ID
-                                 Join a running headless swarm as a live headless
-                                 session in its registered workspace
-  swarm end --session LEAD [--summary TEXT] --request-id ID
-                                 End the run (keeps tmux panes open for review)
-  swarm end [SWARM] [--yes]      End the run as its owner, from your own terminal.
-                                 Asks once; without a terminal it needs --yes
-  swarm add --session SESSION --host claude-code --request-id ID
-                                 Ask the control pane to open another member as the joined lead
-  swarm attach [SWARM] [--member NAME]
-                                 Return to the recorded swarm in this workspace, at the
-                                 named member, else at the agent waiting on you
-  swarm message TEXT [SWARM] [--to NAME] [--from SESSION]
-                                 Tell every joined member, or the one named, by member
-                                 name or session ID. Each reads it at its next step
-  swarm stop [SWARM] [--yes]     Stop the current swarm or a named run and close its panes.
-                                 In a terminal it asks first; --yes skips the question
-  swarm view [SWARM] [--follow | --wait | --member NAME]
-                                 Show who works, who waits and on what, and task progress.
-                                 --follow keeps it current until you stop it; --member
-                                 shows one member, with its session and workspace IDs
+                                 each still answers when called
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -106,7 +63,7 @@ Usage: langspan --help
                                  admission there
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
-                                 marks it headless for headless swarms and handoffs
+                                 marks it as run without a person
   session end ID [--session CALLER] --request-id ID
                                  End an idle session with no live process or lease
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
@@ -114,8 +71,7 @@ Usage: langspan --help
   intent end SESSION             End a work intention
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
-  brief SESSION                  --wait waits for a swarm lead's assignment.
-                                 Look at the peer work a session would be told about;
+  brief SESSION                  Look at the peer work a session would be told about;
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
@@ -146,7 +102,7 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
-  catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
                                  remote's BRANCH (default: the same name) file by file:
@@ -154,51 +110,10 @@ Usage: langspan --help
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
                                  sessions editing those files are told.
-                                 --upstream-wins: where this branch's commits conflict
-                                 with BRANCH's, BRANCH's side wins (commits that land
-                                 with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
-                                 [--detail]: with its body digest, calls, callers
-                                 by name, notes on its file and last check;
-                                 [--rank [--session SESSION]]: the most related
-                                 first, each with the files that mention it;
-                                 [--renamed]: under the newest name a recorded
-                                 rename of NAME leads to
-  graph references WORKSPACE NAME  Where a name is mentioned
-  graph impact WORKSPACE PATH    What a file exports and which files mention those names.
-                                 [--depth N]: 1 to 3 levels, each the files that
-                                 mention an export of the level before
-                                 All three match by name and report index coverage
-  graph path WORKSPACE FROM TO [--max-hops N]
-                                 The shortest chains of calls from FROM to TO, at
-                                 most 5, each N (1 to 6, default 4) calls at most;
-                                 found by name and by import path, not type-checked
-  graph map WORKSPACE [--depth D]
-                                 Areas at depth D (1 to 3): files, exports and
-                                 languages, and the imports and calls between them
-  plan WORKSPACE --units FILE.json
-                                 Split planned work into groups that touch no
-                                 common file and no name one exports and another
-                                 mentions. FILE: a list of {"id", "paths",
-                                 "symbols"}, 1 to 32 units. Read-only; says which
-                                 files a live admission holds
-  graph blind-spots WORKSPACE [--limit N]
-                                 Files the index cannot answer for: partial, never
-                                 parsed cleanly, waiting, too large, left out of the
-                                 scan, and other languages by extension
-  graph inflight WORKSPACE       Exported names other worktrees of the repository
-                                 added or changed and not committed, that this
-                                 workspace's files mention or import
-  graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
-                                 The recorded interface changes of definitions named
-                                 NAME, newest first (--limit 1 to 50, default 10):
-                                 before and after, the last session that reported
-                                 editing the file (not proof of authorship), its task
-                                 line, notes and messages naming the file within 30
-                                 minutes, and changes back to an earlier signature.
-                                 Reads only
+  graph references WORKSPACE NAME [--limit N]
+                                 Where a name is defined and where it is mentioned
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only
@@ -287,18 +202,14 @@ Usage: langspan --help
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION]
                                  Send one line to a session, or without --to to every
                                  other session at work in the repository. Without
                                  --from it is
                                  from the owner, in a terminal of their own, or from
                                  an unknown sender. Each recipient is told once, at its
-                                 next prompt or start (Claude Code: also mid-turn).
-                                 --now with --to pushes it into that session at once
-                                 when the session turned pushes on; the result says
-                                 whether it was pushed.
-                                 --to-symbol NAME tells the sessions working on a
-                                 file that mentions NAME. --to-path tells each session concerned
+                                 next prompt or start, or after its next tool call.
+                                 --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
@@ -433,7 +344,7 @@ Usage: langspan --help
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--skill] [--statusline on|off]
-          [--mcp-tools all|hooked] [--accept-push on] [--apply]
+          [--mcp-tools all|hooked] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -453,10 +364,7 @@ Usage: langspan --help
                                  ~/.grok exists, to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
-                                 Claude Code and Codex (default all). --accept-push on
-                                 writes `mcp --accept-push on` for Claude Code, which
-                                 shows a pushed message only when started with its
-                                 development channel for server:langspan enabled.
+                                 Claude Code and Codex (default all)
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  included, and stop the coordinator. The state directory stays
@@ -467,8 +375,7 @@ A hook, `mcp` or a command that finds no coordinator starts `langspan daemon` in
 background and logs it to daemon.log in the state directory. It ends five minutes
 after nobody needs it. LANGSPAN_AUTOSTART=off turns both off.
 
-Every mutation requires --request-id ID, except swarm start, attach, message and stop, which
-supply their own. Retry the identical ID and command after an unknown outcome;
+Every mutation requires --request-id ID. Retry the identical ID and command after an unknown outcome;
 a new operation needs a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.
 

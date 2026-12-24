@@ -19,6 +19,8 @@ mod auto_checks;
 mod briefing;
 #[path = "core/briefing_changes.rs"]
 mod briefing_changes;
+#[path = "core/briefing_reach.rs"]
+mod briefing_reach;
 #[path = "core/build_errors.rs"]
 mod build_errors;
 #[path = "core/call_breaks.rs"]
@@ -87,8 +89,6 @@ mod mutants_kill;
 mod notices_told;
 #[path = "core/observation.rs"]
 mod observation;
-#[path = "core/plan_work.rs"]
-mod plan_work;
 #[path = "core/properties.rs"]
 mod properties;
 #[path = "core/recall.rs"]

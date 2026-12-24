@@ -13,13 +13,8 @@ pub mod terminal;
 /// Cuts `command` off from the tool the tests may run in: without this a hook
 /// binds the session of a test to the real `claude` above it, and then takes
 /// what the test does as the person for that session.
-pub const WHAT_AN_AGENT_SETS: [&str; 5] = [
-    "CLAUDECODE",
-    "CODEX_THREAD_ID",
-    "GROK_AGENT",
-    "AI_AGENT",
-    "LANGSPAN_SWARM_MEMBER",
-];
+pub const WHAT_AN_AGENT_SETS: [&str; 4] =
+    ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
 pub fn no_real_host(command: &mut std::process::Command) -> &mut std::process::Command {
     for name in WHAT_AN_AGENT_SETS {
@@ -102,7 +97,6 @@ pub fn output_once_not_busy(
 
 pub fn gate_command() -> std::process::Command {
     let mut command = std::process::Command::new(langspan_executable());
-    command.env_remove("LANGSPAN_SWARM_MEMBER");
     command.env("LANGSPAN_STATE_FLOOR_BYTES", "0");
     command
 }
@@ -242,58 +236,41 @@ pub fn gate_checks_cache() -> std::ffi::OsString {
 }
 
 #[cfg(unix)]
-struct StepChild {
-    child: Option<std::process::Child>,
-    stdout: Option<std::thread::JoinHandle<Vec<u8>>>,
-    stderr: Option<std::thread::JoinHandle<Vec<u8>>>,
-}
-
-#[cfg(unix)]
-fn read_pipe(mut pipe: impl std::io::Read) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let _ = std::io::Read::read_to_end(&mut pipe, &mut bytes);
-    bytes
-}
-
-#[cfg(unix)]
-fn take_pipe(handle: &mut Option<std::thread::JoinHandle<Vec<u8>>>) -> Vec<u8> {
-    handle
-        .take()
-        .and_then(|handle| handle.join().ok())
-        .unwrap_or_default()
-}
-
-#[cfg(unix)]
-fn output_closed(running: &StepChild) -> bool {
-    closed(&running.stdout) && closed(&running.stderr)
-}
-
-#[cfg(unix)]
-fn closed(handle: &Option<std::thread::JoinHandle<Vec<u8>>>) -> bool {
-    handle.as_ref().is_none_or(|reader| reader.is_finished())
-}
-
-#[cfg(unix)]
-fn reap_group(child: &mut std::process::Child) {
-    if let Some(pid) = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
-    {
-        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
+struct StepChild(std::process::Child);
 
 #[cfg(unix)]
 impl Drop for StepChild {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            reap_group(&mut child);
+        if let Some(pid) = i32::try_from(self.0.id())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
         }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
+/// What a pipe has given so far, and whether it is closed.
+#[cfg(unix)]
+type Heard = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
+
+#[cfg(unix)]
+fn hear(pipe: Option<impl std::io::Read + Send + 'static>) -> Heard {
+    let heard = Heard::default();
+    let (mut pipe, into) = (pipe.unwrap(), heard.clone());
+    std::thread::spawn(move || {
+        let mut part = [0; 4096];
+        while let Ok(read @ 1..) = pipe.read(&mut part) {
+            into.lock().unwrap().0.extend(&part[..read]);
+        }
+        into.lock().unwrap().1 = true;
+    });
+    heard
+}
+
+/// Runs `command`; one that stalls fails with what it said until then.
 #[cfg(unix)]
 #[track_caller]
 pub fn run_step(
@@ -310,45 +287,23 @@ pub fn run_step(
         .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| panic!("{step}: {error}"));
-    let mut running = StepChild {
-        stdout: None,
-        stderr: None,
-        child: Some(child),
-    };
-    running.stdout = running
-        .child
-        .as_mut()
-        .unwrap()
-        .stdout
-        .take()
-        .map(|pipe| std::thread::spawn(move || read_pipe(pipe)));
-    running.stderr = running
-        .child
-        .as_mut()
-        .unwrap()
-        .stderr
-        .take()
-        .map(|pipe| std::thread::spawn(move || read_pipe(pipe)));
-    let started = std::time::Instant::now();
-    let status = super::wait_for(
-        &format!("{step} stalled past {limit:?}"),
-        limit,
-        || match running.child.as_mut().unwrap().try_wait() {
-            Ok(Some(status)) => Ok(status),
-            Ok(None) => Err("running".to_owned()),
-            Err(error) => panic!("{step}: {error}"),
-        },
-    );
-    super::wait_until(
-        &format!("{step} stalled past {limit:?}"),
-        limit.saturating_sub(started.elapsed()),
-        || output_closed(&running),
-    );
-    running.child.take();
+    let mut running = StepChild(child);
+    let stdout = hear(running.0.stdout.take());
+    let stderr = hear(running.0.stderr.take());
+    let status = super::wait_for(&format!("{step} to end"), limit, || {
+        let status = running.0.try_wait().unwrap();
+        let (out, err) = (stdout.lock().unwrap(), stderr.lock().unwrap());
+        status.filter(|_| out.1 && err.1).ok_or_else(|| {
+            let [out, err] = [&out.0, &err.0].map(|said| String::from_utf8_lossy(said));
+            format!("exit {status:?}, stdout:\n{out}\nstderr:\n{err}")
+        })
+    });
+    let [stdout, stderr] =
+        [stdout, stderr].map(|heard| std::mem::take(&mut heard.lock().unwrap().0));
     std::process::Output {
         status,
-        stdout: take_pipe(&mut running.stdout),
-        stderr: take_pipe(&mut running.stderr),
+        stdout,
+        stderr,
     }
 }
 

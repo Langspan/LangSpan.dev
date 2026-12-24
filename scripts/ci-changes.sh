@@ -6,7 +6,7 @@
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
-# (tests/engineering_knowledge.rs, tests/readme_and_agent_docs.rs). Other files under docs/
+# (tests/readme_and_agent_docs.rs). Other files under docs/
 # count as code, since a test replays a recorded host session kept in
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
@@ -41,7 +41,7 @@ except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
     sys.exit(0)
 one_way = [
     *paths, ".github", ".langspan", "SECURITY.md", "src/security",
-    "crates/langspan-core/src/authority.rs", "src/swarm/codex_sandbox.rs",
+    "crates/langspan-core/src/authority.rs",
     "src/install/settings.rs", "src/fs/settings_file.rs",
 ]
 diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",

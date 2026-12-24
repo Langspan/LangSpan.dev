@@ -61,7 +61,7 @@ fn scan(index: &mut Index, id: &str, root: &Path, files: &[(String, String)], di
         }
     }
     for _ in 0..2 {
-        index.update(id, root, 0, &scan, 1_000, soon()).unwrap();
+        index.update(id, root, 0, &scan, soon()).unwrap();
     }
 }
 

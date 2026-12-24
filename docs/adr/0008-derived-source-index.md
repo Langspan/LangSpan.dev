@@ -4,6 +4,11 @@
 24 November 2026. The earlier build contract made symbol work conditional on
 the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
+**Removed on 24 December 2026:** every query below but `graph references`, which
+now answers with the definitions first, and every index tool in MCP. What the
+index tells a session unasked stays, but for one: a file that only imports the
+module of a name in flight, and never mentions the name, is no longer told.
+The imports are not stored any more.
 
 ## Context
 
@@ -123,22 +128,24 @@ type checker knows, and it over-reports rather than under-reports.
 It is derived: deleting it loses nothing, and a file from another schema
 version is emptied, with its log, and built again before the first request is
 answered. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from, except mentions and
-calls, which are kept once per content (below). Each worktree is
+carry the digest of the exact content they came from, except definitions,
+mentions and calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
-**Mentions and calls once per content (24 December 2026).** `contents` has a
+**Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
 row for each distinct pair of file digest and language, and `files` names the
-content of each file of each workspace. `mentions` has one row for a name in a
+content of each file of each workspace, and the content of its last version
+that parsed cleanly, its baseline. `symbols` has one row for a definition in a
+content. `mentions` has one row for a name in a
 content, with the lines it is mentioned on and the lines it is called on, as
 JSON lists. A second checkout of the same commit therefore adds a row per file
-and nothing more. The views `mentioned` and `called` join them back to
+and nothing more. The views `defined`, `mentioned` and `called` join them back to
 workspace and path, so an answer names only files of the workspace asked
-about. A trigger on `files` deletes a content with its mentions when the last
-file that has it is changed or removed, in the same transaction. The number in
+about. A trigger on `files` deletes a content with its rows when the last
+file that has it, now or as its baseline, is changed or removed, in the same transaction. The number in
 `user_version` (`SCHEMA`) covers the extractor too: raise it when the same
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
 drops the tables it knows, starts its own and leaves `mentions` and `contents`
@@ -573,7 +580,7 @@ has no complete scan or nothing matched, and any failure adds nothing.
 `--code-briefing off` on the hook, or on `hooks install`, turns it off.
 
 **A ranked code briefing (added later, roadmap C2).** The hook sends
-`graph_context` with `rank: true`, its own session ID and up to 12
+`graph_context` with its own session ID and up to 12
 qualifiers from the same 16 KiB of the prompt: relative paths
 (`src/store/upload.rs`), source file names (`upload.rs`) and the leading
 parts of qualified names (`store` in `store::upload` or `store.upload`). The
@@ -619,10 +626,7 @@ as a definition with none does. A line is built from whole parts
 within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
-signatures are capped at 160 bytes each. Without `rank`, `graph_context`
-answers exactly as before. `graph symbol --rank [--session ID]` and
-`langspan_symbol` with `rank` and `session_id` give the same order outside a
-prompt, with up to 200 definitions in one frame. Nothing is resolved: a
+signatures are capped at 160 bytes each. Nothing is resolved: a
 dependent mentions the name and may mean another symbol of it.
 
 **Another worktree's in-flight signatures (added later, roadmap C7).** The
@@ -682,10 +686,9 @@ that only the daemon builds, like `WorkspaceRegisterVerified`. The core names
 the worktree root and the session that last reported editing the file, and
 selects at most 3 within 600 bytes by `inflight_notices_cost`, grouping
 notices from the same worktree into one rendered notice line per delivery
-(issue #952), never more than what an adapter renders. It selects none for a
-briefing that carries a message, a withdrawal, an uncoordinated change or a
-check result: those take the briefing's room and are each delivered once, so
-the in-flight lines wait, counted. A
+(issue #952), never more than what an adapter renders. It selects them
+beside a message too (amended 24 December 2026); one the text had no room for
+is told next. A
 delivered briefing records the keys of the signatures it told
 (`InflightDelivered`), at most 1,024 per session, so each signature is told
 once and a changed one again. A session told more than 1,024 signatures

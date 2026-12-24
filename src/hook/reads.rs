@@ -51,6 +51,9 @@ pub fn search(
             reply.stdout = context;
         }
     }
+    if config.native_grok && reply.stdout.is_empty() {
+        return session.told_waiting(&ids, reply);
+    }
     reply
 }
 

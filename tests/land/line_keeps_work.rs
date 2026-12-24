@@ -5,7 +5,7 @@ use crate::{
     own_folders::{World, held, said},
     support::{self, git},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -64,7 +64,7 @@ fn git_dir(folder: &Path) -> PathBuf {
 fn a_file_that_git_ignores_outlives_its_session() {
     let world = World::new();
     world.ignores("out/\ntarget/\nnode_modules\n");
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on && text.contains("for 7 days"), "{text}");
     let _daemon = world.coordinator();
     let agent = world.agent(ONE);
@@ -360,24 +360,6 @@ fn only_the_persons_own_checkout_is_the_persons() {
     assert!(own.exists());
 }
 
-#[test]
-fn a_line_that_cannot_be_allowed_is_not_on() {
-    let world = World::new();
-    let settings = world.base.join(".claude/settings.json");
-    fs::create_dir(world.base.join(".claude")).unwrap();
-    let mut langspan = world.command(support::langspan_executable(), &world.base);
-    langspan.args(["install", "--hosts", "claude-code", "--apply", "--home"]);
-    langspan.arg(&world.base).arg("--state-dir");
-    let (whole, text) = said(langspan.arg(world.base.join("state")));
-    assert!(whole, "{text}");
-    let installed: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    let mut wrong = installed;
-    wrong["permissions"] = json!({"additionalDirectories": "not a list"});
-    fs::write(&settings, wrong.to_string()).unwrap();
-    let (on, text) = world.line(&world.person(), &["on"]);
-    assert!(!on && !world.is_on(), "{text}");
-}
-
 fn release_checked_out(world: &World) {
     let person = world.person();
     git(&person, &["checkout", "-q", "-b", "release"]);
@@ -400,7 +382,7 @@ fn pieces_never_go_to_another_branch_than_the_one_they_were_made_for() {
     world.piece(&folder, "a.txt");
     release_checked_out(&world);
     for _ in 0..2 {
-        let (on, text) = world.line(&world.person(), &["on"]);
+        let (on, text) = world.switches_on(&[]);
         let names = |what: &str| text.contains(what);
         assert!(!on && names("main") && names("release"), "{text}");
         assert!(names("a.txt"), "{text}");

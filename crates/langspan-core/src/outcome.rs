@@ -5,19 +5,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
-    CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Lease, MapArea, MapEdge, Message,
-    MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
-    PolicyRow, PresenceSetting, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary, Session,
-    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
-    SymbolPath, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
-    WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
+    CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
+    DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    InterfaceNotice, Lease, Message, MessageStatus, NameContext, NameRef, Note,
+    Observation, PeerCallers, PolicyRow, PresenceSetting, Recall, RecordedEvent,
+    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
-use crate::PushReason;
 use crate::RecordedDecision;
 
 // One reply per request, built and sent once: its size does not matter, and
@@ -293,13 +291,6 @@ pub enum Outcome {
         /// receive it at a briefing now (roadmap E4). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         now_concerned: Option<Vec<String>>,
-        /// For a message sent with `now` (ADR 0048): whether it was pushed
-        /// into the recipient's running session, and if not, why. A message
-        /// not pushed waits for the recipient's next hook. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pushed: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<PushReason>,
     },
     /// `acknowledged` is false when the message was not owed to the
     /// session: already acknowledged, dropped, or never addressed to it.
@@ -343,9 +334,6 @@ pub enum Outcome {
     Recall {
         recall: Recall,
     },
-    History {
-        history: History,
-    },
     StateSummary {
         summary: crate::StateSummary,
         #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -380,71 +368,13 @@ pub enum Outcome {
     Graph {
         symbols: Vec<SymbolRef>,
         references: Vec<NameRef>,
-        /// `name` on a detailed symbol lookup: callers are found by name,
-        /// not resolved. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        resolution: Option<String>,
         coverage: GraphCoverage,
         truncated: bool,
-        /// `graph impact` with a depth above 1: each level's files, from
-        /// the same index snapshot as `coverage`. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        levels: Option<Vec<ImpactLevel>>,
-        /// `graph symbol --renamed` of a name with a recorded rename: the
-        /// renames followed, in order; `symbols` are the last new name's.
-        /// Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        renamed: Option<Vec<Rename>>,
     },
     /// Only names with at least one definition, in the order asked.
     GraphContext {
         matches: Vec<NameContext>,
         coverage: GraphCoverage,
-    },
-    /// What other worktrees have in flight that the workspace mentions, in
-    /// worktree, path and name order. `coverage` is the asking workspace's;
-    /// a worktree without a complete scan contributes nothing.
-    GraphInflight {
-        inflight: Vec<InflightNotice>,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The shortest chains of calls between two names (roadmap D3), at
-    /// most `MAX_PATHS`, in path and line order of their steps. Empty when
-    /// none is within the hops asked for. `edges_visited` counts what the
-    /// search read; `truncated` says a bound, the deadline or the chain
-    /// limit cut it, so a missing or longer chain may still exist.
-    GraphPath {
-        /// The query, as asked.
-        from: String,
-        to: String,
-        max_hops: u32,
-        paths: Vec<SymbolPath>,
-        edges_visited: u32,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The workspace's areas and the edges between them (roadmap D3), in
-    /// area order and then by count. `truncated`: some areas or edges are
-    /// not listed.
-    GraphMap {
-        depth: u32,
-        areas: Vec<MapArea>,
-        edges: Vec<MapEdge>,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// Planned work split into groups (roadmap B18). `by_files_only`: the
-    /// index had no complete scan or was unavailable, so the groups use
-    /// shared files alone. `truncated`: a bound cut the mentions the groups
-    /// were built from.
-    PlanWork {
-        groups: Vec<Vec<String>>,
-        edges: Vec<PlanEdge>,
-        live: Vec<PlanLive>,
-        coverage: GraphCoverage,
-        by_files_only: bool,
-        truncated: bool,
     },
     /// `ready` is false when the index has no complete scan of the
     /// workspace: nothing was checked.
@@ -460,18 +390,6 @@ pub enum Outcome {
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]
         unchecked: u32,
-    },
-    /// Where the index cannot answer for the workspace's source (roadmap
-    /// D8). Each list is in path order and holds at most the request's
-    /// limit; `totals` has the full counts. Paths only, never content.
-    GraphBlindSpots {
-        blind_spots: BlindSpots,
-        coverage: GraphCoverage,
-        /// The last scan attempt failed: the lists are as of the last
-        /// complete one, if any.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        scan_failure: Option<ScanFailure>,
-        truncated: bool,
     },
     InterfaceAcknowledged {
         session_id: String,

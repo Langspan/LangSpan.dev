@@ -1,7 +1,7 @@
 //! Native Codex apply_patch hook adapter. Protocol fixtures are source-derived;
 //! see fixtures/codex-contract/README.md for the live-host evidence boundary.
 
-use crate::hook::{self, LifecycleEvent, Operation, TurnKind};
+use crate::hook::{self, LifecycleEvent, Operation, TurnKind, TurnNews};
 use crate::hosts::port::{Config, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
 use crate::regions::Edit;
@@ -166,8 +166,11 @@ fn parse_event(
             paths: paths.into_iter().collect(),
             input_fingerprint: hook::input_fingerprint("apply_patch", &input),
             edits,
+            turn_news: match phase {
+                Phase::Post(ToolResult::Succeeded) => TurnNews::All,
+                _ => TurnNews::Nothing,
+            },
             phase,
-            mid_turn_context: true,
             parent,
             // Codex reads through shell commands, which no hook reports.
             snapshot_unknown: true,
@@ -220,7 +223,11 @@ fn parse_shell(
         false,
         &config.root,
         hook::ShellContext {
-            mid_turn_context: false,
+            // The hook cannot tell how the command ended (ADR 0003).
+            turn_news: match is_pre {
+                true => TurnNews::Nothing,
+                false => TurnNews::Messages,
+            },
             pre_tool_context: true,
         },
     );

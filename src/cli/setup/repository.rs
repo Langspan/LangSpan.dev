@@ -178,7 +178,6 @@ fn write_policy(root: &Path, bytes: &[u8], config: &Policy) -> Result<(), Error>
 
 fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) -> Result<(), Error> {
     let yes = answers.remove("--yes").is_some();
-    let release_branch = answers.remove("--release-branch").is_some();
     let named = ["--remote", "--onto", "--check"].map(|name| answers.remove(name));
     crate::cli::options::no_unused_options(answers)?;
     workspace(state, root, yes)?;
@@ -244,23 +243,11 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
         return Ok(());
     };
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let releases = inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str());
-    if releases {
+    if inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str()) {
         println!(
             "Landing on {} sends checked changes directly to the release branch.",
             literal(&onto)
         );
-        if yes && !release_branch {
-            return Err("No landing policy was written. To land on the release branch, add --release-branch; otherwise name another branch with --onto.".into());
-        }
-        if !yes
-            && terminal
-            && !release_branch
-            && !crate::cli::confirmed("Use the release branch for landings? [y/N] ", false)?
-        {
-            println!("Nothing was changed. Name another branch with --onto BRANCH.");
-            return Ok(());
-        }
     }
     let bytes = policy_bytes(&onto, &remote, &gate)?;
     let config = Policy::parse(&bytes)?;
@@ -270,17 +257,16 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
     }
     let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
     println!(
-        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {}{} --yes",
+        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {} --yes",
         quoted(&remote),
         quoted(&onto),
         quoted(&check_text(&gate)?),
-        if releases { " --release-branch" } else { "" }
     );
     Ok(())
 }
 
 fn workspace(state: &Path, root: &Path, register: bool) -> Result<(), Error> {
-    let config = crate::hook_workspace::resolve_swarm_workspace_at(state, root)?;
+    let config = crate::hook_workspace::resolve_folder_workspace(state, root)?;
     let id = literal(&config.workspace_id);
     if !register {
         println!("  Workspace      {id} (registered with --yes, or by the first agent session)");

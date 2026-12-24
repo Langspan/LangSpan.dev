@@ -41,8 +41,13 @@ impl World {
     }
 
     pub(crate) fn on(&self) {
-        let (on, text) = self.line(&self.person(), &["on"]);
+        let (on, text) = self.switches_on(&[]);
         assert!(on, "{text}");
+    }
+
+    pub(crate) fn switches_on(&self, how: &[&str]) -> (bool, String) {
+        fs::write(self.base.join("state/landing-agreed"), "").unwrap();
+        self.line(&self.person(), &[&["on"], how].concat())
     }
 
     pub(crate) fn lands(&self, what: &str, piece: &str) {
@@ -119,6 +124,7 @@ pub(crate) struct Agent<'a> {
     pub(crate) world: &'a World,
     session: &'a str,
     calls: Cell<usize>,
+    pub(crate) told: String,
 }
 
 impl Agent<'_> {
@@ -214,12 +220,15 @@ impl Agent<'_> {
 
 impl World {
     pub(crate) fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
-        let agent = Agent {
+        let mut agent = Agent {
             world: self,
             session,
             calls: Cell::new(0),
+            told: String::new(),
         };
-        agent.event("SessionStart", &self.person(), "", &json!({}));
+        let start = agent.event("SessionStart", &self.person(), "", &json!({}));
+        let told = start["hookSpecificOutput"]["additionalContext"].as_str();
+        agent.told = told.unwrap_or_default().to_owned();
         agent
     }
 }
@@ -261,70 +270,6 @@ fn a_session_is_sent_to_a_folder_of_its_own_and_the_folder_goes_with_it() {
     world.lands("the piece to land", "shared.txt");
     support::wait_until("the finished folder to go", LIMIT, || !mine.exists());
     assert!(theirs.join("unfinished.txt").exists());
-}
-
-fn allowed(settings: &Path) -> Vec<String> {
-    let now: Value = serde_json::from_slice(&fs::read(settings).unwrap()).unwrap();
-    let all = now["permissions"]["additionalDirectories"].as_array();
-    let all = all
-        .into_iter()
-        .flatten()
-        .map(|one| one.as_str().unwrap().to_owned());
-    all.collect()
-}
-
-#[test]
-fn claude_code_may_write_in_the_folders_until_the_line_is_off_or_langspan_goes() {
-    let world = World::new();
-    let settings = world.base.join(".claude/settings.json");
-    let langspan = |form: &str| {
-        let mut langspan = world.command(support::langspan_executable(), &world.base);
-        let ask = [form, "--hosts", "claude-code", "--apply", "--home"];
-        let langspan = langspan.args(ask).arg(&world.base).arg("--state-dir");
-        let (whole, text) = said(langspan.arg(world.base.join("state")));
-        assert!(whole, "{text}");
-    };
-    fs::create_dir(world.base.join(".claude")).unwrap();
-    let own = json!({"permissions": {"additionalDirectories": ["/own/entry"]}});
-    let own = serde_json::to_string_pretty(&own).unwrap() + "\n";
-    fs::write(&settings, &own).unwrap();
-    langspan("install");
-    let installed = fs::read_to_string(&settings).unwrap();
-
-    let (on, text) = world.line(&world.person(), &["on"]);
-    let now = allowed(&settings);
-    let [entry, folders] = &*now else {
-        panic!("{now:?}")
-    };
-    let of_this_one = format!("{}/person-", world.base.join("state/folders").display());
-    assert!(
-        entry == "/own/entry" && folders.starts_with(&of_this_one),
-        "{now:?}"
-    );
-    assert!(
-        on && text.contains(folders.as_str()) && text.contains("line off` takes it out"),
-        "{text}"
-    );
-    world.on();
-    assert_eq!(allowed(&settings), now);
-    assert!(world.line(&world.person(), &["off"]).0);
-    assert_eq!(fs::read_to_string(&settings).unwrap(), installed);
-
-    world.on();
-    assert_eq!(allowed(&settings), now);
-    let hook = world.person().join(".git/hooks/post-commit");
-    assert!(hook.exists());
-    langspan("uninstall");
-    assert_eq!(fs::read_to_string(&settings).unwrap(), own);
-    assert!(!hook.exists());
-    assert!(!world.is_on(), "the line outlives LangSpan");
-
-    let theirs = json!({"permissions": {"additionalDirectories": [folders]}});
-    fs::write(&settings, theirs.to_string()).unwrap();
-    langspan("install");
-    world.on();
-    assert!(world.line(&world.person(), &["off"]).0);
-    assert_eq!(allowed(&settings), [folders.as_str()]);
 }
 
 #[test]
@@ -515,7 +460,7 @@ fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
     let hook = world.person().join(".git/hooks/post-commit");
     support::write_executable(hook.clone(), "#!/bin/sh\necho theirs\n");
     let written = fs::read_to_string(&hook).unwrap();
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert_eq!(fs::read_to_string(&hook).unwrap(), written);
     assert!(on || text.contains("line follow"), "{text}");
 }

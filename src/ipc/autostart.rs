@@ -112,6 +112,10 @@ fn chosen_at_setup(name: &OsString) -> bool {
     name == "PATH" || crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
 }
 
+pub(crate) fn was_set_up(state_dir: &Path) -> bool {
+    state_dir.join(SETUP_ENVIRONMENT).exists()
+}
+
 pub(crate) fn remember_environment(
     state_dir: &Path,
     home: Option<&Path>,
@@ -381,6 +385,17 @@ fn start(
         && now - last < RETRY_AFTER_MS
     {
         return Ok(Outcome::Skipped("started_recently"));
+    }
+    while let Some(coordinator) = open_lock(&directory)?
+        && held(&coordinator)?
+    {
+        if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
+            return Ok(Outcome::Running);
+        }
+        if Instant::now() >= deadline {
+            return Ok(Outcome::Skipped("another_coordinator_holds_the_lock"));
+        }
+        wait_for_deadline(Instant::now() + Duration::from_millis(10));
     }
     lock.set_len(0)?;
     lock.rewind()?;

@@ -5,7 +5,7 @@
 #   allow FROM TO                a same-layer edge that isn't debt
 #   only TARGET IMPORTER...      the only namespaces that may name TARGET
 #   role NAMESPACE::FILE ROLE    src/NAMESPACE/FILE.rs is its own node: adapter or feature
-# An edge that breaks these rows, or a cycle, needs an `edge` row in its module's baseline.
+# An edge that breaks these rows, or a cycle, needs an `edge` row in counters.tsv.
 #
 # utility
 namespace	text	utility
@@ -24,7 +24,6 @@ allow	regions	ids
 namespace	fs	infrastructure
 role	fs::settings_file	feature
 namespace	git	infrastructure
-role	git::github	module
 role	git::sha1	module
 role	git::observer	module
 role	git::remote	module
@@ -35,7 +34,6 @@ role	ipc::client	module
 namespace	store	infrastructure
 namespace	graph	infrastructure
 namespace	shell	infrastructure
-namespace	tmux	infrastructure
 namespace	install	infrastructure
 role	install::guidance	module
 role	install::setup_connection	module
@@ -43,8 +41,6 @@ role	install::binary_version	module
 role	install::user_install	module
 # Git constructs the command. The process adapter enforces its deadline and output bounds.
 allow	git	process
-allow	git::github	process
-allow	git::github	fs
 allow	git::observer	git
 allow	git::observer	git::sha1
 allow	ipc::client	fs
@@ -55,7 +51,6 @@ allow	shell	fs
 allow	shell	git
 allow	shell	process
 allow	shell	ipc::client
-allow	tmux	process
 allow	store	git::observer
 allow	graph	git
 allow	graph	git::observer
@@ -77,12 +72,9 @@ role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
 role	checks::integrate	module
 role	checks::landing	module
-role	checks::rewrite	module
 role	checks::auto_check	module
 role	checks::test_output	module
 namespace	checks	application
-role	checks::definitions	module
-allow	checks	checks::definitions
 namespace	briefing	application
 role	briefing::context	feature
 namespace	person	application
@@ -95,7 +87,6 @@ role	hook::codex	adapter
 role	hook::antigravity	adapter
 role	hook::spool	module
 role	hook::wait	module
-namespace	swarm	application
 allow	ownership	ownership::journal
 allow	ownership	ownership::lines
 allow	ownership	ownership::formatter
@@ -108,11 +99,8 @@ allow	checks::auto_check	checks::landing
 allow	checks::auto_check	checks::test_output
 allow	checks::integrate	checks::test_output
 allow	checks::integrate	ownership::journal
-allow	checks::landing	checks::definitions
 allow	checks::landing	checks::integrate
 allow	checks::landing	ownership
-allow	checks::landing	checks::rewrite
-allow	swarm	hook_workspace
 allow	hook	hook_workspace
 allow	hook	ownership
 allow	hook	briefing
@@ -123,10 +111,8 @@ allow	hook	hook::wait
 namespace	daemon	interface
 namespace	mcp	interface
 namespace	cli	interface
-role	cli::demo	module
 role	cli::skill	module
 role	cli::task_skills	module
-allow	cli	cli::demo
 allow	cli	cli::skill
 allow	cli	cli::task_skills
 

@@ -368,11 +368,11 @@ fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
 }
 
 #[test]
-fn a_delivery_remembers_at_most_max_told_keys() {
+fn a_delivery_names_at_most_max_told_keys() {
     let mut state = ready();
     let delivered = |told: usize| Event::BriefingDelivered {
         session_id: "alice".into(),
-        signature: "0123456789abcdef".into(),
+        signature: None,
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
         paths: Vec::new(),
@@ -712,7 +712,13 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     assert!(unbriefed.events.is_empty(), "{unbriefed:?}");
     let many: Vec<u64> = (0..MAX_TOLD as u64).collect();
     ok(run(&mut state, "c6", confirm_keys(many, "alice"), 3_000));
-    assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
+    assert!(state.activity()["alice"].told.len() > MAX_TOLD);
+    hook_brief(&mut state, "alice", 3_500, true);
+    assert_eq!(
+        state.activity()["alice"].told,
+        keys,
+        "what names no current item goes"
+    );
 
     edited(&mut state, "carol", "src/b.rs", 4_000);
     let plain = prompt(&mut state, "bob", 5_000);

@@ -280,10 +280,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
     },
-    /// The session's reply ended on a usage or rate limit (issue #93). It
-    /// follows the `SessionStopped` of the same stop. The session's intent
-    /// stays set; its next prompt clears the mark. `resets_at_ms` is wall
-    /// time, present only when the host stated it.
+    /// Of a removed feature.
     SessionLimited {
         session_id: String,
         kind: LimitKind,
@@ -304,10 +301,12 @@ pub enum Event {
     },
     BriefingDelivered {
         session_id: String,
-        signature: String,
-        /// The keys of the items the session has now been told, at most
-        /// `MAX_TOLD` (issue #222). Absent from a delivery recorded before
-        /// them: the next briefing is then the full view.
+        /// No longer written: a delivery that has one names all the session
+        /// had been told, not what it was told now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+        /// The keys of the items the session was told now, at most
+        /// `MAX_TOLD` (issue #222).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         told: Vec<u64>,
         /// When this delivery placed items in the session's context; absent

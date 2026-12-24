@@ -11,12 +11,10 @@ mod task;
 mod workspaces;
 
 use crate::protocol::Response;
-use graph::{
-    print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
-};
+use graph::print_graph;
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recall::{print_history, print_recall};
+use recall::print_recall;
 use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
@@ -435,7 +433,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             paths.join(", ")
         ),
         Outcome::Recall { recall } => print_recall(recall)?,
-        Outcome::History { history } => print_history(history)?,
         Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
         Outcome::StatusLine { line } => println!("{}", line.text()),
         Outcome::RefusalRecorded { session_id } => {
@@ -472,10 +469,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             references,
             coverage,
             truncated,
-            levels,
-            renamed,
-            ..
-        } => print_graph(symbols, references, coverage, truncated, levels, renamed)?,
+        } => print_graph(symbols, references, coverage, truncated),
         Outcome::GraphContext { matches, coverage } => {
             for context in matches {
                 for symbol in &context.definitions {
@@ -496,35 +490,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 coverage.current_files, coverage.indexable_files
             );
         }
-        Outcome::GraphInflight {
-            inflight,
-            coverage,
-            truncated,
-        } => print_graph_inflight(inflight, coverage, truncated),
-        Outcome::GraphPath {
-            from,
-            to,
-            max_hops,
-            paths,
-            coverage,
-            truncated,
-            ..
-        } => print_paths((from, to, *max_hops), paths, coverage, *truncated),
-        Outcome::GraphMap {
-            depth,
-            areas,
-            edges,
-            coverage,
-            truncated,
-        } => print_map(*depth, areas, edges, coverage, *truncated),
-        Outcome::PlanWork {
-            groups,
-            edges,
-            live,
-            coverage,
-            by_files_only,
-            truncated,
-        } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
         Outcome::CallBreaks { ready: false, .. } => {
             println!("Not checked: the source index has no complete scan of this workspace yet.")
         }
@@ -547,12 +512,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 breaks.len()
             );
         }
-        Outcome::GraphBlindSpots {
-            blind_spots,
-            coverage,
-            scan_failure,
-            truncated,
-        } => print_blind_spots(blind_spots, coverage, scan_failure.as_ref(), *truncated),
         Outcome::InterfaceAcknowledged {
             session_id,
             notice_ids,

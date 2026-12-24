@@ -34,8 +34,8 @@ In a separate native session, `printf identical` exited 0 and
 `printf identical; exit 2` exited 2. The Codex session stream
 distinguished the outcomes. Both Bash post hooks supplied the same
 `tool_response`, the text `identical`, with no exit-code field.
-Shell output can be arbitrary, so LangSpan leaves news pending for a
-successful patch or the next prompt.
+Shell output can be arbitrary, so LangSpan leaves news about other sessions
+pending for a successful patch or the next prompt.
 
 The same two commands ran in a native Codex CLI 0.173.0 session on
 macOS using the previously trusted capture hook and the read-only
@@ -77,8 +77,17 @@ and [Codex hook contract](https://developers.openai.com/codex/hooks#common-input
 [Issue #1046](https://github.com/Langspan/LangSpan.dev/issues/1046) stays
 open for a supported success signal available to the installed hook.
 The adapter test sends both observed Bash responses and a failure whose
-output imitates a successful tool wrapper. The message stays pending
-through all three and the next successful patch delivers it once.
+output imitates a successful tool wrapper. The first delivers the waiting
+message, once. A peer's news stays pending through all three and comes with
+the next successful patch.
+
+### A message after a shell command
+
+On 24 December 2026, native Codex CLI 0.174.0 sessions on macOS ran
+`sleep 15; echo done` and `sleep 15; exit 3`. The owner sent a code word while
+each command slept. The Bash post hook carried it both times, and the agent
+answered with the word without another tool call. A patch that could not be
+applied gave no `PostToolUse` at all, so a message waits past it.
 
 The [recorded patch input](../../../fixtures/codex-0.172.0/post-apply-patch-mid-turn.json)
 covers the reply shape in a test with a daemon and Git. The native

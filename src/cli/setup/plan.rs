@@ -47,8 +47,33 @@ impl Mode {
         matches!(self, Self::Apply | Self::ApplyInSetup)
     }
 
+    /// Only `setup` asks for landing, and only a person can agree to it.
+    pub(super) fn shows_landing(self) -> bool {
+        !matches!(self, Self::DryRun | Self::Apply) && !crate::process::may_be_an_agents()
+    }
+
     fn brief(self) -> bool {
-        matches!(self, Self::Brief | Self::List)
+        self == Self::Brief
+    }
+}
+
+pub(super) fn show_landing(state_dir: &Path, claude: bool, on: bool) {
+    println!("Landing:");
+    if !on {
+        println!(
+            "  Off, because an agent started this. Run `langspan setup` in a terminal of your own to see it and agree to it."
+        );
+        return;
+    }
+    println!(
+        "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
+    );
+    println!("  To turn it off in a repository, run `langspan line off` there.");
+    if claude {
+        println!(
+            "  So that Claude Code may write in those folders, its settings.json gets {} under permissions.additionalDirectories.",
+            literal(state_dir.join("folders").display())
+        );
     }
 }
 
@@ -56,26 +81,14 @@ const SKILL: &str = "instructions for the agent on working with LangSpan";
 
 pub(super) struct FileOutput {
     pub(super) mode: Mode,
-    pub(super) lines: std::cell::RefCell<Vec<String>>,
 }
 
 impl FileOutput {
     pub(super) fn new(mode: Mode) -> Self {
-        let lines = Default::default();
-        Self { mode, lines }
-    }
-
-    pub(super) fn say(&self, line: String) {
-        if self.mode != Mode::List {
-            println!("{line}");
-        }
-        self.lines.borrow_mut().push(line);
+        Self { mode }
     }
 
     fn unchanged(&self, path: &Path) {
-        if self.mode == Mode::List {
-            return;
-        }
         println!(
             "{} already matches; nothing to change.",
             literal(path.display())
@@ -98,10 +111,7 @@ impl FileOutput {
         } else {
             format!(" It gets {holds}.")
         };
-        self.say(format!(
-            "{} would be {action}.{what}",
-            literal(path.display())
-        ));
+        println!("{} would be {action}.{what}", literal(path.display()));
     }
 
     pub(super) fn host_files(

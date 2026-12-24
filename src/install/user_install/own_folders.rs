@@ -1,19 +1,16 @@
-use super::detect::UserHome;
-use crate::{
-    hosts::vendor::Vendor,
-    install::{self, change_json},
-};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
-pub(crate) const ALLOWED: &str = "allowed";
 const PERMISSIONS: &str = "permissions";
 const MORE: &str = "additionalDirectories";
 
-fn plan(settings: &mut Value, folders: &str, allowed: bool) -> Result<(), crate::Error> {
+pub(crate) fn plan(
+    settings: &mut Value,
+    state_dir: &Path,
+    allowed: bool,
+) -> Result<(), crate::Error> {
+    let folders = state_dir.join("folders");
+    let folders = folders.to_str().ok_or("the state folder is not UTF-8")?;
     let all = settings.as_object_mut().ok_or("not a JSON object")?;
     if !allowed && !all.contains_key(PERMISSIONS) {
         return Ok(());
@@ -42,46 +39,4 @@ fn plan(settings: &mut Value, folders: &str, allowed: bool) -> Result<(), crate:
         _ => {}
     }
     Ok(())
-}
-
-fn claude_hooks_installed(home: &UserHome) -> bool {
-    let settings = install::read(&home.files(Vendor::ClaudeCode).hooks);
-    let settings = settings.ok().flatten().unwrap_or_default();
-    let ours = |hook: &Value| {
-        let program = install::parse_user_hook(Vendor::ClaudeCode, hook);
-        let found = program.and_then(|hook| hook.executable.metadata().ok());
-        found.is_some_and(|found| crate::fs::local::is_executable(&found))
-    };
-    !install::managed_hooks(&settings, ours).is_empty()
-}
-
-pub(crate) fn allow(
-    home: &UserHome,
-    folders: &Path,
-    allowed: bool,
-    apply: bool,
-) -> Result<Option<PathBuf>, crate::Error> {
-    if allowed && !claude_hooks_installed(home) {
-        return Ok(None);
-    }
-    let file = home.files(Vendor::ClaudeCode).hooks;
-    let folders = folders.to_str().ok_or("the state folder is not UTF-8")?;
-    let plan = |settings: &mut Value| plan(settings, folders, allowed);
-    Ok(change_json(&file, &plan, apply)?.then_some(file))
-}
-
-pub(crate) fn not_allowed(
-    home: &UserHome,
-    own: &Path,
-    apply: bool,
-) -> Result<Option<PathBuf>, crate::Error> {
-    let noted = own.join(ALLOWED);
-    let Ok(folders) = fs::read_to_string(&noted) else {
-        return Ok(None);
-    };
-    let changed = allow(home, folders.as_ref(), false, apply)?;
-    if apply {
-        fs::remove_file(noted)?;
-    }
-    Ok(changed)
 }

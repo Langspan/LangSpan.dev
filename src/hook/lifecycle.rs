@@ -89,18 +89,22 @@ pub(crate) fn lifecycle_event(
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
     let owes = config.native_grok && kind == LifecycleKind::Start;
-    if kind == LifecycleKind::Start {
-        crate::ownership::worktree::freshen(&config.state_dir, &config.root);
-    }
+    let starts = config.user_level && !config.native_grok;
+    let news = (kind == LifecycleKind::Start)
+        .then(|| crate::ownership::worktree::wake(&config.state_dir, &config.root, starts));
+    let event_name = &event.hook_event_name;
     let mut reply = lifecycle(
         source,
         (&host_session, derived_parent(source, &host_session)),
         kind,
-        (&event.hook_event_name, event_id.as_deref(), start_source),
+        (event_name, event_id.as_deref(), start_source),
         &config,
         deadline,
         BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
+    if let Some(news) = news.flatten() {
+        super::own_folder::tell(&mut reply, event_name, news);
+    }
     if owes {
         let session = format!("{source}.{host_session}");
         let _ = held_once::mark(&config.state_dir.join(OWED_STARTS), &[session], "");
@@ -867,7 +871,7 @@ impl Session<'_> {
             return failure_reply(failure);
         }
         let detail = format!("batch of {total} tool call(s) recorded");
-        let news = self.news(&ids);
+        let news = self.news(&ids, TurnNews::All);
         self.record_context(
             wire_id("context-batch", &[self.source, &ids.session_id, &key]),
             &ids.session_id,
@@ -938,7 +942,11 @@ impl Session<'_> {
 
     /// The briefing, if it differs from the last one delivered to this
     /// session. Any failure is no news.
-    pub(super) fn news(&self, ids: &Identities) -> Option<(String, Vec<OutputConfirmation>)> {
+    pub(super) fn news(
+        &self,
+        ids: &Identities,
+        which: TurnNews,
+    ) -> Option<(String, Vec<OutputConfirmation>)> {
         if Instant::now() >= self.deadline {
             return None;
         }
@@ -965,10 +973,13 @@ impl Session<'_> {
         let Outcome::Briefing { briefing } = response.outcome else {
             return None;
         };
-        let shown = briefing.changed && has_content(&briefing);
+        let told = match which {
+            TurnNews::Messages => &messages_of(&briefing),
+            _ => &briefing,
+        };
+        let shown = briefing.changed && has_content(told);
         let (text, placed) = if shown {
-            let (text, placed) =
-                render_briefing_placed(&briefing, BRIEFING_LIMIT, self.root.to_str());
+            let (text, placed) = render_briefing_placed(told, BRIEFING_LIMIT, self.root.to_str());
             (Some(text), Some(placed))
         } else {
             (None, None)
@@ -985,7 +996,7 @@ impl Session<'_> {
                 &|kind: &str, command| {
                     self.call(wire_id(kind, &[self.source, &ids.operation_id]), command)
                 },
-                &briefing,
+                told,
                 text,
             );
         }
@@ -1115,8 +1126,7 @@ impl Session<'_> {
                     workspace_id: self.config.workspace_id.clone(),
                     names: ask.names,
                     limit: langspan_core::CONTEXT_DEFINITIONS,
-                    rank: true,
-                    session_id: Some(ids.session_id.clone()),
+                    session_id: ids.session_id.clone(),
                     qualifiers: ask.qualifiers,
                 },
             )

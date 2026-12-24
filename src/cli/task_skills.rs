@@ -42,7 +42,7 @@ pub const SKILLS: [TaskSkill; 4] = [
     },
     TaskSkill {
         name: "langspan-start",
-        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm or a team of agents.",
+        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a team or a swarm of agents.",
         body: include_str!("task_skills/start.md"),
     },
 ];
@@ -206,18 +206,11 @@ pub fn tools() -> Vec<&'static str> {
 }
 
 #[cfg(test)]
-mod size_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
-
-    pub(super) fn fits_size_limit(bytes: usize) -> bool {
-        bytes <= MAX_BYTES
-    }
 
     /// The messages the task skills quote, in double quotes.
     fn quotes() -> Vec<String> {
@@ -240,7 +233,7 @@ mod tests {
         for skill in &SKILLS {
             let text = render(skill, Path::new("/home/someone/.local/bin/langspan"));
             assert!(
-                fits_size_limit(text.len()),
+                text.len() <= MAX_BYTES,
                 "{}: {} bytes",
                 skill.name,
                 text.len()
@@ -260,16 +253,43 @@ mod tests {
     }
 
     #[test]
-    fn the_start_skill_speaks_to_no_single_tool() {
-        let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();
-        for word in [
-            "$ARGUMENTS",
-            "AskUserQuestion",
-            "run_in_background",
-            "Bash",
-            "--lead claude-code",
-            "Claude Code",
+    fn every_skill_has_the_name_and_description_without_which_a_host_drops_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut skills = vec![crate::cli::skill::render(
+            crate::hosts::vendor::Vendor::ClaudeCode,
+        )];
+        let written = SKILLS.iter();
+        skills.extend(written.map(|skill| render(skill, Path::new("langspan"))));
+        for dir in [
+            root.join("packaging/claude-code-plugin/skills"),
+            root.join(".agents/skills"),
         ] {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let file = entry.unwrap().path().join("SKILL.md");
+                skills.push(std::fs::read_to_string(file).unwrap());
+            }
+        }
+        assert!(skills.len() > 6);
+        for text in skills {
+            let head = text
+                .strip_prefix("---\n")
+                .and_then(|text| text.split_once("\n---\n"));
+            let head = head.unwrap_or_else(|| panic!("no frontmatter: {text}")).0;
+            for key in ["name: ", "description: "] {
+                let value = head.lines().find_map(|line| line.strip_prefix(key));
+                let said = value.is_some_and(|value| !value.trim_matches([' ', '"']).is_empty());
+                assert!(said, "no {key}in: {head}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_start_skill_tells_every_tool_how_to_start_its_agents() {
+        let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();
+        for tool in ["Claude Code", "Codex", "Antigravity", "Grok Build"] {
+            assert!(start.body.contains(&format!("- {tool}: ")), "{tool}");
+        }
+        for word in ["$ARGUMENTS", "AskUserQuestion", "run_in_background", "Bash"] {
             assert!(!start.body.contains(word), "{word:?}");
         }
     }

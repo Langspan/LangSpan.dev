@@ -9,8 +9,6 @@ and a check that shows it working.
 
 ## [Set up in one command](usage/set-up-in-one-command.md)
 
-### [See a refusal without an agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
-
 ## [Install a release](install.md#use-the-install-script)
 
 ## [Build from source](usage/build-from-source.md)
@@ -55,7 +53,7 @@ and a check that shows it working.
 
 ## [Status in the terminal](usage/the-live-dashboard.md)
 
-## [Start a swarm](usage/start-a-swarm.md)
+## [Start a team](usage/start-a-team.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
@@ -171,7 +169,7 @@ time:
 | `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_session` | No | A session names itself as its parent. |
-| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `dependents` past 2, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
+| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |

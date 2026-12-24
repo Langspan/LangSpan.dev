@@ -145,7 +145,8 @@ pub(in crate::daemon) fn peer_callers(
                 if Instant::now() >= deadline {
                     break 'batches;
                 }
-                let files = graph.caller_candidates(&registration, name, &batch)?;
+                let files =
+                    graph.mentioning(&registration.workspace_id, name, batch.iter().copied())?;
                 for (path, digest) in files {
                     if Instant::now() >= deadline {
                         break 'batches;
@@ -288,7 +289,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         for _ in 0..2 {
             index
-                .update(workspace_id, root, 0, &scan, 1_000, deadline)
+                .update(workspace_id, root, 0, &scan, deadline)
                 .unwrap();
         }
     }

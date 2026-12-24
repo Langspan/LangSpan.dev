@@ -8,8 +8,6 @@ use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
-pub(super) mod relay;
-
 /// Frames waiting for one connection's writer before resync and close.
 pub(super) const QUEUE_FRAMES: usize = 256;
 const PASS_EVENTS: u32 = 512;
@@ -26,7 +24,6 @@ pub(super) struct Subscribe {
     pub(super) request_id: String,
     pub(super) version: u16,
     pub(super) subscription: Subscription,
-    pub(super) truncated: bool,
     pub(super) after_seq: Option<u64>,
     pub(super) granted: Capabilities,
     pub(super) open: Option<Open>,
@@ -45,9 +42,9 @@ enum Control {
     Committed,
 }
 
-/// Handle to the subscription fan-out and the pushed-message relay (ADR 0048).
+/// Handle to the subscription fan-out.
 #[derive(Clone)]
-pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
+pub(super) struct Hub(mpsc::SyncSender<Control>);
 
 impl Hub {
     pub(super) fn start(
@@ -61,7 +58,7 @@ impl Hub {
         std::thread::Builder::new()
             .name("langspan-subscriptions".into())
             .spawn(move || fan_out(&controls, &reader))?;
-        Ok(Self(sender, relay::Relay::start()))
+        Ok(Self(sender))
     }
 
     /// Signals a commit without waiting: a full queue already schedules a pass.
@@ -197,8 +194,6 @@ fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, sub: Subscrib
         version: sub.version,
         request_id: sub.request_id.clone(),
         after_seq: stream.cursor,
-        dependents: sub.subscription.dependents.clone(),
-        truncated: sub.truncated,
     };
     stream
         .subscriptions

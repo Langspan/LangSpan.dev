@@ -85,7 +85,6 @@ vectors! {
         ObserveUncoordinated => "observe-uncoordinated-command-v10.json",
         ObserveHosts => "observe-hosts-command-v10.json",
         Recall => "recall-command-v10.json",
-        History => "history-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         StatusLine => "status-line-command-v10.json",
         RecordRefusal => "record-refusal-command-v10.json",
@@ -93,15 +92,8 @@ vectors! {
         SetPolicy => "set-policy-command-v10.json",
         Holders => "holders-command-v10.json",
         RecordWait => "record-wait-command-v10.json",
-        GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
-        GraphImpact => "graph-impact-command-v10.json",
-        GraphBlindSpots => "graph-blind-spots-command-v10.json",
-        GraphPath => "graph-path-command-v10.json",
-        GraphMap => "graph-map-command-v10.json",
-        PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
-        GraphInflight => "graph-inflight-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
@@ -168,22 +160,6 @@ fn every_command_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
     assert_eq!(on_disk, named, "a vector on disk that no variant names");
 }
 
-/// A message pushed at once (ADR 0048): `now` beside the per-variant vector
-/// without it, which stays the shape older clients send. Only a daemon that
-/// grants `push_messages` is sent it.
-#[test]
-fn a_message_sent_now_round_trips() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/send-message-now-request-v10.json");
-    let wire = std::fs::read(path).unwrap();
-    let request: Request = serde_json::from_slice(&wire).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::SendMessage { now: true, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-}
-
 /// The route of each command, first read from the three routing sites before
 /// `Command::route` existed (issue #371): the core's refusal of commands
 /// answered by the daemon's stores, the store's reads that it never records,
@@ -195,7 +171,6 @@ fn recorded_route(op: &str) -> Route {
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
         "events"
-        | "history"
         | "status_records"
         | "changes"
         | "compact"
@@ -207,7 +182,6 @@ fn recorded_route(op: &str) -> Route {
         | "workspace_list" | "policy" | "holders" | "recall" | "decisions" | "task_list"
         | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
-        "plan_work" => Route::Index,
         _ => Route::Decide,
     }
 }

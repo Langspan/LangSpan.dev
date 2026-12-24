@@ -2,10 +2,8 @@
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
-pub(crate) mod demo_daemon;
 pub(crate) mod exit_signals;
 pub(crate) mod group;
-pub(crate) mod terminal;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]
 pub(crate) mod terminal_scratch;
@@ -444,8 +442,7 @@ pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
 pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
 pub(crate) fn marker() -> bool {
-    let mut names = MARKERS.iter().chain(&["LANGSPAN_SWARM_MEMBER"]);
-    names.any(|name| std::env::var_os(name).is_some())
+    MARKERS.iter().any(|name| std::env::var_os(name).is_some())
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
@@ -468,6 +465,12 @@ pub(crate) fn started_by_agent() -> Option<bool> {
 pub(crate) fn marked() -> bool {
     use std::io::IsTerminal;
     marker() && !std::io::stderr().is_terminal()
+}
+
+/// Whether what a person has to agree to must be refused: an agent started
+/// this, or nobody can tell who did.
+pub(crate) fn may_be_an_agents() -> bool {
+    marker() || started_by_agent() != Some(false)
 }
 
 fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {

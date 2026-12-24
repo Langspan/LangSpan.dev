@@ -37,8 +37,6 @@ use tokio::{
 pub(super) const MAX_HELD: usize = 64;
 /// Subscriptions on one held connection.
 pub(super) const PER_CONNECTION: usize = 64;
-/// Files watched as one subscription's dependents.
-const MAX_DEPENDENTS: usize = 256;
 
 /// What every connection needs, cloned into each.
 #[derive(Clone)]
@@ -152,19 +150,6 @@ async fn serve_socket(
             return;
         };
         hold((reader, writer), held, first, context).await;
-        return;
-    }
-    if let Ok(bytes) = &read
-        && super::subscriptions::relay::is_listen(bytes)
-    {
-        drop(permit);
-        let Ok(held) = context.held.clone().try_acquire_owned() else {
-            let full = refusal(bytes, ErrorCode::SubscriptionsFull, full_message());
-            let _ = timeout(io_timeout, writer.write_all(&full)).await;
-            return;
-        };
-        let relay = (bytes.as_slice(), &context.hub.1, io_timeout);
-        super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
     let bytes = answer(read, context).await;
@@ -598,7 +583,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         workspace_id,
         session_id,
         keys,
-        dependents: depth,
         after_seq,
     } = request.command;
     if after_seq.is_some() && stream.open.is_none() {
@@ -607,22 +591,14 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             "after_seq is for a connection's first subscription; open another connection to resume from another event".into(),
         );
     }
-    let mut subscription = Subscription {
+    let subscription = Subscription {
         workspace_id,
         session_id,
         keys,
-        dependents: Vec::new(),
     };
-    if let Err(e) = subscription.validate(depth) {
+    if let Err(e) = subscription.validate() {
         return Some(refusal(bytes, e.code, e.message));
     }
-    let truncated = match dependents(&context.directory, &subscription, depth).await {
-        Ok((files, truncated)) => {
-            subscription.dependents = files;
-            truncated
-        }
-        Err(e) => return refuse(ErrorCode::IndexUnavailable, e.to_string()),
-    };
     let granted = Capabilities::negotiate(Some(&request.capabilities));
     let (reply, replied) = oneshot::channel();
     let open = stream.open.take();
@@ -632,7 +608,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         request_id: request.request_id,
         version: request.version,
         subscription,
-        truncated,
         after_seq,
         granted,
         open,
@@ -656,56 +631,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
                 .into(),
         ),
     }
-}
-
-/// The files that depend on `subscription`'s keys through the source index,
-/// up to `depth` edges, and whether a bound cut them.
-async fn dependents(
-    directory: &Path,
-    subscription: &Subscription,
-    depth: u8,
-) -> Result<(Vec<String>, bool), crate::Error> {
-    if depth == 0 {
-        return Ok((Vec::new(), false));
-    }
-    let path = directory.join("graph.sqlite3");
-    let workspace_id = subscription.workspace_id.clone();
-    let mut paths: Vec<String> = subscription
-        .keys
-        .iter()
-        .map(|pattern| pattern.key.path().to_owned())
-        .collect();
-    paths.sort_unstable();
-    paths.dedup();
-    let unavailable = |e: &dyn std::fmt::Display| -> crate::Error {
-        format!(
-            "the source index could not be read for dependents ({e}); subscribe with \"dependents\": 0, or once `langspan graph status` shows the workspace indexed"
-        )
-        .into()
-    };
-    tokio::task::spawn_blocking(move || {
-        let index = crate::graph::Index::open_reader(&path).map_err(|e| unavailable(&e))?;
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let (mut files, mut truncated) = (Vec::<String>::new(), false);
-        for from in &paths {
-            let levels = index
-                .impact_levels(&workspace_id, from, u32::from(depth), deadline)
-                .map_err(|e| unavailable(&e))?;
-            for level in levels {
-                truncated |= level.truncated;
-                for file in level.files {
-                    if !paths.contains(&file.path) && !files.contains(&file.path) {
-                        files.push(file.path);
-                    }
-                }
-            }
-        }
-        truncated |= files.len() > MAX_DEPENDENTS;
-        files.truncate(MAX_DEPENDENTS);
-        Ok((files, truncated))
-    })
-    .await
-    .map_err(|e| unavailable(&e))?
 }
 
 #[cfg(all(test, unix))]

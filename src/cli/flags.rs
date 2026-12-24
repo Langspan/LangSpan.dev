@@ -67,62 +67,12 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence-minutes",
     "--statusline",
     "--mcp-tools",
-    "--accept-push",
 ];
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
 /// `--tag` matches the words exactly as the command's dispatch in `run`
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "end"]),
-        switches: &["--yes"],
-        values: &["--session", "--summary"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "stop"]),
-        switches: &["--yes"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "attach"]),
-        values: &["--member"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "message"]),
-        values: &["--to", "--from"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "view"]),
-        switches: &["--follow", "--wait"],
-        values: &["--member", "--seen"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "add"],
-        values: &["--session", "--host"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "join"],
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "start"],
-        switches: &["--headless"],
-        values: &["--lead", "--with", "--goal"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "check"],
-        switches: &["--wait"],
-        values: &["--lead", "--with"],
-        ..Flags::NONE
-    },
     Flags {
         form: |words, _| matches!(words, ["session", "start", _, _]),
         switches: &["--headless"],
@@ -213,14 +163,13 @@ const COMMANDS: &[Flags] = &[
             "--presence-minutes",
             "--statusline",
             "--mcp-tools",
-            "--accept-push",
             "--trust-codex-hooks",
         ],
         ..Flags::NONE
     },
     Flags {
         form: |words, _| words == ["setup", "repository"],
-        switches: &["--yes", "--release-branch"],
+        switches: &["--yes"],
         values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },
@@ -265,7 +214,6 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["catch-up"],
-        switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
         ..Flags::NONE
     },
@@ -317,7 +265,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["mcp"],
-        values: &["--tools", "--host", "--accept-push"],
+        values: &["--tools", "--host"],
         ..Flags::NONE
     },
     Flags {
@@ -347,47 +295,13 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent", "--wait"],
+        switches: &["--recent"],
         values: &["--max-peers"],
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "symbol"]),
-        switches: &["--detail", "--rank", "--renamed"],
-        values: &["--limit", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            words.starts_with(&["graph", "references"])
-                || words.starts_with(&["graph", "blind-spots"])
-        },
+        form: |words, _| words.starts_with(&["graph", "references"]),
         values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "impact"]),
-        values: &["--limit", "--depth"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "path"]),
-        values: &["--max-hops"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "map"]),
-        values: &["--depth"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["plan"]),
-        values: &["--units"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "history"]),
-        values: &["--path", "--limit", "--before"],
         ..Flags::NONE
     },
     Flags {
@@ -415,8 +329,8 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--to-symbol"],
-        switches: &["--to-path", "--now"],
+        values: &["--from", "--to"],
+        switches: &["--to-path"],
         ..Flags::NONE
     },
     Flags {
@@ -559,36 +473,6 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
         apply,
     })
 }
-/// The planned units of `plan --units FILE`: a JSON array of units, or an
-/// object holding it as `units`. Read here, in the caller's directory, and
-/// bounded before it is read.
-pub(crate) fn plan_units(
-    options: &mut BTreeMap<String, String>,
-) -> Result<Vec<langspan_core::PlanUnit>, langspan::Error> {
-    use std::io::Read;
-    const MAX_BYTES: u64 = 1 << 20;
-    let name = options
-        .remove("--units")
-        .ok_or("--units FILE.json is required")?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&name)
-        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("cannot read --units {name}: {e}"))?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(format!("--units {name} is over 1 MiB; split the plan").into());
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum Units {
-        List(Vec<langspan_core::PlanUnit>),
-        Wrapped { units: Vec<langspan_core::PlanUnit> },
-    }
-    match serde_json::from_slice(&bytes)
-        .map_err(|e| format!("--units {name} is not a list of units: {e}"))?
-    {
-        Units::List(units) | Units::Wrapped { units } => Ok(units),
-    }
-}
 
 pub(crate) fn number(
     options: &mut BTreeMap<String, String>,
@@ -651,16 +535,11 @@ mod option_tests {
 
     #[test]
     fn a_repeated_path_is_refused_as_a_duplicate() {
-        for command in [
-            &["graph", "history", "w", "name"][..],
-            &["recall", "w", "x"],
-        ] {
-            let args = command.iter().chain(&["--path", "one", "--path", "two"]);
-            let error = super::parse_options(args.map(|word| (*word).into()).collect())
-                .err()
-                .expect("duplicate --path must fail");
-            assert_eq!(error.to_string(), "duplicate option --path");
-        }
+        let args = ["recall", "w", "x", "--path", "one", "--path", "two"];
+        let error = super::parse_options(args.into_iter().map(String::from).collect())
+            .err()
+            .expect("duplicate --path must fail");
+        assert_eq!(error.to_string(), "duplicate option --path");
     }
 
     #[test]
@@ -682,13 +561,13 @@ mod option_tests {
             PathBuf::from("/h").join(".local/state/langspan")
         );
         assert!(super::state_dir_from(None, lookup(&[])).is_err());
-        let swarm = [
+        let named_env = [
             ("HOME", "/h"),
-            ("LANGSPAN_STATE_DIR", "/swarm"),
+            ("LANGSPAN_STATE_DIR", "/named"),
             ("XDG_STATE_HOME", "/x"),
         ];
         for named in ["/h/.local/state/langspan", "/x/langspan", "/opt/s"] {
-            for env in [&swarm[..2], &swarm[..]] {
+            for env in [&named_env[..2], &named_env[..]] {
                 assert_eq!(
                     super::state_dir_from(Some(named.into()), lookup(env)).unwrap(),
                     PathBuf::from(named)
@@ -696,8 +575,8 @@ mod option_tests {
             }
         }
         assert_eq!(
-            super::state_dir_from(None, lookup(&swarm)).unwrap(),
-            PathBuf::from("/swarm")
+            super::state_dir_from(None, lookup(&named_env)).unwrap(),
+            PathBuf::from("/named")
         );
     }
 
@@ -710,7 +589,7 @@ mod option_tests {
             "--create",
             "--event",
             "e",
-            "--before",
+            "--path",
             "b",
             "--keep-days",
             "7",
@@ -726,7 +605,7 @@ mod option_tests {
         }
         for (key, value) in [
             ("--event", "e"),
-            ("--before", "b"),
+            ("--path", "b"),
             ("--keep-days", "7"),
             ("--format", "cursor"),
             ("--file", "AGENTS.md"),

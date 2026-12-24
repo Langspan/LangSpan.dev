@@ -628,9 +628,7 @@ mod tests {
             text: text.into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
-            now: false,
         }
     }
 

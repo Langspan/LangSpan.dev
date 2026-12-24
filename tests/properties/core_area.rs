@@ -157,10 +157,8 @@ fn request() -> impl Strategy<Value = Command> {
                 to: (!to_all).then(|| from.into()),
                 text,
                 paths: Vec::new(),
-                to_symbol: None,
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             }
         }),
         (from.clone(), path).prop_map(|(from, path)| Command::Admit {

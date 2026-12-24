@@ -4,7 +4,7 @@
 Batches in files, baselines, quarantine, `--submit`,
 `--ready`, `--alone`, `close_issue` and `issue_ci` were removed. The gate read
 from the integration branch, its checkout and its environment stand. See
-[checks and landing](../usage/checks-and-landing.md#land-commits).
+[checks and landing](../usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate).
 
 **Amended 23 December 2026.** Promotion and "Stop the line" were removed: see
 [Promotion removed](#promotion-removed-23-december-2026). The gate and landing

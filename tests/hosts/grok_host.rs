@@ -332,6 +332,10 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     }
     expected["SubagentStart"] = expected["SubagentStop"].clone();
     expected["PermissionDenied"] = expected["PreToolUse"].clone();
+    for event in ["PostToolUse", "PostToolUseFailure"] {
+        let every_tool = expected[event][0].as_object_mut().unwrap();
+        every_tool.remove("matcher").unwrap();
+    }
     let mut native = h.settings(NATIVE);
     for groups in native["hooks"].as_object_mut().unwrap().values_mut() {
         for group in groups.as_array_mut().unwrap() {

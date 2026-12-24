@@ -15,6 +15,7 @@ use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
+use crate::ownership::own_folder;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -50,7 +51,6 @@ pub fn hooks(
         executable: registration.executable.clone(),
         state_dir: registration.state_dir.clone(),
         hooked_host: None,
-        accept_push: false,
     });
     let registration = registration.as_ref();
     let server = server.as_ref();
@@ -354,8 +354,6 @@ pub enum Mode {
     Plan,
     /// One line per file, no file's text: `setup` says how to apply it.
     Brief,
-    /// The same lines, returned and not printed.
-    List,
     Apply,
     /// Apply, and leave how to work to setup's last lines.
     ApplyInSetup,
@@ -405,19 +403,6 @@ fn hooked_tools_option(
         None | Some("all") => Ok(false),
         Some("hooked") => Ok(true),
         Some(other) => Err(format!("--mcp-tools takes all or hooked, not {other:?}").into()),
-    }
-}
-
-/// `install --accept-push on|off` (ADR 0048), default off.
-fn accept_push_option(
-    options: &mut BTreeMap<String, String>,
-    install: bool,
-) -> Result<bool, crate::Error> {
-    match options.remove("--accept-push").as_deref() {
-        Some(_) if !install => Err("--accept-push is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
-        Some(other) => Err(format!("--accept-push takes on or off, not {other:?}").into()),
     }
 }
 
@@ -520,11 +505,11 @@ fn grok_status_line<'a>(
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator.
 /// Every file is planned, and every refusal raised, before anything is
-pub fn user_install(
+fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<(usize, Option<serde_json::Value>, Vec<String>), crate::Error> {
+) -> Result<(usize, Option<serde_json::Value>), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -549,7 +534,6 @@ pub fn user_install(
         );
     }
     let hooked_tools = hooked_tools_option(options, install)?;
-    let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
@@ -633,7 +617,6 @@ pub fn user_install(
                         executable: executable.clone(),
                         state_dir: state_dir.clone(),
                         hooked_host,
-                        accept_push: accept_push && vendor == Vendor::ClaudeCode,
                     },
                 )
             })
@@ -644,6 +627,11 @@ pub fn user_install(
     let mut plans: Vec<FilePlan> = Vec::new();
     notes.extend(hooked_tools.then(|| unhooked_note(&vendors)).flatten());
     let registration = registration.as_ref();
+    let folders_in = state_dir.as_path();
+    let folders = match install {
+        true => mode.shows_landing().then_some(true),
+        false => Some(false),
+    };
     let hooks_remove = if install {
         RemovePolicy::Never
     } else {
@@ -665,8 +653,11 @@ pub fn user_install(
                 if is_grok {
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
-                let planned = hooks::plan_user_for(vendor, existing, registration)?;
+                let mut planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
+                    if let Some(allowed) = folders {
+                        user_install::own_folders::plan(&mut planned, folders_in, allowed)?;
+                    }
                     user_install::plan_status_line(planned, status_line, "Claude Code")
                         .map_err(Into::into)
                 } else {
@@ -758,7 +749,7 @@ pub fn user_install(
                 if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 } else if let Some(settings) = hooks::read(&files.hooks)?.filter(|_| !install) {
-                    notes.extend(crate::swarm::requirements::codex::kept_approval(
+                    notes.extend(crate::cli::codex_hooks::kept_approval(
                         &files.hooks,
                         &files.mcp,
                         &settings,
@@ -818,7 +809,7 @@ pub fn user_install(
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    for note in notes.iter().filter(|_| mode != Mode::List) {
+    for note in &notes {
         println!("{}", brand::literal(note));
     }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
@@ -830,7 +821,7 @@ pub fn user_install(
         );
     }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
-    Ok((changed, codex_hooks, output.lines.into_inner()))
+    Ok((changed, codex_hooks))
 }
 
 fn claude_tools<'a>(
@@ -1013,10 +1004,10 @@ fn plan_and_apply(
         );
     }
     let tools = chosen_tools(options);
-    let takes_status_line = options
+    let takes_claude = options
         .get("--hosts")
-        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"))
-        || options.get("--grok").is_some_and(|grok| grok == "yes");
+        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"));
+    let takes_status_line = takes_claude || options.get("--grok").is_some_and(|grok| grok == "yes");
     if takes_status_line {
         options
             .entry("--statusline".into())
@@ -1029,7 +1020,7 @@ fn plan_and_apply(
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let (files, codex_hooks, _) = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
     if options
         .get("--statusline")
         .is_some_and(|choice| choice == "on")
@@ -1038,6 +1029,9 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
         );
     }
+    let by_a_person = !crate::process::may_be_an_agents();
+    let agreed = own_folder::has_agreed(&state_dir);
+    plan::show_landing(&state_dir, takes_claude, by_a_person || agreed);
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     if let Some(version) = &earlier {
@@ -1046,8 +1040,10 @@ fn plan_and_apply(
         );
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let set_up =
-        files == 0 && earlier.is_none() && start_for(Some(&home), &state_dir, until).is_ready();
+    let set_up = files == 0
+        && (agreed || !by_a_person)
+        && earlier.is_none()
+        && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
     if let Some(digest) = &digest
@@ -1095,6 +1091,9 @@ fn plan_and_apply(
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
+    if by_a_person {
+        own_folder::agree(&state_dir)?;
+    }
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
@@ -1107,7 +1106,7 @@ fn plan_and_apply(
     next_steps(&tools);
     if !approved {
         println!(
-            "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` or `langspan swarm start` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
+            "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
         );
     }
     Ok(u8::from(!approved))
@@ -1123,30 +1122,6 @@ fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
     };
     let order = crate::install::binary_version::order(&version, VERSION);
     (order == Some(std::cmp::Ordering::Less)).then_some(version)
-}
-
-/// What `setup --hosts codex` would write and start, a line each.
-pub(super) fn codex_adds(
-    home: &UserHome,
-    state_dir: &std::path::Path,
-) -> Result<Vec<String>, crate::Error> {
-    let mut options: BTreeMap<String, String> = [("--hosts", "codex"), ("--skill", "")]
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .into();
-    if home.explicit() {
-        options.insert("--home".into(), home.home.to_string_lossy().into_owned());
-    }
-    options.insert(
-        "--state-dir".into(),
-        state_dir.to_string_lossy().into_owned(),
-    );
-    let (_, _, mut lines) = user_install(true, &mut options, Mode::List)?;
-    lines.push(plan::started_by(state_dir));
-    lines.push(format!(
-        "LangSpan keeps its own data in {}.",
-        state_dir.display()
-    ));
-    Ok(lines)
 }
 
 fn chosen_tools(options: &BTreeMap<String, String>) -> String {
@@ -1205,7 +1180,7 @@ fn push_hook(
 ) -> Result<usize, crate::Error> {
     use crate::ownership::commit::git_hook as hook;
     if !hook::git_is_installed() {
-        output.say("Git was not found, so its settings are unchanged.".into());
+        println!("Git was not found, so its settings are unchanged.");
         return Ok(0);
     }
     let apply = output.mode.applies();
@@ -1216,19 +1191,20 @@ fn push_hook(
     } else {
         let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
         removed.extend(hook::remove_push_files(program.1, apply)?);
-        removed.extend(own_folders::folders_not_allowed(home, program.1, apply)?);
+        removed.extend(own_folders::landing_ends(program.1, apply)?);
         removed
     };
     for change in &changes {
         let path = brand::literal(change.path.display());
-        output.say(match (install, apply) {
+        let line = match (install, apply) {
             (true, true) => format!("Added {path}."),
             (true, false) => format!(
                 "{path} would be added. It gets LangSpan's check, which Git runs before each push."
             ),
             (false, true) => format!("Removed {path}."),
             (false, false) => format!("{path} would be removed."),
-        });
+        };
+        println!("{line}");
     }
     Ok(changes.len())
 }
