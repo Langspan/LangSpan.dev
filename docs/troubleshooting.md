@@ -80,7 +80,7 @@ never reaches LangSpan and is not counted.
 ### The hooks don't name the tools this version handles
 
 ```text
-FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
+FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
 ```
 
 **Cause:** an earlier version wrote the hooks, and this version handles more

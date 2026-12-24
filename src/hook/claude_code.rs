@@ -170,7 +170,7 @@ fn failure_type(error: Option<&Value>) -> String {
 
 fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     let kind = match event.hook_event_name.as_str() {
-        "Stop" => TurnKind::Stop { failure: None },
+        "Stop" | "Interrupt" => TurnKind::Stop { failure: None },
         "StopFailure" => TurnKind::Stop {
             failure: Some(failure_type(event.error.as_ref())),
         },

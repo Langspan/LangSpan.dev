@@ -134,6 +134,7 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
             "UserPromptSubmit",
             "SessionEnd",
             "StopFailure",
+            "Interrupt",
             "SubagentStop",
             "PostToolBatch"
         ]
