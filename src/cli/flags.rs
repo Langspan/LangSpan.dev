@@ -334,11 +334,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["notify", _]),
-        values: &["--sound"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before.first() == Some(&"commit"),
         switches: &["--mine", "--same-task", "--shared"],
         values: &[
@@ -405,22 +400,6 @@ const COMMANDS: &[Flags] = &[
             "--ttl-ms",
         ],
         symbol: Repeat::Once("an intent's typed part names one symbol: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["gate", "status"]),
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"release"),
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"claim"),
-        switches: &["--shared"],
-        values: &["--session", "--ttl-ms"],
         ..Flags::NONE
     },
     Flags {

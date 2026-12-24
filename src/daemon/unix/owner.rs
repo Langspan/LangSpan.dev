@@ -2,7 +2,7 @@ use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
     WATCH_EVERY, auto_check_of, boundary_session, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_transfer, next_workspace, note_turned_on, notify, observe_elsewhere,
+    interface_message, is_transfer, next_workspace, note_turned_on, observe_elsewhere,
     panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_pass, stale_report,
     touched_workspace, turning_on,
 };
@@ -31,7 +31,6 @@ pub(super) struct Parts {
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
-    pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
@@ -42,7 +41,6 @@ pub(super) struct Parts {
     pub(super) check_runs: auto_check::Runs,
     pub(super) write_counts: auto_check::WriteCounts,
     pub(super) retention_days: Option<u32>,
-    pub(super) handoff_after: Duration,
     pub(super) link_epochs: crate::daemon::remote_worker::LinkEpochs,
 }
 
@@ -62,7 +60,6 @@ const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
 pub(super) struct Owner {
     parts: Parts,
-    handoffs: notify::Handoffs,
     scan_pending: bool,
     /// When the last scan began, and whether it was an urgent one.
     scan_began: Instant,
@@ -83,7 +80,6 @@ pub(super) struct Owner {
     next_compaction: Instant,
     compaction: crate::daemon::upkeep::Compaction,
     next_watch: Instant,
-    refusals: langspan_core::Refusals,
     retired_workspaces: BTreeSet<String>,
     pending_forget: BTreeSet<String>,
     prune_pending: bool,
@@ -94,18 +90,8 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
-fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
-    let kind = notice.kind.name();
-    if notice_sender.try_send(notice).is_err() {
-        crate::text::log_line::log_json(
-            &serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}),
-        );
-    }
-}
-
 impl Owner {
     pub(super) fn start(parts: Parts, clock: &impl Clock) -> Self {
-        let handoffs = notify::Handoffs::default();
         let (scan_every, urgent_after) = scan_timing_of(
             crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
                 .ok()
@@ -118,7 +104,6 @@ impl Owner {
         let (prune_results_tx, prune_results_rx) = mpsc::sync_channel(4);
         let mut owner = Self {
             parts,
-            handoffs,
             scan_pending: false,
             scan_began: next_scan,
             was_urgent: false,
@@ -136,7 +121,6 @@ impl Owner {
             next_compaction,
             compaction: Default::default(),
             next_watch,
-            refusals: langspan_core::Refusals::default(),
             retired_workspaces: BTreeSet::new(),
             pending_forget: BTreeSet::new(),
             prune_pending: false,
@@ -170,7 +154,7 @@ impl Owner {
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
         if let Some(job) = job {
-            self.serve(clock, job);
+            self.serve(job);
         }
         self.take_prune_result(clock);
         let now = clock.now_ms();
@@ -191,12 +175,6 @@ impl Owner {
             parts
                 .liveness_worker
                 .poll_periodic(parts.store.state(), &mut self.previous_session);
-            for notice in
-                self.handoffs
-                    .due(parts.store.state(), clock.instant(), parts.handoff_after)
-            {
-                raise(&parts.notice_sender, notice);
-            }
             self.next_liveness = clock.instant() + Duration::from_secs(1);
         }
         if let Some(signal) = parts.asked_to_stop.get() {
@@ -234,10 +212,6 @@ impl Owner {
             }
         }
         parts.hub.committed();
-        let tapped = parts.store.take_tapped();
-        for notice in notify::notices_for(parts.store.state(), &tapped) {
-            raise(&parts.notice_sender, notice);
-        }
         if watch_ticked {
             self.check_retired_workspaces();
         }
@@ -252,7 +226,7 @@ impl Owner {
         Flow::Continue
     }
 
-    fn serve(&mut self, clock: &impl Clock, job: Job) {
+    fn serve(&mut self, job: Job) {
         let parts = &mut self.parts;
         panic_for_test(&job.request.request_id);
         if self.graph_reader.is_none() {
@@ -276,9 +250,8 @@ impl Owner {
             let touched = touched_workspace(store.state(), &job.request.command);
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
-            let registration = crate::daemon::refusals::registration(&job.request.command);
             let turning_on = turning_on(store.state(), &job.request.command);
-            let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
                     Outcome::WorkspaceRemoval {
@@ -299,13 +272,6 @@ impl Owner {
                 })
                 .flatten();
             note_turned_on(&parts.link_epochs, store.state(), turning_on);
-            crate::daemon::refusals::note(
-                &mut self.refusals,
-                registration,
-                store.state(),
-                &mut response,
-                clock.now_ms(),
-            );
             let messages = [
                 auto_check_message(
                     store.state(),

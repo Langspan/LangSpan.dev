@@ -81,10 +81,9 @@ coordinator records the move itself (`workspace_moved`), as long as no
 admission or landing is current there.
 
 A new clone, or a main checkout moved with its `.git` directory, is still
-refused as `workspace_conflict` until you run `workspace move`. The dashboard's
-**Hooks turned away** card, the Value page's coordination section and
-`langspan doctor`, run in that checkout, say which checkout was refused and
-give the command.
+refused as `workspace_conflict` until you run `workspace move`, and its sessions
+work without LangSpan. `langspan doctor`, run in that checkout, names both roots
+and gives the command.
 
 ### Symbolic links
 

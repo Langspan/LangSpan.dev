@@ -4,10 +4,7 @@ use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
-use crate::local::{
-    adopt, conformance, demo, events_verify, git, notify, replay, status_line, status_mine,
-    websocket,
-};
+use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
@@ -16,9 +13,6 @@ use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-#[path = "wcp.rs"]
-mod wcp;
 
 fn run_doctor(
     state_dir: &std::path::Path,
@@ -267,13 +261,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
-        ["conformance", form @ ..] => return conformance(form, &command, &options, json),
-        ["notify", action] if command.is_empty() => {
-            return notify(&state_dir, action, &mut options, json);
-        }
-        ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
-            return websocket(&state_dir, action, name, &options, json);
-        }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
@@ -312,15 +299,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        words
-            if let Some(code) =
-                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
-        {
-            Ok(code)
-        }
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["daemon"] => daemon(state_dir, &options).await,
-        ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }

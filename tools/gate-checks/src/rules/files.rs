@@ -6,10 +6,7 @@ const PYTHON_FILES: &str = "python_files";
 const RETIRED: &str = "frozen_benchmark_python_files";
 const OWN_GIT_TEST_FILES: &str = "own_git_test_files";
 const OWN_GIT_OR_HOOK_TEST_FILES: &str = "own_git_or_hook_test_files";
-const EXEMPT_PYTHON: [&str; 2] = [
-    "tests/fixtures/conformance/sessions_coordinator.py",
-    "fuzz/corpus/graph_python/sample.py",
-];
+const EXEMPT_PYTHON: &str = "fuzz/corpus/graph_python/sample.py";
 
 enum Measure {
     PythonFiles,
@@ -48,7 +45,7 @@ impl Measure {
             Measure::PythonFiles => {
                 let files: Vec<String> = python_files(root)?
                     .into_iter()
-                    .filter(|path| !EXEMPT_PYTHON.contains(&path.as_str()))
+                    .filter(|path| path.as_str() != EXEMPT_PYTHON)
                     .collect();
                 Ok((files.len() as i64, files.join(", ")))
             }

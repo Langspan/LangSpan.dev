@@ -44,7 +44,7 @@ pub struct Config {
 impl Config {
     pub(crate) fn source(&self) -> &'static str {
         match self.native_grok {
-            true => langspan_core::GROK_HOST,
+            true => super::vendor::GROK_BUILD,
             false => self.vendor.name(),
         }
     }

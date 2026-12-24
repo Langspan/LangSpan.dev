@@ -100,7 +100,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan guidance` | Prints LangSpan's block for `AGENTS.md`. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook install pre-push` installs the one that [stops an agent's push to the default branch](../usage/checks-and-landing.md#an-agents-push-to-the-default-branch). `langspan git-hook run` is what the hooks call. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
 | `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
-| `langspan notify on` | Turns desktop notices on or off, or shows their state. | [Desktop notices](../usage/desktop-notices.md) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
 | `langspan demo` | Shows a real refusal with no agent, then removes everything it made. | [Quickstart](../quickstart.md) |
@@ -118,24 +117,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan session end ID --request-id KEY` | Ends an idle session and records who ended it. Recent activity, a live lease or a bound process without a verified exit prevents ending. | [Line ownership](../adr/0028-line-ownership.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
-
-## WCP commands
-
-`langspan wcp [--state-dir DIR]` reads JSON-RPC discovery and operation requests on stdin and writes one reply per request on stdout. Start the coordinator first. See the [handshake and capabilities](../wcp.md#conformance).
-
-Each command accepts `--json`.
-
-| Command | What it does |
-| --- | --- |
-| `langspan session list` | Lists session IDs, workspaces, harnesses, generations and live lease counts. |
-| `langspan session show ID` | Adds the intent summary and each live lease's ID, paths and expiry. |
-| `langspan claim PATH... --session ID --request-id KEY [--ttl-ms N]` | Alias for `admit`, with the same 5000 ms default. A conflict or a request for `--shared` exits 2. |
-| `langspan release PATH... --session ID` | Completes each live lease held by that session that covers a named path. Reports any additional paths released. |
-| `langspan handoff SESSION TEXT [PATH...] --request-id KEY` | Leaves a handoff for the next other session. |
-| `langspan gate status [OID] [--root DIR]` | Reads recorded checks for the commit's tree. The revision defaults to HEAD and the directory defaults to the current directory. |
-
-The gate verdict is `fail` if any receipt failed, `pass` if at least one passed and none failed, and `none` otherwise.
-Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run` are planned.
 
 ## Coordinate edits
 
@@ -212,7 +193,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan remote disable WORKSPACE` | Stops publishing and removes the published ref. | [Share context](../usage/share-context-through-a-git-remote.md) |
 | `langspan remote outbox WORKSPACE` | Shows exactly what is, or would be, published. | [What leaves your machine](what-leaves-your-machine.md) |
 | `langspan remote sent WORKSPACE` | Every publication that left the machine, newest first. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan websocket token NAME` | A token for the opt-in loopback WebSocket; `revoke` withdraws it. | [Coordination protocol](../protocol/README.md) |
 
 ## Records and protocol
 
@@ -223,4 +203,3 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan replay` | Rebuilds the state at an event from the store file, without the coordinator, writing nothing. | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan compact` | Deletes events older than N days (default 90) after a snapshot of the state they built. Dry run unless `--apply`. | [Retention](../usage/configuration-and-limits.md#retention) |
 | `langspan request JSON` | Sends one raw protocol request. | [Coordination protocol](../protocol/README.md) |
-| `langspan conformance run VECTORS -- ADAPTER` | Runs the protocol's test vectors against another coordinator. `langspan conformance adapter` serves the reference one. | [Embedding](../protocol/embedding.md) |

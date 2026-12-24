@@ -231,7 +231,6 @@ fn setup_verbose_shows_each_file_once_in_full() {
         "langspan-recover",
         "langspan-shared-commit",
         "langspan-start",
-        "langspan-wcp",
     ];
     let copies = |name| 1 + usize::from(name == "langspan-start");
     for name in expected_task_skills {

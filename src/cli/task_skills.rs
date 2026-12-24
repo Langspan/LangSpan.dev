@@ -24,7 +24,7 @@ pub struct TaskSkill {
     pub body: &'static str,
 }
 
-pub const SKILLS: [TaskSkill; 5] = [
+pub const SKILLS: [TaskSkill; 4] = [
     TaskSkill {
         name: "langspan-land",
         description: "Use when asked to land commits on the configured integration branch, land named branches on an explicit target, inspect the push queue, or cancel a waiting landing in a LangSpan workspace.",
@@ -44,11 +44,6 @@ pub const SKILLS: [TaskSkill; 5] = [
         name: "langspan-start",
         description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm or a team of agents.",
         body: include_str!("task_skills/start.md"),
-    },
-    TaskSkill {
-        name: "langspan-wcp",
-        description: "Coordinate a shared workspace through the WCP profile of the LangSpan MCP server.",
-        body: include_str!("task_skills/wcp.md"),
     },
 ];
 
@@ -179,6 +174,21 @@ fn plan_file(
         original,
         planned,
     })
+}
+
+/// A skill earlier versions installed: every install takes its file away.
+const RETIRED: TaskSkill = TaskSkill {
+    name: "langspan-wcp",
+    description: "",
+    body: "",
+};
+
+/// The plan that takes the retired skill's file from Claude Code's
+/// configuration directory `dir`, when LangSpan's is there.
+pub(crate) fn plan_retired(dir: &Path) -> Result<Option<Plan>, crate::Error> {
+    let path = dir.join("skills").join(RETIRED.name).join("SKILL.md");
+    let plan = plan_file(&RETIRED, path, None)?;
+    Ok((!plan.unchanged()).then_some(plan))
 }
 
 /// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:

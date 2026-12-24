@@ -83,28 +83,21 @@ homepage hero's renderer drawing `/api/events`, geometry-tested under
 `node --test` and served by a real coordinator in `tests/dashboard.rs`; no
 browser capture retained yet, [evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/dashboard-live/README.md));
 the [observation spool](adr/0014-observation-spool.md);
-the [protocol conformance suite](protocol/README.md#conformance-suite)
-(issue #631: `langspan conformance run` replays the scenario vectors, with
-their times, against a coordinator behind an adapter; tested against the
-reference coordinator as a process of its own and against a second
-coordinator written in Python from the specification, which has registration
-and liveness only; no outside implementation has run it);
 [version tolerance](adr/0015-version-tolerance.md); the
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by
 default; tested with a temporary home; a real Codex read its `AGENTS.md` section and
 quoted its stale-source rule, `docs/evidence/codex-real-host/`);
-[protocol subscriptions](protocol/README.md#subscriptions) over the socket and
-an opt-in loopback WebSocket ([ADR 0043](adr/0043-coordination-protocol.md#transport),
-issues #628 and #653: a subscribed session is pushed a peer's change, tested
-with two sessions on a real coordinator over both transports; no hook or host
-subscribes yet, and no browser run is retained);
+[protocol subscriptions](protocol/README.md#subscriptions)
+([ADR 0043](adr/0043-coordination-protocol.md#transport), issue #628: a
+subscribed session is pushed a peer's change, tested with two sessions on a
+real coordinator);
 [protocol 1 versioning](adr/0043-coordination-protocol.md#versioning)
 (issue #639: wire version 10 plus four named capabilities; the coordinator
 grants all four).
 `chained_events` (issue #631) gives each event on a page and in a subscription
 frame its `digest`, `prev_digest` and stored JSON; tests against a real
-coordinator over its socket and the WebSocket recompute each link, and follow
+coordinator over its socket recompute each link, and follow
 the chain across a page from one subscription frame to the next.
 LangSpan's own clients do not name it, so their pages stay full. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/hosts/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.

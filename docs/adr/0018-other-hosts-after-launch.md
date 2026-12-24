@@ -151,9 +151,8 @@ history.
 
 ## Consequences
 
-The opt-in WCP profile selects a fixed list from the same router. Hosts can
-request workspace coordination schemas without polling for hook activity.
-Direct calls use the full router in every profile.
+The opt-in WCP profile, a fixed list of six tools, was removed on 24 December
+2026 with the rest of WCP. Direct calls use the full router in every profile.
 
 - At launch, LangSpan coordinates only hooked hosts. The README and usage
   guide name them and no others.

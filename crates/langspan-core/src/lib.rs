@@ -40,7 +40,6 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod refused;
 mod remote;
 mod removed;
 mod rename_holds;
@@ -58,8 +57,6 @@ mod subscription;
 mod swarm;
 mod typed_parts;
 mod validate;
-pub mod wcp;
-pub use wcp::wcp_discovery;
 mod workspaces;
 mod write_check;
 pub use admission::*;
@@ -79,10 +76,8 @@ pub use collisions::{
 };
 pub use command::Command;
 pub use dashboard::{
-    AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
-    LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
-    WorkspaceRow, dashboard_denials,
+    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
+    DenialRecord, DenialRow, Denials, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -133,7 +128,6 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};

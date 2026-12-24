@@ -456,7 +456,6 @@ Each fits in 4 KiB.
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
 | `langspan-start` | Start a swarm: check what is missing, ask once, do it, watch. |
-| `langspan-wcp` | Register, read workspace activity, coordinate file edits and leave a handoff through MCP. |
 
 For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
 `~/.agents/skills`, which all three read.

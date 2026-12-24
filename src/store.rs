@@ -348,7 +348,6 @@ pub struct Store {
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     #[cfg(unix)]
     compaction_gate: Option<std::path::PathBuf>,
-    tap: Option<Tap>,
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
@@ -358,17 +357,6 @@ pub struct Store {
     /// (`chain`).
     head: chain::Head,
 }
-
-/// Events committed since the tap was last drained that its filter keeps,
-/// at most `TAP_LIMIT`: a consumer reads facts already recorded, after they
-/// are durable, and never changes what is committed.
-struct Tap {
-    keep: fn(&Event) -> bool,
-    events: Vec<Event>,
-}
-
-/// The most events a tap holds between drains; later ones are not kept.
-const TAP_LIMIT: usize = 64;
 
 /// A check record written before check commands were redacted can still
 /// hold a command line as typed. It is redacted wherever it is read back:
@@ -495,7 +483,6 @@ impl Store {
             wall_ms,
             #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
-            tap: None,
             rescans: Default::default(),
             deleting: None,
             head,
@@ -534,23 +521,6 @@ impl Store {
 
     pub fn state(&self) -> &State {
         &self.state
-    }
-
-    /// From now on, keep each committed event `keep` accepts, for
-    /// `take_tapped`. Events replayed when the store opened are not kept.
-    pub fn tap(&mut self, keep: fn(&Event) -> bool) {
-        self.tap = Some(Tap {
-            keep,
-            events: Vec::new(),
-        });
-    }
-
-    /// The events kept since the last call, oldest first.
-    pub fn take_tapped(&mut self) -> Vec<Event> {
-        self.tap
-            .as_mut()
-            .map(|tap| std::mem::take(&mut tap.events))
-            .unwrap_or_default()
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
@@ -872,17 +842,6 @@ impl Store {
                     "detail": format!("the snapshot was not written, and the next start replays the events instead: {error}"),
                 }));
             }
-        }
-        if let Some(tap) = &mut self.tap {
-            let room = TAP_LIMIT.saturating_sub(tap.events.len());
-            let keep = tap.keep;
-            tap.events.extend(
-                events
-                    .iter()
-                    .filter(|event| keep(event))
-                    .take(room)
-                    .cloned(),
-            );
         }
         Ok(())
     }

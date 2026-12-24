@@ -8,8 +8,7 @@
 //! A failing case is saved under `proptest-regressions/parser_properties.txt`
 //! and replayed first on every later run; commit that file with the fix.
 
-use langspan::regions::{Edit, Hunk, HunkLine};
-use langspan::regions::{patch_edits, patch_paths};
+use langspan::regions::{Hunk, HunkLine, PatchSection, patch_paths, unique_sections};
 use langspan::shell::{git_steps, heredoc_write, looked_at, moves_checkout, write_targets};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -344,15 +343,15 @@ proptest! {
     #[test]
     fn the_patch_parser_never_panics(text in assembled(PATCH_FRAGMENTS)) {
         let _ = patch_paths(&text);
-        patch_edits(&text);
+        unique_sections(&text);
         let _ = patch_paths(&format!("*** Begin Patch\n{text}\n*** End Patch"));
-        patch_edits(&format!("*** Begin Patch\n{text}\n*** End Patch"));
+        unique_sections(&format!("*** Begin Patch\n{text}\n*** End Patch"));
     }
 
     #[test]
     fn the_patch_parser_never_panics_on_arbitrary_text(text in "\\PC{0,200}") {
         let _ = patch_paths(&text);
-        patch_edits(&text);
+        unique_sections(&text);
     }
 
     #[test]
@@ -368,15 +367,20 @@ proptest! {
                     }
                     None => edits.push((
                         path.clone(),
-                        Edit::Hunks(
-                            hunks.iter().map(|lines| Hunk { lines: lines.clone() }).collect(),
-                        ),
+                        hunks.iter().map(|lines| Hunk { lines: lines.clone() }).collect(),
                     )),
                 }
             }
         }
         prop_assert_eq!(patch_paths(&text), Ok(paths.into_iter().collect::<Vec<_>>()));
-        prop_assert_eq!(patch_edits(&text), edits);
+        let updated: Vec<_> = unique_sections(&text)
+            .into_iter()
+            .filter_map(|(path, section)| match section {
+                PatchSection::Update(hunks) => Some((path, hunks)),
+                _ => None,
+            })
+            .collect();
+        prop_assert_eq!(updated, edits);
     }
 }
 

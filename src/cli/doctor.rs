@@ -176,13 +176,7 @@ pub(crate) fn findings(
         }
     };
     let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time);
-    if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = store_writers_finding(state_dir) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = source_index_finding(state_dir) {
+    for (ok, text) in state_dir_findings(state_dir, verify_deadline) {
         note(ok, text);
     }
     if let Some(root) = root {
@@ -676,6 +670,55 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     })
 }
 
+/// What `doctor` reads from the files of the state directory itself.
+fn state_dir_findings(
+    state_dir: &std::path::Path,
+    deadline: Option<std::time::Instant>,
+) -> impl Iterator<Item = (bool, String)> {
+    [
+        event_log_finding(state_dir, deadline),
+        store_writers_finding(state_dir),
+        source_index_finding(state_dir),
+        removed_settings_finding(state_dir),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Says which keys of `config.json` belong to removed features: this build
+/// reads past them, so what they once turned on is off.
+fn removed_settings_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let bytes = crate::fs::local::read_private(&state_dir.join("config.json"), 8192).ok()??;
+    let config: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    let mut removed = crate::fs::local::REMOVED_SETTINGS.to_vec();
+    removed.retain(|key| config.contains_key(*key));
+    (!removed.is_empty()).then(|| {
+        let shown = state_dir.join("config.json");
+        let text = format!(
+            "{} still has `{}`, for a removed feature. It does nothing now; delete it.",
+            shown.display(),
+            removed.join("` and `")
+        );
+        (true, text)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_setting_of_a_removed_feature_is_named_and_a_current_one_is_not() {
+    let state = std::env::temp_dir().join(format!("ls-doctor-removed-{}", std::process::id()));
+    let finding = |text: &str| {
+        crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+        removed_settings_finding(&state)
+    };
+    assert_eq!(finding(r#"{"owner_grants":false}"#), None);
+    for key in crate::fs::local::REMOVED_SETTINGS {
+        let (ok, text) = finding(&format!(r#"{{"{key}":1}}"#)).unwrap();
+        assert!(ok && text.contains(&format!("still has `{key}`")), "{text}");
+    }
+    std::fs::remove_dir_all(state).unwrap();
+}
+
 /// What `doctor` says about the store's writer versions and compatibility floor, read-only.
 fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
@@ -1080,6 +1123,17 @@ fn user_skill_findings(
         {
             findings.push((false, format!("{name}: {problem}.")));
         }
+    }
+    if vendor == crate::install::Vendor::ClaudeCode
+        && let Ok(Some(plan)) = crate::cli::task_skills::plan_retired(&files.config_dir)
+    {
+        findings.push((
+            false,
+            format!(
+                "{name}: the skill in {} names commands that are gone; run `langspan install --hosts {name} --apply` to remove it.",
+                plan.path.display()
+            ),
+        ));
     }
 }
 

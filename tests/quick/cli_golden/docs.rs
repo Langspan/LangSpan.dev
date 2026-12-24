@@ -80,6 +80,7 @@ const STUBS: &[(&str, &[&str])] = &[
             "Current availability",
         ],
     ),
+    ("docs/usage/desktop-notices.md", &["Desktop notices"]),
     ("docs/usage/install-a-release.md", &["Install a release"]),
 ];
 const NOT_YET_CLEAN: &[(&str, &str)] = &[
@@ -115,7 +116,6 @@ const DENY: &[&str] = &[
     "swarm",
     "task",
     "ship",
-    "notify",
     "remote",
     "catch-up",
     "land",
@@ -1139,7 +1139,6 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/install.md",
         "docs/quickstart.md",
         "docs/common-tasks.md",
-        "docs/wcp.md",
         "SECURITY.md",
     ]
     .into_iter()

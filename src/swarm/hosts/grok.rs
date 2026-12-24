@@ -1,10 +1,10 @@
 use super::{Fix, Host, Joins, Lead, Requirement, SignIn};
+use crate::hosts::vendor::GROK_BUILD;
 use crate::{install::user_install::detect, tmux};
-use langspan_core::GROK_HOST;
 use std::{ffi::OsString, path::Path};
 
 pub(super) const GROK: Host = Host {
-    id: GROK_HOST,
+    id: GROK_BUILD,
     binary: "grok",
     member_prefix: "grok-",
     session_prefix: "grok.",
@@ -171,7 +171,7 @@ mod tests {
         let launcher = Path::new("/launcher-home");
         let mut member = SwarmReservation {
             name: "grok-2".into(),
-            host: GROK_HOST.into(),
+            host: GROK_BUILD.into(),
             session_id: "grok.abc".into(),
             lead: false,
         };

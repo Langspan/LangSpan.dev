@@ -66,8 +66,11 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
             continue;
         };
         assert_eq!(read_as.to_string(), version, "{name}");
-        let encoded = String::from_utf8(encoded.unwrap()).unwrap();
-        assert_eq!(encoded, wire(&name), "{name}");
+        // What an earlier release sent is read, and never sent again.
+        if !kind.contains("0.70.0") {
+            let encoded = String::from_utf8(encoded.unwrap()).unwrap();
+            assert_eq!(encoded, wire(&name), "{name}");
+        }
         walked += 1;
     }
     assert!(walked >= 99, "{walked} vectors");

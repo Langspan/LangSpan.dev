@@ -208,7 +208,7 @@ pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
-pub const GROK_HOST: &str = "grok";
+pub(crate) const GROK_HOST: &str = "grok";
 /// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 

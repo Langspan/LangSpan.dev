@@ -10,31 +10,12 @@ const TASK_MARKER: &str = "task:";
 /// Only this much of a prompt is searched for identifiers and qualifiers.
 pub(crate) const PROMPT_SCAN_BYTES: usize = 16 * 1024;
 
-/// Returns the owner's prompt in one line: its `Task:` line if present among the
-/// leading `MAX_PROMPT_LINES` non-empty lines, otherwise its first non-empty line.
-/// Redacts secrets before capping at `SUMMARY_LIMIT` bytes; returns `None` for slash commands
-/// and for the notification a host submits when a background task ends.
-pub fn prompt_summary(prompt: &str) -> Option<String> {
-    PromptLines::new(prompt).summary()
-}
-
-/// Returns digests of the summaries of `prompt`'s leading non-empty lines, at most
-/// `MAX_PROMPT_LINES`, or empty for a slash command.
-pub fn prompt_line_digests(prompt: &str) -> Vec<String> {
-    PromptLines::new(prompt).digests()
-}
-
-/// Returns the summary of `prompt`'s non-empty line at `index`, counting from zero.
-pub fn prompt_line(prompt: &str, index: usize) -> Option<String> {
-    PromptLines::new(prompt).0.into_iter().nth(index)
-}
-
 /// Redacted, whitespace-collapsed, capped summaries of a prompt's leading non-empty lines.
 /// Empty when the prompt starts with a slash command or a background task's notification.
-pub(crate) struct PromptLines(pub(crate) Vec<String>);
+pub struct PromptLines(pub Vec<String>);
 
 impl PromptLines {
-    pub(crate) fn new(prompt: &str) -> Self {
+    pub fn new(prompt: &str) -> Self {
         let mut scanned = 0;
         let lines: Vec<String> = prompt
             .lines()
@@ -75,11 +56,13 @@ impl PromptLines {
         })
     }
 
-    pub(crate) fn summary(&self) -> Option<String> {
+    /// The owner's prompt in one line: its `Task:` line if it has one among
+    /// these, otherwise the first; `None` for a slash command.
+    pub fn summary(&self) -> Option<String> {
         self.task_line().or_else(|| self.0.first().cloned())
     }
 
-    pub(crate) fn digests(&self) -> Vec<String> {
+    pub fn digests(&self) -> Vec<String> {
         self.0
             .iter()
             .map(|line| {

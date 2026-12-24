@@ -35,7 +35,7 @@ const ANTIGRAVITY: HostRow = HostRow {
     display_name: "Antigravity",
     hooks: Hooks::Native,
 };
-pub(crate) const GROK_BUILD: &str = langspan_core::GROK_HOST;
+pub(crate) const GROK_BUILD: &str = "grok";
 
 const GROK: HostRow = HostRow {
     id: GROK_BUILD,

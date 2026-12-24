@@ -681,7 +681,7 @@ mod tests {
         let grok = get("grok").unwrap();
         assert_eq!(
             (grok.binary, grok.id, grok.session_prefix),
-            ("grok", langspan_core::GROK_HOST, "grok.")
+            ("grok", "grok", "grok.")
         );
         assert!(matches!(grok.joins, Joins::AtLaunch));
         assert_eq!(pane_argv(grok), ["program"]);

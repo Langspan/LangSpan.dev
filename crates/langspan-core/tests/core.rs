@@ -97,8 +97,6 @@ mod properties;
 mod recall;
 #[path = "core/recap.rs"]
 mod recap;
-#[path = "core/refused.rs"]
-mod refused;
 #[path = "core/regions.rs"]
 mod regions;
 #[path = "core/remote.rs"]
@@ -147,8 +145,6 @@ mod turns;
 mod typed_intents;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
-#[path = "core/wcp_schema.rs"]
-mod wcp_schema;
 #[path = "core/whole_file_write.rs"]
 mod whole_file_write;
 #[path = "core/wider_checks.rs"]

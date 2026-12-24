@@ -848,16 +848,6 @@ impl Tmux {
         Ok(())
     }
 
-    /// Stops LangSpan's private tmux server. Always returns
-    /// [`TmuxError::RefusedOnEnclosing`] for an enclosing owner server.
-    pub fn kill_server(&self) -> Result<(), TmuxError> {
-        if matches!(self.target, Target::Enclosing { .. }) {
-            return Err(TmuxError::RefusedOnEnclosing);
-        }
-        self.run("kill-server", &["kill-server"])?;
-        Ok(())
-    }
-
     /// Sets pane-local `remain-on-exit`, `@langspan-swarm`, and pane title on `pane_id`.
     fn configure_pane(&self, pane_id: &str, swarm_id: &str, title: &str) -> Result<(), TmuxError> {
         self.output("set-option", self.timeout, PREFIX, |command| {
@@ -1066,15 +1056,6 @@ pub fn install_command() -> &'static str {
     }
     let os_release = read_os_release_bounded(Path::new("/etc/os-release"));
     install_command_for_os_release(os_release.as_deref())
-}
-
-/// Pure install-command lookup for a target OS (`"macos"`, `"linux"`, etc.)
-/// and optional `/etc/os-release` contents.
-pub fn install_command_for(target_os: &str, os_release: Option<&str>) -> &'static str {
-    if target_os == "macos" {
-        return "brew install tmux";
-    }
-    install_command_for_os_release(os_release)
 }
 
 /// Pure install-command lookup from `/etc/os-release` `ID` and `ID_LIKE` fields.

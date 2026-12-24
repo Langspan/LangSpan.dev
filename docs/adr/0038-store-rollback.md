@@ -172,7 +172,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
 | `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
 | `review/REPO.json` | Refused | Refused |
-| `websocket-clients.json` | Refused | None to meet |
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
@@ -185,7 +184,8 @@ On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
 reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
 `.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
 nothing. An earlier build still reads its own. The same holds for
-`watchers/`, which the between-steps watcher wrote until that day.
+`watchers/`, which the between-steps watcher wrote until that day, and for
+`websocket-clients.json`, whose loopback WebSocket was removed that day too.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it

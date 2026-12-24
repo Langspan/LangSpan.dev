@@ -18,8 +18,7 @@ been written down since this index was added.
 | Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
-| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/coordinator/subscriptions.rs` and `tests/quick/websocket.rs` (issues #628, #653). No browser run is retained. |
-| The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/coordinator/conformance_suite.rs` (issue #631). |
+| Subscriptions | [Subscriptions](#subscriptions) | 2026-11-28: push, resume, the resync and the connection and subscription limits, against a real coordinator over real sockets, by `tests/coordinator/subscriptions.rs` (issue #628). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -27,7 +26,7 @@ been written down since this index was added.
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/awareness/auto_checks.rs` and `tests/land/landing.rs` in the full suite (issue #633). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
-| Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/coordinator/notify.rs`), in the full suite (issue #633). No browser run is retained. |
+| Browser → dashboard | [Dashboard](#dashboard) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)). |
 | Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/quick/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
@@ -66,7 +65,6 @@ repository instructions.
 | Persisted JSON → replay and read views | Versioned schema (SQLite schema marker version 4; an earlier build refuses a store it cannot read, [ADR 0038](../adr/0038-store-rollback.md)), validated replay, preserved historical records, one owner and atomic event/receipt or event/snapshot commits. An event that does not parse stops the store opening; a receipt that does not parse is skipped and its request refused on retry ([ADR 0015](../adr/0015-version-tolerance.md)). |
 | Hook settings → disk | Dry run first, explicit apply, recognized owned entries only, preservation of unrelated settings and refusal of settings-file symlinks. |
 | Daemon → automatic check | Off by default; the owner's own command, set with `check auto`, an owner grant with no MCP tool that the coordinator carries out only while the owner's `config.json` allows owner grants ([caller authority](#caller-authority)), run without a shell in its own process group within its time limit, outside any agent host's sandbox. Its output's redacted, bounded end reaches the event log and the triggering sessions' context as labeled data ([ADR 0030](../adr/0030-automatic-checks-after-write-batches.md)). The comparison with a session's baseline (issue #69) adds no input: it uses test names already parsed and redacted, and the IDs of other sessions in the same workspace that wrote, which are cooperative labels from the owner-only socket, cleaned and capped like every session ID in a briefing. A same-user process that records a false check result or a false write can make a failure read as new or already failing; it cannot change the record, its result or what `land` accepts. |
-| Daemon → desktop notifier | Off by default; `osascript` or `notify-send` from the daemon's `PATH`, with a title and a body of at most 200 bytes (workspace, session, paths) as arguments, in its own process group, killed at 2 seconds, on a thread of its own ([Desktop notices](#desktop-notices)). |
 | Browser → dashboard (TCP) | Loopback by default, a per-run 256-bit token, a `Host` check against the arrival address, `GET` only, bounded heads and deadlines, read-only through the socket client ([ADR 0013](../adr/0013-dashboard.md)). |
 
 Intent text, filenames, branch names and another participant's identity are data.
@@ -97,8 +95,7 @@ queued, so the owner turns the setting on and off without a restart. Otherwise,
 and whenever the file can't be read or isn't valid, it answers
 `owner_grant_off`, naming what the command does and the setting; nothing is
 recorded, so the same request ID works once the owner allows it. The setting
-is not on the wire, in a hook or in an MCP tool. Nothing in LangSpan writes it:
-`langspan notify` rewrites `config.json` but keeps the other keys as they are.
+is not on the wire, in a hook or in an MCP tool. Nothing in LangSpan writes it.
 
 | Threat | Treatment |
 | --- | --- |
@@ -341,22 +338,6 @@ one reported event (`record_refusal`, a held commit).
 | **Information disclosure**: the line shows another session's work | The line and `--json` carry counts and the workspace ID only, never a path, a session's task or a peer ID. Nothing is printed to the model: Claude Code shows the status line to the person only. Other stdin fields (transcript path, model, cost) are not read. | Anyone who can run the command as the owner sees the counts of every registered workspace by naming its directory, as `status` already shows. |
 | **Denial of service**: the line slows the host | One socket call; the whole command is bounded by its deadline (200 ms, 100 to 5000); the zone file is read once, with no child process. On any failure it prints the unavailable line and exits 0. It never starts the coordinator or uses the network. The daemon answers from memory, keeping at most 1024 refusals from the last 48 hours. | Claude Code runs the command after each message; one small file read and one call each time. |
 | **Elevation of privilege** | The command writes nothing to the state directory and records nothing; it grants no admission and changes no permission. | Installing the status line is the owner's grant of a command run after each message; it is shown before it is written. |
-
-## Desktop notices
-
-`langspan notify` (roadmap H3, [ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md))
-adds one boundary: the daemon starts the platform's notifier (`osascript` or
-`notify-send`, found on its `PATH`) as a child process, with text built from
-recorded events. It is off by default.
-
-| Threat | Control | Residual risk |
-| --- | --- | --- |
-| **Spoofing**: another program answers to the notifier's name | Only an absolute directory of the daemon's own `PATH` is searched, for a regular executable file; relative entries are skipped. | Whoever controls the owner's `PATH` can already run any program as the owner. A same-user socket client can cause notices by fabricating refusals or handoffs, as it can fabricate other cooperative records; the limits bound how many are shown. |
-| **Tampering**: a path, workspace name or session ID changes what runs | Title and body are passed as arguments, never interpolated into AppleScript (`on run argv`) or a shell; `--` precedes them for `notify-send`, and the title comes first. Control characters are replaced. | `notify-send` servers may render simple markup in a body, so a file name holding tags can change how a notice looks, not what runs. |
-| **Repudiation** | Each notice sent or dropped is a log line with its kind and reason. No event is recorded. | The log is stderr and is kept only as long as whoever started the daemon keeps it. |
-| **Information disclosure**: a notice shows work on screen | Off unless the owner switches it on. The body names a directory name, short session IDs and at most three paths in 200 bytes; never a prompt, a message's or handoff's text, check output or file content. Nothing reaches the model and nothing leaves the machine. | Paths appear on the desktop and, depending on the system, in its notification history, where anyone at the screen can read them. |
-| **Denial of service**: notices slow coordination | Notices are raised after commit and handed to a dedicated thread through a queue of 16 with `try_send`; nothing waits for a notifier, which is killed with its process group at 2 seconds. At most one notice of a kind per 5 minutes and 10 an hour. | A notifier that always hangs holds the thread 2 seconds per notice, within the limits; dropped notices are logged. |
-| **Elevation of privilege** | The notifier runs as the owner with null stdio and the daemon's environment; it grants no admission and changes no state. `notify on|off` writes only `config.json`, owner-only, through a rename, refusing a file others can read. | Switching notices on is the owner's grant to run the notifier the daemon finds. |
 
 ## The LangSpan skill
 
@@ -1349,27 +1330,6 @@ the daemon. A 10-second deadline aborts an unreleased transaction.
 | Denial of service | A compaction runs in the single writer and blocks other requests while it replays the events after the previous snapshot (0.6 s for 500,000 small events in one measurement). The daemon runs it only when configured, once a day. An unacknowledged message, open admission or push turn holds the snapshot before it, so old events can remain; the report names what holds it. |
 | Elevation of privilege | Compaction makes no admission or decision and changes no state the daemon holds: the snapshot must equal it. |
 
-## The conformance suite and its adapter
-
-[The protocol specification](../protocol/README.md#conformance-suite), issue
-#631. `langspan conformance run VECTORS -- ADAPTER` starts the program the
-person names, once for each vector file, and exchanges JSON lines with it
-over its standard input and output. The adapter is a child process the
-person chose; it runs as that person, with their environment. The suite
-never contacts the coordinator, reads no state directory and opens no
-socket or network connection. `langspan conformance adapter` is the pure
-core behind the same lines: it reads standard input, writes standard
-output, and touches no file, clock or socket.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The suite runs the program it is given and says nothing about what that program is. A pass shows that the adapter answered the vectors, not that a deployed coordinator does. |
-| Tampering | The adapter's lines and the vector files are data. Each is parsed as JSON and compared with the vector; nothing in them is run or followed. Text from either reaches the output only inside a failure, with control and bidirectional characters removed and cut to 600 bytes. `--json` carries the same cut text. |
-| Repudiation | The suite records nothing. Its output is the only record of a run. |
-| Information disclosure | The suite sends the adapter the vector's log and requests, which are public test data. The adapter inherits the person's environment, as any command they run does. |
-| Denial of service | A vector file is at most 4 MiB and a line 1 MiB. Each answer, and the adapter's exit, has 10 seconds; past that the adapter is killed and the vector fails. An adapter is always killed and waited for before the next vector starts, so none outlives the run. A process the adapter itself starts is the adapter's to stop. |
-| Elevation of privilege | The adapter gets nothing the person's shell would not give it. The suite passes its arguments as given, without a shell. |
-
 ## The event log's hash chain
 
 [ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
@@ -1384,7 +1344,7 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. Rows without a digest after the last chained row are reported as `unchained`, not as a break, because the coordinator chains them after an upgrade; a row appended that way is chained like the rest, as a rewrite of the newest rows already could be. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
 | Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. A page or a subscription asked with `chained_events` (issue #631) reads its rows' links on the same kind of read-only connection, off the state owner's thread; the page holds fewer events, budgeted for the larger frame, so it stays within the frame limit. |
-| Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket and WebSocket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
+| Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
 ## The embedding API
@@ -1397,18 +1357,13 @@ everything, so an embedding is a separate coordinator, never a client of
 this one. [The embedding guide](../protocol/embedding.md) states the rules a
 host keeps.
 
-## Subscriptions and the loopback WebSocket
+## Subscriptions
 
-[ADR 0043](../adr/0043-coordination-protocol.md#transport), issues #628 and
-#653. A `subscribe` request keeps its socket connection open, and the
+[ADR 0043](../adr/0043-coordination-protocol.md#transport), issue #628.
+A `subscribe` request keeps its socket connection open, and the
 coordinator pushes each committed event that touches a subscribed key. The
 fan-out reads committed rows on a read-only store connection of its own, off
-the state owner's thread. The same frames are served over an opt-in loopback
-WebSocket, LangSpan's second TCP listener after the dashboard. Both reach the
-same operations as a socket request; the WebSocket's caller is checked by a
-token per client instead of the socket peer's user.
-
-**Subscriptions on either transport.**
+the state owner's thread. LangSpan opens no TCP listener.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
@@ -1416,21 +1371,8 @@ token per client instead of the socket peer's user.
 | Tampering | A subscription records nothing and decides nothing: it cannot change state, and its requests are parsed into typed structures with unknown fields refused. A frame carries an event exactly as an event page shows it, after the same redaction of check output. Each event frame carries its chain `digest`, which a client can check against `events verify`. |
 | Repudiation | Subscribing is not recorded, as reads are not. The events a client was pushed are in the log under their `seq`. |
 | Information disclosure | A subscriber sees the admissions, reported writes and disk changes of the keys it names, by any session of the workspace it names: what `events --after` already shows the same caller. An event type the client did not name a capability for is left out. Symbol names, paths and session IDs in a frame are repository and peer text: data, never instructions. |
-| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB on either transport. |
+| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB. |
 | Elevation of privilege | An open subscription is not liveness: it neither extends nor releases a lease. Requests on a held connection go through the same checks as a request on its own connection, owner grants included. |
-
-**The WebSocket listener.** Off unless `config.json` has `websocket` with an
-`address`; `origins` lists the browser origins allowed.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Each client has its own 256-bit token from `/dev/urandom` (`BCryptGenRandom` on Windows), issued by `langspan websocket token NAME`, printed once and kept only as its SHA-256 digest in `websocket-clients.json`, owner-only in the state directory. The client offers it as the subprotocol `langspan.token.TOKEN`, because a browser can set no other header; every digest is compared in constant time. The file is read at each handshake, so `langspan websocket revoke NAME` stops a token at once; a file that is not owner-only, or does not read, refuses every handshake (500). Anyone who learns a token can connect until it is revoked: it is printed to the owner's terminal, and a browser client holds it as the page that uses it does. |
-| Spoofing (DNS rebinding, other origins) | Checked before a frame is read, `Host` first: it must name the address the connection arrived at, or `localhost` with its port (421), with the dashboard's own check. An `Origin`, which every browser sends, must be one listed in `websocket.origins` exactly (403); a page on any other origin, `null` included, is refused even with a valid token. A client that is not a browser sends no `Origin` and still needs a token. |
-| Tampering | Frames are parsed into the same typed requests as the socket's. A client frame must be masked and unfragmented, with no extension bits; a binary, fragmented or oversized frame ends the connection. The server sends text frames, pongs and a close only. |
-| Repudiation | A refused handshake is logged to stderr with its status and reason, never the token. Connections are otherwise not recorded, as socket connections are not. |
-| Information disclosure | Loopback only: the coordinator refuses to start with any other address, `0.0.0.0` and `::` included, so nothing off the machine can connect. Plain `ws://` on loopback; another user of the machine can connect to the port, but needs a token, which only the owner's files and terminal hold. What a client can read is what a socket client can. |
-| Denial of service | The 64-connection limit counts each WebSocket connection from its accept, before the handshake, which must arrive within the I/O timeout and within 8 KiB. A message is at most 64 KiB. At most 32 client tokens. |
-| Elevation of privilege | It adds no command and grants nothing the socket does not. Owner-grant commands still need `"owner_grants": true`, read again for each one. A token issued for one client is not tied to an origin: the `Host` and `Origin` checks, not the token, keep other web pages out. |
 
 ### Replay and the head in `doctor`
 

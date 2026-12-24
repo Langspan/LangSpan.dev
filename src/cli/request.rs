@@ -246,22 +246,6 @@ pub(crate) fn request(
             ["admit", session, paths @ ..] if !paths.is_empty() => {
                 admit(session, paths, &mut options)?
             }
-            ["claim", paths @ ..] if !paths.is_empty() => {
-                if options.remove("--shared").is_some() {
-                    let message =
-                        "shared claims are not supported yet: LangSpan leases are exclusive";
-                    if json {
-                        println!("{}", serde_json::json!({"message":message}));
-                    } else {
-                        println!("{message}");
-                    }
-                    return Ok(2);
-                }
-                let session = options
-                    .remove("--session")
-                    .ok_or("claim requires --session ID")?;
-                admit(&session, paths, &mut options)?
-            }
             ["complete", session, lease] => Command::Complete {
                 session_id: (*session).into(),
                 lease_id: (*lease).into(),

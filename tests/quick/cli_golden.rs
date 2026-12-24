@@ -191,7 +191,7 @@ fn help_on_one_command_prints_only_that_command() {
         usages(&shown("hooks install codex --help")),
         ["hooks install"]
     );
-    assert_eq!(usages(&shown("help session")).len(), 5);
+    assert_eq!(usages(&shown("help session")).len(), 3);
     for form in COMMANDS {
         let first = form.split(' ').next().unwrap();
         let text = shown(&format!("help {first}"));
@@ -319,8 +319,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
         "r1",
     ],
     &["compact", "--keep-days", "99999999999"],
-    &["notify", "maybe"],
-    &["notify", "on", "--sound", "loud"],
     &["statusline", "--deadline-ms", "1"],
     &["check", "auto", "w", "--off", "--name", "n"],
     &["check", "flaky", "w", "--forget", "t1"],
@@ -455,7 +453,6 @@ const FAMILIES: &[&str] = &[
     "doctor",
     "hosts",
     "guidance install --root ROOT --file AGENTS.md",
-    "notify status",
     "statusline",
     "request REQUEST",
     "hook claude-code",
