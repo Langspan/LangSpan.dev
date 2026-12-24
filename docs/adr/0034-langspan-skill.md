@@ -22,10 +22,10 @@ Revisit if a mistake recurs after loading or a comparison finds added cost witho
 better outcomes. [General-skill runs](../evidence/skill-general/README.md)
 [Land-skill run](../evidence/land-skill/README.md)
 
-In the four-condition trial, Claude Code measured before editing on zero of six
-tasks with the skill alone, five with visible checkpoints and six with enforced
-checkpoints. All 48 agents passed the final independent checks.
-[Trial and results](../../benchmarks/skills/outcomes/README.md)
+A trial compared the skill alone with visible and with enforced checkpoints.
+Enforced checkpoints made the agent measure before it edited; the skill alone
+did not. The evidence was removed on 23 December 2026
+and is in the Git history.
 
 **Amended 23 December 2026.** Cursor support was removed
 ([ADR 0032](0032-cursor-adapter.md)), and with it the project rule
@@ -76,9 +76,8 @@ command it gives, without pulling first); when to use `status`,
 `commit --mine`, `brief` and `land-queue`; and what never to do (edit the state
 directory, turn off LangSpan's hooks or MCP entry, or run Git so that the commit
 guard cannot see the commit). **Update, 29 November 2026 (#870):** the skill
-is in every call's context, where it was 47.7% of a shared-checkout session's
-extra input-side tokens per accepted task
-([context split](../evidence/k1-shared-checkout/README.md#where-the-extra-context-goes-844)).
+is in every call's context, where it was a large part of what a session read
+extra. The evidence was removed on 23 December 2026 and is in the Git history.
 It now keeps only what a session needs for its next action, within 3,500
 bytes in every form (down from 7,165 for Claude Code). The commands
 those sessions did not run (`reserve`, `adopt`, `ship`, `integrate check`,

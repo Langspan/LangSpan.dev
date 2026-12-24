@@ -42,8 +42,8 @@ Follow
 
 - The recording tools in the website repository, and VHS or `tmux` for
   terminal recordings of the real binary.
-- `docs/positioning.md` for what may be claimed, and `docs/claims.json` with
-  `bash scripts/gate-checks.sh claims` for public numbers.
+- `docs/positioning.md` for what may be claimed; `bash
+  scripts/gate-checks.sh claims` refuses a measured figure in the README.
 
 ## Examples
 

@@ -13,8 +13,7 @@ and prints a nextest filterset for one shard.
   record --platform P JUNIT...  Replace platform P's rows of the times file
                                 with the times in full runs' JUnit reports
                                 (one per shard); a test in several runs gets
-                                its mean. Record from runs with the
-                                benchmark dry runs on.
+                                its mean.
   assign [--platform P] --shard K/N LIST_JSON
                                 Print shard K's expected test count, then its
                                 filterset, for `cargo nextest list
@@ -39,9 +38,7 @@ A test or binary the file doesn't name still runs: it goes with the rest of
 its binary, or as a binary of its own weighed at the platform's mean time
 of the tests not named singly.
 
-Options: --times FILE (default scripts/ci-test-times.tsv); --skip-dry-runs,
-when LANGSPAN_BENCH_DRY_RUNS=skip makes the benchmark dry runs return at
-once; --threads N, the tests one shard runs at once (default: the
+Options: --times FILE (default scripts/ci-test-times.tsv); --threads N, the tests one shard runs at once (default: the
 platform's on CI's standard runners, 4 on Linux and 3 on macOS, never this
 machine's, so every shard of a platform computes the same assignment
 whatever runner it lands on).
@@ -57,7 +54,6 @@ pub struct Parsed {
     pub times: String,
     pub command: String,
     pub platform: String,
-    pub skip_dry_runs: bool,
     pub threads: i64,
     pub shard: String,
     pub shards: i64,
@@ -80,7 +76,6 @@ enum Kind {
 
 struct Spec {
     options: &'static [(&'static str, Kind, bool)],
-    flags: &'static [&'static str],
     positional: &'static str,
     many: Option<bool>,
 }
@@ -89,7 +84,6 @@ fn spec(command: &str) -> Spec {
     match command {
         "record" => Spec {
             options: &[("--platform", Kind::Choice(&PLATFORMS), true)],
-            flags: &[],
             positional: "junit",
             many: Some(true),
         },
@@ -99,7 +93,6 @@ fn spec(command: &str) -> Spec {
                 ("--threads", Kind::Int, false),
                 ("--shard", Kind::Text, true),
             ],
-            flags: &["--skip-dry-runs"],
             positional: "list",
             many: None,
         },
@@ -109,13 +102,11 @@ fn spec(command: &str) -> Spec {
                 ("--threads", Kind::Int, false),
                 ("--shards", Kind::Int, true),
             ],
-            flags: &["--skip-dry-runs"],
             positional: "",
             many: None,
         },
         "count" => Spec {
             options: &[],
-            flags: &[],
             positional: "list",
             many: None,
         },
@@ -128,7 +119,6 @@ fn spec(command: &str) -> Spec {
                 ("--paths-file", Kind::Text, false),
                 ("--format", Kind::Choice(&["json", "github"]), false),
             ],
-            flags: &[],
             positional: "paths",
             many: Some(false),
         },
@@ -154,9 +144,6 @@ fn usage(command: Option<&str>) -> String {
         };
         let part = format!("{name} {meta}");
         parts.push(if *required { part } else { format!("[{part}]") });
-    }
-    for flag in spec.flags {
-        parts.push(format!("[{flag}]"));
     }
     match spec.many {
         Some(true) => parts.push(format!("{0} [{0} ...]", spec.positional)),
@@ -262,7 +249,6 @@ pub fn parse(argv: &[String]) -> Result<Parsed, Exit> {
     let rest = &argv[at + 1..];
     let spec = spec(command);
     let mut values: Vec<(&str, String)> = Vec::new();
-    let mut flags: Vec<&str> = Vec::new();
     let mut positionals: Vec<String> = Vec::new();
     let mut unknown: Vec<String> = stray.iter().map(|s| s.to_string()).collect();
     let mut only_positional = false;
@@ -288,19 +274,6 @@ pub fn parse(argv: &[String]) -> Result<Parsed, Exit> {
             Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
             _ => (arg, None),
         };
-        if let Some(flag) = spec.flags.iter().find(|f| **f == name) {
-            if inline.is_some() {
-                return Err(error(
-                    Some(command),
-                    &format!(
-                        "argument {flag}: ignored explicit argument {}",
-                        crate::py::repr(inline.as_deref().unwrap_or(""))
-                    ),
-                ));
-            }
-            flags.push(flag);
-            continue;
-        }
         let Some((option, kind, _)) = spec.options.iter().find(|o| o.0 == name) else {
             unknown.push(arg.into());
             continue;
@@ -387,7 +360,6 @@ pub fn parse(argv: &[String]) -> Result<Parsed, Exit> {
         ));
     }
     parsed.platform = value("--platform").unwrap_or_else(|| here().unwrap_or("").into());
-    parsed.skip_dry_runs = flags.contains(&"--skip-dry-runs");
     parsed.threads = match value("--threads").and_then(|t| python_int(&t)) {
         Some(threads) => threads,
         None if parsed.platform == "macos" => 3,

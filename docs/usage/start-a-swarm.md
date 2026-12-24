@@ -301,5 +301,5 @@ langspan swarm end --session codex.lead --summary "Parser checked" --request-id 
 - [ADR 0063: Start a swarm of agents from LangSpan](../adr/0063-start-a-crew-from-langspan.md)
 - [Plan: ADR 0063 slice 2](../plans/0063-slice-2-swarm-start.md)
 - [Threat model: Starting a swarm](../security/threat-model.md#starting-a-swarm)
-- [Keyboard recordings and pane output from Claude Code](../evidence/swarm-claude-code/README.md)
+- [Keyboard recordings and pane output from Claude Code](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/swarm-claude-code/README.md)
 - [Roadmap issue #1146](https://github.com/Langspan/LangSpan.dev/issues/1146)

@@ -27,8 +27,7 @@ The median time to that retry lay between 11.2 and 16.4 seconds. Only six
 refusals had exact timestamps. None of the 20 refusals was followed by a
 stop within two minutes without another write. The sample included no
 active-hold conflicts, so it could not answer whether waiting for a holder
-helped. The operator retained the report locally. [Source and timing
-method](../plans/public-figures-audit.md#refused-edits).
+helped. The operator retained the report locally.
 
 ## Decision
 
@@ -139,10 +138,8 @@ coordinator refuses; the hook then refuses at once.
 - A wait costs a hook up to half its budget, only on a held file; an
   unrelated write never waits.
 - A comparison of `refuse` against `wait` on the `same-file-current-holder`
-  scenario is scripted as two arms, `langspan_refuse` and `langspan_wait`, in
-  `benchmarks/coordination/holder_wait.py`. It keeps every run and reports
-  the stop rate, retries and elapsed time per arm with sample sizes. Its
-  stand-in mode checks the harness only; no real-agent run is retained yet.
+  scenario has no real-agent run. The script for it was removed on 23 December
+  2026 with the other old studies and is in the Git history.
 
 ## What would change each default
 

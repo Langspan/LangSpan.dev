@@ -8,7 +8,7 @@ IDs, both parent OIDs, tree OIDs and merged PRs, including failed attempts.
 
 1. Seed both scratch branches with the reviewed workflow and policy commit.
    For `Langspan/langspan-queue-drill-r2`, use the
-   [checked workflow reseed and reviewed rollout](../evidence/queue-drill-round2/scratch-variation/README.md)
+   [checked workflow reseed and reviewed rollout](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/queue-drill-round2/scratch-variation/README.md)
    on every seed. Verify both staged trees before installing the trusted policy.
    For other scratch repositories, enable Actions at setup. Enable Issues,
    create the `trunk-red` label and configure

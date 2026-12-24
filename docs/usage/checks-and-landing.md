@@ -16,7 +16,7 @@ Run `langspan review --since REV` to compare a reviewed commit with the current 
 
 Use `langspan review handoff --summary TEXT --checking-for TEXT --concern TEXT` to leave a concern for the next reviewer. A later `langspan review` carries that concern forward. Record a disposition with `langspan review resolve C1 --disposition addressed --evidence TEXT`, using the identifier from the review. Concerns and handoffs stay in the local state directory.
 
-Historical check coverage depends on retained coordinator events. The view reads up to 20 pages within the latest 20,000 event sequence numbers and reports missing coverage. A fresh state directory has no local checks for earlier reviews. See the [retained two-reviewer trial](../evidence/review-delta.md).
+Historical check coverage depends on retained coordinator events. The view reads up to 20 pages within the latest 20,000 event sequence numbers and reports missing coverage. A fresh state directory has no local checks for earlier reviews. See the [retained two-reviewer trial](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/review-delta.md).
 
 ## Check a tree
 

@@ -197,7 +197,6 @@ server in; see [the MCP section](mcp.md#mcp).
 | Writing | Like every install, it writes nothing until `--apply`. |
 | Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
 | Default | `all`; LangSpan never switches it by itself. |
-| Measured size | On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured 32,334 bytes for the full tool list and server instructions. With `--tools hooked` and hooks reporting, the same server sent 29,731 bytes for the shorter list and its instructions, a difference of 2,603 bytes (8.1%). [MCP tool-list measurement](../../benchmarks/mcp-tools/README.md) |
 
 ### What has been verified
 
@@ -366,7 +365,7 @@ same host and state directory.
 will not run, and fails when nothing covers it. The per-host rules are in
 [ADR 0003](../adr/0003-native-coordination-observation.md). See
 [Claude adapter decisions](../adr/0002-claude-code-adapter.md),
-[Codex contract coverage](../evidence/m3-codex/README.md) and the
+[Codex contract coverage](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md) and the
 [Antigravity adapter](../adr/0035-antigravity-adapter.md) for the exact
 boundary.
 

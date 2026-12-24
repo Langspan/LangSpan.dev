@@ -1,6 +1,5 @@
 mod feature_map;
 pub mod pytext;
-mod readme;
 mod roadmap;
 
 use pytext::{Failure, read, repr, strip};
@@ -17,9 +16,6 @@ const TOOLS_DIR: &str = "docs/tables/mcp-tools";
 const CAPABILITIES_DIR: &str = "docs/tables/capabilities";
 const EVENT_TYPES_DIR: &str = "fixtures/event-types";
 pub const PROTOCOL: &str = "crates/langspan-core/src/protocol.rs";
-pub const README: &str = "README.md";
-pub const RESULT: &str = "docs/tables/readme-result.txt";
-pub const CLAIMS: &str = "docs/claims.json";
 pub const FEATURE_MAP: &str = "docs/feature-map.json";
 pub const FEATURE_PAGE: &str = "docs/feature-map.md";
 pub const ISSUES: &str = "https://github.com/Langspan/LangSpan.dev/issues";
@@ -254,7 +250,6 @@ fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
             replace(&read(root, relative)?, relative, &header, &body)?,
         ));
     }
-    built.push((README, readme::readme(root)?));
     let header = format!("{BEGIN} from {FEATURE_MAP}; edit that file, not this page -->");
     let body = feature_map::feature_map(root)?;
     built.push((
