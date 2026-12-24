@@ -418,7 +418,6 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             text: "save changed".into(),
             paths: vec!["src/store.rs".into()],
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
         },
         "m1",

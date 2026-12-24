@@ -273,7 +273,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 text: format!("msg {seq}"),
                 paths: Vec::new(),
                 to_paths: Vec::new(),
-                to_symbol: None,
                 sender_source: None,
             },
             fail_receipt,
@@ -545,7 +544,6 @@ impl StoreHarness {
                     text: format!("hello {}", self.next_id + 1),
                     paths: Vec::new(),
                     to_paths: Vec::new(),
-                    to_symbol: None,
                     sender_source: None,
                 });
             }
@@ -1047,7 +1045,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
             text: format!("msg-{tag}"),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
         }),
     ]

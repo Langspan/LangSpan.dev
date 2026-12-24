@@ -84,10 +84,10 @@ pub enum Recipient {
         paths: Vec<String>,
         at_ms: u64,
         generation: u64,
-        /// Set when the files are where the index found this name when the
-        /// message was sent: it is for sessions working on the name.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        symbol: Option<String>,
+        /// Read from an earlier build's log and not kept: the name the files
+        /// were found by.
+        #[serde(default, skip_serializing)]
+        symbol: Removed,
     },
 }
 
@@ -527,7 +527,6 @@ pub(crate) fn decide_send(
         text,
         paths,
         to_paths,
-        to_symbol,
         sender_source,
     } = command
     else {
@@ -544,12 +543,10 @@ pub(crate) fn decide_send(
             "The sender source is shell_hook, given or mcp, or terminal without a session",
         ));
     }
-    if (!to_paths.is_empty() || to_symbol.is_some())
-        && (to.is_some() || (!to_paths.is_empty() && to_symbol.is_some()))
-    {
+    if !to_paths.is_empty() && to.is_some() {
         return Err(error(
             "invalid_message",
-            "A message to the sessions concerned with files or a name cannot also name one session or give both; send one or the other",
+            "A message to the sessions concerned with files cannot also name one session; send one or the other",
         ));
     }
     if let Some(from) = from
@@ -565,12 +562,8 @@ pub(crate) fn decide_send(
             paths: normalized_paths(to_paths)?,
             at_ms: now_ms,
             generation: state.generation,
-            symbol: None,
+            symbol: Removed,
         },
-        None if to_symbol.is_some() => to_symbol
-            .clone()
-            .unwrap_or_default()
-            .recipient(state, now_ms)?,
         Some(to) => {
             validate_id(to, "session ID")?;
             let to =
@@ -587,11 +580,7 @@ pub(crate) fn decide_send(
         }
         None => Recipient::Everyone {},
     };
-    if let Recipient::Paths {
-        paths,
-        symbol: None,
-        ..
-    } = &to
+    if let Recipient::Paths { paths, .. } = &to
         && paths.len() > BRIEF_PATHS
     {
         return Err(error(

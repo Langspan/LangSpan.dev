@@ -57,7 +57,7 @@ gen-docs`).
 | `landing_held` | the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739) |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) |
 | `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) |
-| `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
+| `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` (issue #63) |
 | `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |

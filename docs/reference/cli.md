@@ -129,7 +129,7 @@ A successful task command exits 0. A refused change exits 1 and gives the reason
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` or `--to-symbol` to the sessions on a file or name. | [Message delivery](../concepts/message-delivery.md) |
+| `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` to the sessions on a file. | [Message delivery](../concepts/message-delivery.md) |
 | `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/notes-and-messages.md) |

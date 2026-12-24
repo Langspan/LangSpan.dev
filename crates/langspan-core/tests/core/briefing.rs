@@ -1613,7 +1613,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             text: "hello".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
         },
         3_500,

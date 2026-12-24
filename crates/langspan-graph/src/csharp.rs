@@ -1,24 +1,15 @@
-//! C# (`.cs`, roadmap D6): definitions, the export rule, signatures and
-//! imports. Call sites and parameter counts are in `calls.rs`.
+//! C# (`.cs`, roadmap D6): definitions, the export rule and signatures.
+//! Call sites and parameter counts are in `calls.rs`.
 
-use crate::calls::{child_of_kinds, make_symbol, push_import, valid_name};
+use crate::calls::{child_of_kinds, make_symbol, valid_name};
 use crate::{FileGraph, SIGNATURE_BYTES, SymbolKind, between, has_child_kind, one_line, text};
 use tree_sitter::Node;
 
-/// C#'s imports and definitions. `None` when `node` is neither, so the
+/// C#'s definitions. `None` when `node` is none, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     match kind {
-        "using_directive" => {
-            let mut cursor = node.walk();
-            let target = node
-                .named_children(&mut cursor)
-                .filter(|child| !child.kind().contains("comment"))
-                .last()?;
-            push_import(graph, text(target, source), node);
-            return None;
-        }
         "namespace_declaration" | "file_scoped_namespace_declaration" => {
             return Some(node.child_by_field_name("name").map(|n| n.id()));
         }

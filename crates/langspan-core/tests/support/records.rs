@@ -8,8 +8,7 @@ use std::collections::BTreeSet;
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
-    SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing, UnitKey, WrittenLines,
-    apply, decide,
+    SymbolFindings, TestResults, ToolIdentity, TurnQueueing, UnitKey, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -717,7 +716,6 @@ pub struct SendMessage {
     pub to: Option<String>,
     pub paths: Vec<String>,
     pub to_paths: Vec<String>,
-    pub to_symbol: Option<ToSymbol>,
     pub sender_source: Option<String>,
 }
 
@@ -730,7 +728,6 @@ impl SendMessage {
             to,
             paths,
             to_paths,
-            to_symbol,
             sender_source,
         } = self;
         Command::SendMessage {
@@ -740,7 +737,6 @@ impl SendMessage {
             text: text.into(),
             paths,
             to_paths,
-            to_symbol,
             sender_source,
         }
     }
