@@ -108,6 +108,7 @@ fn read_pipe(
                     Err(e) => break Err(RunError::Read(e)),
                 }
             };
+            drop(kept);
             let _ = done.send(result);
         });
     }
@@ -300,7 +301,7 @@ pub(crate) fn run_with_input(
 }
 
 const LOOK: Duration = Duration::from_millis(100);
-/// How long a helper that outlives its program may keep the pipes open.
+/// How long a helper may keep the pipes open after its program. Then errors may miss their end, output may not.
 const LEFT_OPEN: Duration = Duration::from_secs(1);
 
 fn execute(
@@ -348,6 +349,11 @@ fn execute(
                 }
             }
         }
+        if ended && Arc::strong_count(&stdout) > 1 {
+            return Err(RunError::Read(io::Error::other(
+                "a helper that outlived the program kept its output open",
+            )));
+        }
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
         Ok(match wait_until(&mut child, deadline)? {
             Some(status) => BoundedOutput::Exited {
@@ -374,13 +380,19 @@ mod tests {
     fn a_command_ends_with_its_program_though_a_helper_keeps_the_pipes() {
         let started = Instant::now();
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "sleep 40 & echo done"]);
+        command.args(["-c", "sleep 40 >/dev/null & echo done"]);
         let all = Capture::Complete(64);
         let ran = run(&mut command, started + Duration::from_secs(20), all, all).unwrap();
         let BoundedOutput::Exited { status, stdout, .. } = ran else {
             panic!("it waited for the helper");
         };
         assert!(status.success() && stdout == b"done\n", "{status:?}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+
+        command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 40 2>/dev/null & echo done"]);
+        let ran = run(&mut command, started + Duration::from_secs(20), all, all);
+        assert!(matches!(ran, Err(RunError::Read(_))), "half an answer");
         assert!(started.elapsed() < Duration::from_secs(15));
     }
 

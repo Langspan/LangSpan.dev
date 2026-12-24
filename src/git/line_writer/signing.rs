@@ -45,8 +45,10 @@ impl Signing {
             let script = place.join(name);
             let text = format!("#!/bin/sh\nexec {program} --batch --pinentry-mode error \"$@\"\n");
             if !fs::read_to_string(&script).is_ok_and(|there| there == text) {
-                fs::write(&script, text)?;
-                fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+                let new = place.join(format!("{name}.new"));
+                fs::write(&new, text)?;
+                fs::set_permissions(&new, fs::Permissions::from_mode(0o700))?;
+                fs::rename(new, &script)?;
             }
             settings.push((name, script.display().to_string()));
         }
