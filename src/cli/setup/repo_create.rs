@@ -12,21 +12,6 @@ pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
     new_file(root, "land.json", bytes)
 }
 
-pub(super) fn quarantine(root: &Path) -> Result<bool, Error> {
-    let empty = crate::install::json_bytes(&serde_json::json!({"version": 1, "tests": []}))?;
-    match new_file(root, "quarantine.json", &empty) {
-        Ok(()) => Ok(true),
-        Err(error) if already_exists(&error) => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn already_exists(error: &Error) -> bool {
-    error
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
-}
-
 fn temporary() -> String {
     format!(
         ".land-{}-{}.tmp",

@@ -220,9 +220,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
 fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.daemon_pid());
-    let head = String::from_utf8(f.shell("git rev-parse HEAD").stdout).unwrap();
     let end = format!("session end {} --request-id e", id(BOB));
-    let land = format!("land {}", head.trim());
     for (n, (words, flag)) in [
         ("message work 'x' --request-id m", "--from"),
         ("messages retract work last --request-id r", "--from"),
@@ -232,7 +230,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             "--session",
         ),
         (&end, "--session"),
-        (&land, "--session"),
     ]
     .into_iter()
     .enumerate()

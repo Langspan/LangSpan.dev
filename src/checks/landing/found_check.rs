@@ -1,10 +1,10 @@
-use super::{
-    gate::{self, Config},
-    line::{run, soon},
-};
+use super::line::{run, soon};
 use crate::{
     Error,
-    git::{self, landing_policy::CONFIG_PATH},
+    git::{
+        self,
+        landing_policy::{CONFIG_PATH, Policy},
+    },
 };
 use std::{
     fs,
@@ -122,10 +122,10 @@ pub(super) fn look(
     ))
 }
 
-pub(super) fn check_of(root: &Path, own: &Path, main: &str) -> Result<Config, Error> {
+pub(super) fn check_of(root: &Path, own: &Path, main: &str) -> Result<Policy, Error> {
     match fs::read(own.join(FOUND)) {
-        Ok(found) if !has(root, main, CONFIG_PATH) => gate::parse(&found),
-        _ => gate::read(root, main, soon()),
+        Ok(found) if !has(root, main, CONFIG_PATH) => Policy::parse(&found),
+        _ => Policy::read(root, main, soon()),
     }
 }
 

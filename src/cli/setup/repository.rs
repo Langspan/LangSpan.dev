@@ -5,7 +5,7 @@ mod create;
 mod inspect;
 
 use super::brand::{heading, literal};
-use crate::{Error, checks::landing::gate};
+use crate::{Error, git::landing_policy::Policy};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
@@ -16,18 +16,9 @@ const SCRIPT: &str = "scripts/land-gate.sh";
 const NO_REMOTE: &str = "Landing needs a Git remote and at least one commit. Everything else works without them. Add them, then run this again.";
 const JSON_HINT: &str =
     r#"For spaces or special characters, use a JSON list such as ["make","check all"]."#;
-const QUARANTINE: &str = ".langspan/quarantine.json";
 
-fn policy_bytes(
-    onto: &str,
-    remote: &str,
-    gate: &[String],
-    quarantine: bool,
-) -> Result<Vec<u8>, Error> {
-    let mut policy = serde_json::json!({"version":1,"onto":onto,"remote":remote,"gate":gate});
-    if quarantine {
-        policy["quarantine"] = QUARANTINE.into();
-    }
+fn policy_bytes(onto: &str, remote: &str, gate: &[String]) -> Result<Vec<u8>, Error> {
+    let policy = serde_json::json!({"version":1,"onto":onto,"remote":remote,"gate":gate});
     crate::install::json_bytes(&policy)
 }
 
@@ -45,7 +36,7 @@ fn release(root: &Path, remote: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn existing(root: &Path, config: &gate::Config, source: &str) -> Result<(), Error> {
+fn existing(root: &Path, config: &Policy, source: &str) -> Result<(), Error> {
     println!("  Remote         {}", literal(&config.remote));
     println!(
         "  Integration    {} ({})",
@@ -54,22 +45,8 @@ fn existing(root: &Path, config: &gate::Config, source: &str) -> Result<(), Erro
     );
     release(root, &config.remote)?;
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
-    quarantine_line(config);
     println!("This repository already has a landing policy.");
-    if config.quarantine.is_none() {
-        println!(
-            r#"To let landings continue while a listed flaky test fails, add "quarantine": "{QUARANTINE}" to {POLICY} and commit {QUARANTINE} containing:"#
-        );
-        println!(r#"  {{"version": 1, "tests": []}}"#);
-    }
     Ok(())
-}
-
-fn quarantine_line(config: &gate::Config) {
-    match &config.quarantine {
-        Some(path) => println!("  Quarantine     {}", literal(path)),
-        None => println!("  Quarantine     Off"),
-    }
 }
 
 fn plain_word(word: &str) -> bool {
@@ -130,7 +107,7 @@ fn survey(root: &Path) -> Result<Option<Choice>, Error> {
     if let Some(bytes) = crate::fs::settings_file::read_bytes(&root.join(POLICY))? {
         existing(
             root,
-            &gate::parse(&bytes)?,
+            &Policy::parse(&bytes)?,
             "working copy of .langspan/land.json",
         )?;
         println!("Landings use the committed policy on the integration branch.");
@@ -181,7 +158,7 @@ fn has_policy(root: &Path, revision: &str) -> Result<bool, Error> {
     Ok(true)
 }
 
-fn show_policy(config: &gate::Config) -> Result<(), Error> {
+fn show_policy(config: &Policy) -> Result<(), Error> {
     println!("  Create         {POLICY}");
     println!(
         "  Integration    {}/{}",
@@ -189,30 +166,18 @@ fn show_policy(config: &gate::Config) -> Result<(), Error> {
         literal(&config.onto)
     );
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
-    quarantine_line(config);
     Ok(())
 }
 
-fn write_policy(root: &Path, bytes: &[u8], config: &gate::Config) -> Result<(), Error> {
+fn write_policy(root: &Path, bytes: &[u8], config: &Policy) -> Result<(), Error> {
     create::policy(root, bytes).map_err(|error| format!("Could not create {POLICY}. {error}"))?;
     let onto = literal(&config.onto);
-    if config.quarantine.is_none() {
-        println!("Created {POLICY}. Review and commit it on {onto} to use it.");
-    } else if create::quarantine(root)
-        .map_err(|error| format!("Created {POLICY}, but not {QUARANTINE}. {error}"))?
-    {
-        println!("Created {POLICY} and {QUARANTINE}. Review and commit both on {onto}.");
-    } else {
-        println!(
-            "Created {POLICY} and kept the existing {QUARANTINE}; check that it lists version 1 entries before you commit both on {onto}."
-        );
-    }
+    println!("Created {POLICY}. Review and commit it on {onto} to use it.");
     Ok(())
 }
 
 fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) -> Result<(), Error> {
     let yes = answers.remove("--yes").is_some();
-    let quarantine = answers.remove("--quarantine").is_some();
     let release_branch = answers.remove("--release-branch").is_some();
     let named = ["--remote", "--onto", "--check"].map(|name| answers.remove(name));
     crate::cli::options::no_unused_options(answers)?;
@@ -297,19 +262,18 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
             return Ok(());
         }
     }
-    let bytes = policy_bytes(&onto, &remote, &gate, quarantine)?;
-    let config = gate::parse(&bytes)?;
+    let bytes = policy_bytes(&onto, &remote, &gate)?;
+    let config = Policy::parse(&bytes)?;
     show_policy(&config)?;
     if yes || (terminal && crate::cli::confirmed("Create this landing policy? [y/N] ", false)?) {
         return write_policy(root, &bytes, &config);
     }
     let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
     println!(
-        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {}{}{} --yes",
+        "Nothing was changed. To write this, run: langspan setup repository --remote {} --onto {} --check {}{} --yes",
         quoted(&remote),
         quoted(&onto),
         quoted(&check_text(&gate)?),
-        if quarantine { " --quarantine" } else { "" },
         if releases { " --release-branch" } else { "" }
     );
     Ok(())

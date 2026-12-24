@@ -296,28 +296,16 @@
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
         },
         {
-          "id": "combined-check",
-          "name": "Combined check",
-          "status": "released",
-          "summary": "Combine branches onto the remote's target outside your checkout and run a command on that exact result.",
-          "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`"],
-          "commands": ["integrate"],
-          "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/landing.rs"],
-          "verify": "langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result"
-        },
-        {
           "id": "landing",
-          "name": "Landing and the landing queue",
+          "name": "Landing",
           "status": "released",
-          "summary": "Push the combined result only if its check passed on exactly that tree, taking the push turn first come first served; never forced.",
-          "where": ["`langspan land`", "`langspan land WORKSPACE --onto BRANCH`", "`langspan land-queue`", "`langspan land-cancel`"],
-          "commands": ["land", "land-queue", "land-cancel"],
+          "summary": "Put commits onto the newest state of the branch and push only what passes the declared check; never forced.",
+          "where": ["`langspan land COMMIT...`"],
+          "commands": ["land"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/landing.rs", "tests/land/land_gate.rs"],
-          "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
+          "tests": ["tests/land/line_commits.rs", "tests/land/check_run.rs"],
+          "verify": "langspan land COMMIT says for each commit whether it is on the branch"
         },
         {
           "id": "catch-up",

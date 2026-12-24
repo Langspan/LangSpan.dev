@@ -13,7 +13,6 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_complete",
     "langspan_intent_end",
     "langspan_intent_set",
-    "langspan_land",
     "langspan_my_changes",
     "langspan_send_message",
     "langspan_session_register",

@@ -471,7 +471,7 @@ mod tests {
         for used in [
             &["commit", "--mine"][..],
             &["status"],
-            &["land-queue"],
+            &["land"],
             &["brief"],
         ] {
             assert!(

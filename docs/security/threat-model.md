@@ -20,7 +20,7 @@ been written down since this index was added.
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
-| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/awareness/auto_checks.rs` and `tests/land/landing.rs` in the full suite (issue #633). |
+| Programs the coordinator runs | [Landing commits](#landing-commits), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/awareness/auto_checks.rs` in the full suite (issue #633). |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)). |
 | Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/quick/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
@@ -512,21 +512,19 @@ comparison) are unchanged.
 | Denial of service | The same 8 MiB event bound and 1.5 s budget; the installed timeout is 5 seconds (Antigravity's default is 30). `PreInvocation` runs before every model call, so each costs one coordinator round trip within that budget. |
 | Elevation of privilege | The hook never answers `auto_approve`, `ask` or any permission that skips Antigravity's own policy, never uses `overwrite` or `permissionOverrides`, and never exits 2. Antigravity 1.5.14 reads `{}` on `PreToolUse` as a refusal, so every `PreToolUse` outcome other than a deny prints `{"decision":"allow"}`, which the documentation describes as passing the call on to the next hook or the default policy; this includes a hook that cannot start or panics once its `--event` is known. In the repeat real-host run on 1.5.14, Antigravity honored all 7 allow answers, with no flag or mode that skips approvals in effect. Every other event's outcome other than a briefing prints `{}`. The MCP entry is a plain stdio server, so Antigravity's own MCP permission rules apply to its tools. |
 
-## Checks, combining and landing
+## Checks
 
 [ADR 0007](../adr/0007-check-evidence-integration-and-landing.md) adds
-commands that run an owner-supplied program and that push to a branch, from
-the CLI and, through `langspan_land`, from an agent over MCP. Both interfaces run the same operations in `src/landing.rs`, in
-the calling process.
+`check run`, which runs an owner-supplied program and records its result.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | A check record is whatever a client of the owner-only socket submits. A same-user process can record a pass it never ran, and `land` would accept it. The record is evidence for an honest owner, not a control against a hostile local process. The push turn's holder (`session_id`) is a cooperative label, as for every session ID: any local process can take a turn under any name, or release one whose turn ID it has read from `status`. The same holds for the line of landings waiting for a turn: a waiting landing's ticket is its request ID, visible in `status` and `land-queue`, and any local client can cancel it (`land-cancel`) or join the line under any session name. A canceled landing pushes nothing; it is not a way to push. |
-| Tampering | Branch, remote and target names are passed to Git as arguments, never through a shell, and are refused if they could be read as an option or a revision expression (leading `-`, `..`, `^`, `~`, `:` and glob characters). The check command is executed directly from its argument list; an MCP caller supplies it as a JSON array of 1 to 64 arguments, never as a shell string. Nothing is forced: a lost race is a refusal, and a retry combines the new target again and lands only a tree with its own passing check. **Conflict hunks are repository text relayed to an agent** (prompt injection): a branch can put any line into a conflicting region. The lines are returned as data in labeled fields (`target`, `branch`), at most 4 hunks for each of the first 8 files, 6 lines per side and 200 characters per line, with control characters replaced so a terminal escape is not passed to a terminal or a model verbatim; files over 1 MiB and binary files are named, not read; the CLI prints them under "repository text, shown as data" and the MCP tool descriptions say the same. An inconclusive check's reason names, in the same way, the paths that differed from the combined tree: at most 20, 256 characters each, control characters replaced, passed through secret redaction, with a `data` label in the result; no file content and no command output is in it. Git's conflict type per file is Git's own wording, cut to 40 characters. Combining sets `merge.renames`, `merge.renameLimit`, `diff.renameLimit` and `merge.conflictStyle` itself, so the owner's configuration cannot change what tree is combined (and checked), and conflict markers are parsed in one known style; a repository's `conflict-marker-size` attribute can still make markers unreadable, and then no hunks are shown, only paths and kinds. |
-| Repudiation | Every check, with its tree, command line, result and input commits, and every landing, with the check it relied on, is an event. So is every push turn taken, renewed, released or expired, and each release records how each attempt ended. |
-| Information disclosure | The check command line is passed through the same secret redaction as check output, then cut to 120 characters, before it leaves the calling process; the daemon redacts it again on receipt, so a `--token` value or a key-shaped argument never reaches the store, and the program name stays readable. A record written by an earlier build, which may hold the command as typed, is redacted as it is read back, so `check status`, briefings, event pages and a retried request's receipt show the redacted form; the earlier event row itself is not rewritten. Redaction never takes a command line past the 512-byte limit (a line that would outgrow it is cut after redaction and ends in `[redacted]`, so the cut reveals nothing redaction hid), so such a record still recovers instead of stopping the daemon; a retry of a request recorded by an earlier build is compared with its receipt after both are redacted, so it is answered from the receipt rather than refused. Redaction is a safety net: a secret in a shape it does not recognize is still stored. The check's output goes to the calling process's standard error (for MCP, the adapter's log), never into the tool result or the event log. Conflict hunks put a few lines of the conflicting files into the result (never into the event log); a secret committed to one of those lines would be shown to whoever ran the combine, who could already read the branch. |
-| Denial of service | Git steps have a 120 s deadline each; the check command has its own limit (30 minutes by default on the CLI, at most 3600 s) and is killed at it with its whole process group. A repository gate keeps its detached worktree in the private state directory. LangSpan checks its Git registration before cleaning it. An interrupted run leaves its path unavailable for reuse, so a surviving gate process and its successor use different directories. A push turn lasts 60 s from each renewal and is renewed before every attempt and every push and every 20 s while the landing works, until every attempt's budget (Git steps, snapshots, the check limit, and 60 s) has passed, so a crashed landing blocks its target for at most 60 s, and a daemon restart ends every turn. A same-user process can hold a turn and renew it indefinitely; that blocks landing through LangSpan, never a plain `git push`. A landing that finds the turn taken waits in line for at most its `--wait-s` (default 240 s, at most 3600 s; `wait_s` for MCP) and then exits 7, having fetched and pushed nothing; `--wait-s 0` returns at once. The line holds at most 8 landings per target (a ninth is told the line is full, exit 7), each asks every 0.5 s and writes one event about every 7.5 s while it waits, and one that stops asking for 15 s (killed, suspended) is dropped, so a dead waiter holds up the line for at most 15 s. A daemon restart empties every line. A same-user process can fill the line or stay at its head by asking; as with holding the turn, that blocks landing through LangSpan, never a plain `git push`. Each ask is a request with a receipt, so a long wait adds up to two small receipt rows a second to the store. Rename detection is bounded at 1000 files per side; conflict detail reads at most 8 files of at most 1 MiB, within the same 120 s Git deadline. |
-| Elevation of privilege | The check command runs with the owner's privileges, because the owner ran it or an agent with a shell did. No MCP tool runs a command the caller names. `langspan_land` with `apply` pushes, as the owner, with the owner's Git credentials and pre-push hooks, only what the remote accepts without force and only a tree with a passing check; an agent can therefore publish combined work to the target branch without asking, and the host's permission prompt is the gate. The tool never rewrites or intercepts the owner's own `git push`. Repository content in a combined checkout is the branches' own code: running a check on a teammate's branch runs that branch's code, as running its tests always does. Tool results contain repository text (paths, branch names) as data. |
+| Spoofing | A check record is whatever a client of the owner-only socket submits. A same-user process can record a pass it never ran. The record is evidence for an honest owner, not a control against a hostile local process, and no landing relies on it. |
+| Tampering | The check command is executed directly from its argument list, never through a shell. An inconclusive check's reason names at most 20 paths, 256 characters each, with control characters replaced and secrets redacted; no file content and no command output is in it. |
+| Repudiation | Every check, with its tree, command line and result, is an event. |
+| Information disclosure | The check command line is passed through the same secret redaction as check output, then cut to 120 characters, before it leaves the calling process; the daemon redacts it again on receipt, so a `--token` value or a key-shaped argument never reaches the store, and the program name stays readable. Redaction is a safety net: a secret in a shape it does not recognize is still stored. The check's output goes to the calling process's standard error, never into the event log. |
+| Denial of service | Git steps have a 120 s deadline each; the check command has its own limit (30 minutes by default, at most 3600 s) and is killed at it with its whole process group. |
+| Elevation of privilege | The check command runs with the owner's privileges, because the owner or an agent with a shell ran it. |
 
 Push routing (ADR 0007, "Routing an agent's push") is Git's `pre-push` hook
 ([Commits in a shared checkout](#commits-in-a-shared-checkout)) and a reading of the command's text for what gets
@@ -534,41 +532,6 @@ round it. Nothing contacts the remote before the host asks the owner to approve
 the call: until 23 December 2026 the PreToolUse hook ran `git push --dry-run`
 with the agent's words first. Reading the text runs `git hook list` and `git
 config` in the command's directory and nothing the command names.
-
-Definition findings (`integrate check --symbols`; ADR 0020, D9) widen two boundaries. First, the
-branches' changed source is parsed by Tree-sitter in the calling process:
-each file is read from Git's object database with its size checked before it
-is read (at most 1 MiB, the source index's own bound), a file holding a NUL
-byte is skipped, at most 1000 changed files per branch are looked at, and the
-whole step stops at 10 seconds (Git steps also have their 120 s deadline);
-past that the findings are skipped with a note and the check runs as without
-them. Nothing is written: not `graph.sqlite3`, the checkout, the index or a
-ref. Second, **findings are repository text relayed to an agent and kept in
-the event log** (prompt injection, disclosure): a branch chooses its
-definitions' names and signatures and its paths. Each text is passed through
-secret redaction, has control characters replaced and is cut to 256 bytes;
-at most 32 findings are kept, and the daemon refuses a record whose findings
-break those bounds or that is not a combined check. Signatures are what the
-source index already stores and briefs; a secret in a signature would be
-shown to whoever ran the check, who could already read the branch. Findings
-are advisory: they never change a check's result or what `land` requires, so a
-branch cannot use them to pass or block a landing.
-
-### Rename adaptation and rebase landings (roadmap F5)
-
-`--adapt-renames` and `--rebase` (MCP `adapt_renames`, `rebase`) widen the
-landing boundary: LangSpan now writes code it did not receive from the owner
-(the adapted commit), and new commits under the owner's identity (replayed
-commits), both from repository text.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A replayed commit keeps its original author, date and message, read from Git's own commit object; the committer is the owner's Git identity, as for a merge commit, so a rebase landing does not claim the owner wrote the change. A signature on the original is not carried over. |
-| Tampering | A rename is detected from Git objects parsed by the source index's extractor (ADR 0008), never from text an agent supplies. Repository text decides what is rewritten, so a branch or target author can shape the rename the landing finds; the rewrite is bounded to whole-word replacements of the detected name on the listed added lines of the branch, and is refused unless ADR 0007's certainty rules hold. The rewritten tree, like every landed tree, needs its own passing check, so a wrong rewrite that the check catches is never pushed; one the check does not catch would be, as for any code the check passes. Every new object is written through a private index in a private (`0700`) temporary directory; nothing is checked out, no filter or hook runs, no ref is written, and the owner's branch, index, `HEAD` and configuration are untouched. No push is forced; a rewritten result reaches the remote only as a fast-forward of the target it was combined onto. |
-| Repudiation | The `landed` event records the rebased commit pairs (`rebased`) and the adapted commits (`adapted`), so the log says which pushed commits LangSpan made. |
-| Information disclosure | `identifier_renames` carries names, paths and line numbers from the repository, as data; the reason a rewrite was refused names a path and line, never file content. The adapted commit's message lists only the names and counts. |
-| Denial of service | Rename detection compares at most 64 changed source files of at most 1 MiB each, reads a branch diff of at most 8 MiB, parses at most 16 further files to look for another definition, and lists at most 16 renames of 32 uses; past a bound it says the list is incomplete instead of reading more. A rebase replays at most 64 commits, each of at most 1 MiB. All of it runs within the landing's 120 s Git deadline. |
-| Elevation of privilege | Nothing runs that a landing did not already run: the check command is still the only program executed, and the push still uses the owner's credentials and pre-push hooks. An agent that calls `langspan_land` with `apply` and `adapt_renames` can publish a mechanical rewrite of its branch without asking; the host's permission prompt for the tool remains the gate, as for any landing. |
 
 ### Bringing a shared checkout up to date
 
@@ -586,74 +549,21 @@ branch file by file, so that sessions' uncommitted edits stay in place.
 | Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
 | Elevation of privilege | It writes only inside the checkout, as the owner, with the owner's Git configuration (its clean filters run when files are hashed, as for `git status`). It fetches with the owner's credentials and no prompt, as for `land`, and never pushes. |
 
-### Landing commits under the repository's gate
+### Landing commits
 
-`langspan land COMMIT...` without `--onto` (issue #725,
-[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md)) pushes a
-session's commits to the integration branch that `.langspan/land.json`
-names, after running the gate command that file declares. **The new
-boundary is a command read from the repository and run as the owner.** The
-landing itself is the `land --rebase --check-again` path above, with its
-turn, deadlines and push rules.
+`langspan land COMMIT...` ([ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md))
+puts commits onto the integration branch that `.langspan/land.json` names,
+after running the check that file declares. **The boundary is a command read
+from the repository and run as the owner.**
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | A landed commit keeps its author, date and message; the committer is the owner's Git identity. Any commit in the repository can be named, not only the caller's session's. The turn's holder is the `--session` the caller gives, or the one session running `commit --mine` there, a cooperative label as for every landing. |
-| Tampering | The gate is read from the integration branch as fetched, at most 64 KiB, through `git cat-file`, never from the commits being landed or the working tree, so a landing cannot weaken its own gate's command. It is parsed into typed fields; an unknown key, another version, an empty gate, more than 64 words, a word over 4096 bytes or a NUL is refused, and the branch and remote names get the same option and revision-expression refusal as every `land` name. The command runs without a shell. The scripts it names come from the result being landed, so a commit can change what they do: the gate guards against mistakes, not a hostile session, and review of the integration branch remains the control. The shared checkout's working tree, index, `HEAD` and branches are not changed: commits are replayed in the object database and the gate runs in a temporary checkout of its own. |
-| Repudiation | The check on the result and the landing are events, as for every `land`; the check's name is `land-gate`. |
-| Information disclosure | Each run keeps the project's test output in an owner-only log. The compatibility path links to the latest log. The queue labels failure summaries as repository data, redacts likely secrets and limits each line to 512 bytes. Raw output stays in the private log. Conflict hunks are bounded and labeled as for `land`. |
-| Denial of service | The gate is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). Reading the file, fetching and replaying before the turn share a 120 s deadline. Without the coordinator there is no landing (fail closed). The turn lasts 60 s from each renewal and the landing renews it every 20 s while it works, so a landing whose process ended holds the turn for at most 60 s, not the gate's `timeout_s`. Renewing stops once every attempt's budget, `timeout_s` included, has passed. Each renewal is one event in the store, at most three a minute per landing. |
-| Elevation of privilege | The gate runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced and only after the gate passed on exactly the pushed tree. |
-
-**Closing the issues a landing fixes.** An optional `close_issue` command,
-read and bounded like the gate (it must name `{issue}`), runs once a landing
-is pushed, in the caller's checkout, without a shell, once per issue the
-landed commits' messages close with a GitHub keyword (`Fixes #N`), at most
-16, each killed with its process group after 60 s. Commit messages are
-untrusted data: only the digits after `#` reach the command, as `{issue}`,
-and the landed commit's ID as `{commit}`. This repository's command is
-`gh issue close`, a network call to GitHub with `gh`'s own sign-in, which
-LangSpan never reads. Its output goes to the gate's log. A failure leaves
-the landing as it is and is reported as not closed (tampering with the
-tracker is bounded to closing an issue a commit's message names; repudiation
-is GitHub's own record of the close and its comment).
-
-**The session's unlanded commits.** With no commits named, `land` reads
-`HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
-(at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
-input). The session ID there is a label, not proof: a same-user process can
-write a reflog entry naming any session, as it can name any commit to
-`land`, and such a commit still lands only through the gate.
-
-**Landings in batches** (issue #886). Each `land COMMIT...` records its
-commits as one file under `STATE_DIR/land-batch/WORKSPACE/` before it waits
-for the turn, and the landing that holds the turn gates and pushes every
-recorded landing's commits together, then writes each one's result beside it.
-The new boundary is that one landing process acts on commits another named.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A recorded file names a session as a label, as everywhere else; a same-user process can record commits under any session name, as it can already name any commit to `land`. |
-| Tampering | The files are owner-only (`0600` in a `0700` directory), created exclusively and at most 64 KiB, and read without following a link. A file counts only while the process that wrote it (its ID and start time) still runs, so a killed landing is canceled, not landed later. Their commit IDs are checked as commits by Git before they are replayed, and every batch lands only through the gate read from the integration branch, so a recorded file can't change the gate or push anything the gate did not pass on. |
-| Repudiation | Each gate run and landing is an event, as for a single landing; each landing's result is a file kept seven days, and its session is told through the coordinator. |
-| Information disclosure | A result file holds a landing ID or a short reason with file paths; the reason told to a session names paths of its own commits' conflicts only. |
-| Denial of service | A batch carries at most 8 landings and a turn runs at most 4 batches; bisection makes at most 15 gate runs per batch, each bounded by `timeout_s`, and the turn's renewal stops after that many runs' budgets. A landing that breaks the gate is refused alone, so it can't hold the others back. At most 1024 files are read per batch. |
-| Elevation of privilege | None beyond a single landing: the holder pushes with the owner's credentials, never forced, only trees the gate passed on. |
-
-**A failure the base already has** (issue #877). `land` sets
-`LANGSPAN_GATE_FAILURES` to an owner-only file beside the gate's log, and a
-gate that fails only on tests names them there. When the base commit fails
-each named test too, the landing's check is recorded as passed. The new
-input is that file, written by the gate, and a second gate run on the base.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The names are the gate's word, as its exit code is. A gate that names a failure it didn't have, or a test the base also fails for another reason, lets the landing through; the gate is read from the integration branch, so a landing can't change what it names. |
-| Tampering | The file is truncated before each run and read whole only after the gate exits, at most 1,000 names of 512 bytes each without control characters; anything over is an unnamed failure, which is refused as before. The names are compared as strings and never run. On the base, they are written to `LANGSPAN_GATE_ONLY` for the gate to read as data; this repository's gate accepts only a binary ID and a test name of `[A-Za-z0-9_.:/-]` before building a nextest filter from them. |
-| Repudiation | The check record's command says how many failures the base has too and on which commit; the gate's log lists their names. |
-| Information disclosure | The names and the base's result are kept under `STATE_DIR/land-gate-base/`, owner-only, the newest 64 base commits. |
-| Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
-| Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
+| Spoofing | A landed commit keeps its author, date and message; the committer is the owner's Git identity. Any commit in the repository can be named, not only the caller's. |
+| Tampering | The check is read from the integration branch as fetched, at most 64 KiB, never from the commits being landed or the working tree, so a landing cannot weaken its own check's command or the scripts listed under `policy`. An unknown key, another version, an empty check, more than 64 words, a word over 4096 bytes or a NUL is refused, and the branch and remote names are refused if they could be read as an option or a revision expression. The command runs without a shell. The project code it tests comes from the commits being landed, so it guards against mistakes, not a hostile session: review of the integration branch remains the control. The shared checkout's working tree, index, `HEAD` and branches are not changed. |
+| Repudiation | The landed commits are in Git, and each check's output is in an owner-only log. |
+| Information disclosure | The answer and the message to a commit's author carry the end of the check's output, with secrets redacted and lines cut. Raw output stays in the private log. |
+| Denial of service | One landing runs at a time per repository, held by a file lock that ends with its process. The check is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). It does not start on an almost full disk. A same-user process can hold the lock; that blocks landing through LangSpan, never a plain `git push`. |
+| Elevation of privilege | The check runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced, and sends only the exact commits the check passed on. |
 
 ### Hosted policy: the changes that wait for the owner
 

@@ -234,8 +234,7 @@ const REFUSED: &str = "LangSpan: push refused.";
 #[test]
 fn an_agents_push_is_judged_by_the_refs_git_would_update_and_a_persons_never() {
     let f = Fixture::new();
-    let lands =
-        "--onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND`";
+    let lands = "Run `langspan land COMMIT...` with your commits";
     for (arguments, says) in [
         (&["origin", "feat:main"][..], &[ROUTED, lands][..]),
         (&["origin", "HEAD:refs/heads/main"], &[ROUTED, lands]),
@@ -861,17 +860,17 @@ fn a_push_that_settings_send_to_the_default_branch_is_routed() {
         );
     };
     set("remote.origin.push", "refs/heads/feat:refs/heads/main");
-    says(&["origin"], "CHECK refs/heads/feat ");
+    says(&["origin"], "main is the default");
     git(&work, &["config", "--unset", "remote.origin.push"]);
     set("push.default", "upstream");
     git(&work, &["branch", "-q", "-u", "origin/main"]);
-    says(&[], "CHECK refs/heads/feat ");
+    says(&[], "main is the default");
     set("push.default", "current");
     assert!(f.push(By::Agent, &["-n"]).status.success());
     git(&work, &["branch", "-f", "main", "feat"]);
     says(
         &["origin", "refs/heads/*:refs/heads/*"],
-        "CHECK refs/heads/main ",
+        "main is the default",
     );
     git(
         &f.base,
@@ -882,12 +881,9 @@ fn a_push_that_settings_send_to_the_default_branch_is_routed() {
     git(&work, &["remote", "set-head", "fork", "main"]);
     set("remote.pushDefault", "fork");
     set("push.default", "matching");
-    says(
-        &[],
-        "--onto main --remote fork --name CHECK refs/heads/main ",
-    );
+    says(&[], "main is the default");
     set("branch.feat.pushRemote", "origin");
-    says(&[], "--onto main --name CHECK refs/heads/main ");
+    says(&[], "main is the default");
 }
 
 #[test]
@@ -901,10 +897,13 @@ fn a_default_branch_that_changes_reach_by_pull_request_is_not_landed_on() {
     git(&work, &["commit", "-qm", "use trunk"]);
     let text = said(&f.push(By::Agent, &["-n", "origin", "feat:main"]));
     assert!(
-        text.contains("langspan land COMMIT") && text.contains("pull request"),
+        text.contains("langspan land COMMIT") && text.contains("to trunk of origin"),
         "{text}"
     );
-    assert!(!text.contains("--onto main"), "{text}");
+    assert!(
+        text.contains("main from there through a pull request"),
+        "{text}"
+    );
 }
 
 /// `alice@example:r.git` and `bob@example:r.git` may be two repositories: a
@@ -939,13 +938,19 @@ fn remotes_that_differ_only_by_login_are_told_apart() {
         said(&f.judge_remote(By::Agent, &path, &refs, (remote, url)))
     };
     let (alice, bob) = ("alice@example:r.git", "bob@example:r.git");
-    assert!(judge("alice", alice, "main").contains("--onto main --remote alice "));
+    assert!(judge("alice", alice, "main").contains("main is the default"));
     assert_eq!(judge("alice", alice, "trunk"), "");
-    assert!(judge("bob", bob, "trunk").contains("--onto trunk --remote bob "));
+    assert!(judge("bob", bob, "trunk").contains("trunk is the default"));
     assert_eq!(judge("bob", bob, "main"), "");
     for url in [bob, "example:r.git"] {
-        assert!(judge(url, url, "trunk").contains("--remote bob "), "{url}");
-        assert!(judge(url, url, "main").contains("--remote alice "), "{url}");
+        assert!(
+            judge(url, url, "trunk").contains("trunk is the default"),
+            "{url}"
+        );
+        assert!(
+            judge(url, url, "main").contains("main is the default"),
+            "{url}"
+        );
     }
 }
 
@@ -961,18 +966,18 @@ fn a_main_or_master_is_kept_where_the_default_branch_is_not_recorded() {
         assert!(text.contains(ROUTED), "{arguments:?}: {text}");
         text
     };
-    assert!(routed(&["origin", "feat:main"]).contains("--onto main --name"));
+    assert!(routed(&["origin", "feat:main"]).contains("main is the default"));
     assert!(routed(&["-f", "origin", "old:main"]).contains("This push forces"));
     git(
         &f.base,
         &["clone", "-q", "--bare", "origin.git", "copy.git"],
     );
-    assert!(routed(&["../copy.git", "feat:main"]).contains("--onto main"));
+    assert!(routed(&["../copy.git", "feat:main"]).contains("main is the default"));
     git(
         &f.base.join("copy.git"),
         &["branch", "-m", "main", "master"],
     );
-    assert!(routed(&["../copy.git", "feat:master"]).contains("--onto master"));
+    assert!(routed(&["../copy.git", "feat:master"]).contains("master is the default"));
     git(&f.base, &["init", "-q", "--bare", "empty.git"]);
     for passes in [
         ["../empty.git", "main:main"],
