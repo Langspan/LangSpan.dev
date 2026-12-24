@@ -167,10 +167,13 @@ While a member has not joined, LangSpan says so and never that no agent is
 waiting on you: that member may stand at a question LangSpan can't see. To
 hear of it where you are, run `langspan swarm view --wait`: it ends when an
 agent needs you or leaves, or when no agent can go on by itself, and prints the
-command that goes there and the one that waits for the next need. Antigravity
-reports no end of a reply, so an Antigravity agent counts as idle after two
-minutes without a sign of it; it may still run one long command. The Claude Code plugin runs it in the background and tells
-you in the conversation. `langspan swarm attach` focuses that agent's pane;
+command that goes there and the one that waits for the next need. It says why
+an agent's reply failed, such as a usage limit. Antigravity reports no end of
+a reply, so an Antigravity agent counts as idle after two minutes without a
+sign of it, unless a tool call is open. From any other agent ten silent
+minutes are told as such: it may have stopped, or run one long command. The
+Claude Code plugin runs `--wait` in the background and tells you in the
+conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
 key move between panes. To write to a member, run

@@ -109,10 +109,20 @@ fn a_wait_that_gets_no_answer_says_so_where_the_person_reads_it() {
     let program = langspan::install::quote(env!("CARGO_BIN_EXE_langspan"));
     let state = langspan::install::quote(f.state().to_str().unwrap());
     let id = &run.swarm_id;
-    let blind = said(watch(
-        &f,
-        &format!("exec {program} swarm view {id} --wait --state-dir {state}"),
-    ));
+    let line = format!(
+        "LANGSPAN_TEST_AWAY_MS=2000 exec {program} swarm view {id} --wait --seen claude-1:told --state-dir {state}"
+    );
+    let mut quiet = watch(&f, &line);
+    support::holds_for("a short silence is no news", Duration::from_secs(1), || {
+        quiet.child().try_wait().unwrap().is_none()
+    });
+    let blind = said(quiet);
     assert!(blind.contains("coordinator doesn't answer"), "{blind:?}");
-    assert!(blind.contains("Keep watching: "), "{blind}");
+    let (_, again) = blind.split_once("Keep watching: ").expect(&blind);
+    assert!(again.contains("claude-1:told"), "{blind}");
+    let again = format!("LANGSPAN_TEST_AWAY_MS=2000 exec {}", again.trim());
+    let mut again = watch(&f, &again);
+    support::holds_for("it is not told twice", Duration::from_secs(4), || {
+        again.child().try_wait().unwrap().is_none()
+    });
 }

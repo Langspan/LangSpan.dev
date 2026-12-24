@@ -6,6 +6,7 @@
 use langspan_core::{
     AgentRow, AgentState, CollisionKind, CollisionState, Command, Dashboard, DenialRow, Outcome,
     Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, SwarmView, TaskState, WaitKind,
+    WaitSource,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -122,8 +123,43 @@ fn read(state: &Path, id: Option<&str>) -> Result<(Dashboard, String), crate::Er
 
 pub(super) fn dashboard(state: &Path) -> Result<Dashboard, crate::Error> {
     match ask(state, Command::Dashboard)? {
-        Outcome::Dashboard { dashboard } => Ok(dashboard),
+        Outcome::Dashboard { mut dashboard } => {
+            without_open_calls(&mut dashboard, |swarm, session| {
+                crate::fs::swarm_call::open(state, swarm, session).is_ok_and(|step| step.is_some())
+            });
+            Ok(dashboard)
+        }
         _ => Err("The coordinator gave no swarms; restart it after upgrading LangSpan.".into()),
+    }
+}
+
+/// A tool call that Antigravity has open runs, or stands at a prompt that is
+/// told by itself: it is never idle, however long nothing is heard.
+fn without_open_calls(dashboard: &mut Dashboard, open: impl Fn(&str, &str) -> bool) {
+    let idle = |m: &SwarmMember| m.waiting.is_some_and(|w| w.kind == WaitKind::Idle);
+    for view in &mut dashboard.swarms {
+        let swarm = &mut view.swarm;
+        for member in &mut swarm.members {
+            let called = member.reservation.host == langspan_core::ANTIGRAVITY_HOST
+                && idle(member)
+                && open(&swarm.swarm_id, &member.reservation.session_id);
+            if !called {
+                continue;
+            }
+            member.waiting = None;
+            let first = &view.waiting;
+            if (first.as_ref()).is_some_and(|w| w.session_id == member.reservation.session_id) {
+                view.waiting = None;
+            }
+        }
+        if view.waiting.is_none() {
+            view.waiting = (swarm.members.iter()).find(|m| idle(m)).map(|m| {
+                langspan_core::SwarmWaitingMember {
+                    session_id: m.reservation.session_id.clone(),
+                    kind: WaitKind::Idle,
+                }
+            });
+        }
     }
 }
 
@@ -540,7 +576,26 @@ fn why(kind: WaitKind) -> &'static str {
 }
 
 fn inferred(member: &SwarmMember) -> bool {
-    member.waiting.is_some_and(crate::protocol::inferred_wait)
+    (member.waiting).is_some_and(|w| w.wait_source == WaitSource::Inferred)
+}
+
+/// Silent for long, from a tool that would have said that its reply ended.
+fn quiet(member: &SwarmMember) -> bool {
+    member.reservation.host != langspan_core::ANTIGRAVITY_HOST
+        && (member.waiting)
+            .is_some_and(|w| w.kind == WaitKind::Idle && w.wait_source == WaitSource::Unknown)
+}
+
+/// Why its last reply failed, in the person's words.
+fn failure(kind: &str) -> String {
+    match kind {
+        "rate_limit" => "reached its usage limit".into(),
+        "authentication_failed" => "is no longer signed in".into(),
+        kind => format!(
+            "stopped on an error of its service ({})",
+            crate::text::clean(kind, 40)
+        ),
+    }
 }
 
 fn status(swarm: &Swarm, member: &SwarmMember, agent: Option<&AgentRow>) -> String {
@@ -553,6 +608,7 @@ fn status(swarm: &Swarm, member: &SwarmMember, agent: Option<&AgentRow>) -> Stri
         }
         (Some(WaitKind::NotJoined), _) => "⚑ hasn't joined".into(),
         (Some(WaitKind::Permission), _) if inferred(member) => format!("⚑ {INFERRED}"),
+        (Some(WaitKind::Idle), _) if quiet(member) => "◇ nothing heard for ten minutes".into(),
         (Some(WaitKind::Idle), _) => "◇ idle at its input".into(),
         (Some(kind), _) => format!("⚑ waiting: {}", why(kind)),
         (None, SwarmMemberState::Joined)
@@ -633,6 +689,14 @@ fn asks(member: &SwarmMember) -> Option<String> {
         WaitKind::Permission if inferred(member) => format!("{name} {INFERRED}"),
         WaitKind::Idle if antigravity => {
             format!("{name} may be idle: nothing was heard from it for two minutes")
+        }
+        WaitKind::Idle if quiet(member) => {
+            format!(
+                "nothing was heard from {name} for ten minutes: it may have stopped, or run one long command"
+            )
+        }
+        WaitKind::NotJoined if member.state == SwarmMemberState::Reserved => {
+            format!("{name} was never opened: the start of the swarm was interrupted")
         }
         WaitKind::NotJoined if antigravity => {
             format!(

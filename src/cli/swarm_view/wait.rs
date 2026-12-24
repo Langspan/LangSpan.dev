@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 
 /// How long the coordinator may be away, as while it restarts.
 const AWAY: Duration = Duration::from_secs(60);
+/// The key of a coordinator that does not answer. Once told, it is told
+/// again only after half an hour.
+const SILENT: &str = "coordinator:silent";
+const STILL_AWAY: Duration = Duration::from_secs(30 * 60);
 /// How often it asks whether the swarm's tmux still runs: when that was
 /// killed, nothing else reports it.
 const TMUX: Duration = Duration::from_secs(20);
@@ -32,27 +36,43 @@ pub(super) fn needs(view: &SwarmView) -> Vec<Need> {
     let members = &view.swarm.members;
     let gone = |m: &SwarmMember| matches!(m.state, Exited | Unstarted);
     let idle = |m: &SwarmMember| m.waiting.is_some_and(|w| w.kind == WaitKind::Idle);
-    let stopped = members.iter().all(|m| gone(m) || m.waiting.is_some());
+    let failed = |m: &SwarmMember| view.failures.contains_key(&m.reservation.name);
+    let stuck = |m: &SwarmMember| {
+        m.waiting.is_some() && (failed(m) || !super::quiet(m) && !super::inferred(m))
+    };
+    let stopped = members.iter().all(|m| gone(m) || stuck(m));
     let since = (members.iter().filter(|m| !gone(m)))
         .filter_map(|m| m.waiting)
         .map(|w| (w.since.generation, w.since.at_ms))
         .max();
-    let leads = members.iter().any(|m| m.reservation.lead && idle(m));
+    let leads = members
+        .iter()
+        .any(|m| m.reservation.lead && idle(m) && !failed(m));
     let need = |m: &SwarmMember| {
         let member = crate::text::clean(&m.reservation.name, 120);
         if gone(m) {
             return Some(left(&member, m.state == Unstarted));
         }
         let wait = m.waiting?;
+        let own = (wait.since.generation, wait.since.at_ms);
         let (at, says) = match wait.kind {
+            _ if failed(m) => {
+                let why = super::failure(view.failures.get(&m.reservation.name)?);
+                (own, format!("{member} {why}."))
+            }
+            WaitKind::Idle if super::quiet(m) => (own, super::asks(m)?),
             WaitKind::Idle if stopped && (m.reservation.lead || !leads) => (
                 since?,
                 format!("{member} is idle, and no agent can go on by itself."),
             ),
             WaitKind::Idle => return None,
-            _ => ((wait.since.generation, wait.since.at_ms), super::asks(m)?),
+            _ => (own, super::asks(m)?),
         };
-        let kind = why(wait.kind).replace(' ', "-");
+        let kind = match wait.kind {
+            _ if failed(m) => "failed".to_owned(),
+            WaitKind::Idle if super::quiet(m) => "quiet".to_owned(),
+            kind => why(kind).replace(' ', "-"),
+        };
         let key = format!("{member}:{kind}:{}.{}", at.0, at.1);
         Some(Need {
             member,
@@ -87,9 +107,13 @@ pub(in crate::cli) fn command(
     seen: &[Need],
 ) -> Result<String, crate::Error> {
     let keys: Vec<_> = seen.iter().map(|need| need.key.as_str()).collect();
-    let seen = match keys.is_empty() {
+    watch(state, id, &keys.join(","))
+}
+
+fn watch(state: &Path, id: &str, seen: &str) -> Result<String, crate::Error> {
+    let seen = match seen.is_empty() {
         true => String::new(),
-        false => format!(" --seen {}", quote(&keys.join(","))),
+        false => format!(" --seen {}", quote(seen)),
     };
     scoped(state, &format!("langspan swarm view {id} --wait{seen}"))
 }
@@ -145,9 +169,10 @@ fn report(
 }
 
 /// What it says when it cannot tell: silence would read as "nobody needs you".
-fn blind(state: &Path, id: Option<&str>, error: &crate::Error) -> Result<String, crate::Error> {
+fn blind(state: &Path, id: &str, seen: &str, error: &crate::Error) -> Result<String, crate::Error> {
     let why = super::one_line(error);
-    let watch = command(state, id.unwrap_or_default(), &[])?;
+    let seen = [seen, SILENT].join(",");
+    let watch = watch(state, id, seen.trim_matches(','))?;
     Ok(format!(
         "LangSpan's coordinator doesn't answer ({why}), so nobody can say whether an agent needs you. The agents may still be running.\nKeep watching: {watch}\n"
     ))
@@ -155,21 +180,38 @@ fn blind(state: &Path, id: Option<&str>, error: &crate::Error) -> Result<String,
 
 const OVER: &str = "The swarm is over: it was stopped, or its tmux was closed. What the agents wrote is still in the checkout.";
 
+/// `AWAY`, or for tests only `LANGSPAN_TEST_AWAY_MS`, which can only shorten it.
+fn grace() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("LANGSPAN_TEST_AWAY_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+    {
+        return Duration::from_millis(ms).min(AWAY);
+    }
+    AWAY
+}
+
 /// Ends with something to tell the person, whatever happened. A need counts
 /// from the second look on: a session that starts afresh in its pane has left
 /// for a moment.
 pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crate::Error> {
     let here = super::super::swarm_workspace(state)?;
-    let seen: BTreeSet<&str> = seen.split(',').collect();
+    let told = seen;
+    let seen: BTreeSet<&str> = told.split(',').collect();
     let mut id = id.map(str::to_owned);
-    let mut answered: Option<Instant> = None;
+    let mut answered = Instant::now();
+    let away = match told.split(',').any(|key| key == SILENT) {
+        true => STILL_AWAY,
+        false => grace(),
+    };
     let mut looked: Option<Instant> = None;
     let mut before = BTreeSet::new();
     loop {
         let next = Instant::now() + super::REFRESH;
         match super::dashboard(state) {
             Ok(dashboard) => {
-                answered = Some(Instant::now());
+                answered = Instant::now();
                 let view = match super::swarm(&dashboard, &here.workspace_id, id.as_deref()) {
                     Ok(view) => view,
                     Err(error) if id.is_none() => return Err(error),
@@ -197,8 +239,11 @@ pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crat
                         .map(|_| crate::swarm::control(state, &view.swarm.swarm_id));
                 }
             }
-            Err(error) if answered.is_none_or(|at| at.elapsed() > AWAY) => {
-                print!("{}", blind(state, id.as_deref(), &error)?);
+            Err(error) if answered.elapsed() > away => {
+                print!(
+                    "{}",
+                    blind(state, id.as_deref().unwrap_or_default(), told, &error)?
+                );
                 return Ok(1);
             }
             Err(_) => {}

@@ -17,7 +17,10 @@ pub(crate) use rebind::{check_replaced, message_recipient};
 pub const MAX_SWARM: usize = 4;
 pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
+/// Every pane of a start is opened by then.
+const OPEN_WAIT_MS: u64 = 60_000;
 const SILENT_MS: u64 = 120_000;
+const STILL_MS: u64 = 600_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -147,7 +150,7 @@ pub struct SwarmPane {
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum WaitSource {
+pub enum WaitSource {
     #[default]
     Hooks,
     Inferred,
@@ -169,7 +172,7 @@ pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
     #[serde(default = "hooks", deserialize_with = "read_source")]
-    pub(crate) wait_source: WaitSource,
+    pub wait_source: WaitSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -255,6 +258,10 @@ pub struct SwarmView {
     /// longer fits its section would not be shown at all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
+    /// Why the last reply of an idle member failed, by name: the error type
+    /// its tool gave.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub failures: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<SwarmWaitingMember>,
 }
@@ -1031,6 +1038,17 @@ pub(crate) fn brief(state: &State, session: &Session) -> Option<SwarmBrief> {
     })
 }
 
+impl Stamp {
+    /// How long ago this was; after a restart, since the coordinator is back.
+    fn age(self, state: &State, now: u64) -> Option<u64> {
+        let from = match self.generation == state.generation {
+            true => self.at_ms,
+            false => state.clock_anchor?.clock_ms,
+        };
+        Some(now.saturating_sub(from))
+    }
+}
+
 impl SwarmMember {
     fn observe_join(
         &mut self,
@@ -1116,27 +1134,28 @@ impl SwarmMember {
         self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
     }
 
-    /// Antigravity reports no end of a reply. Silence is all there is to see:
-    /// it may be idle, or run one long command.
+    /// Silence is all there is to see where a tool reports no end of a reply
+    /// (Antigravity), or none that failed (Codex): the member may be idle, or
+    /// at one long command.
     fn silent(&self, state: &State, now: u64) -> Option<SwarmWait> {
+        let limit = match self.reservation.host == crate::ANTIGRAVITY_HOST {
+            true => SILENT_MS,
+            false => STILL_MS,
+        };
         let seen = state.activity.get(&self.reservation.session_id)?;
         let since = Stamp {
             at_ms: seen.last_seen_ms(),
             generation: seen.generation,
         };
-        let heard = match since.generation == state.generation {
-            true => since.at_ms,
-            false => state.clock_anchor?.clock_ms,
-        };
-        (now.saturating_sub(heard) >= SILENT_MS).then_some(SwarmWait {
+        (since.age(state, now)? >= limit).then_some(SwarmWait {
             kind: WaitKind::Idle,
             wait_source: WaitSource::Unknown,
             since,
         })
     }
 
-    pub(crate) fn wait(&self, state: &State, now: u64, running: bool) -> Option<SwarmWait> {
-        if !running {
+    pub(crate) fn wait(&self, state: &State, now: u64, swarm: &Swarm) -> Option<SwarmWait> {
+        if !swarm.running() {
             return None;
         }
         if self.departed_lead() {
@@ -1146,14 +1165,23 @@ impl SwarmMember {
                 since: self.pane.as_ref()?.started,
             });
         }
-        if self.state == SwarmMemberState::Joined
-            && self.reservation.host == crate::ANTIGRAVITY_HOST
-        {
-            let told = self.waiting.filter(|w| w.kind != WaitKind::Idle);
-            return told.or_else(|| self.silent(state, now));
-        }
-        if self.state != SwarmMemberState::Started {
-            return self.waiting;
+        let never_opened = SwarmWait {
+            kind: WaitKind::NotJoined,
+            wait_source: WaitSource::Unknown,
+            since: swarm.started,
+        };
+        match self.state {
+            SwarmMemberState::Joined => {
+                let ends = self.reservation.host != crate::ANTIGRAVITY_HOST;
+                let told = self.waiting.filter(|w| ends || w.kind != WaitKind::Idle);
+                return told.or_else(|| self.silent(state, now));
+            }
+            SwarmMemberState::Reserved => {
+                let age = swarm.started.age(state, now)?;
+                return (age > OPEN_WAIT_MS).then_some(never_opened);
+            }
+            SwarmMemberState::Started => {}
+            _ => return self.waiting,
         }
         let pane = self.pane.as_ref()?;
         let started = pane.started;
@@ -1207,7 +1235,9 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             + s.workspace_id.len()
             + (s.members.iter())
                 .map(|m| match s.lists(m) {
-                    true => m.dashboard_bytes(m.wait(state, now, s.running())),
+                    true => {
+                        m.dashboard_bytes(m.wait(state, now, s)) + m.reservation.name.len() + 48
+                    }
                     false => m.reservation.name.len() + 3,
                 })
                 .sum::<usize>()
@@ -1219,7 +1249,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                 .members
                 .iter()
                 .filter_map(|m| {
-                    let w = m.wait(state, now, swarm.running())?;
+                    let w = m.wait(state, now, swarm)?;
                     let priority = match w.kind {
                         WaitKind::Permission => 0,
                         WaitKind::Question => 1,
@@ -1239,9 +1269,19 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             roster.members = listed;
             let left: Vec<SwarmMember> = left;
             for member in &mut roster.members {
-                member.waiting = member.wait(state, now, swarm.running());
+                member.waiting = member.wait(state, now, swarm);
             }
+            let failed = |m: &SwarmMember| {
+                let failure = state
+                    .activity
+                    .get(&m.reservation.session_id)?
+                    .failed
+                    .clone()?;
+                let idle = m.waiting.is_some_and(|w| w.kind == WaitKind::Idle);
+                idle.then(|| (m.reservation.name.clone(), failure))
+            };
             SwarmView {
+                failures: roster.members.iter().filter_map(failed).collect(),
                 notice_count: if swarm.running() {
                     swarm.pending_notices.len() as u32
                 } else {
