@@ -704,10 +704,6 @@ fn status_shows_the_last_hook_age_and_the_probe_per_session() {
     );
 }
 
-/// Reading the process table costs more than the rest of a hook. A session
-/// with no agent tool above it is looked up once and at each start; a process
-/// found then is bound with its start time, so a later program that gets its
-/// ID is not it.
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_session_without_a_host_is_looked_up_once_and_at_each_start() {
@@ -757,8 +753,6 @@ fn a_session_without_a_host_is_looked_up_once_and_at_each_start() {
     next.wait().unwrap();
 }
 
-/// Commits are counted, not timed: each is one flush to the disk, and hooks
-/// of other agents wait for it.
 #[test]
 fn a_hook_of_a_known_session_commits_only_what_it_reports() {
     let f = Fixture::new();

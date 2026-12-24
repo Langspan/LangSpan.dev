@@ -433,8 +433,7 @@ mod host_name_tests {
 /// explicitly through the CLI. Other processes' arguments and environment are
 /// never inspected. A test names the host it simulates in
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
-/// a real host's session does not find that host (issue #1145). `None` when
-/// the process table cannot be read, `Some(None)` when it names no host.
+/// a real host's session does not find that host (issue #1145). `None`: no table.
 pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         let Ok(pid) = pid.parse() else {
