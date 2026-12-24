@@ -1398,6 +1398,23 @@ fn claude_code_that_was_never_started_gets_its_tools_too() {
 }
 
 #[test]
+fn one_skills_folder_for_all_tools_does_not_stop_the_uninstall() {
+    let home = Home::new();
+    home.claude_and_codex();
+    fs::create_dir_all(home.home().join(".agents/skills")).unwrap();
+    let link = home.home().join(".claude/skills");
+    std::os::unix::fs::symlink("../.agents/skills", link).unwrap();
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    let shared = home.home().join(".agents/skills/langspan-start/SKILL.md");
+    assert!(shared.is_file());
+
+    home.ok(&["uninstall", "--apply"]);
+    assert!(!shared.exists());
+    let git = fs::read_to_string(home.home().join(".gitconfig")).unwrap_or_default();
+    assert!(!git.contains("langspan"), "it went on to the end: {git}");
+}
+
+#[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
     use langspan::cli::skill;
     let home = Home::new();

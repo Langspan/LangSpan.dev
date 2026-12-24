@@ -118,7 +118,11 @@ impl Plan {
         if self.original.is_none() {
             return Ok(false);
         }
-        if crate::fs::settings_file::read_bytes(path)? != self.original {
+        let now = crate::fs::settings_file::read_bytes(path)?;
+        if now.is_none() {
+            return Ok(false);
+        }
+        if now != self.original {
             return Err(format!(
                 "{} changed while LangSpan was removing it; nothing was removed. Run this again",
                 path.display()
