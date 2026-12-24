@@ -97,9 +97,7 @@ impl World {
         });
         (output.status.code().unwrap(), value)
     }
-    /// `catch_up` while `file` is saved with `text` when Git is asked for
-    /// the first new version: after the last look at the whole round, before
-    /// that version is renamed into place. Returns what catch-up said.
+    /// Saves `file` after the last look at the round, before the first rename.
     fn catch_up_while_saving(&self, file: &str, text: &str) -> String {
         let bin = self.base.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -399,10 +397,6 @@ fn an_edit_that_conflicts_with_the_incoming_change_is_never_written_over() {
     assert_eq!(world.read("b.txt"), edited);
 }
 
-/// An edit saved while catch-up writes its files is not written over: the
-/// file is left alone and named, the branch stays, and the next run merges
-/// the edit or waits for it. `b.txt` once without an edit before the run and
-/// once with one; `c.txt` is deleted upstream.
 #[test]
 fn an_edit_saved_while_the_files_are_written_is_kept_and_named() {
     let late = B.replace("seven", "seven, edited late");

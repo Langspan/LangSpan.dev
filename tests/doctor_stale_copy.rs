@@ -275,8 +275,6 @@ fn restore_preserves_the_edit_when_it_cannot_check_the_coordinator() {
     assert_eq!(fs::read(file).unwrap(), leftover);
 }
 
-/// The status view leaves out open admissions that do not fit one frame. The
-/// one on the file to restore is still found.
 #[test]
 fn restore_leaves_a_held_file_alone_however_many_files_are_held() {
     let h = Harness::new("crowded");

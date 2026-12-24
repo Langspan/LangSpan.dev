@@ -187,9 +187,8 @@ pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Repl
     }
 }
 
-/// Each file, its lines and the session that wrote them, as one line of
-/// text: `"a.txt": lines 3-4, written by session S 2m ago; …`. What does not
-/// fit in `limit` bytes is counted.
+/// One line of text: `"a.txt": lines 3-4, written by session S 2m ago; …`.
+/// What does not fit in `limit` bytes is counted.
 pub(super) fn written_text(unread: &[langspan_core::WrittenLines], limit: usize) -> String {
     let room = limit.saturating_sub("and at least 64 more".len());
     let mut written = String::new();
