@@ -126,12 +126,12 @@ fn push_command(binary: &Path, state_dir: &Path) -> String {
 }
 
 /// The words `git-hook run pre-push` is called with by LangSpan's own hooks.
-pub const ENTRY: &str = "settings";
-pub const FILE: &str = "file";
+pub(crate) const ENTRY: &str = "settings";
+pub(crate) const FILE: &str = "file";
 
 /// What a hook of the person's own has to begin with, to have pushes checked
 /// and still get Git's list itself.
-pub fn lines_to_add(binary: &Path, state_dir: &Path) -> String {
+pub(crate) fn lines_to_add(binary: &Path, state_dir: &Path) -> String {
     let run = format!(
         "{KEEP_REFS} {} --state-dir {} {CALL} \"$@\" || [ $? -ne {HOLD_EXIT} ] || exit 1",
         quote(&binary.to_string_lossy()),

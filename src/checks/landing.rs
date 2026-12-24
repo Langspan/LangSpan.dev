@@ -17,9 +17,17 @@ mod turn;
 pub use turn::QueueView;
 use turn::with_turn;
 use turn::{Run, Waiter, land_batched};
+#[cfg(unix)]
+mod folder_move;
 pub mod gate;
 mod gate_log;
 mod hold;
+#[cfg(unix)]
+mod line;
+#[cfg(unix)]
+mod own_folder;
+#[cfg(unix)]
+pub use line::line;
 mod quarantine;
 mod ready;
 mod retention;
