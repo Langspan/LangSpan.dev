@@ -313,7 +313,7 @@ The questions this record put to the owner, and what was decided:
 ## Alternatives considered
 
 - **A desktop notice instead of an agent.** It tells the owner, which is often
-  enough, and the [desktop notices](../security/threat-model.md#desktop-notices)
+  enough, and the desktop notices
   already exist. It does not get the work done while the owner is away; the
   issue asks for that.
 - **Resume the ended session** (`claude --resume`). It keeps that session's

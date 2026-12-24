@@ -1,6 +1,7 @@
 # ADR 0043: The LangSpan coordination protocol, version 1
 
-**Status:** Accepted direction. On 28 November 2026 the owner decided that
+**Status:** Superseded in part, 24 December 2026: the conformance suite, WCP and the WebSocket were removed. The wire protocol is described in [docs/protocol](../protocol/README.md).
+Accepted direction. On 28 November 2026 the owner decided that
 LangSpan aims to be the standard protocol for coordinating coding agents
 ([epic #626](https://github.com/Langspan/LangSpan.dev/issues/626)). The design
 details in this record are open for review. Written 28 November 2026 for
@@ -18,7 +19,7 @@ include the envelope, scenario vectors, conformance command, opt-in loopback
 WebSocket, chain verification and event replay. Each remaining migration needs
 evidence of its own. Revisit when a conforming client and coordinator disagree on
 a vector or a new transport changes the trust boundary.
-[Protocol and conformance](../feature-map.md#protocol-and-conformance)
+[Protocol and conformance](../feature-map.md#protocol)
 [Event log](../feature-map.md#event-log)
 
 **Amended 23 December 2026.** Versioned keys (`versioned_keys`) and the conflict
