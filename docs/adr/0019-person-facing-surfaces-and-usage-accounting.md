@@ -245,19 +245,10 @@ holds the text against a list of words that would claim an outcome. Choices:
   hours long. Finding them takes about a hundred offsets from the zone's
   rules, read once; the local page finds them once per month per run and
   keeps them.
-- *Zone rules read in-process.* Offsets first came from one `date` child per
-  instant. A month needs about a hundred, and on a loaded macOS CI runner
-  they did not all finish within the 2 s deadline, even 32 at a time, so
-  `today` and `count` refused the month. `local_day` now reads the zone the
-  way the C library does: the TZif file (RFC 8536) that `TZ` or
-  `/etc/localtime` names, its 64-bit transitions and footer rule, or a POSIX
-  `TZ` rule. Unlike the C library, a `TZ` that is neither is refused rather
-  than taken as UTC. No child process is started, so no `date` arguments
-  differ between GNU and BSD, and no deadline applies. Reading a file
-  that is no zone file, or one of more than 256 KiB, gives no offset.
-  Leap-second zones are read as plain Unix time, at most half a minute off
-  at their changes. A Linux test compares the reader with GNU `date` in ten
-  zones and rules every 5 hours of 2024 to 2027. The
+- *Zone rules read in-process.* `local_day` asks SQLite, already a
+  dependency, for the local midnight; SQLite asks the C library. No `date`
+  child is started. Until 24 December 2026 (0.71.0) LangSpan read the
+  zone files itself. The
   core places each refusal in wall time by its generation's anchor and on a
   day by those instants; a refusal of a generation without an anchor is
   `undated`, in no month.

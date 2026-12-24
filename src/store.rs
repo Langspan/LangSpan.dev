@@ -62,6 +62,7 @@ pub(crate) mod fixture_gate;
 use fit::fits;
 #[cfg(unix)]
 use fixture_gate::configured as configured_gate;
+mod local_day;
 mod messages;
 mod paging;
 mod reads;
@@ -75,6 +76,7 @@ mod sim_tests;
 pub(crate) mod work;
 
 pub(crate) use event_reader::{Committed, EventReader};
+pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};

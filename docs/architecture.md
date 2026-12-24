@@ -34,7 +34,7 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | --- | --- | --- |
 | utility | `text` | text helpers, redaction, source tokens and signature arity |
 | | `ids` | ids, `sha256`, `registration` |
-| | `time` | `clock`, `local_day`, `zone` |
+| | `time` | `clock` |
 | | `protocol` | the wire protocol and page budgets |
 | | `regions` | `regions`, `breaks` |
 | | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`) and `HOST_DIRS` |
