@@ -5,10 +5,12 @@ name: Release
 # creates the tag vX.Y.Z at once and a draft Release. The jobs below then build
 # the binaries from that tag, run the two-developer demonstration on each,
 # write checksums, an SBOM per target and attestations, attach them to the
-# draft and publish it. verify-published then downloads each archive, checks
-# it and runs the demonstration again; withdraw handles a failure, and after
-# a pass homebrew-tap updates the Homebrew formula and npm calls
-# npm-publish.yml to publish the npm packages.
+# draft and publish it, once smoke passed on the packed archives.
+# verify-published then downloads each archive, checks it and runs the
+# demonstration again; withdraw handles a failure, and after a pass
+# homebrew-tap updates the Homebrew formula and npm calls npm-publish.yml to
+# publish the npm packages. verify-latest installs the result from npm, and
+# kill-switch stops later releases if that fails.
 # On train dispatch, release-please prepares the bump on a branch at the
 # soaked commit and the tag names that commit. release-record then opens the
 # pull request that records the version bump and the changelog on main, and
@@ -313,6 +315,72 @@ jobs:
           subject-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.tar.gz
           sbom-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.cdx.json
 
+  # The packed release itself, before anyone can install it. Each platform
+  # packs the npm package from the archives as npm-publish.yml stages it,
+  # installs it and runs it end to end, then upgrades a golden store and one
+  # written by the release npm lists as latest, and checks the time limits.
+  smoke:
+    name: Smoke ${{ matrix.platform }}
+    needs: [release-please, build]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { platform: macos, os: macos-26, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      SMOKE: tools/release-smoke/target/release/release-smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/release
+          pattern: "*-*-*"
+          merge-multiple: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18"
+          package-manager-cache: false
+      - name: Build release-smoke and gate-checks
+        run: |
+          rustup toolchain install
+          cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
+          cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
+      - id: pack
+        name: Checksums, npm tarball and this platform's binary
+        run: |
+          set -euo pipefail
+          npm_dir="$GITHUB_WORKSPACE/packaging/npm"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 langspan-*.tar.gz > SHA256SUMS
+          node "$npm_dir/stage.js" SHA256SUMS "$RUNNER_TEMP/langspan-npm"
+          npm pack "$RUNNER_TEMP/langspan-npm"
+          tar -xzf "langspan-$TAG-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          echo "CANDIDATE=$RUNNER_TEMP/langspan-$TAG-$TARGET/langspan" >> "$GITHUB_ENV"
+      # Each suite runs even when an earlier one failed, so the log shows
+      # every fault; any failure fails the job and so stops publish.
+      - name: Packaged-binary smoke
+        run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz"
+      - name: Upgrade smoke on the golden store
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE"
+      - name: Upgrade smoke from langspan@latest
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE" --from-npm-latest
+      - name: Perf ratchets
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE perf --binary "$CANDIDATE" --gate-checks tools/gate-checks/target/release/gate-checks --runs 9
+
   # @latest publishes only when the release commit's first parent passed
   # Rust checks (Linux), Windows and macOS post-merge on main, the rule @next
   # uses (scripts/green-sha.sh). A release commit only bumps versions, the
@@ -329,6 +397,7 @@ jobs:
     permissions:
       actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml
       contents: read
+      issues: read # the kill switch
     env:
       PROVED: ${{ needs.release-please.outputs.proved }}
       GH_TOKEN: ${{ github.token }}
@@ -338,6 +407,12 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Stop while @latest is paused
+        run: |
+          set -euo pipefail
+          paused=$(gh issue list --state open --search 'in:title "@latest paused"' --json number,title \
+            --jq '[.[] | select(.title | startswith("@latest paused"))] | .[0].number // empty')
+          [ -z "$paused" ] || { echo "the kill switch is on: issue #$paused is open; close it, then rerun this job" >&2; exit 1; }
       - name: Require the release candidate green on every platform
         run: |
           set -euo pipefail
@@ -366,7 +441,7 @@ jobs:
 
   publish:
     name: Checksums, provenance and publish
-    needs: [release-please, platforms-green, build, sbom, sbom-attestation]
+    needs: [release-please, platforms-green, build, smoke, sbom, sbom-attestation]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -645,6 +720,82 @@ jobs:
     uses: ./.github/workflows/npm-publish.yml # zizmor: ignore[self-repository] - GitHub's documented form for this repository's workflow at this commit; actionlint rejects '$/'
     with:
       tag: ${{ needs.release-please.outputs.tag }}
+
+  # What `npm install -g langspan` gives a user now: the version this run
+  # published, installed into an empty HOME. The registry can take a few
+  # minutes to list it.
+  verify-latest:
+    name: Install @latest from npm and run it
+    needs: [release-please, npm]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {}
+    outputs:
+      previous: ${{ steps.install.outputs.previous }}
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - id: install
+        name: Install langspan@latest into an empty HOME and run it
+        run: | # zizmor: ignore[adhoc-packages] - installing the published package is the check
+          set -euo pipefail
+          version=${TAG#v}
+          previous=$(npm view langspan versions --json |
+            jq -r --arg v "$version" '[.[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | map(select(. != $v)) | last // empty')
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          for _ in $(seq 20); do
+            latest=$(npm view langspan dist-tags.latest --prefer-online)
+            [ "$latest" != "$version" ] || break
+            sleep 15
+          done
+          [ "$latest" = "$version" ] || { echo "npm's latest is $latest, not $version" >&2; exit 1; }
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home"
+          export HOME="$home" PATH="$home/.npm-global/bin:$PATH"
+          npm install "langspan@latest" --global --prefix "$home/.npm-global" --no-audit --no-fund
+          said=$(langspan --version)
+          [ "$said" = "langspan $version" ] || { echo "installed langspan says '$said', not 'langspan $version'" >&2; exit 1; }
+          langspan demo
+
+  # While its issue is open, platforms-green publishes no further release.
+  kill-switch:
+    name: Pause @latest after a failed post-publish check
+    needs: [release-please, verify-latest]
+    if: failure() && needs.verify-latest.result == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # open the kill-switch issue
+    steps:
+      - name: Open the "@latest paused" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          PREVIOUS: ${{ needs.verify-latest.outputs.previous }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="@latest paused: post-publish check failed for ${TAG#v}"
+          body="$RUNNER_TEMP/paused.md"
+          {
+            printf 'Installing langspan@%s from npm into an empty HOME and running it failed: %s\n\n' "${TAG#v}" "$RUN_URL"
+            printf "No release is published until this issue is closed. Add a \`Prevented-by: <test path, check or PR>\` line to the body or a comment before closing, or the incident guard reopens it.\n\n"
+            printf 'To restore the previous @latest, run with an npm account that may publish langspan:\n\n'
+            printf '    npm dist-tag add langspan@%s latest\n' "${PREVIOUS:-<previous version>}"
+          } > "$body"
+          open=$(gh issue list --state open --search 'in:title "@latest paused"' --json number,title \
+            --jq '[.[] | select(.title | startswith("@latest paused"))] | .[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
 
   # A published release that fails verification stops being the one users
   # get: it is marked a prerelease, the previous release becomes latest
