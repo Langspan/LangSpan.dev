@@ -198,6 +198,7 @@ fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
         caller,
         w.root("tree").to_str().unwrap(),
         "Git did not confirm in time",
+        "used when last seen, not confirmed",
     ] {
         assert!(reason.contains(part), "{part}: {reason}");
     }

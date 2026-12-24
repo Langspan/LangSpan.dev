@@ -6,6 +6,7 @@ use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
 use langspan_core::NOTICE_DEPENDENTS;
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// Bytes of JSON one answer's callers take at most, a quarter of a frame.
@@ -107,10 +108,8 @@ pub(in crate::daemon) fn peer_callers(
         .into_iter()
         .filter(|(_, registration)| registration.root.is_dir())
     {
-        let Some(indexed) = graph.inflight_callers(&registration, renamed)? else {
-            unchecked += 1;
-            continue;
-        };
+        let (indexed, scanned) = graph.inflight_callers(&registration, renamed)?;
+        unchecked += u32::from(!scanned);
         if indexed.is_empty() {
             continue;
         }
@@ -119,8 +118,17 @@ pub(in crate::daemon) fn peer_callers(
             &repo.repository_id,
             deadline,
         );
-        let answered = changed.is_some();
-        let dirty = changed.unwrap_or_default();
+        let late = |deadline| Instant::now() >= deadline;
+        let changed = match changed {
+            Ok(None) => continue,
+            Err(_) if !late(deadline) => {
+                unchecked += u32::from(scanned);
+                continue;
+            }
+            answered => answered.ok().flatten(),
+        };
+        let dirty = changed.clone().unwrap_or_default();
+        let mut without = BTreeSet::new();
         let mut by_name = vec![Vec::new(); renamed.len()];
         let mut remaining = dirty.iter();
         'batches: while Instant::now() < deadline
@@ -147,22 +155,19 @@ pub(in crate::daemon) fn peer_callers(
                         if paths.len() == NOTICE_DEPENDENTS {
                             break;
                         }
+                    } else if !late(deadline) {
+                        without.insert((name.clone(), path));
                     }
                 }
             }
         }
-        let answered = answered && Instant::now() < deadline;
+        let late = late(deadline);
         let worktree = registration.root.to_string_lossy().into_owned();
         let sessions = langspan_core::live_sessions(state, other);
         for (name, mut paths) in renamed.iter().zip(by_name) {
-            let unconfirmed = !answered && paths.is_empty();
+            let unconfirmed = late && paths.is_empty();
             if unconfirmed {
-                paths = indexed
-                    .iter()
-                    .filter(|(called, _)| called == name)
-                    .map(|(_, path)| path.clone())
-                    .take(NOTICE_DEPENDENTS)
-                    .collect();
+                paths = last_seen(&registration.root, name, &indexed, &changed, &without);
             }
             if !paths.is_empty() {
                 callers.push(PeerCallers {
@@ -179,6 +184,24 @@ pub(in crate::daemon) fn peer_callers(
         callers: within_budget(callers),
         unchecked,
     })
+}
+
+fn last_seen(
+    root: &std::path::Path,
+    name: &str,
+    indexed: &[(String, String)],
+    changed: &Option<BTreeSet<String>>,
+    without: &BTreeSet<(String, String)>,
+) -> Vec<String> {
+    indexed
+        .iter()
+        .filter(|seen| seen.0 == name && !without.contains(*seen))
+        .map(|(_, path)| path)
+        .filter(|path| changed.as_ref().is_none_or(|now| now.contains(*path)))
+        .filter(|path| root.join(path).is_file())
+        .take(NOTICE_DEPENDENTS)
+        .cloned()
+        .collect()
 }
 
 fn still_mentions(
@@ -502,6 +525,76 @@ mod tests {
         assert!(!known.callers[0].unconfirmed);
         let uncalled = found(&index, "unused", Duration::ZERO);
         assert_eq!(uncalled, RenameCallers::default());
+    }
+
+    #[test]
+    fn a_folder_left_by_a_removed_worktree_names_no_caller_and_a_broken_worktree_is_unchecked() {
+        let scratch = Scratch::new("rename-callers-leftover");
+        let (main, broken) = scratch.linked();
+        let left = main.join(".claude/worktrees/left");
+        let at = left.to_str().unwrap();
+        fixture_git(&main, &["worktree", "add", "--quiet", "--detach", at]);
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
+        let state = state(&[("main", &main), ("left", &left), ("broken", &broken)]);
+        let dirty = ["src/caller.rs"];
+        scan(&mut index, "left", &left, &[(dirty[0], CALLER)], &dirty);
+        scan(&mut index, "broken", &broken, &[], &[]);
+        fs::remove_file(left.join(".git")).unwrap();
+        fs::remove_dir_all(left.join("src")).unwrap();
+        fs::create_dir(left.join("target")).unwrap();
+        let found = |index: &crate::graph::Index, time: Duration| {
+            let renamed = ["parse_config".to_owned()];
+            peer_callers(&state, index, "main", &renamed, Instant::now() + time).unwrap()
+        };
+        for time in [ENOUGH, Duration::ZERO] {
+            assert_eq!(found(&index, time), RenameCallers::default(), "{time:?}");
+        }
+        scan(&mut index, "broken", &broken, &[(dirty[0], CALLER)], &dirty);
+        fs::write(broken.join(".git"), "gitdir: /nowhere\n").unwrap();
+        let unchecked = RenameCallers {
+            callers: Vec::new(),
+            unchecked: 1,
+        };
+        assert_eq!(found(&index, ENOUGH), unchecked);
+    }
+
+    #[test]
+    fn what_git_found_unchanged_or_the_disk_without_the_name_is_not_named_when_time_runs_out() {
+        let scratch = Scratch::new("rename-callers-last-seen");
+        let files = ["committed.rs", "reread.rs", "still.rs"].map(str::to_owned);
+        for file in &files {
+            fs::write(scratch.0.join(file), CALLER).unwrap();
+        }
+        let indexed = files.clone().map(|file| ("parse_config".to_owned(), file));
+        let named = |changed: &Option<BTreeSet<String>>, without: &BTreeSet<_>| {
+            last_seen(&scratch.0, "parse_config", &indexed, changed, without)
+        };
+        assert_eq!(named(&None, &BTreeSet::new()), files);
+        let changed = Some(files[1..].iter().cloned().collect());
+        let without = BTreeSet::from([indexed[1].clone()]);
+        assert_eq!(named(&changed, &without), files[2..]);
+    }
+
+    #[test]
+    fn a_worktree_not_scanned_since_the_start_is_unchecked_and_its_known_caller_is_found() {
+        let scratch = Scratch::new("rename-callers-restarted");
+        let (main, tree) = scratch.linked();
+        let database = scratch.0.join("graph.sqlite3");
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let dirty = ["src/caller.rs"];
+        let mut before = crate::graph::Index::open(&database).unwrap();
+        scan(&mut before, "tree", &tree, &[(dirty[0], CALLER)], &dirty);
+        drop(before);
+        let index = crate::graph::Index::open(&database).unwrap();
+        for (name, callers) in [("parse_config", 1), ("unused", 0)] {
+            let by = Instant::now() + ENOUGH;
+            let found = peer_callers(&state, &index, "main", &[name.into()], by).unwrap();
+            assert_eq!(
+                (found.callers.len(), found.unchecked),
+                (callers, 1),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]

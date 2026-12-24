@@ -332,7 +332,8 @@ Any failure is a note in the diagnostic, never a decision.
   sessions. Git is asked only in the worktrees where the index names a
   caller; what it does not confirm in time is listed from the index and
   marked `unconfirmed`. `unchecked` counts the worktrees without a complete
-  scan. Nothing is recorded. A daemon without the
+  scan since the start and those where Git failed; a folder that is no longer
+  that worktree is skipped. Nothing is recorded. A daemon without the
   capability is asked about the calls only. The Claude Code and Codex
   file-tool hooks send `renamed` before admission. When the answer lists
   callers, the hook holds the write once per session, file and name (coverage

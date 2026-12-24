@@ -50,10 +50,15 @@ impl Index {
         &self,
         of: &crate::ids::registration::Registration,
         names: &[String],
-    ) -> Result<Option<Vec<(String, String)>>, Failure> {
+    ) -> Result<(Vec<(String, String)>, bool), Failure> {
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
-            return Ok(None);
+            return Ok((Vec::new(), false));
         }
+        let scanned = self.query_one(
+            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1)",
+            [&of.workspace_id],
+            |row| row.get(0),
+        )?;
         self.query_all(
             "SELECT n.value, f.path FROM inflight_files f CROSS JOIN json_each(?2) n
              WHERE f.workspace_id = ?1
@@ -62,7 +67,7 @@ impl Index {
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .map(Some)
+        .map(|callers| (callers, scanned))
     }
 
     pub(crate) fn caller_candidates(

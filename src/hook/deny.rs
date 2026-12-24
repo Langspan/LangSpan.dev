@@ -446,7 +446,7 @@ mod tests {
             (deny_unread(&[written]), "Read the file, then make the edit"),
             (deny_interface(&[changed]), "Check the write against"),
             (
-                super::super::rename_hold::hold(&[&renamed], &[caller]),
+                super::super::rename_hold::hold(&[&renamed], &[caller], 0),
                 "Keep the old name for its callers",
             ),
             (
