@@ -210,6 +210,8 @@ pub enum Phase {
     ShellPost {
         /// Known only now: the host moved the command to the background.
         background: bool,
+        /// False for a command the host's own permissions denied.
+        ran: bool,
     },
 }
 

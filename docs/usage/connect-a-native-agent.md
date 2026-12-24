@@ -230,6 +230,7 @@ The Claude installer uses `.claude/settings.local.json`; Codex uses
 | Session-start and prompt briefing, the supported edit hooks and session-end handling | All |
 | End-of-reply handling (`Stop`) | Claude Code and Codex |
 | `SubagentStop` ([ADR 0027](../adr/0027-turn-and-batch-events.md)) | Claude Code and Codex |
+| `SubagentStart` | Codex |
 | `StopFailure` and `PostToolBatch` | Claude Code |
 
 Existing unrelated settings and hooks are preserved. The host's own folder and

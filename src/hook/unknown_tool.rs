@@ -26,6 +26,7 @@ pub fn told(mut reply: Reply, event: &io::Result<Vec<u8>>, config: &Config) -> R
 
 pub fn finding(state_dir: &Path) -> Option<(bool, String)> {
     let dir = state_dir.join("unknown-tools");
+    super::wait::prune(&dir);
     let marks = fs::read_dir(dir).ok()?.flatten();
     let marks: Vec<_> = marks.map(|mark| fs::read_to_string(mark.path())).collect();
     let tools: BTreeSet<_> = marks.iter().flatten().map(String::as_str).collect();

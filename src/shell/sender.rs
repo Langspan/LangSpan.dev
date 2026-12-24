@@ -462,6 +462,7 @@ mod tests {
             pending: false,
             named: Vec::new(),
             writes_only_named: false,
+            process_unseen: false,
             background: false,
             commit_mine: false,
             names_sender: true,

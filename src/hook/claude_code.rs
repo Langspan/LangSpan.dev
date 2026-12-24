@@ -136,7 +136,10 @@ fn resolve_file<'a>(
     let file_path = keys
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str))
-        .ok_or_else(|| Reply::not_read("tool input names no file"))?;
+        .ok_or_else(|| match event.tool_name.as_deref() {
+            Some(READ_TOOL | SEARCH_TOOL) => unsupported("the read names no file"),
+            _ => Reply::not_read("tool input names no file"),
+        })?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
         config,
         SOURCE,
@@ -474,7 +477,7 @@ fn shell(
     let background = input("run_in_background").and_then(Value::as_bool) == Some(true)
         || input("block_until_ms").and_then(Value::as_u64) == Some(0)
         || event.backgrounded;
-    let operation = crate::hook::shell_operation(
+    let mut operation = crate::hook::shell_operation(
         SOURCE,
         &host_session,
         parent,
@@ -489,6 +492,9 @@ fn shell(
             pre_tool_context: true,
         },
     );
+    if let Phase::ShellPost { ran, .. } = &mut operation.phase {
+        *ran = event.hook_event_name != "PermissionDenied";
+    }
     let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
     Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))
 }

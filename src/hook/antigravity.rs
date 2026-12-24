@@ -428,8 +428,10 @@ fn tool_call(
         );
         return Ok((operation, config));
     }
-    let file_path =
-        text(path_key(tool)).ok_or_else(|| Reply::not_read("the tool call names no file"))?;
+    let file_path = text(path_key(tool)).ok_or_else(|| match reads {
+        true => unsupported("the read names no file"),
+        false => Reply::not_read("the tool call names no file"),
+    })?;
     let cwd = event.directory(Some(file_path));
     let config = resolve(cwd)?;
     let key = file_key(&config.root, cwd, file_path)

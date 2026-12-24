@@ -60,7 +60,13 @@ pub(crate) fn shell_operation(
             ),
         }
     } else {
-        (Vec::new(), Phase::ShellPost { background })
+        (
+            Vec::new(),
+            Phase::ShellPost {
+                background,
+                ran: true,
+            },
+        )
     };
     Operation {
         source: source.into(),
@@ -218,6 +224,7 @@ fn new_shell_record(
         pending: false,
         named,
         writes_only_named: false,
+        process_unseen: false,
         background,
         commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
@@ -321,6 +328,7 @@ impl Session<'_> {
             call,
         );
         record.writes_only_named = unknown.is_none();
+        record.process_unseen = self.config.native_grok;
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
@@ -410,6 +418,33 @@ impl Session<'_> {
         }
     }
 
+    /// The files a finished command changed, and what it left checked out. One
+    /// that never `ran` changed nothing, whatever else changed meanwhile.
+    fn changed_by(
+        &self,
+        record: &crate::shell::Record,
+        ran: bool,
+    ) -> (
+        Result<Vec<String>, String>,
+        Option<crate::shell::CheckoutLeft>,
+    ) {
+        let before = match &record.before {
+            _ if !ran => return (Ok(Vec::new()), None),
+            Err(reason) => return (Err(reason.clone()), None),
+            Ok(before) => before,
+        };
+        let after = match self.snapshot(self.deadline) {
+            Ok(after) => after,
+            Err(reason) => return (Err(reason), None),
+        };
+        let changed = crate::shell::changed(before, &after, |path| file_state(self.root, path));
+        let some = changed.as_ref().is_ok_and(|files| !files.is_empty());
+        let checkout = (record.moves_checkout)
+            .then(|| crate::shell::checkout_left(before, &after, some))
+            .flatten();
+        (changed, checkout)
+    }
+
     /// `context`: the host's post-tool reply takes context, so the notice of
     /// replaced lines (issue #24) can reach the model.
     pub(crate) fn shell_post(
@@ -417,7 +452,7 @@ impl Session<'_> {
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
         context: bool,
-        background: bool,
+        (background, ran): (bool, bool),
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -433,23 +468,7 @@ impl Session<'_> {
                 return Reply::none("unknown", "this command's changes were already handled");
             }
             None => {
-                let mut checkout = None;
-                let result = match &record.before {
-                    Err(reason) => Err(reason.clone()),
-                    Ok(before) => self.snapshot(self.deadline).and_then(|after| {
-                        let changed = crate::shell::changed(before, &after, |path| {
-                            file_state(self.root, path)
-                        });
-                        if record.moves_checkout {
-                            checkout = crate::shell::checkout_left(
-                                before,
-                                &after,
-                                changed.as_ref().is_ok_and(|files| !files.is_empty()),
-                            );
-                        }
-                        changed
-                    }),
-                };
+                let (result, checkout) = self.changed_by(&record, ran);
                 let mut run = record;
                 run.background |= background;
                 run.checkout = checkout;

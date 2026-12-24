@@ -83,9 +83,7 @@ pub(crate) fn lifecycle_event(
                 Err(reply) => reply,
             });
         }
-        "SubagentStart" if config.native_grok => {
-            return Some(subagent_started(&event, source, config, deadline));
-        }
+        "SubagentStart" => return Some(subagent_started(&event, source, config, deadline)),
         _ => return None,
     };
     if event.agent_id.is_some() {
@@ -166,8 +164,9 @@ pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Repl
     Some(reply)
 }
 
-/// Registers a Grok Build subagent below the session that starts it, which no
-/// later event of the subagent names, and briefs it.
+/// Registers a subagent below the session that starts it and briefs it with its
+/// own session ID first. No later event of a Grok Build subagent names its
+/// parent, and a Codex subagent is otherwise told its parent's ID alone.
 fn subagent_started(
     event: &LifecycleEvent,
     source: &str,
@@ -175,17 +174,23 @@ fn subagent_started(
     deadline: Instant,
 ) -> Reply {
     let usable = |id: &Option<String>| id.clone().filter(|id| valid_host_id(id));
-    let (Some(host), Some(agent)) = (usable(&event.session_id), usable(&event.agent_id)) else {
+    let own = usable(&event.session_id)
+        .zip(usable(&event.agent_id))
+        .and_then(|(host, agent)| match config.native_grok {
+            true => Some((agent, Some(format!("{source}.{host}")))),
+            false => own_session(source, &host, Some(&agent)),
+        });
+    let Some((own, parent)) = own else {
         return Reply::none("unsupported", "subagent start lacks a usable identity");
     };
     let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
         Ok(config) => config,
         Err(reply) => return reply,
     };
-    let parent = format!("{source}.{host}");
+    let (own, parent) = enter_session(&config, source, own, parent, deadline);
     lifecycle(
         source,
-        (&agent, Some(parent)),
+        (&own, parent),
         LifecycleKind::Start,
         (&event.hook_event_name, None, None),
         &config,

@@ -844,19 +844,27 @@ fn a_grok_command_that_still_runs_contests_changes_no_command_names() {
     for (wait, moved) in [(0, false), (30_000, true)] {
         let f = Fixture::new();
         for phase in ["PreToolUse", "PostToolUse"] {
-            let event = json!({
+            let mut event = json!({
                 "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
                 "tool_name": "run_terminal_command", "tool_use_id": "alice-dev",
-                "tool_input": {"command": "npm run dev", "block_until_ms": wait},
-                "isBackgrounded": moved,
+                "tool_input": {"command": "npm run dev -- --port 4000", "block_until_ms": wait},
             });
+            if phase == "PostToolUse" {
+                event["isBackgrounded"] = moved.into();
+            }
             let state = f.base.join("state");
             let extra = ["--caller", "grok"];
             support::hook_run(&state, "claude-code", "work", &f.work(), &extra, &event);
         }
-        let command = "for f in gen.txt*; do printf g > $f; done";
-        let (_, carol) = f.bash_call(CAROL, "carol-1", command);
-        assert_eq!(carol.unwrap().coverage, "contested", "{wait} {moved}");
+        for call in ["carol-1", "carol-2"] {
+            let command = format!("for f in {call}.txt*; do printf g > $f; done");
+            let (_, carol) = f.bash_call(CAROL, call, &command);
+            assert_eq!(
+                carol.unwrap().coverage,
+                "contested",
+                "{call} {wait} {moved}"
+            );
+        }
     }
 }
 

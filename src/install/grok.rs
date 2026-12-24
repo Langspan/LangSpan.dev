@@ -32,18 +32,10 @@ pub(crate) const EVENTS: [&str; 11] = [
     "SubagentStop",
 ];
 
-/// Claude Code's matcher, and the name that also stands for `hashline_edit`.
-pub(crate) fn matcher(event: &str, outline_reads: bool) -> Option<String> {
-    let matcher = CLAUDE.matcher_for(event, outline_reads)?;
-    Some(format!("{matcher}|StrReplace"))
-}
-
-/// Whether each event has one of `ours` in `settings`, for every tool.
+/// Whether each event has one of `ours` in `settings`.
 pub(crate) fn complete(settings: &Value, ours: impl Fn(&Value) -> bool) -> bool {
     let hooks = settings.get(CLAUDE.table()).unwrap_or(&Value::Null);
-    let (tools, _) = EVENTS.split_at(TOOL_EVENTS);
-    super::missing_of(&EVENTS, hooks, &ours).is_empty()
-        && super::stale_of(tools, hooks, matcher, ours).is_empty()
+    super::missing_of(&EVENTS, hooks, ours).is_empty()
 }
 
 pub(crate) fn managed(hook: &Value) -> bool {

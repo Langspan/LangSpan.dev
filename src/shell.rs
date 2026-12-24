@@ -84,6 +84,10 @@ pub struct Record {
     /// Another session's change to any other file is not this run's.
     #[serde(default)]
     pub writes_only_named: bool,
+    /// The host is not known to keep the command in its shell's arguments
+    /// (Grok Build), so no live process tells whether the run has ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub process_unseen: bool,
     /// Started in the background (Claude Code's `run_in_background`): it
     /// may still be running after its call returns, so until
     /// `RUN_LIFETIME_MS` after it started it contests other sessions' changes
@@ -1820,6 +1824,7 @@ mod diff {
             pending: false,
             named: Vec::new(),
             writes_only_named: false,
+            process_unseen: false,
             background: false,
             commit_mine: false,
             names_sender: false,

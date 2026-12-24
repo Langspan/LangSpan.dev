@@ -44,7 +44,7 @@ pub(super) fn pane_env(home: Option<&Path>) -> Result<Vec<(String, OsString)>, c
 }
 
 pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
-    use crate::install::{self, grok};
+    use crate::install::{self, Vendor, grok};
 
     let home = detect::UserHome::new(home.map(Path::to_owned))?;
     let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
@@ -62,7 +62,10 @@ pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate:
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
         })
     };
-    if file.is_some() && grok::complete(&settings, ours) {
+    if file.is_some()
+        && grok::complete(&settings, ours)
+        && install::stale_matchers(Vendor::ClaudeCode, &settings, ours).is_empty()
+    {
         return Ok(());
     }
     let install = detect::scoped_install_command("'' --grok yes", &home, state);
