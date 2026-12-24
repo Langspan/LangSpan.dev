@@ -110,7 +110,7 @@ impl Fixture {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .arg("--state-dir")
                 .arg(self.state())
-                .args(["graph", "symbol", "work", "greet", "--json"])
+                .args(["graph", "references", "work", "greet", "--json"])
                 .output()
                 .unwrap();
             let answer: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();

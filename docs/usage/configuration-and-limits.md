@@ -75,7 +75,7 @@ the CLI's; the CLI's answers are unchanged.
 | The `status` view | It leaves more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
 | A result no rule can cut, such as an oversized landing report | Replaced by the error `reply_too_large`, which keeps the operation's `exit_code` and outcome; the CLI's `--json` gives the whole answer. |
 
-History is read in bounded pages; large status snapshots remain subject to the
+Large status snapshots remain subject to the
 IPC response limit. Git observation also has explicit file, byte, branch, and
 deadline bounds; an incomplete scan does not become a complete snapshot. See
 [implementation status](../IMPLEMENTATION_STATUS.md) and the

@@ -36,7 +36,6 @@
             "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
             "session_id": {"$ref": "common.schema.json#/$defs/id"},
             "keys": {"type": "array", "items": {"$ref": "#/$defs/key_pattern"}, "minItems": 1, "maxItems": 64},
-            "dependents": {"type": "integer", "minimum": 0, "maximum": 2},
             "after_seq": {"$ref": "common.schema.json#/$defs/count"}
           }
         }
@@ -50,9 +49,7 @@
         "type": {"const": "subscribed"},
         "version": {"const": 10},
         "request_id": {"$ref": "common.schema.json#/$defs/id"},
-        "after_seq": {"$ref": "common.schema.json#/$defs/count"},
-        "dependents": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "minItems": 1, "maxItems": 256},
-        "truncated": {"const": true}
+        "after_seq": {"$ref": "common.schema.json#/$defs/count"}
       }
     },
     "event": {

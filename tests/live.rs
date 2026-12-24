@@ -20,8 +20,6 @@ mod claude_land_skill;
 mod claude_languages;
 #[path = "live/claude_message_paths.rs"]
 mod claude_message_paths;
-#[path = "live/claude_plan_work.rs"]
-mod claude_plan_work;
 #[path = "live/claude_push.rs"]
 mod claude_push;
 #[path = "live/claude_revert_hold.rs"]

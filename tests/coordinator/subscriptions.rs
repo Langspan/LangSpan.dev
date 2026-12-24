@@ -171,15 +171,9 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
     coordinator.workspace("app", &["src/a.rs"]);
     let mut client = Client::open(&coordinator);
     let bad_path = subscribe("s-2", "app", "bob", whole("../a.rs"), None);
-    let too_deep = {
-        let mut frame = subscribe("s-3", "app", "bob", whole("src/a.rs"), None);
-        frame["command"]["dependents"] = 3.into();
-        frame
-    };
     let past = subscribe("s-0", "app", "bob", whole("src/a.rs"), Some(1_000_000));
     for (frame, code) in [
         (bad_path, "invalid_path"),
-        (too_deep, "invalid_subscription"),
         (past, "invalid_subscription"),
     ] {
         client.send(&frame);
@@ -260,44 +254,6 @@ fn the_coordinator_holds_at_most_64_connections_and_hooks_still_get_answers() {
     let status = coordinator.call(&request("status-1", json!({"op":"status"})));
     assert_eq!(status["outcome"]["type"], "status", "{status}");
     drop(held);
-}
-
-/// The source index is built by the coordinator's own scans of a real
-/// checkout, so the test waits for it to name the caller.
-#[test]
-fn a_file_that_depends_on_a_subscribed_key_is_watched_whole() {
-    let coordinator = Coordinator::start(json!({}));
-    coordinator.workspace_of(
-        "app",
-        &[
-            ("src/api.rs", "pub fn upload() {}\n"),
-            ("src/caller.rs", "pub fn run() { upload(); }\n"),
-        ],
-    );
-    coordinator.session("alice", "app");
-    let upload = json!([{"key":{"type":"symbol","path":"src/api.rs","symbol":["upload"]}}]);
-    let mut request = subscribe("s-1", "app", "bob", upload, None);
-    request["command"]["dependents"] = 1.into();
-    let mut held = None;
-    support::wait_until(
-        "the source index to name src/caller.rs as a dependent",
-        Duration::from_secs(60),
-        || {
-            let mut client = Client::open(&coordinator);
-            client.send(&request);
-            let frame = client.frame();
-            assert_eq!(frame["type"], "subscribed", "{frame}");
-            let found = frame["dependents"] == json!(["src/caller.rs"]);
-            if found {
-                meets_schema(&frame);
-                held = Some(client);
-            }
-            found
-        },
-    );
-    let mut client = held.unwrap();
-    let seq = coordinator.edit("e-1", "alice", "src/caller.rs");
-    assert_eq!(client.frame()["seq"], seq);
 }
 
 /// bob's subscription to `src/a.rs`, with `intents` when `with`.

@@ -142,7 +142,7 @@ impl Transcript {
         loop {
             let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
             let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
-            let (_, symbols, _) = self.run(&["graph", "symbol", workspace, "parse", "--json"]);
+            let (_, symbols, _) = self.run(&["graph", "references", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
             if !answer["outcome"]["scan"].is_null()
                 && symbols["outcome"]["symbols"]
@@ -273,7 +273,6 @@ cases! {
     CheckoutRunObserved => "observe checkout run",
     UncoordinatedObserved => "observe uncoordinated",
     Recall => "recall",
-    History => "graph history",
     StateSummary => "state summary request",
     StatusLine => "status line",
     RefusalRecorded => "record refusal",
@@ -282,14 +281,9 @@ cases! {
     WaitRecorded => "record wait",
     Dashboard => "dashboard",
     Version => "version",
-    Graph => "graph symbol",
+    Graph => "graph references",
     GraphContext => "graph context",
-    GraphInflight => "graph inflight",
-    GraphPath => "graph path",
-    GraphMap => "graph map",
-    PlanWork => "plan",
     CallBreaks => "check calls",
-    GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
     Error => "complete, an unknown admission",
 }
@@ -656,7 +650,6 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.case("graph history", &["graph", "history", "w", "parse"]);
     t.case("compact", &["compact"]);
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
@@ -693,17 +686,7 @@ fn transcript_of_the_remaining_outcomes() {
     t.run(&["session", "start", "s1", "w", "--request-id", "r-s1"]);
     t.run(&["session", "start", "s2", "w", "--request-id", "r-s2"]);
 
-    t.case("graph symbol", &["graph", "symbol", "w", "parse"]);
-    t.case("graph path", &["graph", "path", "w", "parse", "parse"]);
-    t.case("graph map", &["graph", "map", "w"]);
-    let units = t.base.join("units.json");
-    std::fs::write(&units, r#"[{"id":"a","paths":["x.rs"]},{"id":"b"}]"#).unwrap();
-    t.case(
-        "plan",
-        &["plan", "w", "--units", &units.display().to_string()],
-    );
-    t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
-    t.case("graph inflight", &["graph", "inflight", "w"]);
+    t.case("graph references", &["graph", "references", "w", "parse"]);
     support::owner_grants(&t.base.join("state"), true);
     t.request(
         "graph context",

@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
-    PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
+    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
+    PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
     SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    WiderCheck, WrittenLines, is_false, is_zero_u64,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -155,8 +155,7 @@ pub enum Command {
     },
     /// The hook placed these items of a `Brief` with `confirm` in the
     /// session's context and is returning it (issue #531): they are told.
-    /// At most `MAX_TOLD` keys, from `briefing_keys`. Capability
-    /// `confirmed_briefings`.
+    /// At most `MAX_TOLD` keys, from `briefing_keys`.
     ConfirmTold {
         session_id: String,
         keys: Vec<u64>,
@@ -212,7 +211,7 @@ pub enum Command {
         /// The names the written text calls, at most `MAX_CALL_SITES`. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
-        /// lists the file (issue #917). Capability `interface_calls`.
+        /// lists the file (issue #917).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -633,19 +632,6 @@ pub enum Command {
         path: Option<String>,
         limit: u32,
     },
-    /// Read-only, answered from the event log: the recorded interface
-    /// changes of definitions named `name`, newest first, in `path` or in
-    /// any file, older than `before_seq` when given (roadmap D4). Never
-    /// recorded.
-    History {
-        workspace_id: String,
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        path: Option<String>,
-        limit: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        before_seq: Option<u64>,
-    },
     /// Read-only: how many sessions work, wait or need a person, and the
     /// refusals since `from_ms` (wall clock), in the repository at `root` or
     /// in every workspace.
@@ -711,73 +697,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
     },
-    /// Read-only, answered from the derived index: where `name` is defined.
-    /// With `detail`, each definition also carries its body digest, calls,
-    /// callers, notes and last check (roadmap D1).
-    GraphSymbol {
-        workspace_id: String,
-        name: String,
-        limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        detail: bool,
-        /// Rank the definitions as a code briefing does and give each the
-        /// files that mention its name (roadmap C2).
-        #[serde(default, skip_serializing_if = "is_false")]
-        rank: bool,
-        /// The asking session, whose own files rank first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
-        /// Follow recorded renames of `name` to its newest name and look
-        /// that up instead (roadmap D7); the answer's `renamed` says which.
-        #[serde(default, skip_serializing_if = "is_false")]
-        renamed: bool,
-    },
     /// Read-only: where `name` is mentioned.
     GraphReferences {
         workspace_id: String,
         name: String,
         limit: u32,
-    },
-    /// Read-only: what `path` exports and which files mention those names.
-    GraphImpact {
-        workspace_id: String,
-        path: String,
-        limit: u32,
-        /// Levels to follow, 1 to `MAX_IMPACT_DEPTH` (roadmap D2). Above 1
-        /// the answer adds `levels`.
-        #[serde(default = "one", skip_serializing_if = "is_one")]
-        depth: u32,
-    },
-    /// Read-only: the files the index cannot answer for, by reason, at
-    /// most `limit` paths per list (roadmap D8).
-    GraphBlindSpots {
-        workspace_id: String,
-        limit: u32,
-    },
-    /// Read-only: the shortest chains of calls from a definition named
-    /// `from` to one named `to`, at most `max_hops` calls long (1 to
-    /// `MAX_PATH_HOPS`), found by name and by import path (roadmap D3).
-    GraphPath {
-        workspace_id: String,
-        from: String,
-        to: String,
-        #[serde(default = "default_path_hops")]
-        max_hops: u32,
-    },
-    /// Read-only: the workspace's areas at `depth` (1 to `MAX_MAP_DEPTH`)
-    /// with their files, exports and languages, and the edges between them
-    /// (roadmap D3).
-    GraphMap {
-        workspace_id: String,
-        #[serde(default = "one")]
-        depth: u32,
-    },
-    /// Read-only: split planned `units` into groups that share no file and
-    /// have no one-hop mention between them, and say which of their files a
-    /// live admission or intent holds (roadmap B18). Never recorded.
-    PlanWork {
-        workspace_id: String,
-        units: Vec<PlanUnit>,
     },
     /// Read-only: for each name that is defined in the workspace, up to
     /// `limit` definitions and the files that mention it. Never recorded.
@@ -797,12 +721,6 @@ pub enum Command {
         /// Used for this query only: never logged, recorded or kept.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         qualifiers: Vec<String>,
-    },
-    /// Read-only: what other worktrees of the workspace's repository have
-    /// in flight that any of its indexed files mention (roadmap C7). Never
-    /// recorded.
-    GraphInflight {
-        workspace_id: String,
     },
     /// Answered by the daemon with its source index: the calls among
     /// `calls` whose argument count does not fit a signature another live
@@ -961,7 +879,7 @@ pub enum Command {
         /// With `deliver`, a hook's briefing (issue #531): what it shows for
         /// the first time is told only once the hook sends `ConfirmTold`,
         /// so a hook that times out before it returns the text leaves it
-        /// untold. Capability `confirmed_briefings`.
+        /// untold.
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
         /// The hook confirms the messages in this brief after writing its complete reply.

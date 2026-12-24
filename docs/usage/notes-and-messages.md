@@ -122,12 +122,6 @@ content and found the definition's bytes unchanged. A `changed`, `gone` or
 
 ### Where an anchored note is told
 
-`graph symbol NAME --detail` lists a `current` anchored note with the one
-definition it is about, matched by file, name, kind and `body_digest`, even
-when the note names no paths. A second definition of the name in that file
-does not carry it. A plain note is listed with every definition in the files
-it names.
-
 An anchored note reaches sessions working on the definition's file or the
 note's files, and sessions whose files mention the name (a name lookup, as
 `graph references`). It is not told to every session, even without a path.

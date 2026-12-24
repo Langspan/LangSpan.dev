@@ -132,7 +132,7 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(&state)
-            .args(["graph", "symbol", "live", "resize", "--json"])
+            .args(["graph", "references", "live", "resize", "--json"])
             .output()
             .unwrap();
         let found: Value = serde_json::from_slice(&found.stdout).unwrap_or_default();

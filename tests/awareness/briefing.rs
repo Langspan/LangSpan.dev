@@ -1875,15 +1875,11 @@ fn indexed(f: &Fixture, name: &str, path: &str) {
         let answer = client::call(
             &f.state_dir(),
             &Request::new(
-                "symbol",
-                Command::GraphSymbol {
+                "references",
+                Command::GraphReferences {
                     workspace_id: "work".into(),
                     name: name.into(),
                     limit: 10,
-                    detail: false,
-                    rank: false,
-                    session_id: None,
-                    renamed: false,
                 },
             ),
         );

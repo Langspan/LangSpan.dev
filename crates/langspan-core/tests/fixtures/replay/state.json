@@ -66,18 +66,6 @@
       "workspace_id": "work"
     }
   ],
-  "renames": {
-    "work": [
-      {
-        "after": "fn send()",
-        "after_name": "transmit",
-        "evidence": "same_body",
-        "kind": "function",
-        "name": "send",
-        "path": "src/net.rs"
-      }
-    ]
-  },
   "state": {
     "activity": {
       "alice": {

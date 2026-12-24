@@ -1,7 +1,7 @@
 //! Call sites and parameter counts, for the write-time break alert
 //! (ADR 0029). Both are name-level facts: nothing here resolves which
 //! definition a call reaches.
-use langspan_graph::{Arity, Call, Language, arity, calls, extract, extract_with_calls};
+use langspan_graph::{Arity, Call, Language, arity, calls};
 
 fn found(language: Language, source: &str) -> Vec<(String, u32, Option<u32>, bool)> {
     calls(language, source.as_bytes())
@@ -539,20 +539,4 @@ impl A {
             call("status", 22, Some(0), true),
         ]
     );
-}
-
-#[test]
-fn one_parse_gives_the_same_structure_and_calls() {
-    let rust = "use a::b;\npub fn f() { assert!(g(1)); b(2); }\nmod m { fn h() {} }\n";
-    for (language, source) in [
-        (Language::Rust, rust),
-        (Language::Rust, "pub fn f() { g(1); }\nfn half( {{{\n"),
-        (Language::Python, "import a\ndef f():\n    return a.g(1)\n"),
-    ] {
-        let source = source.as_bytes();
-        let (graph, found) = extract_with_calls(language, source).unwrap();
-        assert_eq!(graph, extract(language, source).unwrap());
-        assert_eq!(found, calls(language, source).unwrap());
-        assert!(!found.is_empty());
-    }
 }

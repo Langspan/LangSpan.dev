@@ -1,8 +1,7 @@
 //! What a subscription delivers ([ADR 0043](../../../docs/adr/0043-coordination-protocol.md),
 //! "Transport"): the committed events that touch one of its keys, made by
 //! another session of its workspace. The transport decides when a frame
-//! goes out; this decides which events it carries. Capability
-//! `subscriptions`. Tested in `tests/coordinator/subscriptions.rs`.
+//! goes out; this decides which events it carries.
 
 use std::fmt;
 
@@ -12,8 +11,6 @@ use crate::{
     CoreError, Event, Intent, Region, error, valid_symbol_key, validate_id, validate_relative_path,
 };
 
-/// How far through the source index a subscription follows dependents.
-pub const MAX_SUBSCRIPTION_DEPTH: u8 = 2;
 /// At most this many keys in one subscription.
 pub const MAX_KEYS: usize = 64;
 
@@ -71,30 +68,23 @@ pub struct KeyPattern {
     pub below: bool,
 }
 
-/// The keys one session watches in one workspace. `dependents` are the
-/// files the source index found depend on them, each watched whole.
+/// The keys one session watches in one workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subscription {
     pub workspace_id: String,
     pub session_id: String,
     pub keys: Vec<KeyPattern>,
-    pub dependents: Vec<String>,
 }
 
 impl Subscription {
-    /// Refuses IDs, keys and a depth that a request could not carry.
-    pub fn validate(&self, depth: u8) -> Result<(), CoreError> {
+    /// Refuses IDs, keys that a request could not carry.
+    pub fn validate(&self) -> Result<(), CoreError> {
         let invalid = |msg: &str| error("invalid_subscription", msg);
         validate_id(&self.workspace_id, "workspace ID")?;
         validate_id(&self.session_id, "session ID")?;
         if self.keys.is_empty() || self.keys.len() > MAX_KEYS {
             return Err(invalid(&format!(
                 "a subscription names 1 to {MAX_KEYS} keys"
-            )));
-        }
-        if depth > MAX_SUBSCRIPTION_DEPTH {
-            return Err(invalid(&format!(
-                "dependents goes at most {MAX_SUBSCRIPTION_DEPTH} edges deep"
             )));
         }
         for pattern in &self.keys {
@@ -134,12 +124,11 @@ impl Subscription {
     }
 
     fn watches(&self, changed: &UnitKey) -> bool {
-        self.dependents.iter().any(|path| path == changed.path())
-            || self.keys.iter().any(|pattern| {
-                *changed == pattern.key
-                    || changed.encloses(&pattern.key)
-                    || pattern.below && pattern.key.encloses(changed)
-            })
+        self.keys.iter().any(|pattern| {
+            *changed == pattern.key
+                || changed.encloses(&pattern.key)
+                || pattern.below && pattern.key.encloses(changed)
+        })
     }
 }
 

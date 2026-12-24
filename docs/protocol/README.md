@@ -430,7 +430,6 @@ command:
 | --- | --- |
 | `workspace_id`, `session_id` | The workspace whose changes it watches, and the subscribing session, whose own changes are not sent. |
 | `keys` | 1 to 64 patterns, each a `key` (a [key](#shared-values)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
-| `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
 | `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
 
 A connection whose first request is `subscribe` is held: it then carries further requests, `subscribe`
@@ -444,8 +443,7 @@ key) and leaves the connection open.
 The coordinator writes these frames:
 
 - **`subscribed`**: `request_id`, `version`, `after_seq` (where the stream
-  starts), OPTIONAL `dependents` (the files watched through the source
-  index) and `truncated` (a bound cut them).
+  starts).
 - **`event`**: `subscriptions` (the request IDs it matched), `seq`,
   `digest` (its link in the event log's chain) and `event`, and with
   `chained` [`prev_digest` and `stored`](#the-chain). One frame per

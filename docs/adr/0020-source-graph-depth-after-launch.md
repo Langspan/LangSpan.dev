@@ -1,6 +1,9 @@
 # ADR 0020: Source-graph depth beyond four languages and one hop waits
 
 **Status:** Not now. Decided 25 November 2026.
+**Removed on 24 December 2026:** the commands and MCP tools of D1 to D4, D7
+(`--renamed`) and D8 that rows below name, and ranking on request (C2).
+What briefings and write checks use of them stays.
 
 ## Context
 
