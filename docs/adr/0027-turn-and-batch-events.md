@@ -124,7 +124,11 @@ Codex `SubagentStop` is not registered for the same reason.
 `agent_id` on `PreToolUse` and `PostToolUse` as well as `SubagentStop`. A
 Codex event that names one now belongs to a session of its own below the
 parent's, as a Claude Code subagent's does, and `SubagentStop` is registered
-and ends that session alone. No real Codex subagent has been captured.
+and ends that session alone. Codex 0.174.0 sent these fields for
+two real subagents ([`fixtures/codex-0.174.0-subagents.jsonl`](../../fixtures/codex-0.174.0-subagents.jsonl),
+16 of the session's 58 events, with paths and IDs replaced). Left out are model
+requests, MCP calls, the subagent launches and `SubagentStart`, none of which
+LangSpan registers.
 
 **Codex's first edit of a file: a snapshot instead of a read.** When a Codex
 `apply_patch` is admitted and the admission lists files with no recorded

@@ -537,7 +537,7 @@ in [ADR 0004](adr/0004-automatic-peer-briefing.md).
 
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
-| Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | No real Codex subagent has been observed; its events follow the published schema. |
+| Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | A Codex subagent that calls LangSpan's MCP tools does so as its parent's session. |
 | Activity | Per-session record of the 32 most recent successful edits and the owner's task line, derived from events | Times are per daemon generation; a restart hides earlier activity until the session acts again. |
 | Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | A worktree joins its repository as it registers (issue #614); if Git doesn't answer within 500 ms there, not before its first complete scan. Separate clones are not grouped. |
 | Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labeled as data | Mid-turn changes reach a peer at its next prompt. |

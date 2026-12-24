@@ -73,7 +73,7 @@ Codex runs `langspan hook codex` at these events:
 | `SubagentStop` | | Ends the subagent's own session, not its parent's. |
 | `SessionEnd` | | Ends the session and leaves its trail. |
 
-Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. This follows Codex's published hook schema; no real subagent has been observed yet.
+Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events. When a subagent calls LangSpan's MCP tools it names your session, not its own.
 
 A refused edit reaches the agent as Codex's own hook message. From a real
 Codex session on 25 November 2026
