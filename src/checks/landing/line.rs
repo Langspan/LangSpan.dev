@@ -465,7 +465,12 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
         if until == Until::Tried || !lock.exists() || !place.root.exists() {
             return landed;
         }
-        match landed {
+        let is_idle = || {
+            let _lock = place.lock().ok()?;
+            let waits = place.waits_for(&place.main).ok()?;
+            waits.is_empty().then_some(())
+        };
+        match landed.or_else(|why| is_idle().ok_or(why)) {
             _ if is_off() => continue,
             Ok(()) if until == Until::NothingWaits => {
                 if called.is_none() {

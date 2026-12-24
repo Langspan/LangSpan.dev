@@ -12,7 +12,7 @@ use std::{
 const MOST_STARTS: u32 = 5;
 const BEFORE_A_START: Duration = Duration::from_millis(10);
 
-/// Set by `langspan hook`; unset elsewhere: a test has no program to start.
+/// Set by `langspan hook` and `mcp`; unset elsewhere: a test has no program to start.
 pub(crate) static START: OnceLock<fn(&Path, Instant) -> bool> = OnceLock::new();
 
 fn start_again(state: &Path, by: Instant) -> bool {

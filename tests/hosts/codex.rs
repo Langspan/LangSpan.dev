@@ -753,10 +753,7 @@ fn advisory_liveness_process_fixture() {
     }
     let mut f = Fixture::new();
     f.start();
-    let another_users = langspan_core::ProcessIdentity {
-        pid: 1,
-        start_token: "0".repeat(64),
-    };
+    let another_users = super::the_first_process();
     for (id, command) in [
         (
             "fixture-workspace",

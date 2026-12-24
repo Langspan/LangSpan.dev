@@ -9,10 +9,10 @@ mod guide;
 mod support;
 
 use langspan::ipc::client;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
@@ -721,6 +721,90 @@ fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
     ending.join().unwrap();
     assert!(said.contains("coordinator_started"), "{said}");
     assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+}
+
+#[test]
+fn a_coordinator_keeps_none_of_the_files_of_the_hook_that_started_it() {
+    let base = Base::new();
+    let mut hook = base.command(&["status"], None);
+    let hooked = hook
+        .get_args()
+        .map(|arg| arg.to_owned())
+        .collect::<Vec<_>>();
+    let mut shell = Process::new("/bin/sh");
+    let envs = hook
+        .get_envs()
+        .map(|(name, value)| (name.to_owned(), value.map(|v| v.to_owned())));
+    for (name, value) in envs.collect::<Vec<_>>() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
+    shell
+        .args(["-c", "exec 9>&1; exec >/dev/null 2>&1; exec \"$0\" \"$@\""])
+        .arg(hook.get_program())
+        .args(hooked)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    hook.stdin(Stdio::null());
+    let mut held = shell.spawn().unwrap().stdout.take().unwrap();
+    let (tell, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        std::io::Read::read_to_end(&mut held, &mut Vec::new()).unwrap();
+        let _ = tell.send(());
+    });
+    assert!(ended.recv_timeout(Duration::from_secs(15)).is_ok());
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
+fn an_mcp_call_that_finds_no_coordinator_starts_one_and_is_answered() {
+    let base = Base::new();
+    let state_dir = base.state_dir();
+    let mut mcp = support::Owned::spawn(
+        base.command(&["mcp"], None)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    );
+    let mut input = mcp.child().stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(mcp.child().stdout.take().unwrap()).lines();
+    let mut say = |message: Value| writeln!(input, "{message}").unwrap();
+    say(
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}
+        }}),
+    );
+    output.next().unwrap().unwrap();
+    say(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let until = Instant::now() + Duration::from_secs(10);
+    assert!(langspan::ipc::autostart::stop(&state_dir, until).unwrap());
+    say(
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"langspan_workspace_register",
+            "arguments":{"request_id":"r1","workspace_id":"w1","root":base.home()}
+        }}),
+    );
+    let answer = output.next().unwrap().unwrap();
+    assert!(answer.contains(r#""isError":false"#), "{answer}");
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
+fn setup_with_the_on_demand_start_off_says_who_must_start_the_coordinator() {
+    let base = Base::new();
+    let mut setup = base.command(&["setup", "--yes"], None);
+    let said = text(
+        &setup
+            .env(langspan::ipc::autostart::ENV, "off")
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        said.contains("LANGSPAN_AUTOSTART is off: start `langspan daemon"),
+        "{said}"
+    );
+    assert!(!said.contains("starts it when it finds none"), "{said}");
 }
 
 #[test]

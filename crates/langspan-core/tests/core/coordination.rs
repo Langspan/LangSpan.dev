@@ -355,6 +355,30 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
 }
 
 #[test]
+fn a_restart_leaves_an_exited_agent_exited() {
+    use langspan_core::{LivenessStatus, ProcessIdentity};
+    let mut state = ready();
+    for (pid, session, status) in [
+        (7, "alice", LivenessStatus::Exited),
+        (8, "bob", LivenessStatus::Alive),
+    ] {
+        let observed = Command::ObserveSessionLiveness {
+            session_id: session.into(),
+            process: ProcessIdentity {
+                pid,
+                start_token: "a".repeat(64),
+            },
+            status,
+        };
+        run(&mut state, observed, session, 1);
+    }
+    apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+    let status = |session: &str| state.session_liveness()[session].status;
+    assert_eq!(status("alice"), LivenessStatus::Exited);
+    assert_eq!(status("bob"), LivenessStatus::Unknown);
+}
+
+#[test]
 fn completed_and_expired_history_survives_restart() {
     let mut state = ready();
     run(&mut state, admit("alice", &["a.rs"], 10), "done", 0);

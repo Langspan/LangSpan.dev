@@ -238,8 +238,16 @@ impl FileOutput {
     }
 }
 
-pub(super) const STARTED_BY: &str =
-    "A hook or `langspan mcp` starts it when it finds none, and it ends when no agent needs it.";
+pub(super) fn started_by(state_dir: &Path) -> String {
+    if crate::ipc::autostart::disabled() {
+        return format!(
+            "LANGSPAN_AUTOSTART is off: start `langspan daemon --state-dir {}` yourself.",
+            crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+        );
+    }
+    "A hook or `langspan mcp` starts it when it finds none, and it ends when no agent needs it."
+        .into()
+}
 
 pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {
     match outcome {
@@ -254,6 +262,9 @@ pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Pa
             "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
             crate::ipc::client::log_path(state_dir).display()
         ),
+        crate::ipc::autostart::Outcome::Skipped("disabled") => {
+            println!("No coordinator was started. {}", started_by(state_dir))
+        }
         crate::ipc::autostart::Outcome::Skipped(reason) => {
             println!("No coordinator was started ({reason}).")
         }

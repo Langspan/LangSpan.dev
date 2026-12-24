@@ -336,6 +336,11 @@ fn probe_deadline(deadline: Instant) -> Instant {
     deadline.min(Instant::now() + Duration::from_millis(100))
 }
 
+/// Only bash reads a descriptor of two digits here.
+const WITHOUT_OTHER_FILES: &str = r#"for f in /dev/fd/*; do f=${f##*/}
+case $f in [0-2] | *[!0-9]*) ;; ?) eval "exec $f>&-" ;; *) [ -z "$BASH_VERSION" ] || eval "exec $f>&-" ;; esac; done
+exec "$0" "$@""#;
+
 fn start(
     state_dir: &Path,
     executable: &Path,
@@ -375,8 +380,10 @@ fn start(
     lock.write_all(now.to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
-    let child = crate::process::group::GroupCommand::configured(executable, |command| {
+    let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
         command
+            .args(["-c", WITHOUT_OTHER_FILES])
+            .arg(executable)
             .arg("daemon")
             .arg("--state-dir")
             .arg(&directory)

@@ -1055,7 +1055,7 @@ fn plan_and_apply(
         );
     }
     let earlier = earlier_coordinator(&state_dir);
-    println!("Coordinator:\n  {}", plan::STARTED_BY);
+    println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     let login_item = crate::install::login_item::that_starts(&home, &state_dir);
     if let Some(path) = &login_item {
         let path = brand::literal(path.display());
@@ -1167,7 +1167,7 @@ pub(super) fn codex_adds(
         state_dir.to_string_lossy().into_owned(),
     );
     let (_, _, mut lines) = user_install(true, &mut options, Mode::List)?;
-    lines.push(plan::STARTED_BY.to_owned());
+    lines.push(plan::started_by(state_dir));
     lines.push(format!(
         "LangSpan keeps its own data in {}.",
         state_dir.display()
