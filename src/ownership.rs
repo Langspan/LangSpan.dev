@@ -12,7 +12,7 @@ mod git_hook;
 mod head_files;
 pub mod journal;
 pub(crate) mod lines;
-mod liveness;
+pub(crate) mod liveness;
 mod overwrites;
 mod placement;
 pub(crate) mod reformat;

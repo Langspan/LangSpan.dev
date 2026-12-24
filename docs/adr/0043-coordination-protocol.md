@@ -80,8 +80,8 @@ The rules this has to meet:
 ### Scope
 
 Protocol version 1 is the contract between a **coordinator** (the daemon, or
-an embedded engine) and its **clients** (hooks, the CLI, the MCP adapter, a
-TypeScript client, an editor). It covers the following:
+an embedded engine) and its **clients** (hooks, the CLI, the MCP adapter,
+an editor). It covers the following:
 
 | Area | In protocol 1 |
 | --- | --- |
@@ -325,16 +325,10 @@ suite over it too.
 
 1. **The reference clients.** The hooks, the CLI and the MCP adapter already
    build every request through `Request::new` and keep working unchanged.
-2. **TypeScript first**
-   ([#632](https://github.com/Langspan/LangSpan.dev/issues/632)). Most agent
-   hosts and editors are written in it. It is a Node client over the Unix
-   socket, plus a transport-agnostic build for a browser behind an embedder's
-   bridge. It is published under the project's license, with the conformance
-   suite in its CI.
-3. **An embedding API.** A host links `langspan-core` and drives `decide` and
+2. **An embedding API.** A host links `langspan-core` and drives `decide` and
    `apply` with its own store. It must persist the events before it applies
    them, and it must have one writer. The conformance suite checks it.
-4. Other languages follow on demand. Each one passes the same suite.
+3. Other languages follow on demand. Each one passes the same suite.
 
 ### Security
 
@@ -454,7 +448,7 @@ vectors and tests. The slices:
    (`tests/conformance_suite.rs`: the reference, and a second coordinator
    written from the spec).
 6. **Reach, [#632](https://github.com/Langspan/LangSpan.dev/issues/632).** The
-   TypeScript client and the embedding API, each with the suite in its CI.
+   embedding API, with the suite in its CI.
    Starts after #631.
 
 The WebSocket was slice 7, protocol 1.1, until the owner's decision of 28

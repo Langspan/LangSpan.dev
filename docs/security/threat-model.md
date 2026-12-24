@@ -17,7 +17,7 @@ been written down since this index was added.
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
 | Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
-| TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
+| An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
@@ -529,6 +529,27 @@ line content, and is labeled as data in the MCP tool's description.
 | Elevation of privilege | The only new decision is `deny`, once per command and foreign change set; the same command again proceeds, so the capability stays with the agent. A parse it cannot be sure of, an unreachable coordinator or a failed listing gives no decision. `commit --mine` runs as the owner with the owner's Git configuration and hooks (none is skipped), and never pushes. |
 | Isolation claim | The guard is cooperative and reads only commands in the `Bash` tool's text: Git run by scripts, aliases or other programs is not seen. Line ownership is by content; see the ADR's "Never covered". |
 
+**The Git `pre-push` hook** ([ADR 0007](../adr/0007-check-evidence-integration-and-landing.md)):
+`langspan install` adds one entry to the person's Git settings, and `git-hook
+install pre-push`, which an agent may run, also writes a file in the repository.
+Where setup added the entry, the first session in a repository writes a missing
+file. It goes only inside the Git directory, never into a tracked or shared
+folder and never over a person's own hook. The hook reads the refs Git gives it
+and asks Git for ancestry, the remotes and its settings; it writes nothing and
+contacts nobody. It refuses only a push started by an agent. It is cooperative:
+a process of the same user can edit the settings or hide its host, and a lost or
+crashed program lets the push through with a line that says so. The server's
+branch rules are the control for a push that must never happen.
+
+Known ways round it, accepted because closing them means reading other
+programs' text:
+
+- a script file, or a heredoc that writes or feeds one, that uses `--no-verify`;
+- a script that detaches itself and drops the host's variable;
+- a line that edits a settings file to turn the hook off and pushes at once;
+- a push that `ssh` or `docker` runs on another machine or in a container;
+- `awk` or Lua code that starts the push with `--no-verify`.
+
 **The Git `pre-commit` hook** (roadmap B8, issue #27): `langspan git-hook
 install --apply` writes a shell script into the checkout's hooks directory
 (`core.hooksPath` followed), which the owner asks for and which carries no
@@ -688,32 +709,12 @@ stays in the release workflow.
 | Denial of service | Git steps have a 120 s deadline each; the check command has its own limit (30 minutes by default on the CLI, at most 3600 s) and is killed at it with its whole process group. A repository gate keeps its detached worktree in the private state directory. LangSpan checks its Git registration before cleaning it. An interrupted run leaves its path unavailable for reuse, so a surviving gate process and its successor use different directories. A push turn lasts 60 s from each renewal and is renewed before every attempt and every push and every 20 s while the landing works, until every attempt's budget (Git steps, snapshots, the check limit, and 60 s) has passed, so a crashed landing blocks its target for at most 60 s, and a daemon restart ends every turn. A same-user process can hold a turn and renew it indefinitely; that blocks landing through LangSpan, never a plain `git push`. A landing that finds the turn taken waits in line for at most its `--wait-s` (default 240 s, at most 3600 s; `wait_s` for MCP) and then exits 7, having fetched and pushed nothing; `--wait-s 0` returns at once. The line holds at most 8 landings per target (a ninth is told the line is full, exit 7), each asks every 0.5 s and writes one event about every 7.5 s while it waits, and one that stops asking for 15 s (killed, suspended) is dropped, so a dead waiter holds up the line for at most 15 s. A daemon restart empties every line. A same-user process can fill the line or stay at its head by asking; as with holding the turn, that blocks landing through LangSpan, never a plain `git push`. Each ask is a request with a receipt, so a long wait adds up to two small receipt rows a second to the store. Rename detection is bounded at 1000 files per side; conflict detail reads at most 8 files of at most 1 MiB, within the same 120 s Git deadline. |
 | Elevation of privilege | The check command runs with the owner's privileges, because the owner ran it, or because an agent the owner runs called `langspan_integrate_check`. **That MCP tool is a new trust boundary:** whatever can call LangSpan's MCP tools can run any program as the owner, with the owner's environment, in a temporary checkout. This grants nothing an agent with a shell tool lacks, but it is a second way to run commands, and a host's permission prompt for MCP tools is the only gate on it; an owner who does not want agents to run commands this way should deny `langspan_integrate_check` in the host's settings. `langspan_land` with `apply` pushes, as the owner, with the owner's Git credentials and pre-push hooks, only what the remote accepts without force and only a tree with a passing check; an agent can therefore publish combined work to the target branch without asking, and the host's permission prompt is again the gate. Neither tool rewrites or intercepts the owner's own `git push`. Repository content in a combined checkout is the branches' own code: running a check on a teammate's branch runs that branch's code, as running its tests always does. Tool results contain repository text (paths, branch names) as data. |
 
-Push routing (ADR 0007, "Routing an agent's push") runs a child process
-from an agent's command before the command itself runs: for a lone
-`git push`, the PreToolUse hook runs `git push --dry-run --porcelain` with the
-same arguments, which contacts the remote, before the host asks the owner to
-approve the call. Tampering and elevation: the dry run passes the agent's words
-to Git as an argument array, never through a shell, as
-`git push --dry-run --porcelain ARGS`. ARGS passes an allowlist: remote names
-and refspecs (no leading `-`) and nine options that take no value and cannot
-undo the dry run or hide its ref list (`-u`, `-q`, which is dropped, `-v`,
-`--tags`, `--[no-]follow-tags`, `--atomic`, `--[no-]progress`), in full.
-Every other word is refused, fail closed: an option that would turn the dry
-run into a push (`--no-dry-run`), take the dry run's own option as its value
-(a trailing `--repo`), change the ref list (`--no-porcelain`) or name a
-program (`--receive-pack`, `--exec`), any abbreviation, `--`, and every
-Git option before `push` but `-C` and `--no-pager`, `-c` included, so an
-agent's command cannot set `core.sshCommand`, `credential.helper` or a
-remote named `--dry-run`. A dry run that passes without a readable,
-non-empty ref list refuses the push. It sets `core.hooksPath=/dev/null`, because
-Git runs `pre-push` even for a dry run. What the repository's own
-configuration runs for a push (its SSH command, credential helper, receive-pack
-program) runs for the dry run too, under the network rules above: no prompt,
-SSH in batch mode. Denial of service: the dry run has two thirds of the hook's
-remaining time (1.5 s by default). A slow or unreachable remote refuses the
-push rather than letting it run, and the agent is told why. Information
-disclosure: Git's refusal text reaches the agent as `git::said` bounds it,
-labeled as text from Git and the remote, not instructions.
+Push routing (ADR 0007, "Routing an agent's push") is Git's `pre-push` hook
+([Commits in a shared checkout](#commits-in-a-shared-checkout)) and a reading of the command's text for what gets
+round it. Nothing contacts the remote before the host asks the owner to approve
+the call: until 23 December 2026 the PreToolUse hook ran `git push --dry-run`
+with the agent's words first. Reading the text runs `git hook list` and `git
+config` in the command's directory and nothing the command names.
 
 Definition findings (`integrate check --symbols`, `symbols` on
 `langspan_integrate_check`; ADR 0020, D9) widen two boundaries. First, the
@@ -913,8 +914,6 @@ could switch that off:
   for the lint job alone gives a passed `Linux lint` that linted nothing;
 - `scripts/install-ci-tools.sh`: it names the download and digest of the
   `cargo-nextest` that every shard and the macOS post-merge run use;
-- `typescript-client.yml`: it defines the required job
-  `trunk-typescript / TypeScript client tests`;
 - `macos-postmerge.yml`: `scripts/green-sha.sh` accepts its passed run as
   the macOS proof of a publish;
 - `gate-checks advisory-ignores`: it alone decides which advisories
@@ -950,10 +949,10 @@ one check its row names:
 `scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
 not.
 
-Remaining boundary: `clients/typescript` and `packaging/npm/package.json`
-are not listed, because release-please changes them in every release pull
-request and `next.yml` would then pause every `@next` after a release. `npm-publish.yml` runs the
-client's build and tests, and npm reads the staged `package.json`, in the job
+Remaining boundary: `packaging/npm/package.json`
+is not listed, because release-please changes it in every release pull
+request and `next.yml` would then pause every `@next` after a release. In
+`npm-publish.yml`, npm reads the staged `package.json` in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
@@ -1477,37 +1476,15 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket and WebSocket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
-## The TypeScript client and the embedding API
+## The embedding API
 
-[ADR 0043](../adr/0043-coordination-protocol.md#clients), issue #632. The
-TypeScript client in `clients/typescript` is a new caller of the existing
-socket. It runs as the owner, like any other process of that user. It adds
-no listener, no file and no network call. The embedding API is
+[ADR 0043](../adr/0043-coordination-protocol.md#clients), issue #632.
+The embedding API is
 `langspan-core`'s existing `decide`, `apply` and `expiry_events`, linked into
 a host's own process. That process holds the whole state and grants itself
 everything, so an embedding is a separate coordinator, never a client of
 this one. [The embedding guide](../protocol/embedding.md) states the rules a
 host keeps.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Before each connection the client refuses a state directory or `daemon.sock` that is not owned by the current user, is open to group or others, or is a symlink or another file type. The coordinator still checks the peer's user. A process of the same user can stand in for the coordinator, as for every client. |
-| Tampering | The client checks that an answer is a protocol response for its request ID, with a string code and message when it is an error, and refuses any other answer. It types an outcome by its `type` without checking its fields, so a host reads one it relies on as untrusted data, like any answer from a peer of the same user. It sends commands as given: unlike the Rust clients, it doesn't redact owner or agent text before sending. The coordinator redacts the same fields on receipt (`redact_command`), so the event log holds the redacted text; the unredacted text crosses only the owner-only socket. |
-| Repudiation | Unchanged: the coordinator records the client's commands like any other caller's, and a retry under the same request ID replays its recorded outcome. |
-| Information disclosure | Outcomes carry peer and repository text (intents, notes, messages, symbol names). The client returns it as data. The guide tells hosts to label it as such before a model sees it. |
-| Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
-| Elevation of privilege | The client grants nothing a socket request doesn't. It doesn't subscribe yet. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it uses the owner's [opt-in WebSocket](#subscriptions-and-the-loopback-websocket), or a local host that forwards frames, whose own boundary is the embedder's. |
-
-**The package.** `npm pack` in `clients/typescript` builds a tarball: the
-JavaScript and type declarations `tsc` compiles from `src`, the README and
-the license. The tarball has no dependencies and no install script. The
-`npm publish` workflow publishes it for a release
-([npm publishing](#npm-publishing)).
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to the registry is reviewed under [npm publishing](#npm-publishing). |
-| Information disclosure | `files` limits the tarball to `dist` and `NOTICE`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
 
 ## Subscriptions and the loopback WebSocket
 
@@ -1665,7 +1642,7 @@ Each job of `release.yml` and what its token may write:
 | `release-record` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | Only for a train: `git apply` of the version-bump commit onto the tag, refused if it touches a path other than the manifest, Cargo files, changelog and configured extra files; a push to `release-record/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
-| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of both packages ([npm publishing](#npm-publishing)). |
+| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of the package ([npm publishing](#npm-publishing)). |
 | `withdraw` | `contents: write` and `issues: write`, to edit release flags and open an issue. | `gh release` and `gh issue`; no checkout. |
 
 The daily `@latest` train (`latest-train.yml`) uses these jobs.
@@ -1736,22 +1713,22 @@ publishes it for a release ([npm publishing](#npm-publishing)).
 
 ## npm publishing
 
-`.github/workflows/npm-publish.yml` publishes `langspan` and
-`@langspan/client` for one published release. The release workflow calls it
+`.github/workflows/npm-publish.yml` publishes `langspan`
+for one published release. The release workflow calls it
 once the published archives pass verification, and it also runs when a person
 publishes a release or dispatches it with a tag. It checks out the tag, checks
 each archive against `SHA256SUMS` and its attestation from the release
-workflow, runs both packages' tests against the release's Linux binary, stages
-the CLI package, fails unless both packages' versions equal the tag's, and
-publishes both with npm provenance. It publishes through npm trusted
+workflow, runs the package's tests against the release's Linux binary, stages
+the CLI package, fails unless its version equals the tag's, and
+publishes it with npm provenance. It publishes through npm trusted
 publishing (issue #826): npm 11.5.1, installed in the job, exchanges the job's
 GitHub OIDC token for a short-lived credential, and no long-lived npm token is
-stored or passed. Both packages trust `release.yml` in this repository, bound
+stored or passed. The package trusts `release.yml` in this repository, bound
 to the `npm-release` environment below once the owner sets it, so only the
 release workflow's call can publish. A dispatch
 or release-event run of `npm-publish.yml` is not a trusted caller and npm
 refuses its publish; for those to publish, the owner adds `npm-publish.yml`
-as a trusted publisher of both packages on npmjs.com first.
+as a trusted publisher of the package on npmjs.com first.
 
 The `publish` job of `npm-publish.yml` runs in the `npm-release`
 environment. Its deployment branch policy is "Selected branches and tags"
@@ -1781,7 +1758,7 @@ name. The owner sets up:
 3. `next.yml` as a trusted publisher of `langspan` on npmjs.com, bound to the
    environment `next`;
 4. the `npm-release` environment with the policy above;
-5. the trusted publisher of both packages for `release.yml`, and one for
+5. the trusted publisher of the package for `release.yml`, and one for
    `npm-publish.yml` if it is added, bound to `npm-release`;
 6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
    works out the next release;
@@ -1819,10 +1796,10 @@ the reason.
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository in the `npm-release` environment, and, once the owner adds it, from `next.yml` in the `next` environment for `@next` pre-releases. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
-| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published, and both publishes come after the version check. | `npm ci` and the client's build run code from `typescript` in the job that holds `id-token: write`, checked only against the lockfile's integrity hashes; such code could request an OIDC token and publish. |
+| **Tampering**: an altered package | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Its tests pass before it is published, and the publish comes after the version check. | A compromised step of the job could request an OIDC token and publish. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
 | **Information disclosure**: a credential leaks | No npm token is in either workflow. The OIDC credential is short-lived and minted per publish; the checkout keeps no Git credential. | A compromised step could use the credential during the job. |
-| **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | A changed workflow file name or repository breaks the trust until the owner updates it on npmjs.com. |
+| **Denial of service** | A rerun skips a version npm already has. The job stops after 30 minutes. | A changed workflow file name or repository breaks the trust until the owner updates it on npmjs.com. |
 | **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only for trusted publishing and provenance. | None beyond the job's own steps. |
 
 ## The Claude Code plugin

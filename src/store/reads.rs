@@ -120,14 +120,6 @@ impl Store {
         Ok(dashboard_denials(&self.state, now_ms, conflicts, refusals).0)
     }
 
-    pub(super) fn deferred_landings(&self) -> BTreeSet<String> {
-        self.connection
-            .path()
-            .and_then(|db| std::path::Path::new(db).parent())
-            .map(|directory| super::land_queue::deferred_sessions(directory, &self.state))
-            .unwrap_or_default()
-    }
-
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
         let mut conflicts = self.refused_conflicts(i64::from(DENIAL_WINDOW), -1)?;
         for collision in self.all_collisions(true)?.items {
@@ -144,9 +136,7 @@ impl Store {
                 });
             }
         }
-        let (_, mut paused) = dashboard_denials(&self.state, now_ms, conflicts, Vec::new());
-        paused.extend(self.deferred_landings());
-        Ok(paused)
+        Ok(dashboard_denials(&self.state, now_ms, conflicts, Vec::new()).1)
     }
 
     fn refused_conflicts(&self, window: i64, page: i64) -> StoreResult<Vec<DenialRecord>> {

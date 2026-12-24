@@ -427,7 +427,8 @@ fn tell(
     deadline: Instant,
 ) {
     let commit = report.commit.clone().unwrap_or_default();
-    let live = match live_in(state_dir, workspace, deadline) {
+    let authors = report.co_authors.iter().map(|a| a.session_id.as_str());
+    let live = match live_in(state_dir, workspace, authors, deadline) {
         Ok(live) => live,
         Err(why) => {
             report
@@ -437,11 +438,7 @@ fn tell(
         }
     };
     for author in &report.co_authors {
-        let Some(to) = live
-            .iter()
-            .filter(|s| is_own(s, &author.session_id))
-            .max_by_key(|s| s.len())
-        else {
+        let Some(to) = live.nearest(&author.session_id) else {
             continue;
         };
         let text = crate::text::clean(
@@ -456,7 +453,7 @@ fn tell(
         let command = Command::SendMessage {
             workspace_id: workspace.into(),
             from: Some(report.session_id.clone()),
-            to: Some(to.clone()),
+            to: Some(to.to_owned()),
             text,
             paths: Vec::new(),
             to_paths: Vec::new(),

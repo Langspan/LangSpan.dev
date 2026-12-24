@@ -988,20 +988,6 @@ fn committed_versions(root: &Path, path: &str, reading: Reading) -> Vec<FileStat
         .collect()
 }
 
-/// Whether `session`, or an ancestor session it is a subagent of, is live.
-pub(crate) fn is_live(live: &BTreeSet<String>, session: &str) -> bool {
-    let mut name = session;
-    loop {
-        if live.contains(name) {
-            return true;
-        }
-        match name.rsplit_once('.') {
-            Some((parent, _)) if parent.contains('.') => name = parent,
-            _ => return false,
-        }
-    }
-}
-
 /// First line and line count of a hunk in the working file (or in `HEAD` for pure removals).
 pub(super) fn span(hunk: &Hunk) -> (u32, u32) {
     if hunk.new_len == 0 {

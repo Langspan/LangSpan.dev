@@ -48,7 +48,7 @@ impl Fixture {
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped()),
         ));
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         loop {
             if client::call(&self.state_dir(), &Request::new("ready", Command::Status)).is_ok() {
                 break;
@@ -247,7 +247,7 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null()),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         // Spin without sleeping, so the first sight of the path is as early
         // as a racing client could get.
         let mode = loop {

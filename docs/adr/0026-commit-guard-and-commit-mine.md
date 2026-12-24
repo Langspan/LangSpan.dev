@@ -162,8 +162,8 @@ With Git steps found, the hook runs the same Git listings the command's own
 Git would see (from its directory and with its pathspecs: staged, unstaged
 and untracked as the step takes them), reads the journal entries of only the
 paths those listings name (`journal::entries_for`, one directory per path),
-asks the coordinator which sessions of the workspace are live (the recap:
-registered, not ended, not known to have exited) when some entry there is
+asks the coordinator, by name, which of the sessions in those entries are live
+(registered, not ended, not known to have exited) when some entry there is
 another session's, and attributes each hunk. Until issue #25 the guard read
 the whole workspace's journal first; its cost now grows with the files the
 command would take, not with the journal (unit test
@@ -541,6 +541,15 @@ Writes are recorded only by the hooks (`before_edit`, `before_shell`,
   and, for files up to 512 KiB, a copy of the file version: uncommitted file
   content is kept in the owner-only state directory for up to a week. It
   never leaves the machine and is never sent to the coordinator.
+- An entry or version is synced as `state.sqlite3` is (`synchronous=FULL`,
+  `fullfsync` and `checkpoint_fullfsync` off): by `fsync(2)`, once per file.
+  When LangSpan is killed, nothing written is lost. When the operating system
+  crashes, neither is, as it has given the bytes to the disk. When the power
+  goes, a Mac's disk may lose the last writes in its own cache: the
+  coordinator's last commits, these entries and the agent's edit itself,
+  which its host does not sync. Lost entries make their lines no session's,
+  and a torn version does not match its name and is not used. The journal
+  is never the only copy of a line in the checkout.
 - A shell call with a Git staging or commit step costs two or three Git
   listings, a read of the journal entries of the files they list, and one
   coordinator call when another session has entries there, inside the

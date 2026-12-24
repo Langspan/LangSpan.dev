@@ -167,7 +167,7 @@ const HOSTED_PUBLISH: [&str; 15] = [
     ".github/latest-train/gates.sh",
 ];
 
-const HOSTED_GATE: [&str; 23] = [
+const HOSTED_GATE: [&str; 22] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
@@ -185,7 +185,6 @@ const HOSTED_GATE: [&str; 23] = [
     "scripts/demo-two-developers.sh",
     "scripts/ci-changes.sh",
     "scripts/install-ci-tools.sh",
-    ".github/workflows/typescript-client.yml",
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
@@ -1687,58 +1686,27 @@ fn no_workflow_runs_for_trunk() {
     }
 }
 
-/// Windows and the TypeScript client are signal only: they must not join the
-/// merge queue or the main ruleset, so a release pull request never waits on them.
+/// Windows is signal only: it must not join the
+/// merge queue or the main ruleset, so a release pull request never waits on it.
 #[test]
-fn windows_and_typescript_never_gate_merge_or_promote() {
-    for name in ["windows.yml", "typescript-client.yml"] {
-        let text = workflow(name);
-        let on = text
-            .split("\non:\n")
-            .nth(1)
-            .and_then(|rest| rest.split("\npermissions:").next())
-            .unwrap_or_else(|| panic!("{name} has no top-level `on:` block"));
-        assert!(
-            !on.contains("merge_group"),
-            "{name} must not run on merge_group"
-        );
-    }
+fn windows_never_gates_merge_or_promote() {
+    let text = workflow("windows.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("windows.yml has no top-level `on:` block");
+    assert!(
+        !on.contains("merge_group"),
+        "windows.yml must not run on merge_group"
+    );
     let desired = read(".github/desired-settings.json");
-    for context in [
-        "Windows",
-        "langspan-windows on Windows",
-        "TypeScript client",
-        "TypeScript client tests",
-    ] {
+    for context in ["Windows", "langspan-windows on Windows"] {
         assert!(
             !desired.contains(&format!("\"context\": \"{context}\"")),
             "desired-settings.json must not require {context}"
         );
     }
-}
-
-/// The TypeScript client builds its coordinator beside npm, and never waits
-/// on check.yml's Rust jobs.
-#[test]
-fn typescript_client_overlaps_cargo_with_npm_and_stays_off_check_yml() {
-    let text = workflow("typescript-client.yml");
-    assert!(!text.contains("needs:"), "{text}");
-    assert!(
-        text.contains("cargo build --locked --bin langspan &"),
-        "cargo must run in the background beside npm"
-    );
-    assert!(
-        text.contains("npm ci --ignore-scripts --no-audit --no-fund"),
-        "npm ci must still run"
-    );
-    assert!(
-        text.contains("npx --no-install tsc -p ."),
-        "tsc must still run"
-    );
-    assert!(
-        !text.contains("\n      - name: Build the coordinator\n"),
-        "the old serial cargo-only step must be gone"
-    );
 }
 
 struct Repo(PathBuf);
@@ -3176,10 +3144,9 @@ fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
     );
 }
 
-/// The landing gate's join of its parallel shards and TypeScript client, run
-/// as written against children that exit with the given codes. The last code
-/// is the TypeScript client's. Returns what the block leaves in `status` and
-/// `named_only`.
+/// The landing gate's join of its parallel shards, run as written against
+/// children that exit with the given codes. Returns what the block leaves in
+/// `status` and `named_only`.
 fn gate_join(codes: &[i32]) -> String {
     let gate = read("scripts/land-gate.sh");
     let start = gate
@@ -3194,12 +3161,10 @@ fn gate_join(codes: &[i32]) -> String {
         "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
         dir.display()
     );
-    script.push_str(": >\"$target/land-gate-shards/typescript.log\"\npids=\n");
-    let (ts, shards) = codes.split_last().unwrap();
-    for code in shards {
+    script.push_str("pids=\n");
+    for code in codes {
         script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
     }
-    script.push_str(&format!("(exit {ts}) &\nts_pid=$!\n"));
     script.push_str(&gate[start..end]);
     script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
     let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
@@ -3209,11 +3174,10 @@ fn gate_join(codes: &[i32]) -> String {
 }
 
 #[test]
-fn the_landing_gate_fails_when_any_shard_or_the_typescript_client_fails() {
+fn the_landing_gate_fails_when_any_shard_fails() {
     assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
     assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
     assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
-    assert_eq!(gate_join(&[0, 2, 0, 3]), "status=2 named_only=no");
     assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
 }
 
@@ -4501,7 +4465,6 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     for (name, keys) in [
         ("check.yml", 4),
         ("macos-postmerge.yml", 1),
-        ("typescript-client.yml", 1),
         ("dst-nightly.yml", 2),
     ] {
         let text = workflow(name);
@@ -4797,13 +4760,13 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
     let text = workflow("check.yml");
     let report = job(&text, "main-red");
     for line in [
-        "\n    needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]\n",
+        "\n    needs: [linux-result, macos-result, trunk-decisions, workflows]\n",
         "\n    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))\n",
         "\n    permissions:\n      actions: write\n      issues: write\n    concurrency:\n",
         "\n      group: main-red-${{ github.event_name }}-${{ matrix.platform }}\n      cancel-in-progress: false\n",
         "\n        platform: [Linux, macOS]\n",
         "\n          persist-credentials: false\n",
-        "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
+        "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
         "\n          RUN_ID: ${{ inputs.main_red_run || github.run_id }}\n",
         "\n          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}\n",
         "\n        run: bash scripts/gate-checks.sh ci-main-red",
@@ -6226,7 +6189,7 @@ fn fuzz_lock_pins_the_current_workspace_version() {
 /// archives pass, with the tag. npm trusts release.yml as the publisher, so
 /// the publish goes through OIDC on npm 11.5.1 or later and no npm token
 /// reaches either workflow. In npm-publish.yml every publish comes after the
-/// check that each package's version is the tag's.
+/// check that the package's version is the tag's.
 #[test]
 fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     let npm = job(&workflow("release.yml"), "npm");
@@ -6255,17 +6218,12 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     let steps = steps(&job(&publish, "publish"));
     let check = steps
         .iter()
-        .position(|step| step.contains("name: Check each package's version is the tag's"))
+        .position(|step| step.contains("name: Check the package's version is the tag's"))
         .expect("npm-publish.yml checks no package version");
-    for manifest in [
-        "$RUNNER_TEMP/langspan-npm/package.json",
-        "clients/typescript/package.json",
-    ] {
-        assert!(
-            steps[check].contains(manifest),
-            "the version check skips {manifest}"
-        );
-    }
+    assert!(
+        steps[check].contains("$RUNNER_TEMP/langspan-npm/package.json"),
+        "the version check skips the staged package"
+    );
     let npm_at = steps
         .iter()
         .position(|step| step.contains("npm install -g npm@11.5.1"))
@@ -6273,7 +6231,7 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     let publishes: Vec<usize> = (0..steps.len())
         .filter(|&i| steps[i].contains("npm publish "))
         .collect();
-    assert_eq!(publishes.len(), 2, "publish steps: {publishes:?}");
+    assert_eq!(publishes.len(), 1, "publish steps: {publishes:?}");
     for &i in &publishes {
         assert!(
             i > check && i > npm_at,

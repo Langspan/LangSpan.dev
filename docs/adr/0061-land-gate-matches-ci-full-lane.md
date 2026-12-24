@@ -20,7 +20,7 @@ proof ([ADR 0007](0007-check-evidence-integration-and-landing.md)).
 D1 supersedes the 1 December decision to run CI's full lane before pushing
 to trunk. The combined tree gets a bounded Tier 1 under the push turn.
 Each trunk push then runs the full build, lint and six Linux test shards
-on GitHub, alongside the frozen decision oracle, TypeScript and workflow
+on GitHub, alongside the frozen decision oracle and workflow
 audit. Under D4 the promotion snapshot still runs the full suite and
 needs green required checks before it can merge into main.
 
@@ -124,8 +124,8 @@ pull-request check it already ran, and it never sets `LANGSPAN_CHECK_LANE=fast`.
 | No benchmark dry runs | The coordination harness and its dry runs were removed on 23 December 2026, and `LANGSPAN_BENCH_DRY_RUNS` with them. |
 | `LANGSPAN_CHECK_LANE=build`, then `shard` with `time:K/6` | Same split CI uses: one archive, every test in exactly one shard (`scripts/ci-shards.py`). |
 | Parallel shards in one checkout | Cuts wall time; each shard extracts to its own directory so nextest metadata does not race. |
-| Cheap pull-request checks beside the build; TypeScript beside the shards | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. Content still runs first so it does not scan TypeScript's `node_modules`. The TypeScript client overlaps the shards and reuses the build-lane binary. |
-| Keep TypeScript, content, ratchets, workflow audit and lint steps | Those remain land-proof coverage from pull-request workflows. |
+| Cheap pull-request checks beside the build | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. |
+| Keep content, ratchets, workflow audit and lint steps | Those remain land-proof coverage from pull-request workflows. |
 | Forbid `LANGSPAN_CHECK_LANE=fast` | A fast-lane-only gate let full-lane-only failures through on 28–29 November 2026. |
 
 The original regression tests required the local build and all six shards.

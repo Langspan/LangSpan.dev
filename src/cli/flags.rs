@@ -378,13 +378,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["git-hook", "install" | "remove"]),
+        form: |_, before| matches!(before, ["git-hook", "install" | "remove", ..]),
         values: &["--root"],
         apply: true,
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["git-hook", "run", "pre-commit"],
+        form: |_, before| matches!(before, ["git-hook", "run", ..]),
         values: &["--root"],
         ..Flags::NONE
     },

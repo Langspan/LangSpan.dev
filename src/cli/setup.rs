@@ -395,6 +395,19 @@ fn no_host(home: &UserHome) -> crate::Error {
     .into()
 }
 
+/// `--mcp-tools`: whether a host with hooks is shown only the tools they lack.
+fn hooked_tools_option(
+    options: &mut BTreeMap<String, String>,
+    install: bool,
+) -> Result<bool, crate::Error> {
+    match options.remove("--mcp-tools").as_deref() {
+        Some(_) if !install => Err("--mcp-tools is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
+        None | Some("all") => Ok(false),
+        Some("hooked") => Ok(true),
+        Some(other) => Err(format!("--mcp-tools takes all or hooked, not {other:?}").into()),
+    }
+}
+
 /// `install --accept-push on|off` (ADR 0048), default off.
 fn accept_push_option(
     options: &mut BTreeMap<String, String>,
@@ -534,16 +547,7 @@ pub fn user_install(
                 .into(),
         );
     }
-    let hooked_tools = match options.remove("--mcp-tools").as_deref() {
-        Some(_) if !install => {
-            return Err("--mcp-tools is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into());
-        }
-        None | Some("all") => false,
-        Some("hooked") => true,
-        Some(other) => {
-            return Err(format!("--mcp-tools takes all or hooked, not {other:?}").into());
-        }
-    };
+    let hooked_tools = hooked_tools_option(options, install)?;
     let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
@@ -825,6 +829,9 @@ pub fn user_install(
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
+    let named = (!every_host).then_some(vendors.as_slice());
+    let program = (executable.as_path(), state_dir.as_path());
+    changed += shared_parts(&home, program, named, install, &output)?;
     if !install {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
@@ -1291,6 +1298,73 @@ fn install_service(
         );
     }
     Ok(())
+}
+
+/// What every host shares: Git's push check. An uninstall of the `named` hosts
+/// leaves it while another host still has LangSpan.
+fn shared_parts(
+    home: &UserHome,
+    program: (&std::path::Path, &std::path::Path),
+    named: Option<&[crate::install::Vendor]>,
+    install: bool,
+    output: &plan::FileOutput,
+) -> Result<usize, crate::Error> {
+    use crate::install::{Vendor, user_install::detect};
+    let in_use = |vendor| {
+        let left = detect::inspect(vendor, home, program.1).user_install;
+        matches!(
+            left,
+            detect::UserInstall::Current | detect::UserInstall::Outdated
+        )
+    };
+    let others = |named: &[Vendor]| {
+        let mut others = Vendor::ALL
+            .into_iter()
+            .filter(|vendor| !named.contains(vendor));
+        others.any(in_use)
+    };
+    if !install && named.is_some_and(others) {
+        return Ok(0);
+    }
+    push_hook(home, program, install, output)
+}
+
+/// The entry in the person's Git settings that judges an agent's push, set or
+/// removed with every hook file written for an older Git. Returns how many
+/// have to change.
+fn push_hook(
+    home: &UserHome,
+    program: (&std::path::Path, &std::path::Path),
+    install: bool,
+    output: &plan::FileOutput,
+) -> Result<usize, crate::Error> {
+    use crate::ownership::commit::git_hook as hook;
+    if !hook::git_is_installed() {
+        output.say("Git was not found, so its settings are unchanged.".into());
+        return Ok(0);
+    }
+    let apply = output.mode.applies();
+    let explicit = home.explicit().then_some(home.home.as_path());
+    let changes = if install {
+        let file = explicit.map(|home| home.join(".gitconfig"));
+        Vec::from_iter(hook::set_push_entry(file.as_deref(), program, apply)?)
+    } else {
+        let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
+        removed.extend(hook::remove_push_files(program.1, apply)?);
+        removed
+    };
+    for change in &changes {
+        let path = brand::literal(change.path.display());
+        output.say(match (install, apply) {
+            (true, true) => format!("Added {path}."),
+            (true, false) => format!(
+                "{path} would be added. It gets LangSpan's check, which Git runs before each push."
+            ),
+            (false, true) => format!("Removed {path}."),
+            (false, false) => format!("{path} would be removed."),
+        });
+    }
+    Ok(changes.len())
 }
 
 /// On uninstall, stops and removes the login service LangSpan wrote, if

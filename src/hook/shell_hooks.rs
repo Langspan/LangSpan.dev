@@ -233,6 +233,10 @@ fn new_shell_record(
 }
 
 impl Session<'_> {
+    fn snapshot(&self, deadline: Instant) -> Result<crate::shell::Snapshot, String> {
+        crate::shell::snapshot(&self.config.state_dir, self.root, deadline)
+    }
+
     /// The admission of a shell command's literal targets `keys`. A quoted
     /// heredoc states its file's whole new content, so a standing decision
     /// is checked against it (issue #863).
@@ -272,13 +276,10 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
-        let mut routed = None;
-        if let Some(call) = call {
-            match super::push_route::route(self.config, call, self.deadline) {
-                super::push_route::Routed::Denied(reply) => return reply,
-                super::push_route::Routed::Passed(detail) => routed = Some(detail),
-                super::push_route::Routed::NotAPush => {}
-            }
+        if let Some(call) = call
+            && let Some(reply) = super::push_route::check(self.config, call, self.deadline)
+        {
+            return reply;
         }
         let mut guarded = None;
         if let Some(call) = call {
@@ -290,7 +291,7 @@ impl Session<'_> {
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
-        let before = crate::shell::snapshot(self.root, snapshot_deadline);
+        let before = self.snapshot(snapshot_deadline);
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
             && let Some(hold) = worktree::formatter_notice(
@@ -354,7 +355,7 @@ impl Session<'_> {
         }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);
         let mut reply = self.shell_decided(decided, note, started, &record);
-        for detail in [routed, guarded, rewrite].into_iter().flatten() {
+        for detail in [guarded, rewrite].into_iter().flatten() {
             reply.detail = format!("{}; {detail}", reply.detail);
         }
         if pre_tool_context
@@ -363,7 +364,7 @@ impl Session<'_> {
             && let Ok(key) = file_key(self.root, call.cwd.as_deref(), &target)
         {
             let alert = match self.attach(ids) {
-                Ok(()) => {
+                Ok(_) => {
                     let contents = [(key.clone(), body)];
                     let calls = self.written_calls(std::slice::from_ref(&key), &[], &contents);
                     self.break_alert(ids, calls)
@@ -434,21 +435,19 @@ impl Session<'_> {
                 let mut checkout = None;
                 let result = match &record.before {
                     Err(reason) => Err(reason.clone()),
-                    Ok(before) => {
-                        crate::shell::snapshot(self.root, self.deadline).and_then(|after| {
-                            let changed = crate::shell::changed(before, &after, |path| {
-                                file_state(self.root, path)
-                            });
-                            if record.moves_checkout {
-                                checkout = crate::shell::checkout_left(
-                                    before,
-                                    &after,
-                                    changed.as_ref().is_ok_and(|files| !files.is_empty()),
-                                );
-                            }
-                            changed
-                        })
-                    }
+                    Ok(before) => self.snapshot(self.deadline).and_then(|after| {
+                        let changed = crate::shell::changed(before, &after, |path| {
+                            file_state(self.root, path)
+                        });
+                        if record.moves_checkout {
+                            checkout = crate::shell::checkout_left(
+                                before,
+                                &after,
+                                changed.as_ref().is_ok_and(|files| !files.is_empty()),
+                            );
+                        }
+                        changed
+                    }),
                 };
                 let mut run = record;
                 run.checkout = checkout;

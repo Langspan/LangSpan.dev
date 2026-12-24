@@ -457,23 +457,42 @@ mod host_name_tests {
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
 /// a real host's session does not find that host (issue #1145).
 pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
+    parent_named(8, |name| is_host(source, name))
+}
+
+/// What an agent's host sets for every command it runs.
+pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
+
+/// Whether an agent's host is among this process's ancestors.
+pub(crate) fn started_by_agent() -> bool {
+    let hosts = ["claude-code", "codex", "antigravity"];
+    let named = |name: &str| hosts.iter().any(|host| is_host(host, name));
+    parent_named(64, named).is_some()
+}
+
+/// Whether a host's marker is set and there is no terminal, as in a process
+/// that left its host. A person's program has both when an agent started it,
+/// such as an editor that pushes later.
+pub(crate) fn marked() -> bool {
+    use std::io::IsTerminal;
+    MARKERS.iter().any(|name| std::env::var_os(name).is_some()) && !std::io::stderr().is_terminal()
+}
+
+fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
     if let Ok(pid) = std::env::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        if !matches!(source, "codex" | "claude-code" | "antigravity") {
-            return None;
-        }
         #[cfg(target_os = "macos")]
         let mut own = macos::own_processes(LISTING_TIMEOUT).ok()?;
         let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
-        for _ in 0..8 {
+        for _ in 0..depth {
             #[cfg(target_os = "linux")]
             let sample = linux::sample(pid).ok()?;
             #[cfg(target_os = "macos")]
             let sample = own.remove(&pid)?;
-            if is_host(source, &sample.name) && !sample.zombie {
+            if wanted(&sample.name) && !sample.zombie {
                 return Some(sample.identity);
             }
             if sample.parent <= 1 || sample.parent == pid {
@@ -485,7 +504,7 @@ pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = source;
+        let _ = (depth, wanted);
         None
     }
 }
