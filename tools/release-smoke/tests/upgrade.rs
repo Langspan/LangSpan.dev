@@ -211,7 +211,7 @@ fn a_store_from_a_newer_schema_fails() {
         bytes[60..64].copy_from_slice(&99u32.to_be_bytes());
     });
     let (step, detail) = failed(&upgrade(&fixture));
-    assert_eq!(step, "daemon", "{detail}");
+    assert_eq!(step, "events-verify", "{detail}");
     assert!(detail.contains("schema version 99"), "{detail}");
     let _ = std::fs::remove_dir_all(fixture.parent().unwrap());
 }
