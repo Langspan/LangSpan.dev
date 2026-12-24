@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1e97fd34fc14edb30878101272acd8549ba78119aa6b4e8b32141dd123f41803 # shrinks to steps = [Move("three/four"), Remove("one/two/d.log"), Remove("b.log"), Ignore(".git/info/exclude", "two/\n"), Folder("three/four"), Git(["add", "one"]), Repository("three/four"), Slip("one", 187), Slip("three/four", 20), Remove("one/a.txt"), Write("a.txt", "b\n"), Write("a.txt", "a\n"), Write("one/two/a.txt", "longer\n"), Repository("one"), Write("one/c.txt", "longer\n"), Write("one/two/d.log", "longer\n")]
+cc d61790257fbcc82b86e32d701b9282e052a4ba95d36882e5c10baabc0189dda0 # shrinks to steps = [Slip("one/two", 3), Absorb("three/four"), Absorb("one/two"), Git(["clean", "-qfd"]), Ignore(".git/info/exclude", "!b.log\n"), Slip("one/two", 172), Commit, Repository("one"), Remove("one/two/a.txt"), Git(["add", "-A"]), Commit, Remove("a.txt"), Slip("one/two", 91), Move("one/two"), Move("one/two"), Write("one/a.txt", "b\n"), Write("a.txt", "longer\n"), Swap("one/two/a.txt"), Slip("one/two", 32)]
+cc b0c16d05b024ed08dbfbc4a443f5aba9a06b83e89b24484f41633b22ddc4a4c4 # shrinks to steps = [Swap("one/two/a.txt"), Git(["add", "-A"]), Remove("one/c.txt"), Swap("one/two/d.log"), Slip("one", 61), Absorb("one/two"), Ignore(".git/info/exclude", "*.log\n"), Git(["reset", "-q"]), Swap("one/two/d.log"), Swap("b.log"), Absorb("one/two"), Absorb("three/four"), Swap("a.txt"), Folder("one"), Repository("one/two")]

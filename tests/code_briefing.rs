@@ -383,7 +383,7 @@ fn peers_in(context: &str) -> Vec<String> {
 fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
     let w = World::new();
     let ask = |names: Value, limit: u32| {
-        let request = json!({"version": 3, "request_id": "read", "command":
+        let request = json!({"version": 10, "request_id": "read", "command":
             {"op": "graph_context", "workspace_id": "app", "names": names, "limit": limit}});
         let (_, text) = w.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
@@ -577,7 +577,7 @@ const THREE_UPLOADS: [(&str, &str); 3] = [
 impl World {
     /// The answer to one raw protocol request.
     fn ask(&self, command: Value) -> Value {
-        let request = json!({"version": 3, "request_id": "read", "command": command});
+        let request = json!({"version": 10, "request_id": "read", "command": command});
         let (_, text) = self.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()
     }

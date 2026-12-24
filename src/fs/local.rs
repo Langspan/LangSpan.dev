@@ -187,7 +187,36 @@ pub(crate) fn replace_private(
 /// directory `fsync`.
 #[cfg(any(unix, windows))]
 pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
+    let sync = if sync { Sync::Disk } else { Sync::No };
     replace_file_inner(path, bytes, sync, None)
+}
+
+/// As `replace_file` with `sync`, but as durable as `state.sqlite3` is:
+/// `fsync(2)`, without the flush of the disk's own cache that
+/// `File::sync_all` adds on macOS, several milliseconds a call.
+#[cfg(any(unix, windows))]
+pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace_file_inner(path, bytes, Sync::Store, None)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sync {
+    No,
+    Store,
+    Disk,
+}
+
+impl Sync {
+    fn apply(self, file: &File) -> io::Result<()> {
+        match self {
+            Self::No => Ok(()),
+            #[cfg(unix)]
+            Self::Store => rustix::fs::fsync(file).map_err(Into::into),
+            #[cfg(not(unix))]
+            Self::Store => file.sync_all(),
+            Self::Disk => file.sync_all(),
+        }
+    }
 }
 
 /// Replaces `path` whole with `bytes`, owner-only, setting the temporary
@@ -200,23 +229,23 @@ pub(crate) fn replace_file_with_modified(
     bytes: &[u8],
     modified: SystemTime,
 ) -> io::Result<()> {
-    replace_file_inner(path, bytes, true, Some(modified))
+    replace_file_inner(path, bytes, Sync::Disk, Some(modified))
 }
 
 #[cfg(any(unix, windows))]
 fn replace_file_inner(
     path: &Path,
     bytes: &[u8],
-    sync: bool,
+    sync: Sync,
     modified: Option<SystemTime>,
 ) -> io::Result<()> {
     let parent = replacement_parent(path)?;
     let temporary = write_temporary(path, bytes, sync, modified)?;
     rename_or_cleanup(&temporary, path)?;
-    if sync {
-        sync_parent_dir(parent)?;
+    if sync == Sync::No {
+        return Ok(());
     }
-    Ok(())
+    sync_parent_by(parent, sync)
 }
 
 pub(crate) struct PreparedFile {
@@ -281,7 +310,7 @@ fn replacement_parent(path: &Path) -> io::Result<&Path> {
 pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile> {
     replacement_parent(path)?;
     Ok(PreparedFile {
-        temporary: Some(write_temporary(path, bytes, true, None)?),
+        temporary: Some(write_temporary(path, bytes, Sync::Disk, None)?),
         target: path.to_owned(),
     })
 }
@@ -289,7 +318,7 @@ pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile
 fn write_temporary(
     path: &Path,
     bytes: &[u8],
-    sync: bool,
+    sync: Sync,
     modified: Option<SystemTime>,
 ) -> io::Result<PathBuf> {
     use std::io::Write;
@@ -301,10 +330,7 @@ fn write_temporary(
         if let Some(time) = modified {
             file.set_modified(time)?;
         }
-        if sync {
-            file.sync_all()?;
-        }
-        Ok(())
+        sync.apply(&file)
     })();
     drop(file);
     if let Err(error) = written {
@@ -370,17 +396,27 @@ fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
 /// `fsync`; propagates all other open or sync errors.
 #[cfg(unix)]
 fn sync_parent_dir(parent: &Path) -> io::Result<()> {
+    sync_parent_by(parent, Sync::Disk)
+}
+
+#[cfg(unix)]
+fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     let dir = OpenOptions::new()
         .read(true)
         .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32)
         .open(parent)?;
-    classify_dir_sync_result(dir.sync_all())
+    classify_dir_sync_result(sync.apply(&dir))
 }
 
 /// No-op on Windows, where `File::sync_all` does not sync a directory handle;
 /// parent-directory durability is not provided on Windows.
 #[cfg(windows)]
 fn sync_parent_dir(_parent: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
+fn sync_parent_by(_parent: &Path, _sync: Sync) -> io::Result<()> {
     Ok(())
 }
 
@@ -1032,6 +1068,21 @@ mod owner_only {
         assert!(replace_file(&target_dir, b"pending", true).is_err());
         assert!(tmp_entries(&state).is_empty());
         assert_eq!(fs::read(&sentinel).unwrap(), b"stay");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_as_durable_as_the_store_replaces_whole_and_refuses_the_same_targets() {
+        let scratch = Scratch::new("as-store");
+        let target = scratch.0.join("entry.json");
+        replace_file_as_store(&target, b"one").unwrap();
+        replace_file_as_store(&target, b"two").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"two");
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+        let link = scratch.0.join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(replace_file_as_store(&link, b"three").is_err());
+        assert!(replace_file_as_store(&scratch.0.join("missing/entry"), b"x").is_err());
     }
 
     #[cfg(unix)]
