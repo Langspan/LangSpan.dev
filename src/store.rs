@@ -208,7 +208,6 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     Err(refuse_older_store(&written, carried, path))
 }
 
-/// The store's schema version, unless this build cannot read it.
 fn readable_schema(connection: &Connection) -> StoreResult<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
