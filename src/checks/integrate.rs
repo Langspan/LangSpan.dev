@@ -332,26 +332,10 @@ impl Combination {
     }
 }
 
-/// Git settings every combination uses, whatever the owner's configuration:
-/// the result, and so the evidence for it, does not depend on them. Renames
-/// are followed, bounded: inexact renames are looked for among at most 1000
-/// files on each side (exact renames are always found). Conflicts are
-/// marked in the plain two-sided style that `hunks` reads.
-const COMBINE_CONFIG: [&str; 8] = [
-    "-c",
-    "merge.renames=true",
-    "-c",
-    "merge.conflictStyle=merge",
-    "-c",
-    "merge.renameLimit=1000",
-    "-c",
-    "diff.renameLimit=1000",
-];
-
 /// Combine `branches` onto `onto` in order, entirely inside the object
 /// database. A branch already contained is skipped, a branch that contains
 /// the result so far fast-forwards, anything else is a true merge, with
-/// renames followed (see `COMBINE_CONFIG`); a merge that changes nothing
+/// renames followed (see `git::MERGE_SETTINGS`); a merge that changes nothing
 /// is kept only under a later change, for its history. With
 /// `shape.rebase`, a branch is replayed instead of merged (see `replay`). Identifier renames the target made since a
 /// branch started are looked for in every diverged branch (see
@@ -544,7 +528,7 @@ fn raw_merge_tree(
     max_bytes: usize,
     deadline: Instant,
 ) -> Result<Option<TreeMerge>, crate::Error> {
-    let mut args = COMBINE_CONFIG.to_vec();
+    let mut args = git::MERGE_SETTINGS.to_vec();
     args.extend(["merge-tree", "--write-tree", "--name-only", "-z"]);
     args.extend_from_slice(extra);
     args.extend(sides);
@@ -826,7 +810,7 @@ fn renames_followed(
 ) -> Result<Vec<Rename>, String> {
     let base = oid(text(root, &["merge-base", ours, theirs], deadline)?)?;
     let diff = |extra: &[&str], to: &str| -> Result<Vec<String>, String> {
-        let mut all = COMBINE_CONFIG.to_vec();
+        let mut all = git::MERGE_SETTINGS.to_vec();
         all.extend(["diff", "--no-ext-diff", "--no-textconv", "-z"]);
         all.extend_from_slice(extra);
         all.extend([base.as_str(), to]);
