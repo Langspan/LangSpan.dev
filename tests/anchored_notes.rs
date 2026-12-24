@@ -366,6 +366,9 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     )
     .unwrap();
     w.wait_for_state("note-7", "gone");
+    let (_, recalled) = w.cli(&["recall", "app", "network"]);
+    let about = r#"(about parse_upload in "src/api.rs"; that definition is no longer there)"#;
+    assert!(recalled.contains(about), "{recalled}");
     let (code, _) = w.cli(&["forget", "app", "note-7", "--request-id", "f1"]);
     assert_eq!(code, 0);
     assert_eq!(w.state_of("note-7"), None);
