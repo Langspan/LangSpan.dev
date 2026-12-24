@@ -9,7 +9,6 @@ mod index_queries;
 mod index_worker;
 mod line_worker;
 mod liveness_worker;
-mod plan_query;
 mod prepare;
 mod repository;
 mod request_id;
@@ -949,9 +948,6 @@ mod unix {
                     Command::GraphInflight { workspace_id } => {
                         graph_inflight(graph, store.state(), workspace_id)
                             .map_err(|message| (ErrorCode::IndexUnavailable, message))
-                    }
-                    Command::PlanWork { .. } => {
-                        super::plan_query::plan_query(graph, store.state(), &command)
                     }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
                     Command::GraphSymbol { .. }

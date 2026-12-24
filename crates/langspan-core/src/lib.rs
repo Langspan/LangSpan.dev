@@ -30,7 +30,6 @@ mod messages;
 mod notices;
 mod observation;
 mod outcome;
-mod plan;
 mod policy;
 mod protocol;
 mod push;
@@ -103,10 +102,6 @@ pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
-pub use plan::{
-    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
-    PlanReason, PlanUnit, WorkPlan, plan_work,
-};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
@@ -796,7 +791,6 @@ fn decide_checked(
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),

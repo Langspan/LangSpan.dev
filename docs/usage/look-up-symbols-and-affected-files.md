@@ -4,7 +4,7 @@
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
 `impact`, `history`, `inflight`), interface
-notices, write-time break alerts and `plan`.
+notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
 complete Git scan.
@@ -441,45 +441,6 @@ Extraction and real-daemon tests exercise files changing on disk. Native-agent
 acceptance and an improvement in a real agent's work have not been
 demonstrated. [ADR 0008](../adr/0008-derived-source-index.md) describes
 extraction, coverage and notice delivery.
-
-## Split planned work into groups
-
-Before you hand a task to several agents, ask which pieces can run at the same
-time:
-
-```sh
-langspan plan WORKSPACE --units units.json [--json]
-```
-
-`units.json` lists up to 32 units, each `{"id": "net", "paths": ["src/net.rs"],
-"symbols": ["upload"]}`, with up to 64 paths and 64 symbols a unit. The MCP
-tool `langspan_plan_work` takes the same units.
-
-```mermaid
-flowchart LR
-    U["units.json: net, cli, docs"] -->|"langspan plan"| P["Planner reads the index"]
-    P -->|"share a file or a one-hop mention"| G1["Group 1: net + cli"]
-    P -->|"no overlap"| G2["Group 2: docs"]
-```
-
-*Figure 5. `plan` joins units that share a file or mention each other's
-exports into one group, and leaves the rest in separate groups.*
-
-The answer has these fields:
-
-| Field | Holds |
-| --- | --- |
-| `groups` | units that share no file and have no one-hop mention between them are in separate groups; units in one group depend on each other; work the groups at the same time and the units of one group together |
-| `edges` | why units are joined: `same_file` names the shared path; `mentions` says a file of `from` exports `name`, which a file of `to` mentions; a unit's `symbols` join it to every file that mentions them |
-| `live` | planned files that a live admission or a recorded intent holds now, with the unit and the holder |
-| `coverage` | as for every index query; with no complete scan, `by_files_only` is true and units are joined by shared files alone |
-| `truncated` | the index's 200-result bound cut the mentions read, so a group may be finer than the code it touches |
-
-Mentions are found by name, as in `graph impact`; they are not type-checked.
-The command only reads. It does not start agents, assign work or write files.
-It shows the overlaps before the work starts; it does not show that the groups
-made a team's work faster, which needs the measures in the
-[mission](../mission.md#what-success-means).
 
 ## Check before a write on a host without hooks
 

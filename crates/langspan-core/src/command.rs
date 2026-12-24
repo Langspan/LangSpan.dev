@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
-    PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
+    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
+    PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
     SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
     WiderCheck, WrittenLines, is_false, is_one, is_zero_u64, one,
 };
@@ -778,13 +778,6 @@ pub enum Command {
         /// answer is theirs too.
         #[serde(default = "one", skip_serializing_if = "is_one")]
         depth: u32,
-    },
-    /// Read-only: split planned `units` into groups that share no file and
-    /// have no one-hop mention between them, and say which of their files a
-    /// live admission or intent holds (roadmap B18). Never recorded.
-    PlanWork {
-        workspace_id: String,
-        units: Vec<PlanUnit>,
     },
     /// Read-only: for each name that is defined in the workspace, up to
     /// `limit` definitions and the files that mention it. Never recorded.

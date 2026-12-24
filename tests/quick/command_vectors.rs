@@ -105,7 +105,6 @@ vectors! {
         GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
         GraphImpact => "graph-impact-command-v10.json",
-        PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         GraphInflight => "graph-inflight-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
@@ -214,7 +213,6 @@ fn recorded_route(op: &str) -> Route {
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
         | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
-        "plan_work" => Route::Index,
         _ => Route::Decide,
     }
 }

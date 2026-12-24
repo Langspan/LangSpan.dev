@@ -240,12 +240,6 @@ Usage: langspan --help
                                  [--depth N]: 1 to 3 levels, each the files that
                                  mention an export of the level before
                                  All three match by name and report index coverage
-  plan WORKSPACE --units FILE.json
-                                 Split planned work into groups that touch no
-                                 common file and no name one exports and another
-                                 mentions. FILE: a list of {"id", "paths",
-                                 "symbols"}, 1 to 32 units. Read-only; says which
-                                 files a live admission holds
   graph inflight WORKSPACE       Exported names other worktrees of the repository
                                  added or changed and not committed, that this
                                  workspace's files mention or import

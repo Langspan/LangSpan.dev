@@ -1,7 +1,7 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
 
-use crate::flags::{number, plan_units};
+use crate::flags::number;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
@@ -287,10 +287,6 @@ pub(crate) fn request(
             ["graph", "inflight", workspace] => Command::GraphInflight {
                 workspace_id: (*workspace).into(),
             },
-            ["plan", workspace] => Command::PlanWork {
-                workspace_id: (*workspace).into(),
-                units: plan_units(&mut options)?,
-            },
             ["graph", "history", workspace, name] => {
                 let path = options.remove("--path");
                 Command::History {
@@ -435,7 +431,6 @@ pub(crate) fn request(
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
-                | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }

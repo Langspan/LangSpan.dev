@@ -288,7 +288,6 @@ cases! {
     Graph => "graph symbol",
     GraphContext => "graph context",
     GraphInflight => "graph inflight",
-    PlanWork => "plan",
     CallBreaks => "check calls",
     InterfaceAcknowledged => "acknowledge interface",
     Error => "complete, an unknown admission",

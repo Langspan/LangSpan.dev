@@ -13,7 +13,7 @@ mod workspaces;
 
 use crate::person::collisions;
 use crate::protocol::Response;
-use graph::{print_graph, print_graph_inflight, print_plan};
+use graph::{print_graph, print_graph_inflight};
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
@@ -571,14 +571,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             coverage,
             truncated,
         } => print_graph_inflight(inflight, coverage, truncated),
-        Outcome::PlanWork {
-            groups,
-            edges,
-            live,
-            coverage,
-            by_files_only,
-            truncated,
-        } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
         Outcome::CallBreaks { ready: false, .. } => {
             println!("Not checked: the source index has no complete scan of this workspace yet.")
         }

@@ -46,7 +46,6 @@ impl Command {
             Command::GraphSymbol { .. }
             | Command::GraphReferences { .. }
             | Command::GraphImpact { .. }
-            | Command::PlanWork { .. }
             | Command::GraphContext { .. }
             | Command::GraphInflight { .. }
             | Command::CheckCalls { .. } => Route::Index,

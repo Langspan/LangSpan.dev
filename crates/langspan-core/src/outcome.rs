@@ -9,11 +9,11 @@ use crate::{
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus,
-    NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow,
-    PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanSummary, Session,
-    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
-    SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary,
-    WrittenLines, is_false, is_zero, is_zero_u64,
+    NameContext, NameRef, Note, Observation, PeerCallers, PolicyRow, PresenceSetting,
+    QueuedLanding, Recall, RecordedEvent, Rename, ScanSummary, Session, SessionLiveness,
+    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolRef, Turn,
+    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines,
+    is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -475,18 +475,6 @@ pub enum Outcome {
     GraphInflight {
         inflight: Vec<InflightNotice>,
         coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// Planned work split into groups (roadmap B18). `by_files_only`: the
-    /// index had no complete scan or was unavailable, so the groups use
-    /// shared files alone. `truncated`: a bound cut the mentions the groups
-    /// were built from.
-    PlanWork {
-        groups: Vec<Vec<String>>,
-        edges: Vec<PlanEdge>,
-        live: Vec<PlanLive>,
-        coverage: GraphCoverage,
-        by_files_only: bool,
         truncated: bool,
     },
     /// `ready` is false when the index has no complete scan of the

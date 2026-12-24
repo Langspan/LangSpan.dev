@@ -216,7 +216,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `code-index`: Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.
 
 - **Status:** released
-- **Where you meet it:** `langspan graph symbol|references|impact|history|inflight`, `langspan plan WORKSPACE --units FILE.json`
+- **Where you meet it:** `langspan graph symbol|references|impact|history|inflight`
 - **Code:** `src/graph.rs`, `src/graph`, `crates/langspan-graph`, `crates/langspan-core/src/plan.rs`
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
