@@ -90,7 +90,7 @@ TypeScript client, an editor). It covers the following:
 | The unit | [Keys](#the-unit) for symbols, line regions and files. |
 | Admission | All-or-none admission of a set of keys, leases, release and expiry, refusals with a stable code. |
 | Conflict rules | [Concurrent leases](#concurrent-leases) of one path. |
-| Change reports | A client's report of a completed write, with the resulting hashes and kinds. |
+| Change reports | A client's report of a completed write, with the resulting hashes. |
 | Delivery | Event pages (`events --after SEQ`) and [subscriptions](#transport). |
 | The log | The ordered, [hash-chained](#the-audit-log) event log and replay. |
 

@@ -568,7 +568,8 @@ flowchart LR
 A file that uses a symbol another session is changing stays open to every
 session. The change is told, not blocked: a write to a file that names the
 changed symbol is held once, with the change, until its session has been told,
-and the retry goes through.
+and the retry goes through. The hold starts once the change is saved and
+indexed. A write before that goes through without a notice.
 
 If a call's argument count does not fit a function signature that another live
 session changed in the last 30 minutes, the write's reply carries an alert in
