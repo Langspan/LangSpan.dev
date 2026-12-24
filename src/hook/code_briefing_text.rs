@@ -148,11 +148,8 @@ fn a_partial_index_is_called_partial_next_to_a_name() {
         ..coverage()
     };
     let prompt = render_code_briefing(&[upload()], &partial, BRIEFING_LIMIT).unwrap();
-    let search = search_context::render_search_briefing(&upload(), &partial).unwrap();
-    for text in [prompt, search] {
-        assert!(text.contains("the index is partial: 7 "), "{text}");
-        assert!(!text.contains("complete"), "{text}");
-    }
+    assert!(prompt.contains("the index is partial: 7 "), "{prompt}");
+    assert!(!prompt.contains("complete"), "{prompt}");
 }
 
 #[test]

@@ -96,11 +96,6 @@ fn assert_same_state(left: &State, right: &State) {
         right.refusals(),
         "state field refusals differs"
     );
-    assert_eq!(
-        left.path_refusals(),
-        right.path_refusals(),
-        "state field path_refusals differs"
-    );
     let mut unanchored = serde_json::to_value(SnapshotRecord::of(right)).unwrap();
     unanchored["clock_anchor"] = serde_json::to_value(left.clock_anchor()).unwrap();
     let unanchored = serde_json::from_value::<SnapshotRecord>(unanchored)
@@ -452,7 +447,6 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
                 deliver: true,
                 mid_turn: false,
                 recent: false,
-                recent_window_ms: None,
                 mcp: false,
                 left: Vec::new(),
                 changes_only: false,

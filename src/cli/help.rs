@@ -61,10 +61,9 @@ Usage: langspan --help
                                  Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE [--request-id ID]
                                  Complete a current admission
-  brief SESSION [--recent] [--max-peers N] [--request-id ID]
+  brief SESSION [--max-peers N] [--request-id ID]
                                  Look at the peer work a session would be told about;
-                                 --max-peers 1 to 16; --recent adds what changed
-                                 recently, as told at a session's start. Does not count as delivery
+                                 --max-peers 1 to 16. Does not count as delivery
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on
@@ -253,7 +252,7 @@ Usage: langspan --help
        [--prompt-summary off] [--code-briefing off] [--presence off]
        [--presence-minutes N]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
-                                 Write, MultiEdit, NotebookEdit, Read, Grep and Bash
+                                 Write, MultiEdit, NotebookEdit, Read and Bash
                                  (Codex: apply_patch and Bash; Antigravity:
                                  PreToolUse and PostToolUse for edit_file,
                                  write_to_file, replace_file_content,
@@ -277,14 +276,8 @@ Usage: langspan --help
                                  with their files and signatures (matched by name;
                                  the prompt is used for that local lookup only and
                                  is not stored); --code-briefing off turns this off.
-                                 Reads, a search's path and the files a shell command
-                                 reads are shown to peers as where the session is
-                                 looking (never a pattern or command text);
-                                 --presence off stops that, --presence-minutes N
-                                 (1-30, default 10) is how old a peer's is shown.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
-       [--settings FILE] [--prompt-summary off] [--code-briefing off]
-       [--presence off] [--presence-minutes N] [--apply]
+       [--settings FILE] [--prompt-summary off] [--code-briefing off] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -295,7 +288,7 @@ Usage: langspan --help
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
-          [--prompt-summary off] [--presence off] [--presence-minutes N]
+          [--prompt-summary off]
           [--statusline on|off] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

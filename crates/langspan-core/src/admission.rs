@@ -12,11 +12,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, Outcome, PresenceKind, REFUSAL_PATHS, RefusalKind,
-    SPARE_KNOWN, Session, SessionId, State, ToolIdentity, WorkspaceId, activity_mut,
-    current_session, drop_unowed, error, interface_hold, is_hex_digest, known_session,
-    known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths, policy,
-    presence_setting, recent, status_line, validate::ensure, validate_batch,
+    Command, CoreError, Decision, Event, Outcome, REFUSAL_PATHS, RefusalKind, SPARE_KNOWN, Session,
+    SessionId, State, ToolIdentity, WorkspaceId, activity_mut, current_session, drop_unowed, error,
+    interface_hold, is_hex_digest, known_session, known_versions, last_peer_edit, lines,
+    normalized_files, normalized_paths, policy, status_line, validate::ensure, validate_batch,
     validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
 };
 
@@ -1204,7 +1203,6 @@ pub(crate) fn apply_write_refused(
         "A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest",
     )?;
     status_line::remember(state, workspace_id, *at_ms, *generation);
-    recent::remember_refusal(state, workspace_id, paths, *at_ms, *generation);
     policy::remember_refusal(state, session_id, *kind, paths, *at_ms, *generation);
     Ok(())
 }
@@ -1264,7 +1262,6 @@ pub(crate) fn apply_source_observed(
     state: &mut State,
     session_id: &String,
     files: &Vec<ObservedFile>,
-    origin: &SourceOrigin,
     at_ms: &u64,
     generation: &u64,
 ) -> Result<(), CoreError> {
@@ -1274,7 +1271,6 @@ pub(crate) fn apply_source_observed(
         "invalid_event",
         "A source observation names sorted, unique files in the current generation",
     )?;
-    let show_presence = *origin == SourceOrigin::Read && presence_setting(state, session_id).shown;
     let activity = activity_mut(state, session_id);
     for file in files.iter().rev() {
         activity.known.retain(|version| version.path != file.path);
@@ -1290,10 +1286,6 @@ pub(crate) fn apply_source_observed(
     drop_unowed(&mut activity.known, SPARE_KNOWN, |version| {
         (0, version.at_ms)
     });
-    if show_presence {
-        let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-        look(activity, PresenceKind::Read, &paths, *at_ms);
-    }
     Ok(())
 }
 

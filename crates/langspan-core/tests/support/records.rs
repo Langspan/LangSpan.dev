@@ -473,7 +473,6 @@ pub struct Brief {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
@@ -492,7 +491,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -506,7 +504,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -525,13 +522,11 @@ pub struct BriefPrepared {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
 }
 
@@ -544,13 +539,11 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
             confirm,
             inflight,
-            inflight_partial,
             mentioned,
         } = self;
         Command::BriefPrepared {
@@ -559,7 +552,6 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -568,7 +560,6 @@ impl BriefPrepared {
             confirm_inflight: false,
             defer_messages: false,
             inflight,
-            inflight_partial,
             mentioned,
         }
     }

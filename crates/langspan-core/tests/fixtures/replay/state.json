@@ -7,24 +7,6 @@
   "conflict_waits": {
     "work": 400
   },
-  "path_refusals": [
-    {
-      "at_ms": 70,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    },
-    {
-      "at_ms": 45,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    }
-  ],
   "refusals": [
     {
       "wall_ms": 1795000000070,
@@ -53,13 +35,6 @@
         ],
         "last_hook_ms": 22,
         "last_ms": 50,
-        "looking": [
-          {
-            "at_ms": 33,
-            "kind": "read",
-            "path": "src/api.rs"
-          }
-        ],
         "prompt_targets": {
           "at_ms": 32,
           "paths": [
@@ -71,9 +46,7 @@
         "told": [
           7669026786054045521,
           1607817576259546831,
-          4740437054453460583,
-          12163789538057641963,
-          10021502573866829698
+          4740437054453460583
         ],
         "told_at_ms": 134,
         "touched": [
@@ -110,8 +83,6 @@
           7669026786054045521,
           1607817576259546831,
           4740437054453460583,
-          12163789538057641963,
-          10021502573866829698,
           9637209271403916208,
           11118726503870403764,
           8433694078030019342,
@@ -423,12 +394,6 @@
           "workspace_id": "work"
         }
       ]
-    },
-    "presence": {
-      "bob": {
-        "shown": true,
-        "window_ms": 120000
-      }
     },
     "scan_coverage": {
       "work": {

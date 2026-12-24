@@ -144,7 +144,6 @@ time:
 | `invalid_path` | No | A path is not a normalized relative path, is repeated, or is missing. |
 | `invalid_paths` | No | A request names too few or too many paths. |
 | `invalid_policy` | No | A coordination policy value is not allowed. |
-| `invalid_presence` | No | A read is recorded as presence instead of an observed version. |
 | `invalid_process_identity` | No | A process identity lacks a PID or start token. |
 | `invalid_query` | No | A recall query is empty, too long or has too many words. |
 | `invalid_reason` | No | A landing leaves the queue for a reason the caller cannot give. |
@@ -178,7 +177,6 @@ time:
 | `other_workspace` | No | That session worked in another workspace. |
 | `owner_grant_off` | No | The command needs the owner's own action: `"owner_grants": true` in the state directory's `config.json`. |
 | `policy_fixed` | No | That coordination policy is fixed. |
-| `presence_off` | No | This session's presence is off. |
 | `process_identity_mismatch` | No | The session already names another process. |
 | `read_timeout` | Same ID | The request was not received before the I/O deadline. |
 | `receipt_unreadable` | No | The request ID's earlier outcome cannot be read by this build or worked out again from the coordinator's log; the request was already recorded and is not run again. Check its effect in the current state before sending it again. |

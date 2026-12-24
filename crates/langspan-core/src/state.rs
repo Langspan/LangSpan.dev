@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::messages::mail::Mail;
 use crate::{
     Adoption, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor, Intent, InterfaceNotice,
-    Landing, Lease, Message, Note, PathRefusal, PresenceSetting, RecentRefusal, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, Turn, TurnWaiter,
-    UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
+    Landing, Lease, Message, Note, RecentRefusal, ScanCoverage, ScanFailure, Session,
+    SessionActivity, SessionId, SessionLiveness, Turn, TurnWaiter, UncoordinatedChange,
+    UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -125,9 +125,6 @@ pub struct State {
     /// not told.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) uninstalled_hosts: Shared<BTreeMap<String, UninstalledHost>>,
-    /// Sessions whose presence setting is not the default, by session ID.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) presence: Shared<BTreeMap<String, PresenceSetting>>,
     /// Ended sessions whose uncommitted work another session took over, by
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -140,11 +137,6 @@ pub struct State {
     /// line (roadmap H2). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) refusals: Shared<Vec<RecentRefusal>>,
-    /// Refusals of the current run with their paths, newest first, at most
-    /// `MAX_PATH_REFUSALS`, for a starting session's recent section
-    /// (roadmap C3). Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) path_refusals: Shared<Vec<PathRefusal>>,
     /// How many times each workspace ID has been moved or removed: its
     /// registration revision. With the root it names one registration, so
     /// what was derived outside the log during an earlier one (the source
@@ -231,10 +223,6 @@ impl State {
         &self.refusals
     }
 
-    pub fn path_refusals(&self) -> &[PathRefusal] {
-        &self.path_refusals
-    }
-
     pub fn workspace_revisions(&self) -> &BTreeMap<String, u32> {
         &self.workspace_revisions
     }
@@ -282,10 +270,6 @@ impl State {
         &self.uncoordinated
     }
 
-    pub fn presence(&self) -> &BTreeMap<String, PresenceSetting> {
-        &self.presence
-    }
-
     pub fn adoptions(&self) -> &BTreeMap<String, Adoption> {
         &self.adoptions
     }
@@ -305,8 +289,6 @@ pub struct SnapshotRecord {
     clock_anchor: Option<ClockAnchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     refusals: Shared<Vec<RecentRefusal>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    path_refusals: Shared<Vec<PathRefusal>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workspace_revisions: Shared<BTreeMap<String, u32>>,
     /// Each workspace's wait for a current holder (ADR 0036).
@@ -324,7 +306,6 @@ impl SnapshotRecord {
             witnessed_hosts: state.witnessed_hosts.clone(),
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
-            path_refusals: state.path_refusals.clone(),
             workspace_revisions: state.workspace_revisions.clone(),
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
@@ -335,7 +316,6 @@ impl SnapshotRecord {
         state.witnessed_hosts = self.witnessed_hosts;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;
-        state.path_refusals = self.path_refusals;
         state.workspace_revisions = self.workspace_revisions;
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;

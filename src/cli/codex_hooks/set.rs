@@ -142,7 +142,6 @@ mod tests {
             executable: executable.into(),
             state_dir: state_dir.into(),
             share_prompt: true,
-            presence: Default::default(),
         };
         json!({"type": "command", "command": registration.command_for(Vendor::Codex)})
     }

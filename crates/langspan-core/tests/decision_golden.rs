@@ -61,8 +61,6 @@ enum AdapterInput {
         #[serde(default)]
         recent: bool,
         #[serde(default)]
-        recent_window_ms: Option<u64>,
-        #[serde(default)]
         mcp: bool,
         #[serde(default)]
         left: Vec<String>,
@@ -72,8 +70,6 @@ enum AdapterInput {
         confirm: bool,
         #[serde(default)]
         inflight: Vec<InflightSymbol>,
-        #[serde(default)]
-        inflight_partial: bool,
         #[serde(default)]
         mentioned: BTreeSet<String>,
     },
@@ -150,13 +146,11 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,
                 confirm,
                 inflight,
-                inflight_partial,
                 mentioned,
             } => Command::BriefPrepared {
                 session_id,
@@ -164,7 +158,6 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,
@@ -173,7 +166,6 @@ impl From<AdapterInput> for Command {
                 confirm_inflight: false,
                 defer_messages: false,
                 inflight,
-                inflight_partial,
                 mentioned,
             },
             AdapterInput::RememberPrepared {
@@ -376,8 +368,8 @@ cases! {
     "sessions" => [
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
-        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
+        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets,
+        SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
         IntentSet, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,

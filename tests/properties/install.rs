@@ -6,9 +6,7 @@
 //! for deletion, so uninstall leaves no empty `{}` file behind.
 
 use crate::generators as g;
-use langspan::install::{
-    Presence, UserRegistration, Vendor, json_bytes, json_left_empty, plan_user_for,
-};
+use langspan::install::{UserRegistration, Vendor, json_bytes, json_left_empty, plan_user_for};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -32,8 +30,6 @@ struct RegSpec {
     executable: &'static str,
     state_dir: &'static str,
     share_prompt: bool,
-    presence_shown: bool,
-    presence_minutes: Option<u64>,
 }
 
 impl RegSpec {
@@ -42,23 +38,11 @@ impl RegSpec {
             executable: PathBuf::from(self.executable),
             state_dir: PathBuf::from(self.state_dir),
             share_prompt: self.share_prompt,
-            presence: Presence {
-                shown: self.presence_shown,
-                minutes: self.presence_minutes,
-            },
         }
     }
 }
 
 fn registration() -> impl Strategy<Value = RegSpec> {
-    let minutes = prop_oneof![
-        Just(None),
-        (1_u64..=30)
-            .prop_filter("default minutes is represented as None", |&m| {
-                m != langspan::install::PRESENCE_MINUTES
-            })
-            .prop_map(Some),
-    ];
     (
         prop::sample::select(vec![
             "/usr/local/bin/langspan",
@@ -67,18 +51,12 @@ fn registration() -> impl Strategy<Value = RegSpec> {
         ]),
         prop::sample::select(vec!["/tmp/state", "/tmp/my state/dir"]),
         any::<bool>(),
-        any::<bool>(),
-        minutes,
     )
-        .prop_map(
-            |(executable, state_dir, share_prompt, presence_shown, presence_minutes)| RegSpec {
-                executable,
-                state_dir,
-                share_prompt,
-                presence_shown,
-                presence_minutes,
-            },
-        )
+        .prop_map(|(executable, state_dir, share_prompt)| RegSpec {
+            executable,
+            state_dir,
+            share_prompt,
+        })
 }
 
 /// A user-owned settings object for `vendor`, with optional unrelated keys and
