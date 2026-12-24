@@ -549,27 +549,6 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
 }
 
-/// An impact request says what it asks beyond the plain one, and its
-/// encoding is its own text either way.
-#[test]
-fn an_impact_request_is_one_deep_unless_it_asks() {
-    for (asked, deep) in [("", 1), (r#","depth":2"#, 2)] {
-        let text = format!(
-            r#"{{"version":10,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
-        );
-        let request: Request = read(&text);
-        assert!(
-            matches!(request.command, Command::GraphImpact { depth, .. } if depth == deep),
-            "{asked}: {request:?}"
-        );
-        assert_eq!(
-            encode(&request).unwrap(),
-            format!("{text}\n").as_bytes(),
-            "{asked}"
-        );
-    }
-}
-
 /// Each refusal event is stored as its own line of JSON.
 #[test]
 fn the_refusal_event_vectors_keep_their_meaning() {
@@ -795,11 +774,11 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_blind_spots graph_export graph_import \
-    graph_inflight graph_map graph_path history intent_plan observe_remote observe_wake outline_read plan_work \
-    record_git_trouble record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report \
-    report_keys reserve retire_example show_example today trails usage wake_answer wake_attach \
-    wake_disable wake_enable";
+const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_blind_spots graph_export graph_impact \
+    graph_import graph_inflight graph_map graph_path history intent_plan observe_remote observe_wake outline_read \
+    plan_work record_git_trouble record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn \
+    report report_keys reserve retire_example show_example today trails usage wake_answer \
+    wake_attach wake_disable wake_enable";
 
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {

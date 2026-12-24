@@ -589,17 +589,6 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
         ["src/main.rs:3", "src/main.rs:4"]
     );
     assert_eq!(mentions["symbols"], found["symbols"], "defined first");
-    let impact = w.graph("impact", "src/upload.rs");
-    assert_eq!(
-        impact["symbols"].as_array().unwrap().len(),
-        2,
-        "upload and gate"
-    );
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .all(|path| path.starts_with("src/main.rs"))
-    );
     let bounded = w
         .cli(&[
             "graph",
@@ -634,99 +623,8 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
     w.wait_for("the deletion", "references", "unrelated", |outcome| {
         outcome["symbols"] == json!([]) && outcome["coverage"]["indexable_files"] == 3
     });
-    let human = w.cli(&["graph", "impact", "app", "src/upload.rs"]).1;
+    let human = w.cli(&["graph", "references", "app", "upload"]).1;
     assert!(human.contains("by name, not resolved uses"), "{human}");
-}
-
-/// Roadmap D2: `graph impact --depth N` through a real daemon and indexer,
-/// on a constructed three-level repository with a cycle back to the start.
-#[test]
-fn impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged() {
-    let w = World::new();
-    for (path, text) in [
-        ("src/a.rs", "pub fn alpha() { gamma(); }\n"),
-        ("src/b.rs", "pub fn beta() { alpha(); }\n"),
-        ("src/c.rs", "pub fn gamma() { beta(); }\n"),
-    ] {
-        fs::write(w.work().join(path), text).unwrap();
-    }
-    let impact = |extra: &[&str]| {
-        let mut args = vec!["graph", "impact", "app", "src/a.rs"];
-        args.extend_from_slice(extra);
-        args.push("--json");
-        w.cli(&args)
-    };
-    let deadline = Instant::now() + WAIT;
-    let two = loop {
-        let (_, text) = impact(&["--depth", "2"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["levels"][1]["files"]
-            .as_array()
-            .is_some_and(|files| !files.is_empty())
-            && outcome["coverage"]["current_files"] == 6
-        {
-            break outcome;
-        }
-        assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert_eq!(
-        two["levels"],
-        json!([
-            {"level": 1, "truncated": false,
-             "files": [{"path": "src/b.rs", "via": "alpha", "from": "src/a.rs"}]},
-            {"level": 2, "truncated": false,
-             "files": [{"path": "src/c.rs", "via": "beta", "from": "src/b.rs"}]},
-        ]),
-        "{two:#}"
-    );
-    assert_eq!(two["resolution"], "name");
-    assert_eq!(two["truncated"], false);
-    assert_eq!(two["coverage"]["indexable_files"], 6);
-
-    let (_, text) = impact(&["--depth", "3"]);
-    let three = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(three["levels"][2]["files"], json!([]), "{three:#}");
-
-    let strip_generation = |text: &str| {
-        let mut value: Value = serde_json::from_str(text).unwrap();
-        value.as_object_mut().unwrap().remove("generation");
-        value
-    };
-    let (code, plain_text) = impact(&[]);
-    assert_eq!(code, 0);
-    let (_, one_text) = impact(&["--depth", "1"]);
-    assert_eq!(strip_generation(&one_text), strip_generation(&plain_text));
-    let plain: Value = serde_json::from_str(&plain_text).unwrap();
-    assert!(plain["outcome"].get("levels").is_none(), "{plain:#}");
-    assert!(plain["outcome"].get("resolution").is_none());
-    let raw = w.raw(&json!({"version": 10, "request_id": "read", "command":
-        {"op": "graph_impact", "workspace_id": "app", "path": "src/a.rs", "limit": 50}}));
-    assert_eq!(
-        raw["outcome"], plain["outcome"],
-        "the request without depth gets the same answer"
-    );
-
-    for depth in ["0", "4"] {
-        let (code, text) = impact(&["--depth", depth]);
-        assert_eq!(code, 1, "{text}");
-        assert!(text.contains("depth must be between 1 and 3"), "{text}");
-    }
-
-    let (code, human) = w.cli(&["graph", "impact", "app", "src/a.rs", "--depth", "2"]);
-    assert_eq!(code, 0, "{human}");
-    assert!(
-        human.contains(r#"Level 1 (mentions an export of "src/a.rs"): "src/b.rs" via "alpha""#),
-        "{human}"
-    );
-    assert!(
-        human.contains(r#"Level 2: "src/c.rs" via "beta" from "src/b.rs""#),
-        "{human}"
-    );
-    assert!(
-        human.contains("Found by name, not resolved; each level adds false positives"),
-        "{human}"
-    );
 }
 
 /// The `upload` function of `src/upload.rs` in the detail test: it calls
@@ -1021,13 +919,6 @@ fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
     assert_eq!(
         paths(&w.graph("references", public.name)["references"]),
         [format!("{}:{}", shop.caller, shop.call_line)]
-    );
-    let impact = w.graph("impact", public.path);
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with(shop.caller)),
-        "{impact:#}"
     );
 
     let touched = format!("{}{}", shop.text(shop.caller), shop.comment);
@@ -3707,7 +3598,7 @@ fn an_uncommitted_rename_whose_session_ended_is_not_told() {
 /// that were in `src/graph.rs` without needing its private items (issue
 /// #328), so splitting that file moves no test.
 mod library {
-    use langspan::graph::{Index, MAX_RESULTS, NAMES_PER_LEVEL, Notice, ScanView};
+    use langspan::graph::{Index, Notice, ScanView};
     use langspan_core::SymbolRef;
     use std::{
         fs,
@@ -3795,144 +3686,6 @@ mod library {
         assert_eq!(found[0].signature, "pub fn upload(x: u8)");
         let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
         assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
-    }
-
-    #[test]
-    fn impact_finds_exports_after_many_private_definitions() {
-        let (dir, mut index) = setup("impact");
-        pass(
-            &dir,
-            &mut index,
-            &[
-                (
-                    "src/api.rs",
-                    "fn a() {}\nfn b() {}\nfn c() {}\npub fn upload() {}\n",
-                ),
-                CALLER,
-            ],
-        );
-        let (symbols, references) = index.impact("w", "src/api.rs", 1).unwrap();
-        assert_eq!(symbols[0].name, "upload");
-        assert_eq!(references[0].path, "src/main.rs");
-    }
-
-    fn levels(index: &Index, path: &str, depth: u32) -> Vec<langspan_core::ImpactLevel> {
-        index
-            .impact_levels("w", path, depth, Instant::now() + Duration::from_secs(10))
-            .unwrap()
-    }
-
-    fn reached(level: &langspan_core::ImpactLevel) -> Vec<(&str, &str, &str)> {
-        level
-            .files
-            .iter()
-            .map(|file| (file.path.as_str(), file.via.as_str(), file.from.as_str()))
-            .collect()
-    }
-
-    /// `a.rs` exports `alpha`, `b.rs` mentions it and exports `beta`,
-    /// `c.rs` mentions `beta` and exports `gamma`, which `a.rs` mentions.
-    const CHAIN: [(&str, &str); 3] = [
-        ("src/a.rs", "pub fn alpha() { gamma(); }\n"),
-        ("src/b.rs", "pub fn beta() { alpha(); }\n"),
-        ("src/c.rs", "pub fn gamma() { beta(); }\n"),
-    ];
-
-    #[test]
-    fn impact_levels_follow_a_caller_of_a_caller_and_name_the_way() {
-        let (dir, mut index) = setup("levels");
-        pass(&dir, &mut index, &CHAIN);
-        let two = levels(&index, "src/a.rs", 2);
-        assert_eq!(two.len(), 2);
-        assert_eq!((two[0].level, two[1].level), (1, 2));
-        assert_eq!(reached(&two[0]), [("src/b.rs", "alpha", "src/a.rs")]);
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
-        assert!(!two[0].truncated && !two[1].truncated);
-
-        let three = levels(&index, "src/a.rs", 3);
-        assert_eq!(three.len(), 3);
-        assert_eq!(three[2].files, []);
-        assert!(!three[2].truncated);
-        let one = levels(&index, "src/a.rs", 1);
-        assert_eq!(one.len(), 1);
-        assert_eq!(reached(&one[0]), [("src/b.rs", "alpha", "src/a.rs")]);
-    }
-
-    #[test]
-    fn a_file_appears_once_at_its_first_level() {
-        let (dir, mut index) = setup("levels-once");
-        let both = ("src/d.rs", "fn d() { alpha(); beta(); }\n");
-        pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], both]);
-        let two = levels(&index, "src/a.rs", 2);
-        assert_eq!(
-            reached(&two[0]),
-            [
-                ("src/b.rs", "alpha", "src/a.rs"),
-                ("src/d.rs", "alpha", "src/a.rs")
-            ]
-        );
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
-    }
-
-    #[test]
-    fn impact_levels_expand_at_most_fifty_names_per_level_and_say_so() {
-        let (dir, mut index) = setup("levels-names");
-        let exports: String = (0..NAMES_PER_LEVEL + 1)
-            .map(|n| format!("pub fn n{n:02}() {{}}\n"))
-            .collect();
-        let last = format!("fn x() {{ n{NAMES_PER_LEVEL:02}(); }}\n");
-        let first = "fn y() { n00(); }\n";
-        pass(
-            &dir,
-            &mut index,
-            &[
-                ("src/api.rs", &exports),
-                ("src/first.rs", first),
-                ("src/last.rs", &last),
-            ],
-        );
-        let one = levels(&index, "src/api.rs", 2);
-        assert_eq!(reached(&one[0]), [("src/first.rs", "n00", "src/api.rs")]);
-        assert!(one[0].truncated, "the 51st name was not expanded");
-        assert!(!one[1].truncated);
-    }
-
-    #[test]
-    fn impact_levels_stop_at_two_hundred_files_in_total() {
-        let (dir, mut index) = setup("levels-total");
-        let mut files: Vec<(String, String)> = vec![
-            ("src/api.rs".into(), "pub fn root() {}\n".into()),
-            ("src/hub.rs".into(), "pub fn hub() { root(); }\n".into()),
-        ];
-        for n in 0..150 {
-            files.push((format!("src/l1_{n:03}.rs"), "fn f() { root(); }\n".into()));
-            files.push((format!("src/l2_{n:03}.rs"), "fn f() { hub(); }\n".into()));
-        }
-        let borrowed: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str()))
-            .collect();
-        pass(&dir, &mut index, &borrowed);
-        pass(&dir, &mut index, &borrowed);
-        let two = levels(&index, "src/api.rs", 2);
-        assert_eq!(two[0].files.len(), 151, "hub and 150 more");
-        assert!(!two[0].truncated);
-        assert_eq!(
-            two[0].files.len() + two[1].files.len(),
-            MAX_RESULTS as usize
-        );
-        assert!(two[1].truncated);
-    }
-
-    #[test]
-    fn a_passed_deadline_returns_the_levels_so_far_marked_truncated() {
-        let (dir, mut index) = setup("levels-deadline");
-        pass(&dir, &mut index, &CHAIN);
-        let late = index
-            .impact_levels("w", "src/a.rs", 3, Instant::now())
-            .unwrap();
-        assert!(late.len() <= 3);
-        assert!(late.last().is_some_and(|level| level.truncated), "{late:?}");
     }
 
     #[test]

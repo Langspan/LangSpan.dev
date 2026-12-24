@@ -1,9 +1,8 @@
 # Look up symbols and affected files
 
 **For:** developers and agents who need to know where a name is defined, what
-mentions it and what a change would reach, before they edit.
-**Covers:** the source index and its queries (`symbol`, `references`,
-`impact`), interface
+mentions it, before they edit.
+**Covers:** the source index and its queries (`symbol`, `references`), interface
 notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
@@ -36,16 +35,13 @@ up, and `src/api.rs` with the file to inspect:
 ```sh
 langspan graph symbol PROJECT upload --limit 50 --json
 langspan graph symbol PROJECT upload --detail --json
-langspan graph impact PROJECT src/api.rs --depth 2 --json
 langspan graph references PROJECT upload --limit 50 --json
-langspan graph impact PROJECT src/api.rs --limit 50 --json
 ```
 
 | Query | Answers |
 | --- | --- |
 | `symbol` | definitions with their location, signature, export status and source digest |
 | `references` | the name's definitions with their location and signature, then the mentions of the name |
-| `impact` | the file's exports and the other files mentioning those names, one level deep by default |
 
 These queries match names
 without resolving scopes, types, modules or imports. Common names can produce
@@ -121,47 +117,6 @@ other indexed file mentions it`, so an agent can skip a search for callers:
 
 ```text
 - "upload": function at "src/store/upload.rs":14-31, exported (you edited this file): "pub fn upload(path: &Path) -> Result<()>"; used by "src/api/routes.rs" (3, codex session bob is editing it), "src/cli.rs" (1); no other indexed file mentions it; also function at "tools/bench.rs":40-42: "fn upload()"
-```
-
-## Find what a change would reach
-
-`references` finds the name's definitions and its mentions. `impact` lists the file's exports and
-other files mentioning those names, one level deep.
-
-```mermaid
-flowchart LR
-    File["src/store.rs"] -->|"exports save, load"| L1["Level 1: src/api.rs, src/cli.rs"]
-    L1 -->|"export router"| L2["Level 2: src/server.rs, tests/api.rs"]
-    L2 -->|"--depth 3"| L3["Level 3: next files"]
-```
-
-*Figure 1. `graph impact --depth N` follows the names a file exports to the
-files that mention them, then repeats from those files.*
-
-With `--depth N` (1 to 3, default 1; MCP: `langspan_impact` with `depth`),
-`impact` also returns `levels`. Level 1 is the files mentioning an export of
-the file, and each further level the files mentioning an export of a file on
-the level before. Each file appears once, at its first level, with `via` (the
-name it mentions) and `from` (the file on the previous level).
-
-| Bound | Value |
-| --- | --- |
-| Files in all | at most 200 |
-| Exported names followed per level | at most 50 |
-| Answer size | 64 KiB |
-| Time budget | 500 ms |
-
-A level that a bound, the answer size or the time budget cut has `truncated:
-true`. Levels are found by name, not resolved, and each level adds false
-positives. An empty level is no claim that nothing is affected; check
-`coverage` first. `--depth 1` gives exactly the answer without the flag; a
-depth outside 1 to 3 is refused.
-
-```text
-$ langspan graph impact PROJECT src/store.rs --depth 2
-Level 1 (mentions an export of "src/store.rs"): "src/api.rs" via "save", "src/cli.rs" via "load"
-Level 2: "src/server.rs" via "router" from "src/api.rs", "tests/api.rs" via "router" from "src/api.rs"
-Found by name, not resolved; each level adds false positives. Index: 120 of 120 supported files at their current content.
 ```
 
 ## Interface notices

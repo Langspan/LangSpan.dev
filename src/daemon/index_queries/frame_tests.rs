@@ -36,7 +36,6 @@ fn a_detailed_answer_keeps_the_definitions_that_fit_one_frame() {
             resolution: Some("name".into()),
             coverage,
             truncated: true,
-            levels: None,
             renamed: None,
         },
     };
@@ -159,44 +158,4 @@ fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     assert!(!names.is_empty() && names.len() < 12, "{}", names.len());
     assert_eq!(names[0].name, "name_0");
     encodes(names);
-}
-
-#[test]
-fn impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so() {
-    use langspan_core::{ImpactFile, ImpactLevel};
-    let file = |level: u32, n: u32| ImpactFile {
-        path: format!("src/{level}/{n:03}/{}.rs", "x".repeat(200)),
-        via: "name".into(),
-        from: format!("src/{}.rs", "y".repeat(200)),
-    };
-    let mut levels: Vec<ImpactLevel> = (1..=3)
-        .map(|level| ImpactLevel {
-            level,
-            files: (0..100).map(|n| file(level, n)).collect(),
-            truncated: false,
-        })
-        .collect();
-    let coverage = GraphCoverage::default();
-    fit_levels(&mut levels, &(&coverage,));
-    assert!(!levels[0].truncated, "the first level fits whole");
-    assert!(levels[1].truncated && levels[2].truncated);
-    assert!(levels[1].files.len() < 100);
-    assert_eq!(levels[2].files, []);
-    let response = Response {
-        version: PROTOCOL_VERSION,
-        request_id: "r".repeat(128),
-        replayed: false,
-        generation: u64::MAX,
-        lease_valid: None,
-        outcome: Outcome::Graph {
-            symbols: Vec::new(),
-            references: Vec::new(),
-            resolution: Some("name".into()),
-            coverage,
-            truncated: true,
-            levels: Some(levels),
-            renamed: None,
-        },
-    };
-    protocol::encode(&response).expect("fits one frame");
 }

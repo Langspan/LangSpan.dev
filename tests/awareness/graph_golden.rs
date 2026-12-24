@@ -171,14 +171,6 @@ impl Daemon {
             .iter()
             .map(|name| vec!["graph", "symbol", "app", name, "--detail"])
             .collect();
-        asked.push(vec![
-            "graph",
-            "impact",
-            "app",
-            "src/upload.rs",
-            "--depth",
-            "2",
-        ]);
         for name in ["upload", "gate", "report"] {
             asked.push(vec!["graph", "references", "app", name]);
             asked.push(vec!["graph", "symbol", "app", name, "--rank"]);

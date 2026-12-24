@@ -72,7 +72,7 @@ mod query;
 mod write;
 
 pub use head::InflightRow;
-pub use query::{LAST_CHECK_RECORDS, NAMES_PER_LEVEL, last_checks};
+pub use query::{LAST_CHECK_RECORDS, last_checks};
 pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
 
 impl Index {
@@ -610,13 +610,13 @@ mod review_regressions {
     }
 
     #[test]
-    fn impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file() {
+    fn a_name_mentioned_only_by_a_partial_file_counts_one_blind_file() {
         let (dir, mut index) = setup("scope");
         let api = ("src/api.rs", "pub fn lonely() {}\n");
         let user = ("src/user.rs", "fn caller() { lonely(); }\nfn half( {{{\n");
         pass(&dir, &mut index, &[api, user]);
-        let ((_, references), coverage) = index
-            .with_coverage(&of(&dir.0), |index| index.impact("w", "src/api.rs", 10))
+        let (references, coverage) = index
+            .with_coverage(&of(&dir.0), |index| index.references("w", "lonely", 10))
             .unwrap();
         assert_eq!(coverage.partial_files, 1);
         assert_eq!(coverage.blind_in_scope, 1);
@@ -661,14 +661,6 @@ mod review_regressions {
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
 
-    fn reached(level: &langspan_core::ImpactLevel) -> Vec<(&str, &str, &str)> {
-        level
-            .files
-            .iter()
-            .map(|file| (file.path.as_str(), file.via.as_str(), file.from.as_str()))
-            .collect()
-    }
-
     /// `a.rs` exports `alpha`, `b.rs` mentions it and exports `beta`,
     /// `c.rs` mentions `beta` and exports `gamma`, which `a.rs` mentions.
     const CHAIN: [(&str, &str); 3] = [
@@ -678,31 +670,24 @@ mod review_regressions {
     ];
 
     #[test]
-    fn levels_and_coverage_come_from_one_snapshot() {
-        let (dir, mut index) = setup("levels-snapshot");
+    fn an_answer_and_its_coverage_come_from_one_snapshot() {
+        let (dir, mut index) = setup("snapshot");
         pass(&dir, &mut index, &CHAIN);
         let reader = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
-        let (two, coverage) = reader
+        let (found, coverage) = reader
             .with_coverage(&of(&dir.0), |reader| {
-                let two = reader.impact_levels(
-                    "w",
-                    "src/a.rs",
-                    2,
-                    Instant::now() + Duration::from_secs(10),
-                )?;
+                let found = reader.references("w", "beta", 10)?;
                 let more = ("src/d.rs", "fn d() { beta(); }\n");
                 pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], more]);
-                Ok(two)
+                Ok(found)
             })
             .unwrap();
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
+        assert_eq!(found.len(), 1);
         assert_eq!(coverage.indexable_files, 3, "{coverage:?}");
         let (after, coverage) = reader
-            .with_coverage(&of(&dir.0), |reader| {
-                reader.impact_levels("w", "src/a.rs", 2, Instant::now() + Duration::from_secs(10))
-            })
+            .with_coverage(&of(&dir.0), |reader| reader.references("w", "beta", 10))
             .unwrap();
-        assert_eq!(after[1].files.len(), 2);
+        assert_eq!(after.len(), 2);
         assert_eq!(coverage.indexable_files, 4);
     }
 

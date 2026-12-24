@@ -401,11 +401,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "impact"]),
-        values: &["--limit", "--depth"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"decide"),
         values: &["--keep", "--avoid", "--session"],
         ..Flags::NONE
@@ -690,7 +685,7 @@ mod option_tests {
             "--create",
             "--event",
             "e",
-            "--before",
+            "--path",
             "b",
             "--keep-days",
             "7",
@@ -706,7 +701,7 @@ mod option_tests {
         }
         for (key, value) in [
             ("--event", "e"),
-            ("--before", "b"),
+            ("--path", "b"),
             ("--keep-days", "7"),
             ("--format", "cursor"),
             ("--file", "AGENTS.md"),

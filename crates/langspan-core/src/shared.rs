@@ -16,14 +16,6 @@ pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
 
-pub(crate) fn one() -> u32 {
-    1
-}
-
-pub(crate) fn is_one(value: &u32) -> bool {
-    *value == 1
-}
-
 /// FNV-1a, 64 bits. It only tells one briefing from the next for the same
 /// session; a collision would withhold one repeat briefing and nothing else.
 pub(crate) fn fingerprint(text: &str) -> String {

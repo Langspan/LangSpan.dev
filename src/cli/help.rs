@@ -221,10 +221,6 @@ Usage: langspan --help
                                  [--renamed]: under the newest name a recorded
                                  rename of NAME leads to
   graph references WORKSPACE NAME  Where a name is defined and where it is mentioned
-  graph impact WORKSPACE PATH    What a file exports and which files mention those names.
-                                 [--depth N]: 1 to 3 levels, each the files that
-                                 mention an export of the level before
-                                 All three match by name and report index coverage
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired

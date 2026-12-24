@@ -3,8 +3,7 @@
 //! socket.
 
 use langspan_core::{
-    Event, KeyPattern, Lease, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, PathRegions, Region, Subscription,
-    UnitKey,
+    Event, KeyPattern, Lease, MAX_KEYS, PathRegions, Region, Subscription, UnitKey,
 };
 
 fn file(path: &str) -> UnitKey {
@@ -23,7 +22,6 @@ fn watching(keys: Vec<KeyPattern>) -> Subscription {
         workspace_id: "app".into(),
         session_id: "bob".into(),
         keys,
-        dependents: Vec::new(),
     }
 }
 
@@ -152,34 +150,31 @@ fn an_admission_touches_its_symbols_or_else_the_whole_file() {
 }
 
 #[test]
-fn a_dependent_file_counts_whole_and_an_event_without_keys_never() {
-    let mut subscription = watching(vec![exact(symbol("src/a.rs", &["open"]))]);
-    subscription.dependents.push("src/caller.rs".into());
-    assert!(subscription.delivers(&granted("alice", symbol("src/caller.rs", &["run"]))));
+fn an_event_without_keys_is_never_delivered() {
+    let subscription = watching(vec![exact(symbol("src/a.rs", &["open"]))]);
     assert!(!subscription.delivers(&Event::Booted { generation: 1 }));
 }
 
 #[test]
-fn validation_bounds_the_keys_and_the_depth() {
+fn validation_bounds_the_keys() {
     let many = watching((0..=MAX_KEYS).map(|_| exact(file("src/a.rs"))).collect());
-    assert_eq!(many.validate(0).unwrap_err().code, "invalid_subscription");
+    assert_eq!(many.validate().unwrap_err().code, "invalid_subscription");
     assert_eq!(
-        watching(Vec::new()).validate(0).unwrap_err().code,
+        watching(Vec::new()).validate().unwrap_err().code,
         "invalid_subscription"
     );
     let one = watching(vec![exact(file("src/a.rs"))]);
-    assert!(one.validate(MAX_SUBSCRIPTION_DEPTH).is_ok());
-    assert_eq!(one.validate(3).unwrap_err().code, "invalid_subscription");
+    assert!(one.validate().is_ok());
     assert_eq!(
         watching(vec![exact(file("../a.rs"))])
-            .validate(0)
+            .validate()
             .unwrap_err()
             .code,
         "invalid_path"
     );
     assert!(
         watching(vec![exact(symbol("src/a.rs", &[]))])
-            .validate(0)
+            .validate()
             .is_err()
     );
 }

@@ -108,11 +108,11 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
     for name in ["f0", "f1", "f2", "shared"] {
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 50).unwrap()
+            index.references(workspace, name, 50).unwrap()
         ));
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 1).unwrap()
+            index.references(workspace, name, 1).unwrap()
         ));
         all.push(format!(
             "{:?}",

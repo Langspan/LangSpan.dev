@@ -541,10 +541,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             references,
             coverage,
             truncated,
-            levels,
             renamed,
             ..
-        } => print_graph(symbols, references, coverage, truncated, levels, renamed)?,
+        } => print_graph(symbols, references, coverage, truncated, renamed)?,
         Outcome::GraphContext { matches, coverage } => {
             for context in matches {
                 for symbol in &context.definitions {

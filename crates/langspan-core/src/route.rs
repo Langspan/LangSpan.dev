@@ -45,7 +45,6 @@ impl Command {
             Command::Version => Route::Internal,
             Command::GraphSymbol { .. }
             | Command::GraphReferences { .. }
-            | Command::GraphImpact { .. }
             | Command::GraphContext { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }

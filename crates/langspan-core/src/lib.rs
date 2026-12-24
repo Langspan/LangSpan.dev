@@ -132,7 +132,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
+pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -784,7 +784,6 @@ fn decide_checked(
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }

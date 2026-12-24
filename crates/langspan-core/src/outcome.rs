@@ -7,12 +7,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, ImpactLevel, Intent, IntentOverlaps,
-    InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef,
-    Note, Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall,
-    RecordedEvent, Rename, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding,
-    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef, Note,
+    Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent,
+    Rename, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -450,10 +450,6 @@ pub enum Outcome {
         resolution: Option<String>,
         coverage: GraphCoverage,
         truncated: bool,
-        /// `graph impact` with a depth above 1: each level's files, from
-        /// the same index snapshot as `coverage`. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        levels: Option<Vec<ImpactLevel>>,
         /// `graph symbol --renamed` of a name with a recorded rename: the
         /// renames followed, in order; `symbols` are the last new name's.
         /// Absent otherwise.

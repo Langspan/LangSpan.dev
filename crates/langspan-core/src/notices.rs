@@ -107,31 +107,6 @@ pub struct NameRef {
     pub digest: String,
 }
 
-/// The deepest `graph impact` level a client may ask for (roadmap D2).
-pub const MAX_IMPACT_DEPTH: u32 = 3;
-
-/// One level of a multi-level impact answer (roadmap D2): the files that
-/// mention a name the previous level's files export. Found by name, not
-/// resolved, so each level compounds the false positives of the one before.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ImpactLevel {
-    /// From 1: level 1 mentions an export of the queried file.
-    pub level: u32,
-    pub files: Vec<ImpactFile>,
-    /// A bound, the frame size or the request deadline cut this level.
-    pub truncated: bool,
-}
-
-/// A file reached at its first level, and how.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ImpactFile {
-    pub path: String,
-    /// The exported name of `from` that this file mentions.
-    pub via: String,
-    /// The file at the previous level (the queried file for level 1).
-    pub from: String,
-}
-
 /// How much of a workspace the index covers, so a short answer is not read
 /// as a complete one.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

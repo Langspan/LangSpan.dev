@@ -38,27 +38,12 @@ pub(super) fn graph_query(
             workspace_id,
             limit,
             ..
-        }
-        | Command::GraphImpact {
-            workspace_id,
-            limit,
-            ..
         } => (workspace_id, *limit),
         _ => return Err("not an index query".into()),
     };
     let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
     if !(1..=crate::graph::MAX_RESULTS).contains(&limit) {
         return Err("limit must be between 1 and 200".into());
-    }
-    let depth = match command {
-        Command::GraphImpact { depth, .. } => *depth,
-        _ => 1,
-    };
-    if !(1..=langspan_core::MAX_IMPACT_DEPTH).contains(&depth) {
-        return Err(format!(
-            "depth must be between 1 and {}",
-            langspan_core::MAX_IMPACT_DEPTH
-        ));
     }
     let graph = graph.ok_or("the index is not available yet; try again shortly")?;
     let failed = |error: Box<dyn std::error::Error + Send + Sync>| error.to_string();
@@ -94,8 +79,7 @@ pub(super) fn graph_query(
         } => langspan_core::renamed_to(state, workspace_id, name),
         _ => None,
     };
-    let started = Instant::now();
-    let ((mut symbols, mut references, levels), coverage) = graph
+    let ((mut symbols, mut references), coverage) = graph
         .with_coverage(&of, |graph| match command {
             Command::GraphSymbol { name, .. } => {
                 if let Some(hops) = renamed.as_mut() {
@@ -120,22 +104,12 @@ pub(super) fn graph_query(
                         graph.add_detail(workspace_id, symbol)?;
                     }
                 }
-                Ok((symbols, Vec::new(), None))
+                Ok((symbols, Vec::new()))
             }
             Command::GraphReferences { name, .. } => Ok((
                 graph.symbol(workspace_id, name, limit)?,
-                graph.references(workspace_id, name, None, limit)?,
-                None,
+                graph.references(workspace_id, name, limit)?,
             )),
-            Command::GraphImpact { path, .. } => {
-                let (symbols, references) = graph.impact(workspace_id, path, limit)?;
-                let levels = (depth > 1)
-                    .then(|| {
-                        graph.impact_levels(workspace_id, path, depth, started + IMPACT_BUDGET)
-                    })
-                    .transpose()?;
-                Ok((symbols, references, levels))
-            }
             _ => Err("not a source index query".into()),
         })
         .map_err(failed)?;
@@ -148,59 +122,14 @@ pub(super) fn graph_query(
         add_notes_and_checks(state, workspace_id, &mut symbols);
     }
     truncated |= fit_frame(&mut symbols, &(&references, &coverage));
-    let levels = levels.map(|mut levels| {
-        fit_levels(&mut levels, &(&symbols, &references, &coverage));
-        truncated |= levels.iter().any(|level| level.truncated);
-        levels
-    });
     Ok(Outcome::Graph {
         symbols,
         references,
-        resolution: (detail || levels.is_some()).then(|| "name".into()),
+        resolution: detail.then(|| "name".into()),
         coverage,
         truncated,
-        levels,
         renamed,
     })
-}
-
-/// How long `graph impact` may spend on its levels: well inside the
-/// client's 5 s call timeout, and short because requests behind it
-/// (hooks among them) wait. At most 150 indexed lookups usually take
-/// far less. Past it the levels so far are returned, marked truncated.
-const IMPACT_BUDGET: Duration = Duration::from_millis(500);
-
-/// Keep the leading impact files whose answer fits one response frame
-/// beside `rest` (the outcome's other lists); a level losing files and
-/// every level after it are marked `truncated`.
-fn fit_levels(levels: &mut [langspan_core::ImpactLevel], rest: &impl serde::Serialize) {
-    const ROOM: usize = 1024;
-    const LEVEL: usize = 64;
-    fn size(value: &impl serde::Serialize) -> usize {
-        serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
-    }
-    let mut used = ROOM.saturating_add(size(rest));
-    let mut cut = false;
-    for level in levels {
-        used = used.saturating_add(LEVEL);
-        let keep = if cut {
-            0
-        } else {
-            level
-                .files
-                .iter()
-                .take_while(|file| {
-                    used = used.saturating_add(size(file) + 1);
-                    used < MAX_FRAME_BYTES
-                })
-                .count()
-        };
-        if keep < level.files.len() {
-            level.files.truncate(keep);
-            level.truncated = true;
-            cut = true;
-        }
-    }
 }
 
 /// Cut `hops` at the first rename whose old name the index defines

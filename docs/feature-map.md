@@ -213,10 +213,10 @@ Get related work to each agent before its next affected decision, and stop confl
 
 ### Code index lookups
 
-`code-index`: Where a name is defined and mentioned, and what a file's change affects.
+`code-index`: Where a name is defined and mentioned.
 
 - **Status:** released
-- **Where you meet it:** `langspan graph symbol|references|impact`
+- **Where you meet it:** `langspan graph symbol|references`
 - **Code:** `src/graph.rs`, `src/graph`, `crates/langspan-graph`
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`

@@ -103,7 +103,6 @@ vectors! {
         RecordWait => "record-wait-command-v10.json",
         GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
-        GraphImpact => "graph-impact-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",

@@ -1,10 +1,6 @@
 //! The source graph.
 
-use langspan_core::{GraphCoverage, ImpactLevel, NameRef, RankReason, Rename, SymbolRef};
-
-fn index_incomplete(coverage: &GraphCoverage) -> bool {
-    coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files
-}
+use langspan_core::{GraphCoverage, NameRef, RankReason, Rename, SymbolRef};
 
 /// What follows a coverage line while the coordinator's first scan since it
 /// started has not checked the files, so the line claims none as current.
@@ -13,45 +9,6 @@ fn scan_note(coverage: &GraphCoverage) -> &'static str {
         " The startup scan is still running; ask again once it has finished."
     } else {
         ""
-    }
-}
-
-/// `graph impact --depth N`: one line per level, paths and names quoted
-/// because they are repository text. An empty level never claims that
-/// nothing is affected.
-fn print_impact_levels(levels: &[ImpactLevel], coverage: &GraphCoverage) {
-    let empty_note = if index_incomplete(coverage) {
-        "none found by name, but the index is not complete, so this is no claim that none is affected"
-    } else {
-        "none found by name"
-    };
-    for level in levels {
-        let heading = match (level.level, level.files.first()) {
-            (1, Some(file)) => format!("Level 1 (mentions an export of {:?})", file.from),
-            (n, _) => format!("Level {n}"),
-        };
-        let found = if level.files.is_empty() {
-            empty_note.to_owned()
-        } else {
-            level
-                .files
-                .iter()
-                .map(|file| {
-                    if level.level == 1 {
-                        format!("{:?} via {:?}", file.path, file.via)
-                    } else {
-                        format!("{:?} via {:?} from {:?}", file.path, file.via, file.from)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let cut = if level.truncated {
-            " (cut by a bound; more may exist)"
-        } else {
-            ""
-        };
-        println!("{heading}: {found}{cut}");
     }
 }
 
@@ -137,7 +94,6 @@ pub(super) fn print_graph(
     references: &[NameRef],
     coverage: &GraphCoverage,
     truncated: &bool,
-    levels: &Option<Vec<ImpactLevel>>,
     renamed: &Option<Vec<Rename>>,
 ) -> Result<(), crate::Error> {
     for hop in renamed.iter().flatten() {
@@ -158,13 +114,8 @@ pub(super) fn print_graph(
         print_symbol_rank(symbol);
         print_symbol_detail(symbol);
     }
-    match levels {
-        Some(levels) => print_impact_levels(levels, coverage),
-        None => {
-            for r in references {
-                println!("{}:{} mentions {}", r.path, r.line, r.name);
-            }
-        }
+    for r in references {
+        println!("{}:{} mentions {}", r.path, r.line, r.name);
     }
     if *truncated {
         println!("More results exist than the limit allows.");
@@ -172,18 +123,13 @@ pub(super) fn print_graph(
     if !coverage.scanned {
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
     } else {
-        let lead = if levels.is_some() {
-            "Found by name, not resolved; each level adds false positives"
-        } else {
-            "Matches are by name, not resolved uses"
-        };
         let partial = if coverage.partial_files > 0 {
             format!(", {} only partly parsed", coverage.partial_files)
         } else {
             String::new()
         };
         println!(
-            "{lead}. Index: {} of {} supported files at their current content{partial}.{}",
+            "Matches are by name, not resolved uses. Index: {} of {} supported files at their current content{partial}.{}",
             coverage.current_files,
             coverage.indexable_files,
             scan_note(coverage)

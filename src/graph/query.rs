@@ -381,20 +381,19 @@ impl Index {
         self.symbols_where("s.path = ?2", workspace_id, path, limit)
     }
 
-    /// Mentions of `name`. `except` leaves one file out.
+    /// Mentions of `name`.
     pub(crate) fn references(
         &self,
         workspace_id: &str,
         name: &str,
-        except: Option<&str>,
         limit: u32,
     ) -> Result<Vec<NameRef>, Failure> {
         self.query_all(
             "SELECT m.path, m.name, l.value, m.digest
-             FROM (SELECT * FROM mentioned WHERE workspace_id = ?1 AND name = ?2 AND path != ?3
-                   ORDER BY path LIMIT ?4) m, json_each(m.lines) l
-             ORDER BY m.path, l.value LIMIT ?4",
-            params![workspace_id, name, except.unwrap_or(""), limit + 1],
+             FROM (SELECT * FROM mentioned WHERE workspace_id = ?1 AND name = ?2
+                   ORDER BY path LIMIT ?3) m, json_each(m.lines) l
+             ORDER BY m.path, l.value LIMIT ?3",
+            params![workspace_id, name, limit + 1],
             |r| {
                 Ok(NameRef {
                     path: r.get(0)?,
@@ -500,109 +499,7 @@ impl Index {
         )?;
         Ok((files.into_iter().collect(), total))
     }
-
-    /// What `path` exports, and where else those names are mentioned.
-    pub fn impact(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        limit: u32,
-    ) -> Result<(Vec<SymbolRef>, Vec<NameRef>), Failure> {
-        let symbols = self.symbols_where(
-            "s.path = ?2 AND s.exported = 1",
-            workspace_id,
-            path,
-            limit + 1,
-        )?;
-        let mut names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
-        names.sort_unstable();
-        names.dedup();
-        let mut references = Vec::new();
-        for name in names {
-            let room = (limit + 1).saturating_sub(references.len() as u32);
-            if room == 0 {
-                break;
-            }
-            references.extend(self.references(workspace_id, name, Some(path), room - 1)?);
-        }
-        Ok((symbols, references))
-    }
-
-    /// Files reached from `path` level by level up to `depth` (roadmap D2),
-    /// bounded by `MAX_RESULTS`, `NAMES_PER_LEVEL` and `deadline`.
-    pub fn impact_levels(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        depth: u32,
-        deadline: Instant,
-    ) -> Result<Vec<langspan_core::ImpactLevel>, Failure> {
-        let limit = MAX_RESULTS as usize;
-        let mut seen = BTreeSet::from([path.to_owned()]);
-        let mut frontier = vec![path.to_owned()];
-        let mut levels = Vec::new();
-        for level in 1..=depth {
-            let mut files: Vec<langspan_core::ImpactFile> = Vec::new();
-            let (mut truncated, mut late) = (false, false);
-            let mut expanded = BTreeSet::new();
-            'level: for from in &frontier {
-                for name in self.exported_names(workspace_id, from)? {
-                    if expanded.contains(&name) {
-                        continue;
-                    }
-                    if expanded.len() == NAMES_PER_LEVEL {
-                        truncated = true;
-                        break 'level;
-                    }
-                    if Instant::now() >= deadline {
-                        (truncated, late) = (true, true);
-                        break 'level;
-                    }
-                    let mentions = self.mentioned_in(workspace_id, &name, MAX_RESULTS)?;
-                    truncated |= mentions.len() > limit;
-                    for mention in mentions.into_iter().take(limit) {
-                        if seen.contains(&mention) {
-                            continue;
-                        }
-                        if seen.len() > limit {
-                            truncated = true;
-                            break 'level;
-                        }
-                        seen.insert(mention.clone());
-                        files.push(langspan_core::ImpactFile {
-                            path: mention,
-                            via: name.clone(),
-                            from: from.clone(),
-                        });
-                    }
-                    expanded.insert(name);
-                }
-            }
-            frontier = files.iter().map(|f| f.path.clone()).collect();
-            levels.push(langspan_core::ImpactLevel {
-                level,
-                files,
-                truncated,
-            });
-            if late {
-                break;
-            }
-        }
-        Ok(levels)
-    }
-
-    fn exported_names(&self, workspace_id: &str, path: &str) -> Result<Vec<String>, Failure> {
-        self.query_all(
-            "SELECT DISTINCT +name FROM symbols WHERE workspace_id = ?1 AND path = ?2
-             AND exported = 1 ORDER BY +name",
-            params![workspace_id, path],
-            |r| r.get(0),
-        )
-    }
 }
-
-/// Exported names one `impact_levels` level expands at most.
-pub const NAMES_PER_LEVEL: usize = 50;
 
 fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
     Ok(SymbolRef {

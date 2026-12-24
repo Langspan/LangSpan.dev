@@ -250,7 +250,7 @@ pub(crate) fn request(
             },
             [
                 "graph",
-                query @ ("symbol" | "references" | "impact"),
+                query @ ("symbol" | "references"),
                 workspace,
                 subject,
             ] => {
@@ -267,17 +267,10 @@ pub(crate) fn request(
                         session_id: options.remove("--session"),
                         renamed: options.remove("--renamed").is_some(),
                     },
-                    "references" => Command::GraphReferences {
+                    _ => Command::GraphReferences {
                         workspace_id,
                         name: (*subject).into(),
                         limit,
-                    },
-                    _ => Command::GraphImpact {
-                        workspace_id,
-                        path: (*subject).into(),
-                        limit,
-                        depth: u32::try_from(number(&mut options, "--depth", 1)?)
-                            .map_err(|_| "--depth must be between 1 and 3")?,
                     },
                 }
             }
@@ -410,7 +403,6 @@ pub(crate) fn request(
                 | Command::Changes { .. }
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
-                | Command::GraphImpact { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }

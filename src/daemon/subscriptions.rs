@@ -26,7 +26,6 @@ pub(super) struct Subscribe {
     pub(super) request_id: String,
     pub(super) version: u16,
     pub(super) subscription: Subscription,
-    pub(super) truncated: bool,
     pub(super) after_seq: Option<u64>,
     pub(super) granted: Capabilities,
     pub(super) open: Option<Open>,
@@ -197,8 +196,6 @@ fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, sub: Subscrib
         version: sub.version,
         request_id: sub.request_id.clone(),
         after_seq: stream.cursor,
-        dependents: sub.subscription.dependents.clone(),
-        truncated: sub.truncated,
     };
     stream
         .subscriptions

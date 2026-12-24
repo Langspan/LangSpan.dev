@@ -121,8 +121,7 @@ src/login.rs:4 mentions refresh
 Matches are by name, not resolved uses. Index: 2 of 2 supported files at their current content.
 ```
 
-To list what a file exports and which files mention it,
-run `langspan graph impact WORKSPACE src/session.rs`. Matches are by name, not
+Matches are by name, not
 resolved types; [look up symbols](usage/look-up-symbols-and-affected-files.md)
 has every query.
 

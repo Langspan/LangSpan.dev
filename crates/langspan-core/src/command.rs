@@ -13,7 +13,7 @@ use crate::{
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
     PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
     SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, is_false, is_one, is_zero_u64, one,
+    WiderCheck, WrittenLines, is_false, is_zero_u64,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -744,18 +744,6 @@ pub enum Command {
         workspace_id: String,
         name: String,
         limit: u32,
-    },
-    /// Read-only: what `path` exports and which files mention those names.
-    GraphImpact {
-        workspace_id: String,
-        path: String,
-        limit: u32,
-        /// Levels to follow, 1 to `MAX_IMPACT_DEPTH` (roadmap D2). Above 1
-        /// the answer adds `levels`; at 1 the field is absent from the
-        /// request, which is then the one earlier builds send, and the
-        /// answer is theirs too.
-        #[serde(default = "one", skip_serializing_if = "is_one")]
-        depth: u32,
     },
     /// Read-only: for each name that is defined in the workspace, up to
     /// `limit` definitions and the files that mention it. Never recorded.
