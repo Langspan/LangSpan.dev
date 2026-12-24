@@ -45,7 +45,7 @@ and nothing is reset in either case. Tests (`tests/store.rs`):
 `an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed`
 (a recorded 99.1.0 and an event kind this build has no variant for),
 `the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,
-and `stores_written_by_earlier_releases_still_open`, which checks that a
+and `stores_written_by_the_release_before_still_open`, which checks that a
 golden store from before the table gains it.
 
 ## Compatibility policy
@@ -58,8 +58,8 @@ What a build promises to builds before and after it.
   can't read is left out of its pages. A client of this build ignores fields
   it doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
-  Every build opens every store an earlier release wrote; the golden stores in
-  `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
+  A build opens every store last written by a release from the floor (below)
+  on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -82,12 +82,10 @@ What a build promises to builds before and after it.
   version, an event kind or a stored field, or the schema marker says so in
   its notes, since each limits which earlier build can read what it writes.
 
-**Amended 4 December 2026.** Compare release fixtures with the preceding release.
-When the stored schema, wire version or fields, event kinds or capabilities
-change, name the compatibility impact in the release notes. A reviewer checks what
-the change means for older builds. Revisit if an earlier binary refuses a store
-for a reason the notes omitted.
-[ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+**Amended 4 December 2026.** When the stored schema, wire version or fields,
+event kinds or capabilities change, name the compatibility impact in the
+release notes. A reviewer checks what the change means for older builds.
+Revisit if an earlier binary refuses a store for a reason the notes omitted.
 
 **Amended 8 December 2026 (store compatibility floor at 0.53.0 and `oldest_writer`).**
 Opening an existing store now checks a minimum compatibility floor of `0.53.0`
@@ -129,6 +127,13 @@ read-write open:
   LangSpan `{newer}` or later; the fallback is to stop the daemon, move only
   `state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present)
   aside, and restart, noting that this discards coordination history.
+
+**Amended 23 December 2026 (floor at 0.70.0).** LangSpan has no users to
+carry along yet, so a build opens only stores last written by `0.70.0` or
+later. An unfinished `0.53` upgrade and a store without `oldest_writer`,
+`events.digest` or `chain_gaps` can no longer occur, and their checks are
+removed. Events that older releases wrote stay in an upgraded store as they
+are, so a field added to an event since then stays optional.
 
 **Amended 8 December 2026 (state files outside the store).** Landing,
 hook and ownership state lives in files beside the store, and an

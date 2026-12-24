@@ -527,7 +527,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** the release pull request, GitHub releases, CHANGELOG.md
 - **Code:** `release-please-config.json`, `.github/workflows/release.yml`
 - **Docs:** [docs/install.md](install.md), [docs/adr/0031-releases.md](adr/0031-releases.md)
-- **Tests:** `tests/release_fixtures.rs`, `tests/homebrew_formula.rs`
+- **Tests:** `tests/homebrew_formula.rs`
 - **Verify:** gh release list --limit 1 names the version langspan --version prints
 
 ## Product value

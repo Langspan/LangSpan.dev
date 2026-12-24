@@ -294,19 +294,13 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     );
 }
 
-/// Every event type a release reads, from each frozen list.
+/// Every event type release 0.70.0 wrote: a log that holds one still replays,
+/// so none is removed or renamed.
 fn frozen_types() -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/event-types");
-    let lists = std::fs::read_dir(&dir).expect("read fixtures/event-types");
-    let mut names = Vec::new();
-    for list in lists {
-        let path = list.expect("list fixtures/event-types").path();
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        names.extend(text.lines().map(str::to_string));
-    }
-    assert!(names.len() > 1, "fixtures/event-types holds no list");
-    names
+    include_str!("../../../fixtures/event-types/0.70.0.txt")
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 /// One line of `refused.jsonl`.

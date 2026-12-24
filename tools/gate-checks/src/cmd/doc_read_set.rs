@@ -5,14 +5,12 @@ const GENERATED: &[&str] = &[
     "docs/feature-map.json",
     "docs/feature-map.md",
     "docs/usage/mcp.md",
-    "docs/usage/retries-and-recovery.md",
     "docs/adr/0037-protocol-capabilities.md",
     "crates/langspan-core/src/protocol.rs",
     "docs/tables/mcp-tools",
     "docs/tables/capabilities",
-    "fixtures/event-types",
 ];
-const ROWS: &str = r"(docs/tables/(mcp-tools|capabilities)|fixtures/event-types)/[^/]+[.]txt";
+const ROWS: &str = r"docs/tables/(mcp-tools|capabilities)/[^/]+[.]txt";
 const MODEL_READMES: &[&str] = &[
     "docs/evidence/models/lease-ownership/README.md",
     "docs/evidence/models/stale-agent-recovery/README.md",

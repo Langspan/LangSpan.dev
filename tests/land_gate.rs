@@ -1243,10 +1243,8 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
             "docs/tables",
             "docs/feature-map.*",
             "docs/usage/mcp.md",
-            "docs/usage/retries-and-recovery.md",
             "docs/adr/0037-protocol-capabilities.md",
             "crates/langspan-core/src/protocol.rs",
-            "fixtures/event-types",
             "README.md",
         ],
     );

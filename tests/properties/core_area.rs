@@ -342,11 +342,12 @@ proptest! {
             .split('.')
             .map(|part| part.parse().unwrap())
             .collect();
-        let older = !newer && version[part] > 0;
         if newer {
             version[part] += 1;
-        } else if older {
-            version[part] -= 1;
+        } else {
+            let mut older = version.clone();
+            older[part] = older[part].saturating_sub(1);
+            version = older.max(vec![0, 70, 0]);
         }
         let writer = version.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
         let connection = Connection::open(&path).unwrap();
