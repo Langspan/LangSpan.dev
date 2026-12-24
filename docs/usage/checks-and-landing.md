@@ -958,16 +958,18 @@ its place.
 
 `langspan install --apply` adds the hook to your Git settings (`~/.gitconfig`),
 where Git 2.54 and later runs it for every repository, beside a repository's own
-hooks. `langspan uninstall --apply` removes it. After an update from a version
-without it, agents' pushes are refused until you run once:
+hooks. An older Git needs a file in each repository. Where that is
+needed, or the machine has more than one Git (a Mac with Homebrew's has two), an
+agent's first push in a repository is refused until this has run there once; the
+agent can run it:
 
 ```sh
 langspan git-hook install pre-push --apply
 ```
 
-With an older Git (macOS has 2.50 as `/usr/bin/git`), run that command in each
-repository, as a push there is refused until you do. It writes `.git/hooks/pre-push`, or shows the line to add when you
-have a hook of your own.
+It writes `.git/hooks/pre-push`. If you have a hook of your own, that stays as it
+is, and with an older Git the command shows the line to add to it. `langspan
+uninstall --apply` removes all of it.
 
 ### What an agent's push is refused for
 
@@ -977,13 +979,16 @@ have a hook of your own.
 | It deletes a branch or tag | `git push --delete origin feat`, `git push origin :feat` |
 | It overwrites commits or a tag | `git push -f origin feat` after a rebase |
 | It pushes every branch | `--all`, `--branches`, `--mirror` |
-| It goes round the hook | `--no-verify`, `git -c core.hooksPath=…`, `GIT_CONFIG_…=…`, `HOME=…`, `env -i`, `sudo`, `git send-pack`, `/usr/bin/git push`, `alias g=git; g push` |
+| It goes round the hook | `--no-verify`, `git -c core.hooksPath=…`, `GIT_CONFIG_…=…`, `HOME=…`, `env -i`, `sudo`, `git send-pack`, `alias g=git; g push` |
+| It may run another Git, in a repository without LangSpan's hook file | `PATH=… git push`, `command -p git push`, `xcrun git push`, `/usr/bin/git push` |
+| Its remote is a mirror | `remote.origin.mirror=true`: the push would delete every branch you do not have |
 | It may, as an option is not in the text | `git push $X`, `git push origin "$BRANCH"`, `xargs git push`; write `git push -- origin "$BRANCH"` |
 | The hook is not set up | the reply names the command above |
 
 Words are never a push: mention `git push` in a commit message, a note, a
 heredoc, a search or a file name. A push you type with `!` inside an agent's
-session counts as the agent's.
+session counts as the agent's. So does one from a program without a terminal that
+an agent started, such as an editor: push from a terminal instead.
 
 ### What is never refused
 

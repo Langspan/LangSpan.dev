@@ -1353,19 +1353,16 @@ fn push_hook(
         say::say("Git was not found, so its settings are unchanged.");
         return Ok(0);
     }
-    if install && !hook::runs_configured_hooks() {
-        say::say(
-            "Git 2.54 or later is needed to check agents' pushes in every repository. With this Git, run `langspan git-hook install pre-push --apply` in each repository too.",
-        );
-    }
-    let settings = home.explicit().then(|| home.home.join(".gitconfig"));
-    let program = install.then_some((executable, state_dir));
-    let mut changes: Vec<_> = hook::configure_push_hook(settings.as_deref(), program, apply)?
-        .into_iter()
-        .collect();
-    if !install {
-        changes.extend(hook::remove_push_files(state_dir, apply)?);
-    }
+    let explicit = home.explicit().then_some(home.home.as_path());
+    let changes = if install {
+        let file = explicit.map(|home| home.join(".gitconfig"));
+        let program = (executable, state_dir);
+        Vec::from_iter(hook::set_push_entry(file.as_deref(), program, apply)?)
+    } else {
+        let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
+        removed.extend(hook::remove_push_files(state_dir, apply)?);
+        removed
+    };
     for change in &changes {
         let path = brand::literal(change.path.display());
         let command = brand::literal(change.content.as_deref().unwrap_or_default());

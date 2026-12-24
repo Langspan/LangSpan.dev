@@ -25,7 +25,7 @@ pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
-pub(crate) use push_text::push_text;
+pub(crate) use push_text::{PushText, push_text};
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
     snapshot,

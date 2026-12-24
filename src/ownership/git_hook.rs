@@ -98,14 +98,14 @@ fn hook_text(name: &str, binary: &Path, state_dir: &Path) -> String {
     format!(
         "#!/bin/sh\n{MARKER}\n\
          # Written by `langspan git-hook install {name}`; remove it with `langspan git-hook remove {name} --apply`.\n\
-         {} \"$@\"\n",
-        hook_command(name, binary, state_dir)
+         {} \"$@\"{}\n",
+        hook_command(name, binary, state_dir),
+        if name == PRE_PUSH { " file" } else { "" }
     )
 }
 
 const PRE_PUSH: &str = "pre-push";
 const SECTION: &str = "hook.langspan";
-const UNCHANGED: &str = "the pre-push hook in your Git settings is already as asked";
 const CONFIG_TIME: Duration = Duration::from_secs(10);
 
 pub(crate) fn git_is_installed() -> bool {
@@ -169,80 +169,104 @@ fn ours(path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|text| text.contains(MARKER))
 }
 
-/// Set the `pre-push` hook in the person's Git settings to run `binary`, or
-/// remove it with none. `settings` names the file for another home than this
-/// person's. `None` when nothing has to change.
-pub(crate) fn configure_push_hook(
-    settings: Option<&Path>,
-    binary: Option<(&Path, &Path)>,
-    apply: bool,
-) -> Result<Option<HookChange>, crate::Error> {
-    let file = settings.map(|path| path.to_string_lossy());
-    let scope: Vec<&str> = file
+/// Git's answer to `git config` for the person's settings, or for `file`.
+fn config(file: Option<&Path>, args: &[&str]) -> Result<Option<String>, crate::Error> {
+    let file = file.map(|path| path.to_string_lossy());
+    let scope = file
         .as_deref()
         .map_or_else(|| vec!["--global"], |file| vec!["--file", file]);
-    let config = |args: &[&str]| {
-        let args: Vec<&str> = [&["config"], scope.as_slice(), args].concat();
-        let until = Instant::now() + CONFIG_TIME;
-        crate::git::run_with_env(Path::new("/"), &args, &[], until, 65536)
-    };
-    let command = binary.map(|(binary, state_dir)| hook_command(PRE_PUSH, binary, state_dir));
-    let get = |key: &str| {
-        let (status, value) = config(&["--get", key])?;
-        let value = String::from_utf8_lossy(&value).trim_end().to_owned();
-        Ok::<_, crate::Error>(status.success().then_some(value))
-    };
-    let (event, set) = (get("hook.langspan.event")?, get("hook.langspan.command")?);
-    let current = match &command {
-        Some(_) => set == command && event.as_deref() == Some(PRE_PUSH),
-        None => event.is_none() && set.is_none(),
-    };
-    if current {
-        return Ok(None);
-    }
-    let shown = settings.map_or_else(|| PathBuf::from("~/.gitconfig"), Path::to_path_buf);
-    if command.is_none()
-        && let (_, origin) = config(&["--show-origin", "--get", "hook.langspan.command"])?
-        && let Some(path) = only_our_section(&String::from_utf8_lossy(&origin))
-    {
-        if apply {
-            fs::remove_file(&path)?;
-        }
-        return Ok(Some(HookChange {
-            path,
-            applied: apply,
-            content: None,
-        }));
-    }
-    let steps: &[&[&str]] = match &command {
-        Some(command) => &[
-            &["--replace-all", "hook.langspan.event", PRE_PUSH],
-            &["--replace-all", "hook.langspan.command", command],
-        ],
-        None => &[&["--remove-section", SECTION]],
-    };
-    for step in steps.iter().filter(|_| apply) {
-        if !config(step)?.0.success() {
-            return Err(format!("Git could not change {SECTION} in your Git settings").into());
-        }
-    }
-    Ok(Some(HookChange {
-        path: PathBuf::from(format!("{SECTION} (pre-push) in {}", shown.display())),
-        applied: apply,
-        content: command,
-    }))
+    let args: Vec<&str> = [&["config"], scope.as_slice(), args].concat();
+    let until = Instant::now() + CONFIG_TIME;
+    let (status, value) = crate::git::run_with_env(Path::new("/"), &args, &[], until, 65536)?;
+    let value = String::from_utf8_lossy(&value).trim_end().to_owned();
+    Ok(status.success().then_some(value))
 }
 
-/// The settings file that `git config --show-origin` names, when it holds
-/// nothing but LangSpan's section. A link is somebody's own arrangement.
-fn only_our_section(origin: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(origin.strip_prefix("file:")?.split('\t').next()?);
-    let text = fs::read_to_string(&path).ok()?;
+/// Set the `pre-push` hook in the person's Git settings, or in `file` for
+/// another home. `None` when it is there already.
+pub(crate) fn set_push_entry(
+    file: Option<&Path>,
+    (binary, state_dir): (&Path, &Path),
+    apply: bool,
+) -> Result<Option<HookChange>, crate::Error> {
+    let command = hook_command(PRE_PUSH, binary, state_dir);
+    let wanted = [
+        ("hook.langspan.event", PRE_PUSH),
+        ("hook.langspan.command", &command),
+    ];
+    let mut change = None;
+    for (key, value) in wanted {
+        if config(file, &["--get", key])?.as_deref() == Some(value) {
+            continue;
+        }
+        if apply && config(file, &["--replace-all", key, value])?.is_none() {
+            return Err(format!("Git could not set {key} in your Git settings").into());
+        }
+        let shown = file.map_or_else(|| PathBuf::from("~/.gitconfig"), Path::to_path_buf);
+        change = Some(HookChange {
+            path: entry_in(&shown),
+            applied: apply,
+            content: Some(command.clone()),
+        });
+    }
+    Ok(change)
+}
+
+fn entry_in(file: &Path) -> PathBuf {
+    PathBuf::from(format!("{SECTION} (pre-push) in {}", file.display()))
+}
+
+/// Remove that hook from `files`: Git reads two for a person, and names only
+/// one of them as `--global`. A file that held nothing else goes too.
+pub(crate) fn remove_push_entry(
+    files: &[PathBuf],
+    apply: bool,
+) -> Result<Vec<HookChange>, crate::Error> {
+    let mut changes = Vec::new();
+    for file in files.iter().filter(|file| file.exists()) {
+        if config(Some(file), &["--get-regexp", "^hook\\.langspan\\."])?.is_none() {
+            continue;
+        }
+        let whole = only_our_section(file);
+        if apply && whole {
+            fs::remove_file(file)?;
+        } else if apply && config(Some(file), &["--remove-section", SECTION])?.is_none() {
+            return Err(format!("Git could not remove {SECTION} from {}", file.display()).into());
+        }
+        changes.push(HookChange {
+            path: if whole { file.clone() } else { entry_in(file) },
+            applied: apply,
+            content: None,
+        });
+    }
+    Ok(changes)
+}
+
+/// The files Git reads this person's settings from.
+fn personal_settings() -> Vec<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(file) = set("GIT_CONFIG_GLOBAL") {
+        return vec![file.into()];
+    }
+    let home = set("HOME").map(PathBuf::from).unwrap_or_default();
+    let beside = set("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
+    vec![home.join(".gitconfig"), beside.join("git/config")]
+}
+
+/// The settings files of `home`, or of this person with none.
+pub(crate) fn settings_files(home: Option<&Path>) -> Vec<PathBuf> {
+    home.map_or_else(personal_settings, |home| {
+        vec![home.join(".gitconfig"), home.join(".config/git/config")]
+    })
+}
+
+/// Whether `file` holds nothing but LangSpan's section. A link is somebody's
+/// own arrangement.
+fn only_our_section(file: &Path) -> bool {
     let ours = ["[hook \"langspan\"]", "\tevent = ", "\tcommand = "];
-    let only = text
-        .lines()
-        .all(|line| line.trim().is_empty() || ours.iter().any(|start| line.starts_with(start)));
-    (only && !path.is_symlink()).then_some(path)
+    let own =
+        |line: &str| line.trim().is_empty() || ours.iter().any(|start| line.starts_with(start));
+    !file.is_symlink() && fs::read_to_string(file).is_ok_and(|text| text.lines().all(own))
 }
 
 /// Write (with `apply`) or preview the hook `name` for `root`; refuses foreign hooks.
@@ -253,12 +277,19 @@ pub fn install(
     state_dir: &Path,
     apply: bool,
 ) -> Result<HookChange, crate::Error> {
-    if name == PRE_PUSH && runs_configured_hooks() {
-        let change = configure_push_hook(None, Some((binary, state_dir)), apply)?;
-        return Ok(change.ok_or(UNCHANGED)?);
-    }
     let path = hook_path(root, name)?;
+    let entry = match name {
+        PRE_PUSH => set_push_entry(None, (binary, state_dir), apply)?,
+        _ => None,
+    };
     if path.exists() && !ours(&path) {
+        if name == PRE_PUSH && runs_configured_hooks() {
+            return Ok(entry.unwrap_or_else(|| HookChange {
+                path: entry_in(Path::new("your Git settings")),
+                applied: apply,
+                content: Some(hook_command(name, binary, state_dir)),
+            }));
+        }
         return Err(format!(
             "{} is a {name} hook LangSpan did not write, so it is left as it is. Call `langspan --state-dir {} git-hook run {name} \"$@\"` from it, and treat exit code {HOLD_EXIT} as \"stop\".",
             path.display(),
@@ -290,10 +321,16 @@ pub fn install(
 
 /// Remove the hook `name` LangSpan wrote; leaves any other alone.
 pub fn remove(root: &Path, name: &str, apply: bool) -> Result<HookChange, crate::Error> {
-    if name == PRE_PUSH && runs_configured_hooks() {
-        return Ok(configure_push_hook(None, None, apply)?.ok_or(UNCHANGED)?);
-    }
     let path = hook_path(root, name)?;
+    let mut entries = match name {
+        PRE_PUSH => remove_push_entry(&personal_settings(), apply)?,
+        _ => Vec::new(),
+    };
+    if !ours(&path)
+        && let Some(entry) = entries.pop()
+    {
+        return Ok(entry);
+    }
     match fs::read_to_string(&path) {
         Ok(existing) if existing.contains(MARKER) => {
             if apply {

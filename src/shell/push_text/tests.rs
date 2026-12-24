@@ -104,6 +104,9 @@ const ORDINARY: &[&str] = &[
     "for r in a b; do git push -- $r feat; done",
     "echo 'never --no-verify'; git push origin feat",
     "git push origin fix/git_config_parse",
+    "git remote set-head origin --auto && git push origin feat",
+    "git symbolic-ref refs/remotes/origin/HEAD; git push origin feat",
+    "export PATH=\"/opt/homebrew/bin:$PATH\"; git push origin feat",
     "git push origin feat -o ci.skip",
     "sudo make install; git push origin feat",
     "bash -c 'git push origin feat'",
@@ -130,6 +133,7 @@ fn the_commands_wrongly_refused_on_23_december_2026_pass() {
         "cd /w && python3 - <<'E'\np='src/hook/push_route.rs'\ns=open(p).read()\nanchor=\"    /// Issue #610: `git log\"\nE\ncargo test --lib hook::push_route",
         "cd /w && cargo fmt --check && echo fmt ok\nexport GIT_AUTHOR_NAME= ; unset GIT_AUTHOR_NAME\nP=/tmp/probe\nA=\"user.name=a[bot]\"; E=\"user.email=a[bot]@example.invalid\"\ngit -c \"$A\" -c \"$E\" commit -q -F $P/m1.txt -- src/hook/push_route.rs\ngit log -2 --format='%h %an %s'; git status --short",
         "cd /w && python3 - <<'E'\np='tests/properties/hosts_push.rs'\ns=open(p).read()\ns=s.replace(\"fn push_text() ->\",\"fn pushing() ->\").replace(\"in push_text()\",\"in pushing()\")\nE\nexport GIT_CONFIG_GLOBAL=/x CARGO_TARGET_DIR=/y; cargo fmt; cargo test -j4 --lib -- push shell:: git_hook 2>&1 | grep -v \"\\.\\.\\. ok\" | tail -90; cargo test -j4 --test push_hook 2>&1 | tail -90",
+        "cat > /w/script.py <<'E'\ns=open('src/a.rs').read()\ns=s.replace('x','    built.push(name);\\n')\nopen('src/a.rs','w').write(s)\nE\npython3 /w/script.py && git grep -n name",
     ];
     round(None, &commands);
     assert!(commands.iter().all(|command| !push_text(command).pushes));
@@ -224,14 +228,68 @@ fn a_push_beside_an_alias_for_git_is_refused() {
 }
 
 #[test]
-fn a_push_by_a_git_named_by_its_path_is_refused() {
+fn a_push_that_may_run_another_git_is_seen() {
+    let another = |command: &str| push_text(command).other_git;
+    for command in [
+        "/usr/bin/git push origin feat",
+        "cd x && ./bin/git push",
+        "sh -c '/usr/bin/git push'",
+        "/usr/libexec/git-core/git-push origin feat",
+        "PATH=/usr/bin:$PATH git push",
+        "export PATH=/usr/bin:$PATH; git push",
+        "path+=(/x); git push",
+        "unset PATH; git push",
+        "command -p git push",
+        "xcrun git push",
+        "g() { /usr/bin/git \"$@\"; }; g push; git push",
+    ] {
+        assert!(another(command), "{command}");
+    }
+    for command in [
+        "git push",
+        "command git push",
+        "cd /usr/bin && git push",
+        "echo PATH=x; git push",
+    ] {
+        assert!(!another(command), "{command}");
+    }
+}
+
+#[test]
+fn the_directories_a_push_may_run_in_are_named() {
+    let some = |dir: &str| Some(dir.to_owned());
+    for (command, dirs) in [
+        ("git push", vec![]),
+        ("cd a && git push", vec![some("a")]),
+        ("cd a; cd -- b; git push", vec![some("a"), some("b")]),
+        ("cd \"$DIR\" && git push", vec![None]),
+        ("git -C a push", vec![some("a")]),
+        ("git -C a status; git push", vec![]),
+        ("git --git-dir=/x/.git push", vec![None]),
+        ("GIT_DIR=/x git push", vec![None]),
+        ("sh -c 'cd a && git push'", vec![some("a")]),
+    ] {
+        assert_eq!(push_text(command).dirs, dirs, "{command}");
+    }
+}
+
+#[test]
+fn code_on_the_line_that_skips_the_check_is_refused() {
     round(
-        Some(BY_PATH),
+        Some(SKIPS),
         &[
-            "/usr/bin/git push origin feat",
-            "cd x && ./bin/git push",
-            "sh -c '/usr/bin/git push'",
-            "/usr/libexec/git-core/git-push origin feat",
+            "python3 -c 'import os; os.system(\"git push --no-verify\")'",
+            "python3 -c \"import subprocess as s; s.run(['git','push','--no-verify'])\"",
+            "perl -e 'system(\"git push --no-verify\")'",
+            "node -e 'require(\"child_process\").execSync(\"git push --no-verify\")'",
+        ],
+    );
+    round(
+        None,
+        &[
+            "python3 - <<'E'\nprint('git push --no-verify')\nE",
+            "python3 edit.py 'git push --no-verify'",
+            "python3 -c 'print(1)'; git push",
         ],
     );
 }
@@ -259,6 +317,12 @@ fn a_push_with_other_settings_is_refused() {
             "env -i bash -c 'git push'",
             "sudo git push",
             "sudo bash -c 'git push'",
+            "exec -c git push",
+            "unset CLAUDECODE; nohup git push &",
+            "CLAUDECODE= git push",
+            "git remote set-head -d origin && git push origin feat:main",
+            "git symbolic-ref -d refs/remotes/origin/HEAD; git push",
+            "rm .git/refs/remotes/origin/HEAD; git push",
             "git config hook.langspan.enabled false",
             "git config --remove-section hook.langspan",
         ],

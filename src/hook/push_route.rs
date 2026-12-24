@@ -5,10 +5,15 @@
 //! round that hook, and refuses a push while the hook is missing (`check`).
 
 use super::{Config, Reply, ShellCall};
-use crate::Error;
+use crate::{Error, shell::PushText};
 use serde_json::json;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -20,7 +25,8 @@ pub(crate) const PUSH_REFUSED: &str = "LangSpan: push refused.";
 pub(crate) const DIRECT_SETTING: &str = "langspan.defaultBranchPush";
 /// Bytes read from one Git query.
 const GIT_LIMIT: usize = 64 * 1024;
-const DEADLINE: Duration = Duration::from_secs(10);
+/// How long Git waits for the answer to a push at most.
+const LIMIT: Duration = Duration::from_secs(5);
 
 /// A plain branch or remote name, safe to show in a shell command: letters,
 /// digits and `-_./`, not starting with `-`, `.` or `/`, at most 255 bytes.
@@ -79,33 +85,83 @@ enum Hit {
 }
 
 /// Why Git must not make this push, for an agent; `None` lets it through.
-/// `refs` is the hook's standard input.
+/// LangSpan's hook file (`by_file`) leaves the push to the entry in the settings
+/// where the Git that runs it runs both.
+/// `refs` reads what Git gives the hook. An agent's push with no answer in
+/// `LIMIT` is refused; a person's goes out, and Git says that it was not checked.
 pub fn pre_push(
     state_dir: &Path,
     root: &Path,
-    remote: &str,
-    url: &str,
-    refs: &str,
-) -> Option<String> {
-    let until = Instant::now() + DEADLINE;
-    let updates: Option<Vec<Update>> = refs.lines().map(update).collect();
-    if updates.as_ref().is_some_and(Vec::is_empty) {
-        return None;
+    (remote, url): (&str, &str),
+    by_file: bool,
+    refs: impl FnOnce() -> std::io::Result<String> + Send + 'static,
+) -> Result<Option<String>, Error> {
+    let (state_dir, root) = (state_dir.to_owned(), root.to_owned());
+    let (remote, url) = (remote.to_owned(), url.to_owned());
+    let by_agent = Arc::new(AtomicBool::new(crate::process::marked()));
+    let (known, (answer, answered)) = (by_agent.clone(), mpsc::channel());
+    std::thread::spawn(move || {
+        let agent = super::push_woken::reason().is_some() || crate::process::started_by_agent();
+        known.fetch_or(agent, Ordering::Relaxed);
+        let agent = known.load(Ordering::Relaxed);
+        let twice = || by_file && runs_the_entry(&root, Instant::now() + LIMIT);
+        let judged = (agent && !twice()).then(|| match refs() {
+            Ok(refs) => judge(&state_dir, &root, (&remote, &url), &refs),
+            Err(error) => Some(refused(&format!(
+                "Git's list of refs was not read: {error}"
+            ))),
+        });
+        let _ = answer.send(judged.flatten().map(for_a_person_too));
+    });
+    match answered.recv_timeout(LIMIT) {
+        Ok(judged) => Ok(judged),
+        Err(_) if by_agent.load(Ordering::Relaxed) => Ok(Some(refused(
+            "the check of this push took longer than 5 seconds; push again, and fewer branches at a time",
+        ))),
+        Err(_) => Err("no answer within 5 seconds".into()),
     }
+}
+
+/// A person's program that an agent started carries the agent's marker.
+fn for_a_person_too(reason: String) -> String {
+    if crate::process::marked() {
+        reason + " (A person: push from a terminal.)"
+    } else {
+        reason
+    }
+}
+
+fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
     if let Some(reason) = super::push_woken::reason() {
         return Some(reason);
     }
-    let judged = updates
-        .ok_or_else(|| Error::from("Git gave the hook a line LangSpan cannot read"))
-        .and_then(|updates| hit(root, remote, url, &updates, until));
-    let landing = || is_set(root, "hook.langspan.enabled", "false", until);
-    if matches!(judged, Ok(None))
-        || is_set(root, DIRECT_SETTING, "direct", until)
-        || landing()
-        || !crate::process::started_by_agent()
+    let until = Instant::now() + LIMIT;
+    if is_set(root, DIRECT_SETTING, "direct", until)
+        || is_set(root, "hook.langspan.enabled", "false", until)
     {
         return None;
     }
+    let mirror = [
+        "config",
+        "--type=bool",
+        "--get",
+        &format!("remote.{remote}.mirror"),
+    ];
+    let judged = match git(root, &mirror, until) {
+        Ok(Some(set)) if set == "true" => {
+            return Some(refused(&format!(
+                "`remote.{}.mirror` is set, so this push deletes every branch the remote has and this repository does not; ask the owner to push it",
+                if plain(remote) { remote } else { "REMOTE" }
+            )));
+        }
+        Ok(_) => refs
+            .lines()
+            .map(update)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| Error::from("Git gave the hook a line LangSpan cannot read"))
+            .and_then(|updates| hit(root, remote, url, &updates, until)),
+        Err(error) => Err(error),
+    };
     Some(match judged {
         Ok(None) => return None,
         Ok(Some(Hit::Default(hit))) => {
@@ -131,6 +187,9 @@ fn hit(
     updates: &[Update],
     until: Instant,
 ) -> Result<Option<Hit>, Error> {
+    if updates.is_empty() {
+        return Ok(None);
+    }
     for (name, onto) in defaults(root, remote, url, until)? {
         let target = format!("refs/heads/{onto}");
         if let Some(update) = updates.iter().find(|update| update.to == target) {
@@ -272,11 +331,7 @@ pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Opt
     let dir = call.cwd.as_deref().map_or(config.root.as_path(), Path::new);
     let why = match found.round {
         Some(why) => why.to_owned(),
-        None if judges_pushes(dir, deadline) => return None,
-        None => format!(
-            "Git's check of a push is not set up here, so nothing would look at where this one goes. Run `{} git-hook install pre-push --apply` once, then push again",
-            executable()
-        ),
+        None => unjudged(dir, &found, deadline)?,
     };
     (!is_set(dir, DIRECT_SETTING, "direct", deadline)).then(|| {
         deny(
@@ -312,35 +367,129 @@ fn executable() -> String {
         .unwrap_or_else(|_| "langspan".into())
 }
 
-/// Whether an agent's push from `dir` is judged: Git lists the hook as one it
-/// runs, or the repository has the file.
-fn judges_pushes(dir: &Path, until: Instant) -> bool {
-    let listed = crate::git::run_with_env(dir, &["hook", "list", "pre-push"], &[], until, 65536);
-    let configured = listed.is_ok_and(|(status, out)| {
-        status.success()
-            && out
-                .split(|byte| *byte == b'\n')
-                .any(|name| name == b"langspan")
-    });
-    configured || calls_the_check(dir, until)
+/// Why no hook would judge the push of a line run in `dir`, and what to do.
+/// Every Git runs a hook file, and only Git 2.54 or later the one in the
+/// settings. So that one counts alone only where the Git that will run is
+/// certain, or where the repository has a hook of its own.
+fn unjudged(dir: &Path, found: &PushText, until: Instant) -> Option<String> {
+    let mut at = Some(dir.to_owned());
+    let mut dirs = vec![at.clone()];
+    for next in &found.dirs {
+        at = at.zip(next.as_ref()).map(|(at, next)| at.join(next));
+        dirs.push(at.clone());
+    }
+    let entry = std::cell::OnceCell::new();
+    dirs.into_iter().find_map(|at| {
+        let known = at.filter(|at| at.is_dir());
+        let file = known.as_deref().map(|at| hook_file(at, until));
+        let entry = || *entry.get_or_init(|| !found.other_git && runs_the_entry(dir, until));
+        let judged = match file {
+            Some(HookFile::Ours | HookFile::NoRepository) => true,
+            Some(HookFile::Theirs) | None => entry(),
+            Some(HookFile::Missing) => entry() && only_one_git(),
+        };
+        let command = |at: &Path| {
+            let root = match at == dir {
+                true => String::new(),
+                false => format!(" --root {}", quote(&at.to_string_lossy())),
+            };
+            format!("`{} git-hook install pre-push{root} --apply`", executable())
+        };
+        (!judged).then(|| match (known, file) {
+            (Some(at), Some(HookFile::Theirs)) if !found.other_git => format!(
+                "Git's check of a push is not set up here, beside this repository's own hook. Run {} once and do what it says, then push again",
+                command(&at)
+            ),
+            (Some(at), Some(HookFile::Missing)) => format!(
+                "Git's check of a push is not set up here, so nothing would look at where this one goes. Run {} once, then push again",
+                command(&at)
+            ),
+            (Some(_), _) => "it may run another Git (`PATH=`, `command -p`, `xcrun` or a path), which skips the check of a push here; call `git` with `PATH` as it is".to_owned(),
+            (None, _) => "it goes to a directory that is not there yet or not in the text, so the check of a push cannot be looked up; run `git push` there as a command of its own".to_owned(),
+        })
+    })
 }
 
-/// Whether the repository's own `pre-push` file runs the check, and the
-/// setting that turns it off is not on.
-fn calls_the_check(dir: &Path, until: Instant) -> bool {
-    let read = |args: &[&str]| {
-        let read = crate::git::run_with_env(dir, args, &[], until, 65536);
-        read.map(|(_, out)| String::from_utf8_lossy(&out).trim().to_owned())
-    };
-    let file = read(&[
+#[derive(Clone, Copy)]
+enum HookFile {
+    Ours,
+    Theirs,
+    Missing,
+    NoRepository,
+}
+
+/// The `pre-push` file of the repository at `dir`; ours when it runs the check
+/// and no setting turns that off.
+fn hook_file(dir: &Path, until: Instant) -> HookFile {
+    let args = [
         "rev-parse",
         "--path-format=absolute",
         "--git-path",
         "hooks/pre-push",
-    ]);
-    file.is_ok_and(|file| {
-        std::fs::read_to_string(file).is_ok_and(|text| text.contains("git-hook run pre-push"))
-    }) && read(&["config", "--get", "hook.langspan.enabled"]).is_ok_and(|set| set != "false")
+    ];
+    let path = match crate::git::run_with_env(dir, &args, &[], until, GIT_LIMIT) {
+        Ok((status, path)) if status.success() => {
+            PathBuf::from(String::from_utf8_lossy(&path).trim())
+        }
+        Ok(_) => return HookFile::NoRepository,
+        Err(_) => return HookFile::Missing,
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return if path.exists() {
+            HookFile::Theirs
+        } else {
+            HookFile::Missing
+        };
+    };
+    let calls = |line: &str| line.contains(CALL) && !line.trim_start().starts_with('#');
+    if text.lines().any(calls)
+        && runs(&path)
+        && !is_set(dir, "hook.langspan.enabled", "false", until)
+    {
+        HookFile::Ours
+    } else {
+        HookFile::Theirs
+    }
+}
+
+const CALL: &str = "git-hook run pre-push";
+
+#[cfg(unix)]
+fn runs(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|file| file.permissions().mode() & 0o100 != 0)
+}
+
+#[cfg(not(unix))]
+fn runs(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Whether the first Git on `PATH` runs the hook in the settings, and no
+/// setting in `dir` puts another command in its place.
+fn runs_the_entry(dir: &Path, until: Instant) -> bool {
+    let listed = git(dir, &["hook", "list", "pre-push"], until);
+    let command = || git(dir, &["config", "--get", "hook.langspan.command"], until);
+    listed
+        .is_ok_and(|names| names.is_some_and(|names| names.lines().any(|name| name == "langspan")))
+        && command().is_ok_and(|command| command.is_some_and(|command| command.contains(CALL)))
+}
+
+/// Whether this machine has one Git, so a shell with another `PATH` than this
+/// process finds the same.
+fn only_one_git() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+    let found: std::collections::BTreeSet<PathBuf> = std::env::split_paths(&path)
+        .chain(usual.map(PathBuf::from))
+        .filter_map(|dir| {
+            dir.join(format!("git{}", std::env::consts::EXE_SUFFIX))
+                .canonicalize()
+                .ok()
+        })
+        .collect();
+    found.len() <= 1
 }
 
 fn denied(

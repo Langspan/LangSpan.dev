@@ -3,6 +3,8 @@
 //! pushes at all, so that a missing hook is noticed. Where a push goes is
 //! never read here.
 
+use crate::process::MARKERS;
+
 use super::git_commands::{
     Command, Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words, subcommand,
 };
@@ -15,8 +17,6 @@ const MANY: &str = "`--all`, `--branches` and `--mirror` push every branch, othe
 const OPTIONS: &str = "a word of this `git push` holds an expansion (`$`, a backquote, an unquoted glob, or input from `xargs`) that may be an option such as `--no-verify`; write it out, put it after `--` as in `git push -- origin \"$BRANCH\"`, or use `git push origin HEAD` for the current branch";
 const ALIAS: &str =
     "it defines a shell alias for `git` beside a push; run `git push` as a command of its own";
-const BY_PATH: &str =
-    "it names Git by a path, and another version may skip the check of a push; call it as `git`";
 const UNREADABLE: &str =
     "LangSpan cannot read this line, and it names a way round Git's check of a push; simplify it";
 
@@ -38,6 +38,11 @@ pub(crate) struct PushText {
     pub(crate) pushes: bool,
     /// Why the line gets round Git's hook, when it does.
     pub(crate) round: Option<&'static str>,
+    /// The line may run another Git than the first on `PATH`.
+    pub(crate) other_git: bool,
+    /// The directories the line names for a push, in order; `None` for one
+    /// that is not in the text.
+    pub(crate) dirs: Vec<Option<String>>,
     /// The settings that run the hook are changed beside a push.
     settings: bool,
 }
@@ -84,6 +89,11 @@ fn sets_variable(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     let variables = ["home=", "xdg_config_home=", "git_config", "langspan_test_"];
     variables.iter().any(|name| text.starts_with(name))
+        || MARKERS.iter().any(|name| is_marker(&text, name))
+}
+
+fn is_marker(text: &str, name: &str) -> bool {
+    text.split('=').next().unwrap_or_default() == name.to_ascii_lowercase()
 }
 
 /// `env -i` and `sudo` run what follows without this person's settings.
@@ -96,7 +106,65 @@ fn clears(words: &[Word]) -> bool {
             .iter()
             .any(|option| text == *option || option.len() > 1 && text.starts_with(option))
     };
-    is(&["sudo", "doas", "su"]) || is(&["env"]) && words.iter().any(option)
+    let clearing = |word: &Word| word.text.starts_with("-c") || word.text.starts_with("-lc");
+    is(&["sudo", "doas", "su"])
+        || is(&["env"]) && words.iter().any(option)
+        || is(&["exec"]) && words.iter().any(clearing)
+}
+
+/// Whether a word finds Git elsewhere than as the first on `PATH`.
+fn finds_another_git(words: &[Word]) -> bool {
+    let text = |word: &Word| word.text.to_ascii_lowercase();
+    let by_path = |word: &Word| {
+        word.text.contains('/') && (is_git(word) || PUSH_PROGRAMS.contains(&name(word)))
+    };
+    words.iter().any(|word| {
+        by_path(word) || name(word) == "xcrun" || {
+            let text = text(word);
+            text == "path" || text.starts_with("path=") || text.starts_with("path+=")
+        }
+    }) || words.windows(2).any(|pair| {
+        matches!(pair, [command, option] if command.text == "command" && option.text.starts_with("-p"))
+    })
+}
+
+/// Whether the line drops the record of a remote's default branch.
+fn forgets_the_default(words: &[Word]) -> bool {
+    let has = |names: &[&str]| words.iter().any(|word| names.contains(&word.text.as_str()));
+    let head = |word: &Word| word.text.contains("refs/remotes/") && word.text.ends_with("/HEAD");
+    let drops = has(&["-d", "--delete", "update-ref", "rm", "mv"]);
+    drops && (has(&["set-head"]) || words.iter().any(head))
+}
+
+/// `python3 -c`, `node -e` and the like: code on the line, which is searched
+/// for a skipped check and not read.
+fn inline_code(words: &[Word]) -> bool {
+    let languages = [
+        "python",
+        "perl",
+        "node",
+        "ruby",
+        "osascript",
+        "php",
+        "deno",
+        "bun",
+    ];
+    let runs = words.iter().any(|word| {
+        languages
+            .iter()
+            .any(|language| name(word).starts_with(language))
+    });
+    let code = |word: &Word| {
+        let option = word.text.as_str();
+        option == "eval" || option == "--eval" || {
+            option.starts_with('-') && !option.starts_with("--") && option.contains(['c', 'e', 'r'])
+        }
+    };
+    runs && words.iter().any(code)
+}
+
+fn is_git(word: &Word) -> bool {
+    matches!(name(word), "git" | "git.exe")
 }
 
 /// Whether an expansion stands where Git takes options: anywhere before `--`
@@ -155,7 +223,6 @@ impl PushText {
     fn command(&mut self, command: &Command, into_a_shell: bool, nesting: usize) {
         let words = command.words.as_slice();
         let printed = matches!(words.first().map(name), Some("echo" | "printf"));
-        let named = |word: &Word| matches!(name(word), "git" | "git.exe");
         let pushes = words.iter().any(|word| word.text == "push");
         let program = words.len() - command_words(words).len();
         let direct = |at: &usize| {
@@ -165,7 +232,7 @@ impl PushText {
         };
         let git = words
             .iter()
-            .position(named)
+            .position(is_git)
             .or(Some(program).filter(direct))
             .or_else(|| words.iter().position(|word| word.expanded && pushes));
         let alias = words.first().is_some_and(|word| word.text == "alias");
@@ -178,7 +245,23 @@ impl PushText {
             _ => self.settings |= !printed && words.iter().any(|word| sets_variable(&word.text)),
         }
         let unset = words.first().is_some_and(|word| word.text == "unset");
-        self.settings |= unset && words.iter().any(|word| word.text == "HOME");
+        let kept = |word: &Word| word.text == "HOME" || sets_variable(&word.text);
+        self.settings |= unset && words.iter().any(kept) || forgets_the_default(words);
+        self.other_git |= !printed && finds_another_git(words);
+        let run = words.iter().find(|word| !word.text.starts_with('-'));
+        if matches!(run.map(name), Some("cd" | "pushd" | "chdir")) {
+            let to = words
+                .iter()
+                .filter(|word| !word.text.starts_with("--"))
+                .skip_while(|word| run != Some(word))
+                .nth(1);
+            self.dirs.push(to.and_then(directory));
+        }
+        let text = joined(words);
+        if inline_code(words) && may_push(&text) && skips(&text) {
+            self.pushes = true;
+            self.refuse(true, SKIPS);
+        }
         if into_a_shell && (git.is_none() || printed) {
             let arguments = joined(words.get(1..).unwrap_or_default());
             let input = command.input.as_deref().unwrap_or_default();
@@ -196,7 +279,6 @@ impl PushText {
     fn git(&mut self, words: &[Word], at: usize, nesting: usize) {
         let (before, rest) = words.split_at(at);
         let rest = rest.get(1..).unwrap_or_default();
-        let program = words.get(at).map_or("", |word| word.text.as_str());
         let sub = match words.get(at).map(name) {
             Some(name) if PUSH_PROGRAMS.contains(&name) => name.strip_prefix("git-"),
             _ => subcommand(rest),
@@ -223,7 +305,7 @@ impl PushText {
             self.refuse(has(sets) || clears(before), SETTINGS);
             self.refuse(has(many), MANY);
             self.refuse(from_input || unreadable(rest), OPTIONS);
-            self.refuse(program.contains('/'), BY_PATH);
+            self.goes_to(rest, words);
         } else if sets_up {
             let text = joined(rest);
             self.pushes |= text.contains("push");
@@ -237,11 +319,38 @@ impl PushText {
         }
     }
 
+    /// Notes the directories a push names for itself.
+    fn goes_to(&mut self, rest: &[Word], words: &[Word]) {
+        let after = |pair: &[Word]| match pair {
+            [option, dir] if option.text == "-C" => Some(directory(dir)),
+            _ => None,
+        };
+        self.dirs.extend(rest.windows(2).filter_map(after));
+        let elsewhere = |word: &Word| {
+            [
+                "--git-dir",
+                "--work-tree",
+                "GIT_DIR=",
+                "GIT_WORK_TREE=",
+                "GIT_COMMON_DIR=",
+            ]
+            .iter()
+            .any(|start| word.text.starts_with(start))
+        };
+        if words.iter().any(elsewhere) {
+            self.dirs.push(None);
+        }
+    }
+
     fn refuse(&mut self, refused: bool, why: &'static str) {
         if refused {
             self.round.get_or_insert(why);
         }
     }
+}
+
+fn directory(word: &Word) -> Option<String> {
+    word.literal().map(str::to_owned)
 }
 
 fn runs_text(words: &[Word]) -> bool {

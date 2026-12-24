@@ -9,8 +9,10 @@ mod support;
 use serde_json::json;
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant},
 };
 use support::git;
 
@@ -74,7 +76,6 @@ impl Fixture {
         self.base.join("gitconfig")
     }
 
-    /// Whether this Git runs the hook from its settings.
     fn configured(&self) -> bool {
         fs::read_to_string(self.settings())
             .unwrap()
@@ -97,6 +98,10 @@ impl Fixture {
     }
 
     fn langspan(&self, arguments: &[&str]) -> Output {
+        self.langspan_with(arguments, &std::env::var("PATH").unwrap())
+    }
+
+    fn langspan_with(&self, arguments: &[&str], path: &str) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         self.environment(&mut command, By::Person);
         command
@@ -105,8 +110,31 @@ impl Fixture {
             .args(arguments)
             .arg("--root")
             .arg(self.work())
+            .env("PATH", path)
             .output()
             .unwrap()
+    }
+
+    /// The hook's own command, as Git runs it, with `input` for the refs.
+    fn judge(&self, by: By, path: &str, input: &str) -> Output {
+        self.judge_remote(by, path, input, ("origin", "../origin.git"))
+    }
+
+    fn judge_remote(&self, by: By, path: &str, input: &str, (remote, url): (&str, &str)) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        self.environment(&mut command, by);
+        command
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .args(["git-hook", "run", "pre-push", remote, url])
+            .current_dir(self.work())
+            .env("PATH", path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
     }
 
     fn command(&self, by: By, dir: &Path, before: &[&str], arguments: &[&str]) -> Command {
@@ -146,6 +174,11 @@ impl Fixture {
     }
 
     fn shell_hook(&self, command: &str) -> String {
+        self.shell_hook_with(command, &std::env::var("PATH").unwrap())
+    }
+
+    /// The shell hook's answer in a host whose own `PATH` is `path`.
+    fn shell_hook_with(&self, command: &str, path: &str) -> String {
         let event = json!({
             "session_id": "00000000-0000-4000-8000-00000000000a",
             "hook_event_name": "PreToolUse",
@@ -157,8 +190,15 @@ impl Fixture {
         let state = self.base.join("state");
         let mut hook = support::hook_command(&state, "claude-code", "app", &self.work(), &[]);
         self.environment(&mut hook, By::Person);
+        hook.env("PATH", path);
         String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
     }
+}
+
+/// `PATH` with the system's Git first: on macOS an older one, which runs no
+/// hook named in settings.
+fn old_git_first() -> String {
+    format!("/usr/bin:{}", std::env::var("PATH").unwrap())
 }
 
 const ROUTED: &str = "LangSpan: push routed to landing.";
@@ -303,10 +343,13 @@ fn a_repository_may_allow_direct_pushes_and_a_landing_has_its_own_pass() {
 
 #[test]
 fn the_hook_covers_worktrees_and_clones_beside_a_repositorys_own() {
-    let f = Fixture::new();
-    if !f.configured() {
+    let listed = Command::new("git")
+        .args(["hook", "list", "pre-push"])
+        .output();
+    if listed.unwrap().status.code() == Some(129) {
         return;
     }
+    let f = Fixture::new();
     let ran = f.base.join("own-ran");
     let own = format!("#!/bin/sh\ntouch '{}'\n", ran.display());
     support::write_prewarmed_executable(f.work().join(".git/hooks/pre-push"), &own);
@@ -356,13 +399,14 @@ fn removing_the_hook_restores_the_settings_and_a_lost_program_stops_nobody() {
         "a dry run writes nothing"
     );
     assert!(change("install").status.success());
-    if !f.configured() {
-        return;
-    }
     let settings = fs::read_to_string(f.settings()).unwrap();
     let lost = settings.replace(env!("CARGO_BIN_EXE_langspan"), "/nowhere/langspan");
     assert_ne!(lost, settings);
     fs::write(f.settings(), &lost).unwrap();
+    let file = f.work().join(".git/hooks/pre-push");
+    let program = env!("CARGO_BIN_EXE_langspan");
+    let lost = fs::read_to_string(&file).unwrap();
+    fs::write(&file, lost.replace(program, "/nowhere/langspan")).unwrap();
     let passed = f.push(By::Agent, &["-n", "origin", "feat:main"]);
     assert!(passed.status.success(), "{}", said(&passed));
     assert!(
@@ -377,6 +421,7 @@ fn removing_the_hook_restores_the_settings_and_a_lost_program_stops_nobody() {
     assert_eq!(fs::read_to_string(f.settings()).unwrap(), settings);
     assert!(change("remove").status.success());
     assert_eq!(fs::read_to_string(f.settings()).unwrap(), before);
+    assert!(!file.exists());
 }
 
 #[test]
@@ -403,12 +448,7 @@ fn install_and_uninstall_set_and_remove_the_hook_for_the_home() {
         let text = String::from_utf8(output.stdout).unwrap();
         (text, fs::read_to_string(&settings).unwrap())
     };
-    let (text, installed) = run("install");
-    assert_eq!(
-        text.contains("Git 2.54 or later is needed"),
-        !Fixture::new().configured(),
-        "{text}"
-    );
+    let (_, installed) = run("install");
     assert!(installed.contains("git-hook run pre-push"), "{installed}");
     assert_eq!(
         run("install").1,
@@ -457,12 +497,17 @@ fn an_own_hook_file_is_never_replaced() {
     let before = fs::read_to_string(&own).unwrap();
     let output = f.langspan(&["git-hook", "install", "pre-push", "--apply"]);
     assert_eq!(fs::read_to_string(&own).unwrap(), before);
-    if f.configured() {
-        return;
+    let old = f.langspan_with(
+        &["git-hook", "install", "pre-push", "--apply"],
+        &old_git_first(),
+    );
+    assert_eq!(fs::read_to_string(&own).unwrap(), before);
+    if output.status.success() {
+        assert!(!f.shell_hook("git push").contains("\"deny\""), "beside it");
     }
-    let text = said(&output);
+    let text = said(&old);
     assert!(
-        !output.status.success() && text.contains("git-hook run pre-push"),
+        old.status.success() || text.contains("git-hook run pre-push"),
         "{text}"
     );
     support::write_prewarmed_executable(&own, "#!/bin/sh\nlangspan git-hook run pre-push \"$@\"\n");
@@ -473,11 +518,8 @@ fn an_own_hook_file_is_never_replaced() {
 }
 
 #[test]
-fn uninstall_finds_the_hook_file_it_wrote_for_an_older_git() {
+fn uninstall_finds_the_hook_file_it_wrote() {
     let f = Fixture::new();
-    if f.configured() {
-        return;
-    }
     let file = f.work().join(".git/hooks/pre-push");
     assert!(file.exists());
     let home = f.base.join("home");
@@ -493,4 +535,373 @@ fn uninstall_finds_the_hook_file_it_wrote_for_an_older_git() {
         .unwrap();
     assert!(output.status.success(), "{}", said(&output));
     assert!(!file.exists());
+}
+
+/// Runs `command` as an agent's shell would, unless the shell hook refuses it.
+fn agent_runs(f: &Fixture, command: &str) -> bool {
+    if f.shell_hook(command).contains("\"deny\"") {
+        return false;
+    }
+    let mut shell = Command::new("/bin/sh");
+    f.environment(&mut shell, By::Agent);
+    let ran = shell.args(["-c", command]).current_dir(f.work()).output();
+    ran.unwrap().status.success()
+}
+
+#[test]
+fn a_push_with_another_git_does_not_reach_the_default_branch() {
+    let own = "#!/bin/sh\nexit 0\n";
+    for repositorys_own in [false, true] {
+        let f = Fixture::without_hook();
+        if repositorys_own {
+            support::write_prewarmed_executable(f.work().join(".git/hooks/pre-push"), own);
+        }
+        f.langspan(&["git-hook", "install", "pre-push", "--apply"]);
+        for command in [
+            "PATH=/usr/bin:$PATH git push origin feat:main",
+            "export PATH=/usr/bin:$PATH; git push origin feat:main",
+            "command -p git push origin feat:main",
+            "/usr/bin/git push origin feat:main",
+            "xcrun git push origin feat:main",
+            "sh -c 'PATH=/usr/bin:$PATH git push origin feat:main'",
+        ] {
+            assert!(!agent_runs(&f, command), "{command} went out");
+            assert_eq!(f.remote("main"), "two", "{command}");
+        }
+    }
+}
+
+#[test]
+fn a_mirror_remote_deletes_no_branch_for_an_agent() {
+    let f = Fixture::new();
+    let work = f.work();
+    git(
+        &work,
+        &["push", "-q", "--no-verify", "../origin.git", "feat", "old"],
+    );
+    git(
+        &f.base.join("origin.git"),
+        &["config", "receive.denyDeleteCurrent", "ignore"],
+    );
+    git(&work, &["branch", "-D", "main"]);
+    git(&work, &["config", "remote.origin.mirror", "yes"]);
+    git(&work, &["remote", "set-head", "-d", "origin"]);
+    let tracked = git(
+        &work,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+    );
+    for name in tracked.lines() {
+        git(&work, &["update-ref", "-d", name]);
+    }
+    let refused = f.push(By::Agent, &["origin"]);
+    let text = said(&refused);
+    assert!(
+        !refused.status.success() && text.contains(REFUSED) && text.contains("mirror"),
+        "{text}"
+    );
+    assert_eq!(f.remote("main"), "two", "only deletions were left to push");
+    let person = f.push(By::Person, &["origin"]);
+    assert!(person.status.success(), "{}", said(&person));
+    assert_eq!(f.remote("main"), "", "Git alone deletes it");
+}
+
+#[test]
+fn the_advised_command_ends_the_refusal_whichever_git_the_host_finds() {
+    let push = "git push origin feat";
+    let f = Fixture::without_hook();
+    let path = old_git_first();
+    let refused = f.shell_hook_with(push, &path);
+    assert!(refused.contains("\"deny\""), "{refused}");
+    let advised = f.langspan(&["git-hook", "install", "pre-push", "--apply"]);
+    assert!(advised.status.success(), "{}", said(&advised));
+    for path in [path, std::env::var("PATH").unwrap()] {
+        let answer = f.shell_hook_with(push, &path);
+        assert!(!answer.contains("\"deny\""), "{path}: {answer}");
+    }
+    let again = f.langspan(&["git-hook", "install", "pre-push", "--apply"]);
+    assert!(again.status.success(), "{}", said(&again));
+}
+
+/// Git applies `remote.NAME.push`, `push.default`, `remote.pushDefault` and
+/// `branch.NAME.pushRemote`; the hook is given what comes of them.
+#[test]
+fn a_push_that_settings_send_to_the_default_branch_is_routed() {
+    let f = Fixture::new();
+    let work = f.work();
+    let set = |key: &str, value: &str| git(&work, &["config", key, value]);
+    let says = |arguments: &[&str], expected: &str| {
+        let output = f.push(By::Agent, &[&["-n"], arguments].concat());
+        let text = said(&output);
+        assert!(
+            text.contains(ROUTED) && text.contains(expected),
+            "{arguments:?}: {text}"
+        );
+    };
+    set("remote.origin.push", "refs/heads/feat:refs/heads/main");
+    says(&["origin"], "CHECK refs/heads/feat ");
+    git(&work, &["config", "--unset", "remote.origin.push"]);
+    set("push.default", "upstream");
+    git(&work, &["branch", "-q", "-u", "origin/main"]);
+    says(&[], "CHECK refs/heads/feat ");
+    set("push.default", "current");
+    assert!(f.push(By::Agent, &["-n"]).status.success());
+    git(&work, &["branch", "-f", "main", "feat"]);
+    says(
+        &["origin", "refs/heads/*:refs/heads/*"],
+        "CHECK refs/heads/main ",
+    );
+    git(
+        &f.base,
+        &["clone", "-q", "--bare", "origin.git", "fork.git"],
+    );
+    git(&work, &["remote", "add", "fork", "../fork.git"]);
+    git(&work, &["fetch", "-q", "fork"]);
+    git(&work, &["remote", "set-head", "fork", "main"]);
+    set("remote.pushDefault", "fork");
+    set("push.default", "matching");
+    says(
+        &[],
+        "--onto main --remote fork --name CHECK refs/heads/main ",
+    );
+    set("branch.feat.pushRemote", "origin");
+    says(&[], "--onto main --name CHECK refs/heads/main ");
+}
+
+#[test]
+fn a_default_branch_that_changes_reach_by_pull_request_is_not_landed_on() {
+    let f = Fixture::new();
+    let work = f.work();
+    fs::create_dir(work.join(".langspan")).unwrap();
+    let policy = r#"{"version":1,"onto":"trunk","gate":["true"]}"#;
+    fs::write(work.join(".langspan/land.json"), policy).unwrap();
+    git(&work, &["add", ".langspan/land.json"]);
+    git(&work, &["commit", "-qm", "use trunk"]);
+    let text = said(&f.push(By::Agent, &["-n", "origin", "feat:main"]));
+    assert!(
+        text.contains("langspan land COMMIT") && text.contains("pull request"),
+        "{text}"
+    );
+    assert!(!text.contains("--onto main"), "{text}");
+}
+
+/// `alice@example:r.git` and `bob@example:r.git` may be two repositories: a
+/// named remote is judged by its own default branch, and a URL by that of each
+/// remote it may be.
+#[test]
+fn remotes_that_differ_only_by_login_are_told_apart() {
+    let f = Fixture::new();
+    let work = f.work();
+    let commit = git(&work, &["rev-parse", "HEAD"]);
+    for (login, default) in [("alice", "main"), ("bob", "trunk")] {
+        let url = format!("{login}@example:r.git");
+        git(&work, &["remote", "add", login, &url]);
+        let names = format!("refs/remotes/{login}/");
+        git(
+            &work,
+            &["update-ref", &format!("{names}{default}"), commit.trim()],
+        );
+        let head = format!("{names}HEAD");
+        git(
+            &work,
+            &["symbolic-ref", &head, &format!("{names}{default}")],
+        );
+    }
+    let path = std::env::var("PATH").unwrap();
+    let judge = |remote: &str, url: &str, to: &str| {
+        let refs = format!(
+            "refs/heads/feat {} refs/heads/{to} {}\n",
+            commit.trim(),
+            "0".repeat(40)
+        );
+        said(&f.judge_remote(By::Agent, &path, &refs, (remote, url)))
+    };
+    let (alice, bob) = ("alice@example:r.git", "bob@example:r.git");
+    assert!(judge("alice", alice, "main").contains("--onto main --remote alice "));
+    assert_eq!(judge("alice", alice, "trunk"), "");
+    assert!(judge("bob", bob, "trunk").contains("--onto trunk --remote bob "));
+    assert_eq!(judge("bob", bob, "main"), "");
+    for url in [bob, "example:r.git"] {
+        assert!(judge(url, url, "trunk").contains("--remote bob "), "{url}");
+        assert!(judge(url, url, "main").contains("--remote alice "), "{url}");
+    }
+}
+
+#[test]
+fn a_push_whose_default_branch_is_not_recorded_passes_and_still_drops_nothing() {
+    let f = Fixture::new();
+    git(&f.work(), &["remote", "set-head", "-d", "origin"]);
+    assert!(
+        f.push(By::Agent, &["-n", "origin", "feat:main"])
+            .status
+            .success()
+    );
+    let forced = f.push(By::Agent, &["-n", "-f", "origin", "old:main"]);
+    assert!(said(&forced).contains("would drop"), "{}", said(&forced));
+    git(
+        &f.base,
+        &["clone", "-q", "--bare", "origin.git", "copy.git"],
+    );
+    let unknown = f.push(By::Agent, &["-n", "../copy.git", "feat:main"]);
+    assert!(unknown.status.success(), "{}", said(&unknown));
+}
+
+#[test]
+fn a_git_that_does_not_answer_stops_an_agent_within_seconds_and_no_person() {
+    let f = Fixture::new();
+    let bin = f.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    support::write_prewarmed_executable(bin.join("git"), "#!/bin/sh\nexec sleep 60\n");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let refs = format!(
+        "refs/heads/feat {} refs/heads/new {}\n",
+        "1".repeat(40),
+        "0".repeat(40)
+    );
+    let started = Instant::now();
+    let person = f.judge(By::Person, &path, &refs);
+    assert!(
+        person.status.success() && said(&person).is_empty(),
+        "{}",
+        said(&person)
+    );
+    let agent = f.judge(By::Agent, &path, &refs);
+    assert_eq!(agent.status.code(), Some(10), "{}", said(&agent));
+    assert!(said(&agent).contains(REFUSED), "{}", said(&agent));
+    let shell = f.shell_hook_with("git push origin feat", &path);
+    assert!(shell.contains("\"deny\""), "{shell}");
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "it waited for Git"
+    );
+}
+
+#[test]
+fn an_agents_marker_counts_only_without_a_terminal() {
+    let f = Fixture::new();
+    let push = |marker: Option<&str>| {
+        let mut command = f.command(By::Person, &f.work(), &[], &["-n", "origin", "feat:main"]);
+        marker.map(|marker| command.env(marker, "1"));
+        command.output().unwrap()
+    };
+    assert!(push(None).status.success());
+    for marker in ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"] {
+        let refused = said(&push(Some(marker)));
+        assert!(refused.contains(ROUTED), "{marker}: {refused}");
+        assert!(refused.contains("from a terminal"), "{marker}: {refused}");
+    }
+}
+
+const RUN_AS_HOST: &str = "LANGSPAN_TEST_RUN_AS_HOST";
+
+/// Not a test of its own: this binary under a host's name runs a command.
+#[test]
+fn stand_in_host() {
+    if let Ok(command) = std::env::var(RUN_AS_HOST) {
+        let ran = Command::new("/bin/sh").args(["-c", &command]).status();
+        assert!(ran.is_ok());
+    }
+}
+
+/// No stand-in for the detection: a real process named for a host is among
+/// the push's ancestors, cut off from whatever runs this test.
+#[test]
+fn a_push_below_a_process_named_for_a_host_is_an_agents() {
+    let f = Fixture::new();
+    for (name, agent) in [("claude", true), ("codex", true), ("editor", false)] {
+        let host = f.base.join(name);
+        fs::hard_link(std::env::current_exe().unwrap(), &host).unwrap();
+        let mut command = Command::new("/bin/sh");
+        f.environment(&mut command, By::Person);
+        command
+            .env_remove("LANGSPAN_TEST_HOST_PID")
+            .env(RUN_AS_HOST, "sh -c 'git push -n origin feat:main; true'")
+            .args(["-c", r#"("$0" --exact stand_in_host --nocapture &)"#])
+            .arg(&host)
+            .current_dir(f.work());
+        let text = said(&command.output().unwrap());
+        assert_eq!(text.contains(ROUTED), agent, "{name}: {text}");
+        assert!(text.contains("origin.git") || agent, "{name}: {text}");
+    }
+}
+
+#[test]
+fn uninstall_removes_the_entry_from_each_file_git_reads() {
+    let f = Fixture::without_hook();
+    let home = f.base.join("home");
+    let beside = home.join(".config/git/config");
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    let own = "[user]\n\tname = t\n";
+    fs::write(&beside, own).unwrap();
+    let run = |arguments: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        f.environment(&mut command, By::Person);
+        let output = command
+            .args(arguments)
+            .current_dir(f.work())
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+    };
+    let state = f.base.join("state");
+    let state = state.to_str().unwrap();
+    run(&[
+        "--state-dir",
+        state,
+        "git-hook",
+        "install",
+        "pre-push",
+        "--apply",
+    ]);
+    assert!(
+        fs::read_to_string(&beside)
+            .unwrap()
+            .contains("hook \"langspan\"")
+    );
+    fs::write(home.join(".gitconfig"), own).unwrap();
+    run(&[
+        "--state-dir",
+        state,
+        "git-hook",
+        "install",
+        "pre-push",
+        "--apply",
+    ]);
+    run(&["uninstall", "--apply", "--state-dir", state]);
+    for file in [beside, home.join(".gitconfig")] {
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            own,
+            "{}",
+            file.display()
+        );
+    }
+}
+
+#[test]
+fn another_command_in_place_of_the_check_is_noticed() {
+    let f = Fixture::new();
+    fs::write(f.work().join(".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n").unwrap();
+    git(&f.work(), &["config", "hook.langspan.command", "true"]);
+    assert!(f.shell_hook("git push origin feat").contains("\"deny\""));
+}
+
+#[test]
+fn two_hooks_answer_once_and_neither_leaves_it_to_a_command_that_took_the_others_place() {
+    let f = Fixture::new();
+    let arguments = ["-n", "origin", "feat:main"];
+    let text = said(&f.push(By::Agent, &arguments));
+    assert_eq!(text.matches(ROUTED).count(), 1, "{text}");
+    for setting in [
+        "hook.langspan.command=true",
+        "hook.langspan.event=pre-commit",
+        "hook.pre-push.enabled=false",
+    ] {
+        let before = ["-c", setting];
+        let mut push = f.command(By::Agent, &f.work(), &before, &arguments);
+        let text = said(&push.output().unwrap());
+        assert!(text.contains(ROUTED), "{setting}: {text}");
+    }
 }

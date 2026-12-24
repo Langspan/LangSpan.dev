@@ -249,9 +249,10 @@ fn git_hook(
                 }
             });
         }
-        ("run", [remote, url]) if name == "pre-push" => {
-            let refs = std::io::read_to_string(std::io::stdin())?;
-            let refused = langspan::hook::pre_push(&absolute, &root, remote, url, &refs);
+        ("run", [remote, url, file @ ..]) if name == "pre-push" && file.len() < 2 => {
+            let by_file = !file.is_empty();
+            let refs = || std::io::read_to_string(std::io::stdin());
+            let refused = langspan::hook::pre_push(&absolute, &root, (remote, url), by_file, refs)?;
             return Ok(match refused {
                 Some(reason) => {
                     eprintln!("{reason}");

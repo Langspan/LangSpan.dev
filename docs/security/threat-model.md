@@ -531,8 +531,8 @@ line content, and is labeled as data in the MCP tool's description.
 | Isolation claim | The guard is cooperative and reads only commands in the `Bash` tool's text: Git run by scripts, aliases or other programs is not seen. Line ownership is by content; see the ADR's "Never covered". |
 
 **The Git `pre-push` hook** ([ADR 0007](../adr/0007-check-evidence-integration-and-landing.md)):
-`langspan install` adds one entry to the person's Git settings, and Git before
-2.54 gets a file in the repository instead. The hook reads the refs Git gives it
+`langspan install` adds one entry to the person's Git settings, and `git-hook
+install pre-push`, which an agent may run, also writes a file in the repository. The hook reads the refs Git gives it
 and asks Git for ancestry, the remotes and two settings; it writes nothing and
 contacts nobody. It refuses only a push started by an agent. It is cooperative:
 a process of the same user can edit the settings, use `--no-verify` from a

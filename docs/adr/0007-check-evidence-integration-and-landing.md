@@ -344,19 +344,24 @@ that push nothing, and every review found another form it read wrongly. Git's
 own `pre-push` hook is given the remote and the old and new commit of each ref,
 however the push was written.
 
-*Where the hook is.* One entry in the person's Git settings,
-`hook.langspan.event = pre-push` with `hook.langspan.command`, which `langspan
-install` writes and `langspan uninstall` removes. Git 2.54 and later runs it in
-every repository, worktree and clone, beside the repository's own `pre-push`
-and also where `core.hooksPath` is set. Older Git ignores the entry, which is
-written all the same, for the day it is updated or a second Git is used; there
-`langspan git-hook install pre-push --apply` writes a `pre-push` file in the
-repository, never over one LangSpan did not write (it names the line to call
-from that one). LangSpan keeps a list of those files in its state directory, so
-`uninstall` removes them too. `uninstall --hosts` keeps both while another host
-still has LangSpan. An entry in the repository's own settings was the
-other choice: it needs installing in each repository and clone, and uninstall
-would have to find them all.
+*Where the hook is.* In two places, since a machine can have several Gits
+(macOS has 2.50 in `/usr/bin`) and only 2.54 and later runs a hook named in
+settings:
+
+- One entry in the person's Git settings, `hook.langspan.event = pre-push` with
+  `hook.langspan.command`, which `langspan install` writes. It covers every
+  repository, worktree and clone, beside a repository's own `pre-push` and also
+  where `core.hooksPath` is set.
+- A `pre-push` file in the repository, which every Git runs. `langspan git-hook
+  install pre-push --apply` writes it with the entry, never over one LangSpan
+  did not write. The agent runs that command itself when its first push in a
+  repository is refused for want of it.
+
+Where a Git runs both, the file leaves the push to the entry, after a look that
+no other command took its place. `langspan uninstall` removes the entry from
+each file Git reads for the person (`~/.gitconfig` and `~/.config/git/config`),
+and the files, which LangSpan lists in its state directory. `uninstall --hosts` keeps them while another host still has
+LangSpan.
 
 *What it refuses* (`src/hook/push_route.rs`, `pre_push`), for an agent:
 
@@ -364,17 +369,25 @@ would have to find them all.
   `refs/remotes/REMOTE/HEAD` names. A push to a URL, or to a remote without
   that ref, is matched to the remotes that have the URL, logins left out;
 - a deletion of any ref;
+- any push to a remote with `remote.NAME.mirror` set, before the refs are looked
+  at: Git runs the hook but does not show it what a mirror push deletes;
 - an overwrite of any ref: the old commit is not an ancestor of the new one, is
   not here, or the ref is a tag. The word `--force` alone is not judged;
 - any push of a session LangSpan woke.
 
-*Whose push it is* is asked only once there is a reason to refuse. It is an
+*Whose push it is* is asked first, so a person waits for nothing else. It is an
 agent's when a known host's process is among the hook's ancestors, or when a
 host's variable (`CLAUDECODE`, `CODEX_THREAD_ID`, `GROK_AGENT`, `AI_AGENT`) is
-set and there is no terminal. Everything else passes, so a person's terminal is
-never held. The answer needs no coordinator. Where Git cannot answer, an agent
-is refused. When LangSpan's program is gone or crashes, the push goes through
-and says that the check did not run. A landing's own push turns the hook off
+set and there is no terminal. The second is for a push that left its host. It
+also takes in a program an agent started and a person went on using, such as an
+editor with a push button. That is refused, and the answer says to push from a
+terminal: the two cannot be told apart, and a refusal there can be put right
+while a push cannot. A person's own terminal is never held, marker or not.
+
+The answer needs no coordinator. Where Git cannot answer, an agent is refused.
+After 5 seconds without an answer an agent's push is refused and a person's goes
+out, with a line that it was not checked; the same line is all that is left when
+LangSpan's program is gone or crashes. A landing's own push turns the hook off
 for itself (`-c hook.langspan.enabled=false`), and the repository's hooks still
 run.
 
@@ -385,16 +398,19 @@ round Git's hook, on a line that pushes:
 | --- | --- |
 | `--no-verify`, `git send-pack`, `git http-push` | Git runs no hook |
 | `-c core.hooksPath`, `hook.…` or `include.path`; `GIT_CONFIG…`, `HOME=`, `env -i`, `sudo` | the entry is not read, or another is |
-| Git named by its path (`/usr/bin/git push`) | another version may ignore the entry |
+| Another Git: `PATH=`, `command -p`, `xcrun`, a path | only where the repository has no hook file of LangSpan's: another version may ignore the entry |
+| `exec -c`, or a host's variable unset or emptied | the entry is not read, or the push reads as a person's |
+| `git remote set-head -d` and other ways to drop `REMOTE/HEAD` beside a push | the default branch would be unknown |
+| `python3 -c`, `perl -e`, `node -e` with a push and `--no-verify` in the code | Git runs no hook. The code is searched, not read |
 | An expansion where Git takes options (`git push $X`, `git push origin "$BRANCH"`, `xargs git push`) | it may hold `--no-verify`. After `--` it cannot be an option, so `git push -- origin "$BRANCH"` passes and Git's hook judges it |
 | A shell alias for `git` beside a push | its words are not where the text shows them |
 | `--all`, `--branches`, `--mirror` | the hook sees a list of branches, not that every one was asked for |
-| Any push while the hook is missing or turned off | nothing would judge it. The refusal gives the one command that adds it |
+| Any push that no hook would judge | in each directory the line names, the file must be there; or the entry, where the machine has one Git or the repository has a hook of its own. The refusal gives the one command that ends it |
 
 Text that a shell runs is read as well (`sh -c`, `eval`, a heredoc or text piped
 into a shell, a substitution); words in data are not. A line LangSpan cannot
-read is refused only when it names a way round. `cd`, `git switch`, functions
-and refspecs are not followed: they do not matter to a hook that sees the refs.
+read is refused only when it names a way round. `git switch`, functions and
+refspecs are not followed: they do not matter to a hook that sees the refs.
 
 *After an update* nothing adds the entry by itself. No LangSpan update changes
 a person's settings, and nobody agreed to this one, so an agent's first push is
@@ -449,28 +465,33 @@ the default branch, and the safety rules are the landing's own:
 
 - `gh pr merge` and other merges made on the server: only the server's branch
   rules hold them. A push on another machine (`ssh`) is that machine's.
-- A script, or another language's code, that itself uses `--no-verify`,
-  `send-pack` or other settings. No text of it is read, as before.
+- A script, or another language's code in a file or a heredoc, that itself uses
+  `--no-verify`, `--mirror`, `send-pack` or other settings. No text of it is
+  read, as before.
 - A remote with no `REMOTE/HEAD` and none for its URL
-  (`git remote set-head REMOTE --auto` records it), as before.
-- A host LangSpan does not know, or an agent's process that left its host and
-  has a terminal.
-- Before Git 2.54, a push after `cd` into another repository that has no hook
-  file: the shell hook looks for the file where the command starts.
+  (`git remote set-head REMOTE --auto` records it), as before; also when an
+  earlier command dropped it.
+- A host LangSpan does not know, or a push that left its host and has a terminal,
+  or whose script drops the host's variable.
+- Settings a line writes into a file itself (`printf … >> .git/config`) before it
+  pushes. One written by an earlier command is noticed.
+- In a repository with its own `pre-push`, or after `cd` to a directory that is
+  not in the text: a shell whose `PATH` finds an older Git than the host's does.
+  Calling LangSpan's check from that hook closes the first.
 
-*Time.* Medians of 25 on a busy Mac (load 30 to 40), two runs, against a local
-bare repository. "Before" also made a round trip to the remote, which a local
-one hides.
+*Time.* Git 2.56.1 on a busy Mac (load 8 to 14), local bare repository, two runs: the
+median of 15 for one branch, one push for the others. The two columns for a
+person leave out the listing of processes, which adds 20 ms to each push now
+(the hook alone: 25 to 26 ms with it, 6 ms without; medians of 25, three runs).
 
-| For one push that goes out | Git 2.56.1 | Git 2.50.1 (hook file) |
-| --- | --- | --- |
-| Shell hook before | 147 to 148 ms | 166 to 199 ms |
-| Shell hook now | 48 to 53 ms | 109 to 110 ms |
-| Git's hook now, added to the push | 23 to 42 ms | 24 to 30 ms |
+| A push of | Git alone | Agent, first version | Agent now | Person, first version | Person now |
+| --- | --- | --- | --- | --- | --- |
+| 1 branch | 67 to 74 ms | 103 ms | 149 to 399 ms | 109 ms | 87 to 91 ms |
+| 111 branches | 0.3 s | 1.5 s | 1.3 to 2.1 s | 1.5 s | 0.3 s |
+| 1,100 branches | 0.1 s | 10.1 s | refused after 5.1 s | 10.1 s | 0.1 s |
 
-The goal of 10 ms for Git's hook is not met: it starts a shell, LangSpan and
-one Git query for the default branch, and one more for each branch that exists
-on the remote.
+Before Git's hook, reading a push in the shell hook took 147 to 148 ms and a
+round trip to the remote; it now takes 43 to 55 ms and none.
 
 **Choices in the land flow.** The turn is keyed by workspace and target, not
 by repository. A moved target needs a passing check on exactly the new combined tree before
