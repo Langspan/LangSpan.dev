@@ -145,9 +145,13 @@ impl Memos {
             });
             answer.told.take()
         };
-        let kept = self.kept.entry(root.to_path_buf());
-        kept.or_insert_with(|| Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE)))
-            .scan(root, told)
+        let kept = self.kept.remove(root);
+        let new = || Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE));
+        let mut kept = kept.unwrap_or_else(new);
+        let others: Vec<_> = self.kept.values().map(|other| &other.memo).collect();
+        let scanned = kept.scan(root, told, &others);
+        self.kept.insert(root.to_path_buf(), kept);
+        scanned
     }
 
     fn start_asking(&self) -> std::io::Result<mpsc::Sender<()>> {
@@ -169,15 +173,20 @@ impl Kept {
     }
 
     /// `told`: the untracked files, where Git was asked since the last scan.
-    fn scan(&mut self, root: &Path, told: Option<BTreeSet<String>>) -> StoreResult<Arc<Snapshot>> {
+    fn scan(
+        &mut self,
+        root: &Path,
+        told: Option<BTreeSet<String>>,
+        others: &[&observer::memo::Memo],
+    ) -> StoreResult<Arc<Snapshot>> {
         self.used = Instant::now();
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
         let deadline = Instant::now() + self.patience;
         let glance = self.memo.glance();
-        let others = told.is_some_and(|told| !self.memo.knows(&told));
-        let ask = others || glance.is_none() || glance != self.glance;
-        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask);
-        self.glance = glance.filter(|_| scanned.is_ok());
+        let moved = told.is_some_and(|told| !self.memo.knows(&told));
+        let ask = moved || glance.is_none() || glance != self.glance;
+        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask, others);
+        self.glance = glance.filter(|_| scanned.is_ok() && !self.memo.borrowed_young);
         if scanned.is_err() && Instant::now() >= deadline {
             self.patience = (self.patience * 2).min(MOST_PATIENCE);
         }

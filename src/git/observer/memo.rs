@@ -6,8 +6,8 @@
 //! tick as the read would otherwise leave no trace.
 
 use super::{
-    Candidates, Content, Limits, Listing, Snapshot, Unread, branches, check_deadline, head_tree,
-    index, observe_file, open_root, sparse,
+    Candidates, Content, FileKind, Indexed, Limits, Listing, Mode, ReadFile, Snapshot, Unread,
+    branches, check_deadline, head_tree, index, observe_file, open_root, sparse,
     status::{self, Place},
 };
 use crate::git::GitError;
@@ -124,6 +124,8 @@ pub(crate) struct Memo {
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
     now_ms: u64,
+    asked_ms: u64,
+    pub(crate) borrowed_young: bool,
     began: Instant,
     audit: u32,
     since: Instant,
@@ -135,6 +137,8 @@ pub(crate) struct Memo {
     settle: Duration,
     #[cfg(test)]
     stamped: std::cell::Cell<usize>,
+    #[cfg(test)]
+    pub(crate) reads: usize,
     /// What happens once Git has answered, before any file is read.
     #[cfg(test)]
     meanwhile: Option<fn(&Path)>,
@@ -155,6 +159,8 @@ impl Default for Memo {
             relisted: true,
             auditing: false,
             now_ms: 0,
+            asked_ms: 0,
+            borrowed_young: false,
             began: Instant::now(),
             audit: 0,
             since: Instant::now(),
@@ -163,6 +169,8 @@ impl Default for Memo {
             settle: SETTLE,
             #[cfg(test)]
             stamped: Default::default(),
+            #[cfg(test)]
+            reads: 0,
             #[cfg(test)]
             meanwhile: None,
         }
@@ -218,6 +226,7 @@ impl Memo {
     }
 
     pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<(), GitError> {
+        self.asked_ms = self.now_ms;
         let within = (deadline, self.limits);
         let dot_git = stamp_of(&root.join(".git"));
         let held = self.found.take().filter(|found| {
@@ -303,17 +312,22 @@ impl Memo {
         self.listing = Some(listing);
     }
 
-    pub(super) fn read(&mut self, deadline: Instant) -> Result<Option<Snapshot>, GitError> {
+    pub(super) fn read(
+        &mut self,
+        deadline: Instant,
+        others: &[&Self],
+    ) -> Result<Option<Snapshot>, GitError> {
         let unlisted = || GitError::from("Git listing is missing; observation is incomplete");
         let found = self.found.as_ref().ok_or_else(unlisted)?;
         let folder = open_root(&found.place.identity.root)?;
         let candidates = self.candidates.take().ok_or_else(unlisted)?;
         let waiting = self.waiting(&folder, &candidates.paths);
-        self.auditing = false;
+        (self.auditing, self.borrowed_young) = (false, false);
         let settled = waiting.is_empty() && self.left.is_empty() && !self.relisted;
         let done = if settled && self.published.is_some() {
             Ok(None)
         } else {
+            let waiting = self.borrow_unchanged(others, &folder, waiting, deadline);
             let read = self.read_all(&folder, waiting, &candidates.paths, deadline);
             let began = Instant::now();
             let whole = read.and_then(|()| self.assemble(&candidates).map(Some));
@@ -322,6 +336,80 @@ impl Memo {
         };
         self.candidates = Some(candidates);
         done
+    }
+
+    /// Git goes by a file's times and size, so an unchanged one need not hold the
+    /// blob's bytes: line endings change their number, and filters are asked about.
+    fn borrow_unchanged(
+        &mut self,
+        others: &[&Self],
+        folder: &OwnedFd,
+        waiting: Vec<Waiting>,
+        deadline: Instant,
+    ) -> Vec<Waiting> {
+        let (Some(found), Some(listing)) = (&self.found, &self.listing) else {
+            return waiting;
+        };
+        let lent = |file: &Waiting| {
+            let Indexed {
+                entry, conflicted, ..
+            } = listing.index.get(&file.path)?;
+            let executable = entry.mode == Mode::Executable;
+            if *conflicted
+                || !(executable || entry.mode == Mode::File)
+                || file.rank == Rank::Audited
+                || listing.status.reported.contains_key(&file.path)
+            {
+                return None;
+            }
+            let read = others.iter().find_map(|other| {
+                let kept = other.files.get(&file.path)?;
+                let Content::Read(read) = &kept.content else {
+                    return None;
+                };
+                (read.blob.as_ref() == Some(&entry.object)).then_some(read)
+            })?;
+            let stamp = stamp_below(folder, &file.path)?;
+            let as_asked = stamp.settled(self.asked_ms, Duration::ZERO);
+            (as_asked && stamp.size == read.size).then(|| {
+                let kind = FileKind::Regular;
+                let read = ReadFile {
+                    kind,
+                    executable,
+                    ..read.clone()
+                };
+                (stamp, read)
+            })
+        };
+        let lent: Vec<_> = waiting.iter().map(lent).collect();
+        let mut filtered = BTreeSet::new();
+        if listing.status.filters_configured && lent.iter().any(Option::is_some) {
+            let paths = waiting.iter().map(|file| &*file.path);
+            match status::paths_with_a_filter(&found.place.identity.root, paths, deadline) {
+                Ok(told) => filtered = told,
+                Err(_) => return waiting,
+            }
+        }
+        let mut unread = Vec::new();
+        for (file, lent) in waiting.into_iter().zip(lent) {
+            let Some((stamp, read)) = lent.filter(|_| !filtered.contains(&file.path)) else {
+                unread.push(file);
+                continue;
+            };
+            let trusted = stamp.settled(self.asked_ms, self.settle);
+            self.borrowed_young |= !trusted;
+            self.relisted = true;
+            let kept = KeptFile {
+                seen: Seen {
+                    stamp: Some(stamp),
+                    trusted,
+                },
+                content: Content::Read(read),
+                audit: self.audit,
+            };
+            self.files.insert(file.path, kept);
+        }
+        unread
     }
 
     fn read_all(
@@ -406,6 +494,8 @@ impl Memo {
                 if file.stamp.is_none() {
                     file.stamp = stamp_below(folder, &file.path);
                 }
+                #[cfg(test)]
+                (self.reads += 1);
                 match observe_file(
                     folder,
                     &file.path,

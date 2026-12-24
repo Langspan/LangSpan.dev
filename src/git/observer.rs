@@ -169,7 +169,7 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true)?;
+    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true, &[])?;
     Ok(std::sync::Arc::unwrap_or_clone(snapshot))
 }
 
@@ -333,12 +333,13 @@ const LOOKS: u32 = 3;
 /// used `memo`. Once every file has been read its answer is the one a scan
 /// without a memo gives; until then it names what is still unread. What a
 /// scan that fails has learnt is kept for the next. Unless `ask`, the files are
-/// those Git listed last.
+/// those Git listed last. What the memos of `others` read is not read again.
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
     memo: &mut memo::Memo,
     mut ask: bool,
+    others: &[&memo::Memo],
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
     let mut looks = LOOKS;
@@ -348,7 +349,7 @@ pub(crate) fn scan_with_memo(
         if ask {
             memo.look(root, deadline)?;
         }
-        let read = memo.read(deadline)?;
+        let read = memo.read(deadline, others)?;
         (ask, looks) = (true, looks - 1);
         if looks == 0 || before == memo::stamps(&refs) {
             return Ok(memo.publish(read));
@@ -780,8 +781,10 @@ enum Content {
     Read(ReadFile),
 }
 
+#[derive(Clone)]
 struct ReadFile {
     digest: [u8; 32],
+    size: u64,
     kind: FileKind,
     executable: bool,
     /// The bytes as a Git blob ID, when the caller asked for one.
@@ -859,6 +862,7 @@ fn observe_file(
         check_deadline(deadline)?;
         Ok(Some(Content::Read(ReadFile {
             digest: crate::ids::sha256::digest(bytes),
+            size: bytes.len() as u64,
             kind,
             executable,
             blob: blob_object_length

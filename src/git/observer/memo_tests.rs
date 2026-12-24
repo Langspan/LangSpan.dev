@@ -30,7 +30,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
     };
     loop {
         memo.begin(crate::store::wall_now_ms() + 3_600_000, true);
-        let part = scan_with_memo(root, far(), &mut memo, true).unwrap();
+        let part = scan_with_memo(root, far(), &mut memo, true, &[]).unwrap();
         if part.files.len() == files {
             return Arc::unwrap_or_clone(part);
         }
@@ -130,13 +130,13 @@ impl Repo {
     fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
         memo.begin(crate::store::wall_now_ms(), true);
         let ask = memo.glance() != before;
-        let scanned = scan_with_memo(&self.root, far(), memo, ask).unwrap();
+        let scanned = scan_with_memo(&self.root, far(), memo, ask, &[]).unwrap();
         Arc::unwrap_or_clone(scanned)
     }
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms(), true);
-        scan_with_memo(&self.root, far(), memo, true).map(Arc::unwrap_or_clone)
+        scan_with_memo(&self.root, far(), memo, true, &[]).map(Arc::unwrap_or_clone)
     }
 
     /// Scan until Git's listing and every file are remembered.
@@ -925,7 +925,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     std::thread::sleep(Duration::from_millis(15));
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far()).unwrap();
-    assert!(memo.read(far()).unwrap().is_some());
+    assert!(memo.read(far(), &[]).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
@@ -1006,7 +1006,7 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
     };
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far()).unwrap();
-    let read = memo.read(Instant::now()).map(Option::unwrap);
+    let read = memo.read(Instant::now(), &[]).map(Option::unwrap);
     assert_eq!(read.map_err(String::from), Ok(repo.fresh()));
 }
 
@@ -1016,7 +1016,7 @@ fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let mut memo = repo.quick();
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far()).unwrap();
-    let nothing = memo.read(Instant::now() + Duration::from_micros(1));
+    let nothing = memo.read(Instant::now() + Duration::from_micros(1), &[]);
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
 }
 
@@ -1373,12 +1373,12 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {
-        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo, true);
+        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo, true, &[]);
         return format!("scan for {given:?}");
     }
     if way == 1 {
         memo.slice = Some(Duration::ZERO);
-        let _ = scan_with_memo(&repo.root, far(), memo, true);
+        let _ = scan_with_memo(&repo.root, far(), memo, true, &[]);
         memo.slice = None;
         return "scan and read one file".into();
     }
@@ -1390,7 +1390,7 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
         if way == 3 {
             met = random_step(repo, dice);
         }
-        let read = memo.read(far());
+        let read = memo.read(far(), &[]);
         if way == 4 {
             met = random_step(repo, dice);
         }
@@ -1510,4 +1510,81 @@ fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
 #[test]
 fn a_remembering_scan_equals_a_fresh_one_through_another_random_history() {
     random_history(0x5ca9_0001);
+}
+
+fn first_scan_and_reads_of_new_worktree(
+    repo: &Repo,
+    known: &Memo,
+    name: &str,
+    with: &[&str],
+) -> (Repo, Snapshot, usize) {
+    let other = repo.beside(name);
+    let path = other.root.to_str().unwrap();
+    repo.git(&[with, &["worktree", "add", "-q", "--detach", path]].concat());
+    let index_is_newer_than_its_files = [with, &["update-index", "--force-write-index"]].concat();
+    next_second();
+    other.git(&index_is_newer_than_its_files);
+    std::thread::sleep(Duration::from_millis(15));
+    let mut memo = quick(repo.base.join("other-index"), None);
+    memo.meanwhile = Some(|root| {
+        if root.ends_with("edited") {
+            fs::write(root.join("src/a.rs"), "pub fn z() {}\n").unwrap();
+        }
+    });
+    memo.begin(crate::store::wall_now_ms(), true);
+    let found = scan_with_memo(&other.root, far(), &mut memo, true, &[known]).unwrap();
+    let reads = memo.reads;
+    (other, Arc::unwrap_or_clone(found), reads)
+}
+
+#[test]
+fn a_new_folder_reads_only_what_no_other_folder_has_read() {
+    let repo = Repo::new("lent");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "same", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(reads, 1, "only the symbolic link is read");
+
+    repo.write("src/a.rs", "pub fn a(x: u8) {}\n");
+    repo.git(&["add", "."]);
+    repo.commit("two");
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "ahead", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(reads, 2, "the link and the file that differs");
+}
+
+#[test]
+fn a_checkout_with_other_bytes_than_the_blob_is_read() {
+    let repo = Repo::new("lent-other-bytes");
+    repo.write(".gitattributes", "*.rs filter=shift\n");
+    repo.git(&["add", "."]);
+    repo.commit("a filter nobody configured");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let digest = |bytes: &[u8]| Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(bytes)));
+
+    let (other, found, _) =
+        first_scan_and_reads_of_new_worktree(&repo, &known, "crlf", &["-c", "core.autocrlf=true"]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(found.files["src/a.rs"].digest, digest(b"pub fn a() {}\r\n"));
+
+    repo.git(&["config", "filter.shift.smudge", "tr a-y b-z"]);
+    repo.git(&["config", "filter.shift.clean", "tr b-z a-y"]);
+    let (other, found, _) = first_scan_and_reads_of_new_worktree(&repo, &known, "filter", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(found.files["src/a.rs"].digest, digest(b"qvc go b() {}\n"));
+}
+
+#[test]
+fn a_file_written_after_git_was_asked_is_read() {
+    let repo = Repo::new("lent-late");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "edited", &[]);
+    assert_eq!(
+        found.files["src/a.rs"].digest,
+        other.fresh().files["src/a.rs"].digest
+    );
+    assert_eq!(reads, 2, "the link and the file written meanwhile");
 }
