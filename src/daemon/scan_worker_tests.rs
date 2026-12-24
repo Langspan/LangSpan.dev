@@ -23,7 +23,7 @@ fn a_quiet_checkout_is_only_glanced_at_until_git_is_asked_all_the_same() {
     let mut kept = Kept::new(quick(base.join("index"), None));
     let scan = |kept: &mut Kept, told| {
         std::thread::sleep(Duration::from_millis(15));
-        kept.scan(&root, told).unwrap()
+        kept.scan(&root, told, &[]).unwrap()
     };
     for _ in 0..10 {
         scan(&mut kept, None);
@@ -53,6 +53,30 @@ fn a_quiet_checkout_is_only_glanced_at_until_git_is_asked_all_the_same() {
 }
 
 #[test]
+fn a_new_checkout_borrows_and_asks_git_every_time_until_its_files_are_settled() {
+    let (base, root) = repository("lenders");
+    fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "x"]);
+    let mut memos = Memos::new(&base);
+    memos.scan(&root).unwrap();
+    git(&root, &["worktree", "add", "-q", "--detach", "../w"]);
+    let new = fs::canonicalize(base.join("w")).unwrap();
+    let mut memo = quick(base.join("index"), None);
+    memo.settle = Duration::from_secs(3600);
+    memos.kept.insert(new.clone(), Kept::new(memo));
+    std::thread::sleep(Duration::from_millis(15));
+    for _ in 0..2 {
+        let found = memos.scan(&new).unwrap();
+        let whole = observer::scan(&new, Instant::now() + PATIENCE).unwrap();
+        assert_eq!(*found, whole);
+        assert_eq!(memos.kept[&new].memo.reads, 0, "all of it was borrowed");
+        assert_eq!(memos.kept[&new].glance, None, "Git is asked again");
+    }
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
 fn a_first_map_reads_on_without_asking_git_again() {
     let (base, root) = repository("reads-on");
     for file in 0..30 {
@@ -66,23 +90,23 @@ fn a_first_map_reads_on_without_asking_git_again() {
     git(&root, &["commit", "-qm", "x"]);
     fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
     let mut kept = Kept::new(quick(base.join("index"), Some(Duration::ZERO)));
-    kept.scan(&root, None).unwrap();
-    kept.scan(&root, None).unwrap();
+    kept.scan(&root, None, &[]).unwrap();
+    kept.scan(&root, None, &[]).unwrap();
     let exclude = root.join(".git/info/exclude");
     fs::write(&exclude, "new.rs\n").unwrap();
     let mut left = 30;
     while left > 0 {
-        let part = kept.scan(&root, None).unwrap();
+        let part = kept.scan(&root, None, &[]).unwrap();
         assert!(part.coverage.omitted < left, "each scan gets further");
         left = part.coverage.omitted;
     }
     fs::write(&exclude, "").unwrap();
     let whole = observer::scan(&root, Instant::now() + PATIENCE).unwrap();
-    let read = kept.scan(&root, None).unwrap();
+    let read = kept.scan(&root, None, &[]).unwrap();
     assert_eq!(*read, whole, "Git is asked for the listing once");
 
     fs::write(root.join("f7.rs"), "fn edited() {}\n").unwrap();
-    assert!(kept.scan(&root, None).unwrap().files["f7.rs"].dirty);
+    assert!(kept.scan(&root, None, &[]).unwrap().files["f7.rs"].dirty);
     fs::remove_dir_all(&base).unwrap();
 }
 
@@ -91,11 +115,11 @@ fn a_checkout_that_took_longer_keeps_the_time_it_needed() {
     let (base, root) = repository("patience");
     let mut kept = Kept::new(quick(base.join("index"), None));
     kept.patience = Duration::ZERO;
-    assert!(kept.scan(&root, None).is_ok(), "a first map was cut off");
-    assert!(kept.scan(&root, None).is_err());
+    assert!(kept.scan(&root, None, &[]).is_ok(), "a first map was cut off");
+    assert!(kept.scan(&root, None, &[]).is_err());
     kept.patience = PATIENCE * 2;
     for _ in 0..3 {
-        kept.scan(&root, None).unwrap();
+        kept.scan(&root, None, &[]).unwrap();
         assert_eq!(kept.patience, PATIENCE * 2);
     }
     fs::remove_dir_all(&base).unwrap();

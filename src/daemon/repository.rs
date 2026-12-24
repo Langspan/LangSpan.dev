@@ -27,17 +27,9 @@ pub(super) fn read(workspace_id: &str, root: &str) -> Option<Command> {
         return None;
     }
     let common_dir = identity.common_dir.to_str()?;
-    let branch_ref = crate::git::output(
-        &identity.root,
-        &["branch", "--show-current"],
-        deadline,
-        4096,
-    )
-    .ok()
-    .and_then(|bytes| String::from_utf8(bytes).ok())
-    .map(|name| name.trim().to_owned())
-    .filter(|name| !name.is_empty())
-    .map(|name| format!("refs/heads/{name}"));
+    let branch_ref = crate::git::own_checkout::checkout(&identity.root, deadline)
+        .and_then(|plain| std::fs::read_to_string(plain.git_dir.join("HEAD")).ok())
+        .and_then(|head| Some(head.strip_prefix("ref: ")?.trim_end().to_owned()));
     Some(Command::ObserveWorkspaceGit {
         workspace_id: workspace_id.into(),
         repository_id: crate::git::observer::repository_id(common_dir),

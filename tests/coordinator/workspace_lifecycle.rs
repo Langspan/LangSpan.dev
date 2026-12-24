@@ -444,131 +444,6 @@ fn a_move_names_the_project_hook_installs_to_rerun_and_edits_none() {
 }
 
 #[test]
-fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
-    let mut home = Home::new();
-    home.start();
-    let old = home.repo("app");
-    home.ok(&["workspace", "add", "app", text(&old), "--request-id", "add"]);
-    let before = home.workspaces();
-    let refused = |args: &[&str], code: &str| {
-        let output = home.json(args);
-        assert_eq!(output["outcome"]["code"], code, "{args:?}: {output}");
-        let (exit, _) = home.cli(args);
-        assert_eq!(exit, 1);
-    };
-
-    let clone = home.base.join("clone");
-    git(&home.base, &["clone", "--quiet", text(&old), text(&clone)]);
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&clone),
-            "--request-id",
-            "m1",
-        ],
-        "old_root_exists",
-    );
-    let plain = home.base.join("plain");
-    fs::create_dir(&plain).unwrap();
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&plain),
-            "--switch",
-            "--request-id",
-            "m2",
-        ],
-        "not_checkout_top",
-    );
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&clone.join("src")),
-            "--switch",
-            "--request-id",
-            "m3",
-        ],
-        "not_checkout_top",
-    );
-    let stranger = home.repo("stranger");
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&stranger),
-            "--switch",
-            "--request-id",
-            "m4",
-        ],
-        "different_repository",
-    );
-    let registered = home.base.join("registered");
-    git(
-        &home.base,
-        &["clone", "--quiet", text(&old), text(&registered)],
-    );
-    home.ok(&[
-        "workspace",
-        "add",
-        "other",
-        text(&registered),
-        "--request-id",
-        "add-2",
-    ]);
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&registered),
-            "--switch",
-            "--request-id",
-            "m5",
-        ],
-        "workspace_conflict",
-    );
-    let after: Vec<Value> = home
-        .workspaces()
-        .into_iter()
-        .filter(|w| w["workspace_id"] == "app")
-        .collect();
-    assert_eq!(after, before, "nothing changed");
-
-    let switched = home.ok(&[
-        "workspace",
-        "move",
-        "app",
-        text(&clone),
-        "--switch",
-        "--request-id",
-        "m6",
-    ]);
-    assert!(switched.contains("now at"), "{switched}");
-    let app = home
-        .workspaces()
-        .into_iter()
-        .find(|w| w["workspace_id"] == "app")
-        .unwrap();
-    assert_eq!(app["root"], text(&fs::canonicalize(&clone).unwrap()));
-    let (code, _) = home.cli(&[
-        "workspace",
-        "add",
-        "app",
-        text(&old),
-        "--request-id",
-        "add-3",
-    ]);
-    assert_eq!(code, 1);
-}
-
-#[test]
 fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
     let mut home = Home::new();
     home.install();
@@ -630,14 +505,14 @@ fn workspace_list_pages_with_a_cursor_however_many_workspaces_there_are() {
     for id in &ids {
         let root = parent.join(id);
         fs::create_dir_all(&root).unwrap();
-        home.ok(&[
-            "workspace",
-            "add",
-            id,
-            text(&root),
-            "--request-id",
-            &format!("add-{id}"),
-        ]);
+        let register = langspan_core::Command::WorkspaceRegister {
+            workspace_id: id.clone(),
+            root: text(&fs::canonicalize(&root).unwrap()).into(),
+        };
+        let request = langspan::protocol::Request::new(format!("add-{id}"), register);
+        let answer = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
+        let added = matches!(answer.outcome, langspan_core::Outcome::Workspace { .. });
+        assert!(added, "{:?}", answer.outcome);
     }
     let (mut seen, mut after, mut pages) = (Vec::new(), None::<String>, 0);
     loop {

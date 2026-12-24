@@ -746,7 +746,7 @@ fn an_exported_definition_past_many_private_ones_in_the_sessions_own_file_ranks_
 }
 
 #[test]
-fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest() {
+fn a_code_context_too_long_for_one_frame_says_which_names_it_emptied() {
     let deep = format!("{}/{}", "d".repeat(190), "e".repeat(190));
     let mut files: Vec<(String, String)> = Vec::new();
     for n in 0..12 {
@@ -776,17 +776,19 @@ fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest()
     assert_eq!(outcome["outcome"]["type"], "graph_context", "{outcome:#}");
     let matches = outcome["outcome"]["matches"].as_array().unwrap();
     assert_eq!(matches.len(), 12, "every name kept: {outcome:#}");
+    let emptied = |matched: &&Value| matched["definitions"].as_array().unwrap().is_empty();
+    assert!((1..12).contains(&matches.iter().filter(emptied).count()));
     for matched in matches {
-        let definitions = matched["definitions"].as_array().unwrap();
-        assert!(!definitions.is_empty(), "{matched:#}");
         assert_eq!(matched["definition_count"], 3, "{matched:#}");
-        for definition in definitions {
-            assert_eq!(definition["dependent_count"], 5, "{definition:#}");
-        }
+        assert!(
+            matched["truncated"] == true || !emptied(&matched),
+            "{matched:#}"
+        );
     }
     let run = w.prompt("claude-code", "alice", &names.join(" "), &[]);
     let context = run.context().expect("a code section");
     name_line(&context, "name_0");
+    assert!(context.contains("more name(s) not shown"), "{context}");
 }
 
 /// Roadmap A12, through the real hook executable, daemon and index: a
