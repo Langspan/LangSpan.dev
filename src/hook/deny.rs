@@ -141,7 +141,7 @@ fn deny_stale_whole(
 pub(crate) fn deny_unread(unread: &[langspan_core::WrittenLines]) -> Reply {
     let reason = format!(
         "{UNREAD_LINES} This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: {} Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again.",
-        truncate(&written_text(unread), REASON_LIMIT)
+        written_text(unread, REASON_LIMIT)
     );
     let stdout = json!({
         "hookSpecificOutput": {
@@ -188,10 +188,12 @@ pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Repl
 }
 
 /// Each file, its lines and the session that wrote them, as one line of
-/// text: `"a.txt": lines 3-4, written by session S 2m ago; …`.
-pub(super) fn written_text(unread: &[langspan_core::WrittenLines]) -> String {
+/// text: `"a.txt": lines 3-4, written by session S 2m ago; …`. What does not
+/// fit in `limit` bytes is counted.
+pub(super) fn written_text(unread: &[langspan_core::WrittenLines], limit: usize) -> String {
+    let room = limit.saturating_sub("and at least 64 more".len());
     let mut written = String::new();
-    for entry in unread {
+    for (shown, entry) in unread.iter().enumerate() {
         let lines = if entry.lines.is_empty() {
             "lines that could not be placed in its current version".to_owned()
         } else {
@@ -210,12 +212,17 @@ pub(super) fn written_text(unread: &[langspan_core::WrittenLines]) -> String {
                 entry.lines.len() == 1 && entry.lines[0].start_line == entry.lines[0].end_line;
             format!("line{} {}", if one { "" } else { "s" }, ranges.join(", "))
         };
-        written.push_str(&format!(
+        let one = format!(
             "{:?}: {lines}, written by session {} {}; ",
             clean(&entry.path, SUMMARY_LIMIT),
             clean(&entry.session_id, 64),
             age(entry.age_ms),
-        ));
+        );
+        if shown > 0 && written.len() + one.len() > room {
+            written.push_str(&format!("and at least {} more", unread.len() - shown));
+            break;
+        }
+        written.push_str(&truncate(&one, room));
     }
     written.trim_end().to_owned()
 }
