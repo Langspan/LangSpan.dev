@@ -266,8 +266,6 @@ pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLock
     }
 }
 
-/// Forgets the start that made this coordinator: it became ready, so the next
-/// caller to find none need not wait.
 pub(crate) fn became_ready(directory: &Path) {
     let _ = fs::File::options()
         .write(true)
