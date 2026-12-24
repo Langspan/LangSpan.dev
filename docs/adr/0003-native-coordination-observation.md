@@ -232,7 +232,7 @@ and asks `git status` which files differ from the index.
 
 - Before it asks Git it looks at the stamps of the folders and `.gitignore`
   files it knows, of the index, `HEAD`, the packed refs and the folders of the
-  branches. When none moved, Git's last listing stands and no Git process
+  branches, and of the folders below them that hold no file yet. When none moved, Git's last listing stands and no Git process
   starts, also after a file was edited. A setting, or a file in a folder that
   held only ignored ones, does not show there. For those a second thread asks
   Git for the untracked files alone, one checkout at a time, each about once a

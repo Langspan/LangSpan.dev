@@ -318,6 +318,12 @@ const STEPS: &[Step] = &[
         fs::remove_file(r.root.join("fresh/one")).unwrap();
         r.write("fresh/one/a.rs", "fn a() {}\n");
     }),
+    ("make folders and no file", false, |r| {
+        fs::create_dir_all(r.root.join("fresh/none/inner")).unwrap();
+    }),
+    ("write a file into the inner one", true, |r| {
+        r.write("fresh/none/inner/f.rs", "fn f() {}\n");
+    }),
     ("take away a whole untracked tree", true, |r| {
         fs::remove_dir_all(r.root.join("fresh")).unwrap();
     }),

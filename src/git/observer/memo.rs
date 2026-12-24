@@ -13,7 +13,7 @@ use super::{
 use crate::git::GitError;
 use rustix::fd::OwnedFd;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::Arc,
@@ -112,6 +112,8 @@ pub(crate) struct Memo {
     found: Option<Found>,
     listing: Option<Listing>,
     candidates: Option<Candidates>,
+    /// The folders with a listed file, and those below them with no file yet.
+    folders: BTreeMap<String, Option<Stamp>>,
     files: HashMap<String, KeptFile>,
     published: Option<Arc<Snapshot>>,
     relisted: bool,
@@ -140,6 +142,7 @@ impl Default for Memo {
             found: None,
             listing: None,
             candidates: None,
+            folders: BTreeMap::new(),
             files: HashMap::new(),
             published: None,
             relisted: true,
@@ -454,23 +457,19 @@ impl Memo {
         refs
     }
 
-    /// What the file system says of all that decides which files there are, as
-    /// one number. While it is the same Git need not be asked: what it does not
-    /// show, such as a setting, waits for the next time Git is.
-    pub(crate) fn glance(&self) -> Option<u64> {
+    /// What the file system says of all that decides which files there are. While
+    /// it is the same only such things as a setting can have changed that.
+    pub(crate) fn glance(&mut self) -> Option<u64> {
         let found = self.found.as_ref()?;
         let candidates = self.candidates.as_ref()?;
-        let folder = open_root(&found.place.identity.root).ok()?;
+        let root = open_root(&found.place.identity.root).ok()?;
         let mut seen = std::hash::DefaultHasher::new();
         let rules = |path: &&String| path.ends_with(".gitignore");
-        for path in candidates
-            .paths
-            .iter()
-            .filter(rules)
-            .chain(&candidates.folders)
-        {
-            stamp_below(&folder, path).hash(&mut seen);
+        for path in candidates.paths.iter().filter(rules) {
+            stamp_below(&root, path).hash(&mut seen);
         }
+        watch(&root, &candidates.folders, &mut self.folders);
+        self.folders.hash(&mut seen);
         stamps(&self.refs()).hash(&mut seen);
         Some(seen.finish())
     }
@@ -504,6 +503,52 @@ fn stamp_below(root: &OwnedFd, path: &str) -> Option<Stamp> {
         .ok()
         .as_ref()
         .map(Stamp::of)
+}
+
+/// Of a folder with files Git lists none of, all is ignored: it is not watched.
+fn watch(root: &OwnedFd, listed: &BTreeSet<String>, folders: &mut BTreeMap<String, Option<Stamp>>) {
+    let mut moved = Vec::new();
+    folders.retain(|path, stamp| {
+        let same = stamp_below(root, path) == *stamp;
+        if !same {
+            moved.push(path.clone());
+        }
+        same
+    });
+    let new = listed.iter().filter(|path| !folders.contains_key(*path));
+    moved.extend(new.cloned());
+    while let Some(path) = moved.pop() {
+        if folders.contains_key(&path) {
+            continue;
+        }
+        let stamp = stamp_below(root, &path);
+        let (within, files) = folders_in(root, &path).unwrap_or((Vec::new(), true));
+        if !files || listed.contains(&path) {
+            folders.insert(path, stamp);
+            moved.extend(within);
+        }
+    }
+}
+
+fn folders_in(root: &OwnedFd, path: &str) -> Option<(Vec<String>, bool)> {
+    use rustix::fs::{Dir, FileType, Mode, OFlags};
+    let how = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let folder = rustix::fs::openat(root, path, how, Mode::empty()).ok()?;
+    let (mut folders, mut files) = (Vec::new(), false);
+    for entry in Dir::new(folder).ok()? {
+        let entry = entry.ok()?;
+        match entry.file_name().to_str() {
+            Ok("." | "..") => {}
+            Ok(name) if name != ".git" && entry.file_type() == FileType::Directory => {
+                folders.push(match path {
+                    "." => name.to_owned(),
+                    _ => format!("{path}/{name}"),
+                });
+            }
+            _ => files = true,
+        }
+    }
+    Some((folders, files))
 }
 
 /// Git makes and removes lock files in its own directory all the time; the
