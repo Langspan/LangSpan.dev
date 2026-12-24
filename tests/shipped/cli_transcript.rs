@@ -26,7 +26,6 @@ use std::{
 /// scan (`wait_for_scan`), which runs on Unix only.
 #[cfg(unix)]
 struct Transcript {
-    swarm: Option<String>,
     base: PathBuf,
     daemon: support::Owned,
 }
@@ -49,11 +48,7 @@ impl Transcript {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let daemon = support::Owned::spawn(&mut daemon);
-        let mut transcript = Self {
-            daemon,
-            base,
-            swarm: None,
-        };
+        let mut transcript = Self { daemon, base };
         support::git_fixed_date(&transcript.work(), &["init", "-q", "-b", "main"]);
         support::git_fixed_date(&transcript.work(), &["add", "."]);
         support::git_fixed_date(&transcript.work(), &["commit", "-q", "-m", "start"]);
@@ -82,9 +77,6 @@ impl Transcript {
     /// Runs the binary with `args`; its exit code, stdout and stderr.
     fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
-        if let Some(id) = &self.swarm {
-            command.env("LANGSPAN_SWARM", id);
-        }
         let output = support::in_home(&mut command, &self.base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env("TZ", "UTC")
@@ -755,17 +747,6 @@ fn transcript_of_the_remaining_outcomes() {
         "r-ledger-join",
         json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
     );
-    let mut pane = Command::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut pane, &t.base.join("home"))
-        .current_dir(t.work())
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--state-dir")
-        .arg(t.base.join("state"))
-        .args(["swarm", "view", "s1"]);
-    let shown = pane.output().unwrap();
-    assert!(shown.status.success(), "{shown:?}");
-    let shown = String::from_utf8(shown.stdout).unwrap();
-    assert!(shown.contains("claude-1"), "{shown}");
     t.case(
         "task ledger",
         &[
@@ -844,22 +825,6 @@ fn transcript_of_the_remaining_outcomes() {
             "git_ignored": []}),
     );
     assert_eq!(refused["paths"], json!(["src/lib.rs"]), "{refused}");
-    t.swarm = Some("s1".into());
-    let ended = t.case(
-        "end swarm for review",
-        &[
-            "swarm",
-            "end",
-            "--session",
-            lead,
-            "--summary",
-            "Review the parser",
-            "--request-id",
-            "r-end",
-        ],
-    );
-    assert_eq!(ended["swarm"]["ended"]["reason"], "lead_ended");
-    t.swarm = None;
     let check_id = check["check"]["check_id"]
         .as_str()
         .unwrap_or("check")
@@ -1094,38 +1059,3 @@ fn task_release_returns_an_owned_task_to_the_pool() {
     assert_eq!(code, Some(1), "release needs --request-id");
     assert!(stderr.contains("--request-id"), "{stderr}");
 }
-
-#[cfg(unix)]
-#[test]
-fn named_stop_reports_the_unknown_run_in_the_current_workspace() {
-    let t = Transcript::new("stop");
-    support::git_fixed_date(&t.base, &["init", "-q", "-b", "main"]);
-    let root = t.base.canonicalize().unwrap();
-    let id = langspan::hook::user_workspace_id(&root);
-    let (code, _, error) = t.run(&[
-        "workspace",
-        "add",
-        &id,
-        root.to_str().unwrap(),
-        "--request-id",
-        "r-work",
-    ]);
-    assert_eq!(code, Some(0), "{error}");
-    for json in [false, true] {
-        let mut args = vec!["swarm", "stop", "missing"];
-        if json {
-            args.push("--json");
-        }
-        let (code, output, error) = t.run(&args);
-        assert_eq!(code, Some(1));
-        assert!(output.is_empty());
-        assert!(
-            error.contains("No running or ended swarm named missing"),
-            "{error}"
-        );
-    }
-}
-
-#[cfg(unix)]
-#[path = "cli_transcript/headless_swarm.rs"]
-mod headless_swarm;

@@ -3,6 +3,7 @@
 //! modules in this directory (`run.rs`, `help.rs` and each command's
 //! driver) keep the argument dispatch and help text.
 
+mod codex_hooks;
 pub(crate) mod demo;
 pub mod doctor;
 pub mod options;
@@ -11,13 +12,9 @@ pub mod render;
 pub mod replay;
 pub mod setup;
 pub mod skill;
-mod swarm;
-mod swarm_view;
 pub mod task_skills;
 
-pub use swarm::{run as swarm, wait_for_assignment};
-
-use crate::hook::{self, Config};
+use crate::hook;
 use langspan_core::{Command, Outcome};
 use std::path::Path;
 
@@ -52,10 +49,4 @@ fn confirmed(question: &str, default: bool) -> Result<bool, crate::Error> {
             "y" | "yes" => true,
             _ => false,
         })
-}
-
-/// Select the project or user hook that will run when the agents start.
-/// Its resolver owns the workspace ID, including for linked worktrees.
-pub(crate) fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
-    crate::hook_workspace::resolve_swarm_workspace(state)
 }

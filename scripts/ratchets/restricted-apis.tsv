@@ -1,6 +1,3 @@
 process	src/checks/integrate.rs	1
-process	src/checks/landing/quarantine.rs	1
-process	src/checks/landing/submission.rs	1
 sleep	src/checks/integrate.rs	1
 sleep	src/checks/integrate/catch_up.rs	1
-sleep	src/checks/landing.rs	3

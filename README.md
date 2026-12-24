@@ -36,30 +36,29 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 
 | You want | Use |
 | --- | --- |
-| Who works, who waits and what needs you | `langspan` |
+| Who works, their open edits and what was refused | `langspan` |
 | The same in Claude Code's status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
-## Start a swarm
+## Start a team
 
-A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
+A team is a lead plus the agents it starts for one goal. The conversation you are in leads.
 
 1. If the install didn't, run `langspan setup`, read its plan and answer yes. It connects the tools it finds.
-2. In your checkout, run `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`. It needs `tmux` 3.2 or later.
-3. Answer each agent in its pane. `langspan swarm attach` returns to the agent waiting for you.
+2. In your checkout, tell your coding tool: "Start a team on this: Fix the failing parser test and run the parser suite."
 
-[Start a swarm](docs/usage/start-a-swarm.md) covers adding agents and recovery.
+[Start a team](docs/usage/start-a-team.md) says how it works in each tool.
 
 <a id="supported-agents"></a>
 
 ## Hosts
 
-| Agent | Setup | Swarm role |
+| Agent | Setup | Starts a team |
 | --- | --- | --- |
-| [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Lead or member |
-| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Lead or member |
-| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | Lead or member |
-| [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Lead or member |
+| [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Yes |
+| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Yes |
+| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | You open the windows |
+| [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Yes |
 
 <a id="limits"></a>
 

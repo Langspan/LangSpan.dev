@@ -255,6 +255,7 @@ pub(super) fn inline_terminal(
 }
 
 include!("../critical_flows/guide.rs");
+include!("../critical_flows/session.rs");
 
 fn bare(base: &Base) -> String {
     let started = Instant::now();
@@ -297,9 +298,27 @@ fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
     let before = base.snapshot_of_setup();
     let shown = bare(&base);
     assert!(shown.contains("Connected: Claude Code"), "{shown}");
-    assert!(shown.contains("langspan status "), "{shown}");
+    assert!(shown.contains("LangSpan generation 1"), "{shown}");
     assert!(!shown.contains(PREVIEW), "{shown}");
     assert_eq!(base.snapshot_of_setup(), before);
+}
+
+#[test]
+fn bare_langspan_starts_the_coordinator_when_none_runs() {
+    let base = Base::new();
+    let home = base.home();
+    let args = ["install", "--hosts", "claude-code", "--apply", "--home"];
+    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert_eq!(super::daemons_for(&base.0), Vec::<i32>::new());
+    let program = env!("CARGO_BIN_EXE_langspan");
+    let mut command = inline_terminal(&home, &base.0, program, "xterm-256color");
+    command
+        .env_remove(langspan::ipc::autostart::ENV)
+        .env_remove("CLAUDE_CONFIG_DIR");
+    let shown = drive_inline(command, 32, &[]);
+    assert!(shown.contains("LangSpan generation 1"), "{shown}");
+    assert_eq!(super::daemons_for(&base.0).len(), 1, "{shown}");
 }
 
 #[test]
@@ -394,7 +413,7 @@ fn setup_for_grok_alone_leaves_claude_unchanged_and_reads_as_connected() {
 }
 
 #[test]
-fn bare_langspan_leaves_a_coordinator_that_never_answers() {
+fn status_leaves_a_coordinator_that_never_answers() {
     let base = Base(support::socket_fits(support::scratch_dir(
         "ls-bare-stalled",
     )));
@@ -416,48 +435,28 @@ fn bare_langspan_leaves_a_coordinator_that_never_answers() {
     let socket = state.join("daemon.sock");
     let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-    let shown = bare(&base);
-    assert!(shown.contains("did not answer"), "{shown}");
-    assert!(shown.contains("langspan doctor"), "{shown}");
+    let started = Instant::now();
+    let status = base.run(&["status"], None);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(!status.status.success(), "{}", text(&status));
+    assert!(text(&status).contains("unavailable"), "{}", text(&status));
 }
 
 #[test]
-fn an_adopted_policy_shows_its_quarantine_or_how_to_add_one() {
+fn an_adopted_policy_is_shown_and_left_alone() {
     let base = Base::new();
     let root = &base.0;
     support::git(root, &["init", "-q", "-b", "trunk"]);
     fs::write(root.join(".gitignore"), "home/\n").unwrap();
     fs::create_dir(root.join(".langspan")).unwrap();
-    let policy = root.join(".langspan/land.json");
-    fs::write(&policy, r#"{"version":1,"onto":"trunk","gate":["make"]}"#).unwrap();
+    let policy = r#"{"version":1,"onto":"trunk","gate":["make"]}"#;
+    fs::write(root.join(".langspan/land.json"), policy).unwrap();
     support::git(root, &["add", "."]);
     support::git(root, &["commit", "-q", "-m", "policy"]);
     let shown = terminal_output(&base, &["setup", "repository"]);
     assert!(shown.contains("already has a landing policy"), "{shown}");
-    assert!(shown.contains("Quarantine     Off"), "{shown}");
-    assert!(
-        shown.contains(r#""quarantine": ".langspan/quarantine.json""#),
-        "{shown}"
-    );
-    assert!(
-        shown
-            .lines()
-            .any(|line| line.trim() == r#"{"version": 1, "tests": []}"#),
-        "{shown}"
-    );
-
-    fs::write(
-        &policy,
-        r#"{"version":1,"onto":"trunk","gate":["make"],"quarantine":".langspan/flaky.json"}"#,
-    )
-    .unwrap();
-    support::git(root, &["commit", "-q", "-am", "quarantine"]);
-    let shown = terminal_output(&base, &["setup", "repository"]);
-    assert!(
-        shown.contains("Quarantine     .langspan/flaky.json"),
-        "{shown}"
-    );
-    assert!(!shown.contains(r#""quarantine": "#), "{shown}");
+    let kept = fs::read_to_string(root.join(".langspan/land.json")).unwrap();
+    assert_eq!(kept, policy);
 }
 
 fn repository(base: &Base, args: &[&str]) -> std::process::Output {

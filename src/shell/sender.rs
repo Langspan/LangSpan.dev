@@ -45,7 +45,7 @@ impl Sender {
         }
         let around = Around::read(state_dir);
         let host = around.as_ref().and_then(Around::host);
-        if host.is_some() || std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
+        if host.is_some() {
             let ours = around.and_then(|around| around.live_sessions_in(state_dir, root));
             let id = match ours.unwrap_or_default().as_slice() {
                 [] => "; `langspan status` lists them".to_owned(),

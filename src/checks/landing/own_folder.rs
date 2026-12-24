@@ -108,11 +108,11 @@ pub(super) fn make(
 
 pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     let folder = Folder::at(state_dir, cwd)?;
+    let turn = folder.place.turn()?;
     if folder.place.is_off() {
         let said = "langspan: the line is off: this commit stays here and does not go to main. Tell the person.";
         return Ok((false, said.into()));
     }
-    let turn = folder.place.turn()?;
     fs::write(
         folder.git.join(FOLLOWED),
         head_log(&folder.git).len().to_string(),
@@ -169,7 +169,7 @@ pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
 }
 
 pub(super) struct Folder {
-    place: Place,
+    pub(super) place: Place,
     pub(super) root: PathBuf,
     pub(super) git: PathBuf,
 }
@@ -279,7 +279,7 @@ impl Folder {
         noted.lines().map(str::to_owned).collect()
     }
 
-    fn sent(&self) -> Vec<(String, String)> {
+    pub(super) fn sent(&self) -> Vec<(String, String)> {
         let sent = self.noted(SENT);
         let pair = |line: &String| line.split_once(' ').map(|(a, b)| (a.into(), b.into()));
         sent.iter().filter_map(pair).collect()
@@ -339,7 +339,12 @@ impl Folder {
         Ok(true)
     }
 
-    fn finish(&self, writer: &LineWriter, own: &str, from: &str) -> Result<Answer, Error> {
+    pub(super) fn finish(
+        &self,
+        writer: &LineWriter,
+        own: &str,
+        from: &str,
+    ) -> Result<Answer, Error> {
         let replaces = self.returned()?;
         let landed = |answer: &Answer| matches!(answer, Answer::Landed(_) | Answer::Already(_));
         let sent = self
@@ -440,7 +445,7 @@ impl Folder {
         .into())
     }
 
-    fn off_the_line(&self) -> Result<Vec<(String, String, String)>, Error> {
+    pub(super) fn off_the_line(&self) -> Result<Vec<(String, String, String)>, Error> {
         if commit_at(&self.root, &format!("{LINE}^3")).is_none() {
             return Ok(Vec::new());
         }
@@ -472,7 +477,7 @@ impl Folder {
             let why = match taken {
                 true => format!(
                     "it fails the check. {}",
-                    gate_log::failure(&self.place.log_of(&id))?
+                    gate_log::failure(&self.place.log_of(&id))
                 ),
                 false => why,
             };
