@@ -1,48 +1,52 @@
-//! The one writer of `refs/langspan/line`: main plus every finished piece that
-//! waits to go there. A piece is the change of one commit. Who waits while the
-//! writer is busy shares its next write, and is told when the line has moved. A
-//! bad piece leaves by making the line again without it.
-//!
-//! A crash can stop Git between two refs of one transaction. So `out/ID` (waits
-//! for its author) and `base/ID` (the main commit under the line) are on disk
-//! before the line moves, and go after it. Pieces are what no base reaches.
-//! `git prune --expire=now` typed by hand can still delete what is being added.
+//! The one writer of `refs/langspan/line`, a commit that holds the whole state, so
+//! one move of one ref changes everything or nothing. Its parents:
+//! - `line^1`, the last commit of the line: to stand on, and to push;
+//! - `line^2`, the main commit under the line;
+//! - `line^3`, if there are any, the list of the known pieces that are not on it.
 
-use super::{GitError, Locks, MERGE_SETTINGS, identity, network_env, oid::Oid, run_fed, said};
+use super::{Locks, MERGE_SETTINGS, identity, network_env, oid::Oid, run_fed, said};
 use crate::process::bounded;
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    ffi::{OsStr, OsString},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    ffi::OsString,
     fs::{self, File},
-    io::{self, BufRead, Seek, Write},
+    io::{self, BufRead, BufReader, Seek, Write},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError, mpsc},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const LINE: &str = "refs/langspan/line";
-const OUT: &str = "refs/langspan/out";
-const BASE: &str = "refs/langspan/base";
-const IMPORT: &str = "refs/langspan/import";
+const IMPORT: &str = "commit refs/langspan/import\nmark";
+const MARK: &str = ":1";
 const ID: &str = "LangSpan-Piece: ";
+const HELD: &str = "main has it";
 const OUTPUT_LIMIT: usize = 256 << 20;
 const GIT_LIMIT: Duration = Duration::from_secs(120);
 const START_LIMIT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(20);
-/// On a Mac Git's `fsync` empties the whole drive's memory, so once is enough:
-/// `update-ref` does it when all objects are in place, before it moves a ref.
+/// On a Mac `fsync` empties the whole drive's memory: `update-ref` does it for all.
 const FLUSH: &str = match cfg!(target_os = "macos") {
     true => "core.fsyncMethod=writeout-only",
     false => "core.fsyncMethod=fsync",
 };
+/// `fast-import` waits for the packed refs to clear a ref that was never there.
+const SETTINGS: [&str; 6] = [
+    "core.hooksPath=/dev/null",
+    "core.fsync=all",
+    FLUSH,
+    "core.filesRefLockTimeout=2000",
+    "core.packedRefsTimeout=0",
+    "trailer.separators=:",
+];
 
 #[derive(Debug, Clone, Default)]
 pub struct Piece {
     pub commit: String,
-    /// What the commit changes, if not its parent: after `git commit --amend`,
-    /// the commit of the line that the author's folder stood on.
+    /// What the author's folder stood on: what is part of it is not new work.
     pub base: Option<String>,
-    /// The pieces that came back to the author and that this one repairs.
+    /// The pieces that this one repairs or contains. The service fills it in, with
+    /// pieces from the same folder only, and never an agent.
     pub replaces: Vec<String>,
 }
 
@@ -51,41 +55,47 @@ pub enum Answer {
     Landed(String),
     Already(String),
     Clash(Vec<String>),
+    MainGaveUp,
     Refused(String),
     NotNow(String),
 }
 
-impl From<GitError> for Answer {
-    fn from(error: GitError) -> Self {
+impl<E: std::error::Error> From<E> for Answer {
+    fn from(error: E) -> Self {
         Self::NotNow(error.to_string())
     }
 }
 
-impl From<io::Error> for Answer {
-    fn from(error: io::Error) -> Self {
-        Self::NotNow(error.to_string())
-    }
-}
+type Waiting = (Piece, mpsc::Sender<Answer>);
+type Log = HashMap<String, Seen>;
+type Known = HashMap<String, String>;
+type Kept = BTreeMap<String, (String, String)>;
 
-struct Waiting {
-    piece: Piece,
-    tell: mpsc::Sender<Answer>,
-}
-
-type Found = Option<(String, Vec<u8>)>;
-
-struct Change {
-    id: String,
-    base: String,
+#[derive(Default)]
+struct Seen {
     commit: String,
+    /// The piece it names, or else itself.
+    id: String,
+    parents: Vec<String>,
     who: Vec<u8>,
     message: Vec<u8>,
+    signed: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Line {
+    state: Option<String>,
+    tip: String,
+    base: String,
+    kept: Kept,
 }
 
 pub struct LineWriter {
     root: PathBuf,
     git: PathBuf,
     main: String,
+    /// Git runs here, and so writes nothing into the person's checkout.
+    own: PathBuf,
     waiting: Mutex<Vec<Waiting>>,
     /// Locked as long as the writer lives or a Git that has it as its input.
     turn: Mutex<File>,
@@ -114,24 +124,24 @@ impl LineWriter {
         }
         let git = identity(root, deadline)?.common_dir;
         fs::create_dir_all(state)?;
+        let state = state.canonicalize()?;
+        if state.starts_with(root.canonicalize()?) {
+            return Err("the folder of the writer cannot be inside the checkout".into());
+        }
         let mut options = File::options();
         options.read(true).write(true).create(true).truncate(false);
         let turn = options.open(state.join("turn"))?;
         let free = || Ok(turn.try_lock().is_ok().then_some(()));
         bounded::poll_until(Instant::now() + START_LIMIT, POLL, free)?
             .ok_or("another process writes the line of this repository")?;
-        for folder in ["refs/langspan", OUT, BASE] {
-            for left in fs::read_dir(git.join(folder)).into_iter().flatten() {
-                let left = left?.path();
-                if left.extension() == Some(OsStr::new("lock")) {
-                    fs::remove_file(left)?;
-                }
-            }
-        }
+        let own = state.join("own");
+        let _ = fs::remove_dir_all(&own);
+        fs::create_dir(&own)?;
         Ok(Self {
             root: root.to_owned(),
             git,
             main: main.to_owned(),
+            own,
             waiting: Mutex::default(),
             turn: Mutex::new(turn),
         })
@@ -143,7 +153,7 @@ impl LineWriter {
 
     pub fn finish(&self, piece: Piece) -> Answer {
         let (tell, told) = mpsc::channel();
-        lock(&self.waiting).push(Waiting { piece, tell });
+        lock(&self.waiting).push((piece, tell));
         loop {
             let mut turn = lock(&self.turn);
             match told.try_recv() {
@@ -154,7 +164,7 @@ impl LineWriter {
             let mut ids = BTreeSet::new();
             let mut waiting = lock(&self.waiting);
             let all = std::mem::take(&mut *waiting).into_iter();
-            let (group, twins) = all.partition(|one| ids.insert(one.piece.commit.clone()));
+            let (group, twins) = all.partition(|(piece, _)| ids.insert(piece.commit.clone()));
             *waiting = twins;
             drop(waiting);
             self.write(&mut turn, &group);
@@ -171,130 +181,133 @@ impl LineWriter {
             }
             Err(answer) => vec![answer; group.len()],
         };
-        for (Waiting { tell, .. }, answer) in group.iter().zip(answers) {
+        for ((_, tell), answer) in group.iter().zip(answers) {
             let _ = tell.send(answer);
         }
     }
 
     fn land(&self, turn: &mut File, group: &[Waiting]) -> Result<Vec<Answer>, Answer> {
         let mut git = Git::new(self, turn)?;
-        let mut names = vec![LINE, &self.main];
-        for Waiting { piece, .. } in group {
+        let (old, main) = git.line()?;
+        let names = group.iter().flat_map(|(piece, _)| {
             let base = piece.base.as_ref().unwrap_or(&piece.commit);
-            let mut ids = [&piece.commit, base].into_iter().chain(&piece.replaces);
-            let named = ids.all(|id| Oid::is_valid(id));
-            names.extend([&piece.commit, base].map(|id| if named { &**id } else { "-" }));
+            [&*piece.commit, base]
+        });
+        let ids = git.ids(&names.collect::<Vec<_>>())?;
+        let tips = ids.iter().flatten().chain([&old.tip]);
+        let (log, mut known) = git.look(tips, &main)?;
+        if log.contains_key(&old.base) {
+            let why = "main gave up a commit that is under the line, which has to be made again";
+            return Err(Answer::NotNow(why.into()));
         }
-        let mut found = git.commits(&names)?.into_iter();
-        let mut next = || found.next().flatten();
-        let line = next().map(|(line, _)| line);
-        let main = next().ok_or_else(|| Answer::NotNow(format!("there is no {}", self.main)))?;
-        let (main, start) = (&*main.0, line.as_deref().unwrap_or(&main.0));
-        let mut bases = git.bases()?;
-        if line.is_some() && bases.len() > 1 {
-            let why = format!("{BASE} names more than one commit until the line is made again");
-            return Err(Answer::NotNow(why));
+        for seen in old.pieces(&log) {
+            let ids = [&seen.id, &seen.commit];
+            known.extend(ids.map(|id| (id.clone(), seen.commit.clone())));
         }
-        let mut changes = Vec::new();
-        for Waiting { piece, .. } in group {
-            let (commit, base) = (next(), next());
-            let commit = commit.filter(|(id, _)| *id == piece.commit && base.is_some());
-            let none = || Answer::Refused(format!("there is no commit {}", piece.commit));
-            changes.push(commit.ok_or_else(none).and_then(|(commit, text)| {
-                let change = Change::read(commit, &text, piece.base.as_deref())?;
-                let id = piece.commit.clone();
-                Ok(Change { id, ..change })
-            }));
+        let (mut line, mut answers) = (old.clone(), Vec::new());
+        for ((piece, _), ids) in group.iter().zip(ids.as_chunks().0) {
+            let id = &piece.commit;
+            let mut put = || {
+                let (seen, base) = place(piece, ids, &log, &known, &line.kept)?;
+                git.put(&mut line, seen, id, base)?;
+                known.insert(id.clone(), id.clone());
+                Ok(Answer::Landed(id.clone()))
+            };
+            let answer = put().unwrap_or_else(|answer| answer);
+            if matches!(answer, Answer::Clash(_)) {
+                line.keep(id, id, &format!("{answer:?}"));
+            } else if matches!(answer, Answer::Landed(_) | Answer::Already(_)) {
+                let done = |one: &String| one == id || piece.replaces.contains(one);
+                line.kept.retain(|one, (_, why)| why == HELD || !done(one));
+            }
+            answers.push(answer);
         }
-        let known = git.known(changes.iter().flatten(), &[start, main])?;
-        let mut new = Vec::new();
-        let mut answers = Vec::new();
-        for change in changes {
-            let known = |change: &Change| known.get(&change.id).cloned().map(Answer::Already);
-            answers.push(change.map_or_else(Some, |change| {
-                known(&change).or_else(|| {
-                    new.push(change);
-                    None
-                })
-            }));
-        }
-        let mut records = Vec::new();
-        if line.is_none() {
-            records.push(format!("{BASE}/{main} {main}"));
-            bases.retain(|base| base != main);
-        } else {
-            bases.clear();
-        }
-        let mut put = git.put(line.as_deref(), start, &new, records)?.into_iter();
-        let answers = answers.into_iter();
-        let answers: Vec<_> = answers
-            .filter_map(|answer| answer.or_else(|| put.next()))
-            .collect();
-        let mut done: Vec<_> = bases.iter().map(|base| format!("{BASE}/{base}")).collect();
-        for (Waiting { piece, .. }, answer) in group.iter().zip(&answers) {
-            if matches!(answer, Answer::Landed(_) | Answer::Already(_)) {
-                let ids = [&piece.commit].into_iter().chain(&piece.replaces);
-                done.extend(ids.map(|id| format!("{OUT}/{id}")));
+        let made = git.save(&old, line)?;
+        for answer in &mut answers {
+            if let Answer::Landed(at) | Answer::Already(at) = answer {
+                *at = made.get(at).unwrap_or(at).clone();
             }
         }
-        git.forget(&done);
         Ok(answers)
     }
 
-    /// Without the pieces in `bad`, and on main as it is now. Returns each other
-    /// piece that could not stay, with the reason.
+    /// On main as it is now, without the pieces in `bad`. Returns each other piece that
+    /// could not stay. If one cannot be merged now, nothing changes.
     pub fn remake(&self, bad: &[String]) -> Result<Vec<(String, Answer)>, Answer> {
         let mut turn = lock(&self.turn);
         let mut git = Git::new(self, &mut turn)?;
-        let ends = git.commits(&[LINE, &self.main])?;
-        let [Some((old, _)), Some((main, _))] = &*ends else {
-            let why = format!("there is no {LINE} or no {}", self.main);
-            return Err(Answer::NotNow(why));
-        };
-        let bases = git.bases()?;
-        let mut ask = vec![
-            "rev-list",
-            "--reverse",
-            "--first-parent",
-            old,
-            "--not",
-            main,
-        ];
-        ask.extend(bases.iter().map(String::as_str));
-        let line = git.lines(&ask, "")?;
-        let line: Vec<_> = line.iter().map(String::as_str).collect();
-        let mut pieces = Vec::new();
-        for (commit, text) in git.commits(&line)?.into_iter().flatten() {
-            pieces.push(Change::read(commit, &text, None)?);
-        }
-        let known = git.known(pieces.iter(), &[main])?;
-        let mut records = vec![format!("{BASE}/{main} {main}")];
-        let (mut start, mut again, mut stay) = (&**main, Vec::new(), Vec::new());
-        for piece in &pieces {
-            if known.contains_key(&piece.id) {
-                stay.push(&piece.id);
-            } else if bad.contains(&piece.id) {
-                records.push(format!("{OUT}/{} {}", piece.id, piece.commit));
-            } else if again.is_empty() && piece.base == start {
-                start = &piece.commit;
-                stay.push(&piece.id);
-            } else {
-                again.push(piece);
+        let (old, main) = git.line()?;
+        let (log, known) = git.look([&old.tip], &main)?;
+        let mut gone = BTreeMap::new();
+        for (commit, seen) in &log {
+            if old.kept.get(commit).is_some_and(|(_, why)| why == HELD) {
+                gone.insert(commit, commit);
+            } else if seen.id != *commit {
+                gone.insert(&seen.id, commit);
             }
         }
-        let mut back = Vec::new();
-        let put = git.put(Some(old), start, again.iter().copied(), records)?;
-        for (piece, answer) in again.into_iter().zip(put) {
-            match answer {
-                Answer::Landed(_) => stay.push(&piece.id),
-                answer => back.push((piece.id.clone(), answer)),
+        let (mut line, mut back) = (old.clone(), Vec::new());
+        (line.tip, line.base) = (main.clone(), main);
+        for seen in old.pieces(&log).into_iter().rev() {
+            let (commit, id) = (&seen.commit, &seen.id);
+            gone.remove(id);
+            let base = seen.parents.first().unwrap_or(commit);
+            if let Some(at) = known.get(id) {
+                if at == id {
+                    line.keep(id, id, HELD);
+                }
+            } else if bad.contains(id) {
+                line.keep(id, commit, "taken out");
+            } else if *base == line.tip {
+                line.tip.clone_from(commit);
+            } else if let Err(answer) = git.put(&mut line, seen, id, base) {
+                if matches!(answer, Answer::NotNow(_)) {
+                    return Err(answer);
+                }
+                line.keep(id, commit, &format!("{answer:?}"));
+                back.push((id.clone(), answer));
             }
         }
-        let mut done: Vec<_> = stay.iter().map(|id| format!("{OUT}/{id}")).collect();
-        let bases = bases.iter().filter(|base| *base != main);
-        done.extend(bases.map(|base| format!("{BASE}/{base}")));
-        git.forget(&done);
+        gone.retain(|id, _| !known.contains_key(*id));
+        for (id, commit) in gone {
+            line.keep(id, commit, "main gave it up");
+            back.push((id.clone(), Answer::MainGaveUp));
+        }
+        git.save(&old, line)?;
         Ok(back)
+    }
+}
+
+impl Line {
+    fn pieces<'a>(&'a self, log: &'a Log) -> Vec<&'a Seen> {
+        let on = |commit| log.get(commit).filter(|_| *commit != self.base);
+        std::iter::successors(on(&self.tip), |seen| on(seen.parents.first()?)).collect()
+    }
+
+    fn keep(&mut self, id: &str, commit: &str, why: &str) {
+        let what = (commit.to_owned(), why.to_owned());
+        self.kept.insert(id.to_owned(), what);
+    }
+
+    fn import(&self, stream: &mut Vec<u8>, old: &Self) -> io::Result<()> {
+        let now = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+        let who = format!("committer LangSpan <> {} +0000", now.as_secs());
+        let (tip, base, mut list) = (&self.tip, &self.base, String::new());
+        if self.kept != old.kept && !self.kept.is_empty() {
+            let (mut text, mut merges) = (String::new(), String::new());
+            for (id, (commit, why)) in &self.kept {
+                text += &format!("{id} {commit} {why}\n");
+                merges += &format!("merge {commit}\n");
+            }
+            let size = text.len();
+            write!(stream, "{IMPORT} :2\n{who}\ndata {size}\n{text}")?;
+            write!(stream, "from {base}\n{merges}deleteall\n\nget-mark :2\n")?;
+            list = "merge :2\n".into();
+        } else if let (Some(state), false) = (&old.state, self.kept.is_empty()) {
+            list = format!("merge {state}^3\n");
+        }
+        write!(stream, "{IMPORT} :3\n{who}\ndata 5\nline\nfrom {tip}\n")?;
+        write!(stream, "merge {base}\n{list}\nget-mark :3\n")
     }
 }
 
@@ -303,148 +316,174 @@ fn last_lines(message: &[u8]) -> impl Iterator<Item = &[u8]> {
     lines.take_while(|line| !line.is_empty())
 }
 
-fn piece_id(message: &[u8]) -> Option<String> {
-    let id = last_lines(message).find_map(|line| line.strip_prefix(ID.as_bytes()))?;
-    Some(String::from_utf8_lossy(id).into_owned())
+/// Only under a given base does a name prove the content: `git commit --amend`
+/// leaves the name of the old piece in the author's own commit.
+fn place<'a>(
+    piece: &Piece,
+    [commit, given]: &'a [Option<String>; 2],
+    log: &'a Log,
+    known: &Known,
+    kept: &Kept,
+) -> Result<(&'a Seen, &'a String), Answer> {
+    let refused = |why: &str| Err(Answer::Refused(why.into()));
+    let commit = commit.as_ref().filter(|id| **id == piece.commit);
+    let (Some(commit), Some(given)) = (commit, given) else {
+        return refused(&format!("there is no commit {}", piece.commit));
+    };
+    let Some(seen) = log.get(commit).filter(|_| !known.contains_key(commit)) else {
+        return Err(Answer::Already(known.get(commit).unwrap_or(commit).clone()));
+    };
+    if seen.signed {
+        return refused("not possible here: this repository signs its commits");
+    }
+    let mut base = match &*seen.parents {
+        _ if piece.base.is_some() => given,
+        [parent] => parent,
+        _ => return refused("a piece is a commit with one parent, not a merge"),
+    };
+    let (given, mut at) = (piece.base.is_some(), base);
+    while let Some(Seen { id, parents, .. }) = log.get(at).filter(|_| known.get(at) != Some(at)) {
+        let Some(parent) = parents.first() else {
+            return refused("the piece has no commit in common with main");
+        };
+        if !known.contains_key(at) && !(given && known.contains_key(id)) {
+            let left = given || kept.contains_key(at) || kept.contains_key(id);
+            if left && !piece.replaces.iter().any(|one| one == at || one == id) {
+                return Err(Answer::NotNow(format!(
+                    "stands on {at} (piece {id}), which is no longer there; \
+                     move the folder to the line first"
+                )));
+            }
+            base = parent;
+        }
+        at = parent;
+    }
+    Ok((seen, base))
 }
 
-impl Change {
-    fn read(commit: String, text: &[u8], base: Option<&str>) -> Result<Self, Answer> {
-        let end = text.windows(2).position(|two| two == b"\n\n");
-        let (head, message) = text.split_at(end.unwrap_or(text.len()));
-        let (mut parents, mut who) = (Vec::new(), Vec::new());
-        for line in head.split(|byte| *byte == b'\n') {
-            if let Some(parent) = line.strip_prefix(b"parent ") {
-                parents.push(String::from_utf8_lossy(parent).into_owned());
-            } else if line.starts_with(b"gpgsig") {
-                let why = "not possible here: this repository signs its commits";
-                return Err(Answer::Refused(why.into()));
-            } else if [b"author ".as_slice(), b"committer ", b"encoding "]
-                .iter()
-                .any(|name| line.starts_with(name))
-            {
-                who.extend_from_slice(line);
-                who.push(b'\n');
+impl Seen {
+    fn read(text: &[u8]) -> Self {
+        let mut seen = Self::default();
+        let mut lines = text.split_inclusive(|byte| *byte == b'\n');
+        for line in lines.by_ref().take_while(|line| *line != b"\n") {
+            let space = line.iter().position(|byte| *byte == b' ');
+            let (name, value) = line.split_at(space.unwrap_or_default());
+            let value = String::from_utf8_lossy(value);
+            let value = value.trim().to_owned();
+            match name {
+                b"commit" => seen.commit = value,
+                b"parent" => seen.parents.push(value),
+                b"author" | b"committer" | b"encoding" => seen.who.extend_from_slice(line),
+                _ => seen.signed |= name.starts_with(b"gpgsig"),
             }
         }
-        let why = "a piece is a commit with one parent, not a merge";
-        let base = match (base, &*parents) {
-            (Some(base), _) => base.to_owned(),
-            (None, [parent]) => parent.clone(),
-            _ => return Err(Answer::Refused(why.into())),
-        };
-        let id = piece_id(message).unwrap_or_else(|| commit.clone());
-        let mut message = message.trim_ascii();
-        while let Some(last) = last_lines(message).next()
-            && last.starts_with(ID.as_bytes())
-        {
-            let before = message.len() - last.len();
-            message = message.split_at(before).0.trim_ascii_end();
+        let message = lines.flat_map(|line| line.get(4..).unwrap_or(b"\n"));
+        seen.message = message.copied().collect();
+        let mut message = seen.message.trim_ascii();
+        seen.id.clone_from(&seen.commit);
+        let last = last_lines(message).next().unwrap_or_default();
+        let named = String::from_utf8_lossy(last);
+        if let Some(id) = named.strip_prefix(ID).filter(|id| Oid::is_valid(id)) {
+            seen.id = id.to_owned();
+            let rest = message.strip_suffix(last).unwrap_or(message);
+            message = rest.trim_ascii_end();
         }
-        Ok(Self {
-            id,
-            base,
-            commit,
-            who,
-            message: message.to_vec(),
-        })
+        seen.message = message.to_vec();
+        seen
     }
 
-    fn import(&self, stream: &mut Vec<u8>, from: &str, tree: &str) -> io::Result<()> {
+    fn import(&self, id: &str, stream: &mut Vec<u8>, from: &str, tree: &str) -> io::Result<()> {
         let several = self.message.windows(2).any(|two| two == b"\n\n");
         let trailers = last_lines(&self.message).all(|line| {
             let name = line.split(|byte| *byte == b':').next().unwrap_or_default();
-            line.starts_with(b" ")
-                || line.starts_with(b"\t")
+            let plain = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'-';
+            line.first().is_some_and(u8::is_ascii_whitespace)
                 || line.starts_with(b"(cherry picked from commit ")
-                || name.len() < line.len() && !name.contains(&b' ')
+                || name.len() < line.len() && name.iter().all(plain)
         });
         let gap = if several && trailers { "\n" } else { "\n\n" };
-        let id = format!("{gap}{ID}{}\n", self.id);
-        write!(stream, "commit {IMPORT}\nmark :1\n")?;
+        let last = format!("{gap}{ID}{id}\n");
+        writeln!(stream, "{IMPORT} :1")?;
         stream.extend_from_slice(&self.who);
-        writeln!(stream, "data {}", self.message.len() + id.len())?;
+        writeln!(stream, "data {}", self.message.len() + last.len())?;
         stream.extend_from_slice(&self.message);
-        write!(
-            stream,
-            "{id}from {from}\nM 040000 {tree} \"\"\n\nget-mark :1\n"
-        )
+        write!(stream, "{last}from {from}\nM 040000 {tree} \"\"\n\n")?;
+        writeln!(stream, "get-mark :1")
     }
 }
 
 struct Git<'a> {
-    settings: Vec<&'static str>,
+    settings: Vec<String>,
     environment: Vec<(String, OsString)>,
     partial: bool,
     writer: &'a LineWriter,
     turn: &'a mut File,
+    stream: Vec<u8>,
+    put: Vec<String>,
+    ours: String,
+    brought: Vec<String>,
 }
 
 impl<'a> Git<'a> {
     fn new(writer: &'a LineWriter, turn: &'a mut File) -> Result<Self, Answer> {
-        let settings = [
-            "core.hooksPath=/dev/null",
-            "core.fsync=all",
-            FLUSH,
-            "core.filesRefLockTimeout=2000",
-            "core.packedRefsTimeout=2000",
-            "fastimport.unpackLimit=1",
-        ];
-        let settings = settings.into_iter().flat_map(|setting| ["-c", setting]);
+        let (dir, tree) = (writer.git.display(), writer.root.display());
+        let mut settings = vec![format!("--git-dir={dir}"), format!("--work-tree={tree}")];
+        let own = SETTINGS.iter().flat_map(|setting| ["-c", setting]);
+        settings.extend(own.chain(MERGE_SETTINGS).map(str::to_owned));
         let mut git = Self {
-            settings: settings.chain(MERGE_SETTINGS).collect(),
+            settings,
             environment: vec![("LC_ALL".into(), "C".into())],
             partial: false,
             writer,
             turn,
+            stream: Vec::new(),
+            put: Vec::new(),
+            ours: String::new(),
+            brought: Vec::new(),
         };
         let programs = r"^(hook\..*\.event|merge\..*\.driver|remote\..*\.promisor)$";
-        let (_, found, _) = git.run(&["config", "-z", "--get-regexp", programs], "")?;
-        let count = std::env::var("GIT_CONFIG_COUNT").unwrap_or_default();
-        let mut count = count.parse::<usize>().unwrap_or_default();
+        let (_, found, _) = git.run(&format!("config -z --get-regexp {programs}"), "")?;
         let mut set = |name: &str, value: String| {
-            let one = [("KEY", name.to_owned()), ("VALUE", value)];
-            let one = one.map(|(kind, text)| (format!("GIT_CONFIG_{kind}_{count}"), text.into()));
-            git.environment.extend(one);
-            count += 1;
+            let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
+            git.settings.push(format!("--config-env={name}={at}"));
+            git.environment.push((at, value.into()));
         };
-        for found in String::from_utf8_lossy(&found).split_terminator('\0') {
-            let (name, value) = found.split_once('\n').unwrap_or((found, ""));
+        for one in String::from_utf8_lossy(&found).split_terminator('\0') {
+            let name = one.split('\n').next().unwrap_or_default();
             if let Some(hook) = name.strip_suffix(".event") {
                 set(&format!("{hook}.enabled"), "false".into());
-            } else if name.ends_with(".driver") {
-                set(name, format!("{{ {value}\n}} >&2"));
+            } else if let Some(driver) = name.strip_suffix(".driver") {
+                let word = |sign: &char| sign.is_alphanumeric() || ".-_".contains(*sign);
+                let driver: String = driver.chars().skip(6).filter(word).collect();
+                let says = format!("echo %P: needs the merge driver {driver} >&2; exit 1");
+                set(name, says);
             } else {
                 git.partial = true;
             }
         }
-        let count = ("GIT_CONFIG_COUNT".into(), count.to_string().into());
-        git.environment.push(count);
         if git.partial {
-            let network = network_env(&writer.root, Instant::now() + GIT_LIMIT)?;
-            let fetch = ("GIT_NO_LAZY_FETCH", OsStr::new("0"));
-            let network = network.into_iter().chain([fetch]);
-            let network = network.map(|(name, value)| (name.to_owned(), value.to_owned()));
-            git.environment.extend(network);
+            for (name, value) in network_env(&writer.root, Instant::now() + GIT_LIMIT)? {
+                git.environment.push((name.into(), value.into()));
+            }
+            let lazy = ("GIT_NO_LAZY_FETCH".into(), "0".into());
+            git.environment.push(lazy);
         }
         Ok(git)
     }
 
-    fn run(&mut self, args: &[&str], input: impl AsRef<[u8]>) -> Result<super::Ran, Answer> {
+    fn run(&mut self, ask: &str, input: impl AsRef<[u8]>) -> Result<super::Ran, Answer> {
         self.turn.set_len(0)?;
         self.turn.rewind()?;
         self.turn.write_all(input.as_ref())?;
         self.turn.rewind()?;
-        let all: Vec<&str> = self.settings.iter().chain(args).copied().collect();
+        let settings = self.settings.iter().map(String::as_str);
+        let all: Vec<&str> = settings.chain(ask.split(' ')).collect();
         let env = self.environment.iter();
         let env: Vec<_> = env.map(|(name, value)| (&**name, &**value)).collect();
         let limits = (Instant::now() + GIT_LIMIT, OUTPUT_LIMIT);
         let input = self.turn.try_clone()?.into();
-        let ran = run_fed(&self.writer.root, &all, &env, input, limits, Locks::None);
-        ran.map_err(|error| {
-            let what = args.iter().take(3).copied().collect::<Vec<_>>();
-            Answer::NotNow(format!("git {}: {error}", what.join(" ")))
-        })
+        let ran = run_fed(&self.writer.own, &all, &env, input, limits, Locks::None);
+        ran.map_err(|error| Answer::NotNow(format!("git {ask:.40}: {error}")))
     }
 
     /// Git's words can come from a commit, so they do not decide whose fault it is.
@@ -458,171 +497,154 @@ impl<'a> Git<'a> {
         }
     }
 
-    fn lines(&mut self, args: &[&str], input: impl AsRef<[u8]>) -> Result<Vec<String>, Answer> {
-        let (status, output, errors) = self.run(args, input)?;
-        if !status.success() {
-            let what = args.first().copied().unwrap_or_default();
-            return Err(self.blame(format!("git {what} failed: {}", said(&errors))));
+    fn output(&mut self, ask: &str, input: impl AsRef<[u8]>) -> Result<Vec<u8>, Answer> {
+        let (status, output, errors) = self.run(ask, input)?;
+        if status.success() {
+            return Ok(output);
         }
+        Err(self.blame(format!("git {ask:.40} failed: {}", said(&errors))))
+    }
+
+    fn lines(&mut self, ask: &str, input: impl AsRef<[u8]>) -> Result<Vec<String>, Answer> {
+        let output = self.output(ask, input)?;
         let output = String::from_utf8_lossy(&output);
         Ok(output.lines().map(str::to_owned).collect())
     }
 
-    fn bases(&mut self) -> Result<Vec<String>, Answer> {
-        self.lines(&["for-each-ref", "--format=%(objectname)", BASE], "")
+    fn ids(&mut self, names: &[&str]) -> Result<Vec<Option<String>>, Answer> {
+        let known = |name: &&str| Oid::is_valid(name) || name.starts_with("refs/");
+        let name = |name| if known(name) { name } else { &"-" };
+        let names: String = names.iter().map(|one| format!("{}\n", name(one))).collect();
+        let found = self.lines("cat-file --batch-check", names)?.into_iter();
+        let id = |line: String| line.split_once(" commit ").map(|(id, _)| id.to_owned());
+        Ok(found.map(id).collect())
     }
 
-    fn commits(&mut self, names: &[&str]) -> Result<Vec<Found>, Answer> {
-        let (_, output, _) = self.run(&["cat-file", "--batch"], names.join("\n") + "\n")?;
-        let half = || Answer::NotNow("git cat-file stopped in the middle".into());
-        let mut rest = &*output;
-        let mut found = Vec::new();
-        for _ in names {
-            let mut head = String::new();
-            rest.read_line(&mut head)?;
-            let words: Vec<_> = head.split_whitespace().collect();
-            let [id, kind, size] = *words else {
-                words.last().ok_or_else(half)?;
-                found.push(None);
-                continue;
-            };
-            let size = size.parse().ok();
-            let split = size.and_then(|size| rest.split_at_checked(size));
-            let (text, next) = split.ok_or_else(half)?;
-            rest = next.strip_prefix(b"\n").unwrap_or(next);
-            found.push((kind == "commit").then(|| (id.to_owned(), text.to_vec())));
-        }
-        Ok(found)
-    }
-
-    fn known<'b>(
-        &mut self,
-        changes: impl Iterator<Item = &'b Change>,
-        tips: &[&str],
-    ) -> Result<BTreeMap<String, String>, Answer> {
-        let bases: BTreeSet<&str> = changes.map(|change| &*change.base).collect();
-        let mut known = BTreeMap::new();
-        if bases.is_empty() {
-            return Ok(known);
-        }
-        let ask = ["merge-base", "--octopus"].into_iter().chain(bases);
-        let ask: Vec<_> = ask.chain(tips.iter().copied()).collect();
-        let (_, since, _) = self.run(&ask, "")?;
-        let since = String::from_utf8_lossy(&since).trim().to_owned();
-        let mut ask = vec!["log", "--no-show-signature", "-z", "--format=%H%n%B"];
-        ask.extend(tips);
-        if !since.is_empty() {
-            ask.extend(["--not", &since]);
-        }
-        let (status, log, errors) = self.run(&ask, "")?;
-        if !status.success() {
-            return Err(Answer::NotNow(format!("git log: {}", said(&errors))));
-        }
-        for one in log.split(|byte| *byte == 0) {
-            let end = one.iter().position(|byte| *byte == b'\n');
-            let (commit, message) = one.split_at(end.unwrap_or(one.len()));
-            let commit = String::from_utf8_lossy(commit).into_owned();
-            known.extend(piece_id(message).map(|id| (id, commit.clone())));
-            known.insert(commit.clone(), commit);
-        }
-        Ok(known)
-    }
-
-    fn put<'b>(
-        &mut self,
-        old: Option<&str>,
-        start: &str,
-        changes: impl IntoIterator<Item = &'b Change>,
-        mut records: Vec<String>,
-    ) -> Result<Vec<Answer>, Answer> {
-        let (mut stream, mut from, mut ours) = (Vec::new(), start, start.to_owned());
-        let (mut merged, mut brought) = (Vec::new(), Vec::new());
-        for change in changes {
-            let tree = self.merge(&ours, change);
-            if let Ok(tree) = &tree {
-                change.import(&mut stream, from, tree)?;
-                (from, ours) = (":1", tree.clone());
-            } else if change.id != change.commit || matches!(tree, Err(Answer::Clash(_))) {
-                records.push(format!("{OUT}/{} {}", change.id, change.commit));
-                brought.push(format!("{} {}", change.commit, change.base));
+    fn line(&mut self) -> Result<(Line, String), Answer> {
+        let [tip, base, list] = [1, 2, 3].map(|nth| format!("{LINE}^{nth}"));
+        let found = self.ids(&[&self.writer.main, LINE, &tip, &base, &list])?;
+        let [Some(main), state, tip, base, list] = &*found else {
+            return Err(Answer::NotNow(format!("there is no {}", self.writer.main)));
+        };
+        let mut line = Line::default();
+        [line.tip, line.base] = [tip, base].map(|one| one.as_ref().unwrap_or(main).clone());
+        line.state.clone_from(state);
+        if let Some(list) = list {
+            let list = self.lines(&format!("cat-file commit {list}"), "")?;
+            for one in list.iter().skip_while(|one| !one.is_empty()).skip(1) {
+                let mut words = one.splitn(3, ' ').map(str::to_owned);
+                let mut next = || words.next().unwrap_or_default();
+                line.kept.insert(next(), (next(), next()));
             }
-            merged.push(tree);
         }
-        let none = "0".repeat(start.len());
-        let mut made = Vec::new();
-        if !stream.is_empty() {
-            write!(stream, "reset {IMPORT}\nfrom {none}\n\ndone\n")?;
-            made = self.lines(&["fast-import", "--quiet", "--done", "--force"], stream)?;
-        }
-        brought.extend_from_slice(&made);
-        self.flush(&brought)?;
-        let tip = made.last().map_or(start, String::as_str).to_owned();
-        self.move_refs("update", &records)?;
-        if tip != old.unwrap_or(start) {
-            let old = old.unwrap_or(&none);
-            self.move_refs("update", &[format!("{LINE} {tip} {old}")])?;
-        }
-        let mut made = made.into_iter();
-        let answers = merged.into_iter().map(|tree| match tree {
-            Ok(_) => Answer::Landed(made.next().unwrap_or_default()),
-            Err(answer) => answer,
-        });
-        Ok(answers.collect())
+        Ok((line, main.clone()))
     }
 
-    fn move_refs(&mut self, how: &str, refs: &[String]) -> Result<(), Answer> {
-        if refs.is_empty() {
-            return Ok(());
+    fn look<'b>(
+        &mut self,
+        tips: impl IntoIterator<Item = &'b String>,
+        main: &str,
+    ) -> Result<(Log, Known), Answer> {
+        let how = "log --stdin --no-notes --no-show-signature --no-decorate --no-mailmap";
+        let tips: String = tips.into_iter().map(|id| format!("{id}\n")).collect();
+        let ask = format!("{how} --encoding=none --pretty=raw -z");
+        let output = self.output(&ask, tips + "^" + main + "\n")?;
+        let (mut log, mut known) = (Log::new(), Known::new());
+        let commits = output.split(|byte| *byte == 0);
+        for one in commits.filter(|one| !one.is_empty()) {
+            let seen = Seen::read(one);
+            log.insert(seen.commit.clone(), seen);
         }
-        let moves: String = refs.iter().map(|one| format!("{how} {one}\n")).collect();
-        let ask = ["-c", "core.fsyncMethod=fsync", "update-ref", "--stdin"];
-        let (status, _, errors) = self.run(&ask, moves)?;
-        if !status.success() {
-            return Err(Answer::NotNow(format!("no ref moved: {}", said(&errors))));
+        let parents = log.values().flat_map(|seen| &seen.parents);
+        let since: BTreeSet<_> = parents.filter(|id| !log.contains_key(*id)).collect();
+        if since.iter().all(|id| **id == main) {
+            return Ok((log, known));
         }
-        for folder in [OUT, BASE, "refs"] {
-            sync(&self.writer.git.join(folder))?;
+        let since: String = since.iter().map(|id| format!(" {id}")).collect();
+        let (_, since, _) = self.run(&format!("merge-base --octopus{since}"), "")?;
+        let since = String::from_utf8_lossy(&since).replace('\n', " ");
+        let format = "%H%x20%(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
+        let ask = format!("{how} --encoding=UTF-8 --output=log --format={format}");
+        let since = since.split_whitespace().map(|id| format!("^{id}\n"));
+        self.lines(&ask, format!("{main}\n{}", since.collect::<String>()))?;
+        let named: HashSet<_> = log.iter().flat_map(|(id, seen)| [id, &seen.id]).collect();
+        for line in BufReader::new(File::open(self.writer.own.join("log"))?).split(b'\n') {
+            let line = String::from_utf8_lossy(&line?).into_owned();
+            let commit = line.split(' ').next().unwrap_or_default();
+            let ids = line.split(' ').map(str::to_owned);
+            let ids = ids.filter(|id| named.contains(id));
+            known.extend(ids.map(|id| (id, commit.to_owned())));
         }
-        match File::open(self.writer.git.join("refs/langspan")) {
-            Ok(folder) => Ok(folder.sync_all()?),
-            Err(_) => Ok(()),
-        }
+        Ok((log, known))
     }
 
-    /// Only what exists: for a delete Git locks all packed refs.
-    fn forget(&mut self, refs: &[String]) {
-        let names: Vec<_> = refs.iter().map(String::as_str).collect();
-        let found = self.commits(&names).unwrap_or_default();
-        let found = refs.iter().zip(found).filter(|(_, found)| found.is_some());
-        let found: Vec<_> = found.map(|(name, _)| name.clone()).collect();
-        let _ = self.move_refs("delete", &found);
+    fn put(&mut self, to: &mut Line, one: &Seen, id: &str, base: &str) -> Result<(), Answer> {
+        let ours = if to.tip == MARK { &self.ours } else { &to.tip };
+        let tree = self.merge(ours.clone(), &one.commit, base);
+        if matches!(tree, Err(Answer::Clash(_))) {
+            self.brought.push(format!("{} {base}", one.commit));
+        }
+        self.ours = tree?;
+        one.import(id, &mut self.stream, &to.tip, &self.ours)?;
+        to.tip = MARK.into();
+        self.put.push(one.commit.clone());
+        Ok(())
+    }
+
+    fn save(&mut self, old: &Line, line: Line) -> Result<Known, Answer> {
+        if line == *old {
+            return Ok(Known::new());
+        }
+        let none = "0".repeat(line.base.len());
+        let mut stream = std::mem::take(&mut self.stream);
+        line.import(&mut stream, old)?;
+        write!(stream, "reset refs/langspan/import\nfrom {none}\n\ndone\n")?;
+        let made = self.lines("fast-import --quiet --done --force", stream)?;
+        let Some(state) = made.get(self.put.len()..).and_then(<[_]>::last) else {
+            return Err(Answer::NotNow(
+                "git fast-import stopped early".into(),
+            ));
+        };
+        for (nth, one) in made.iter().enumerate() {
+            let own = if nth < self.put.len() { "" } else { one };
+            self.brought.push(format!("{one} {own}"));
+        }
+        self.flush()?;
+        self.move_line(state, old.state.as_ref().unwrap_or(&none))?;
+        let put = std::mem::take(&mut self.put).into_iter();
+        Ok(put.zip(made).collect())
+    }
+
+    /// Only the writer moves the line, so a lock that is left is from a Git that died.
+    fn move_line(&mut self, to: &str, old: &str) -> Result<(), Answer> {
+        let ask = format!("-c core.fsyncMethod=fsync update-ref {LINE} {to} {old}");
+        if !self.run(&ask, "")?.0.success() {
+            let _ = fs::remove_file(self.writer.git.join(LINE).with_extension("lock"));
+            let (status, _, errors) = self.run(&ask, "")?;
+            if !status.success() {
+                let why = format!("the line did not move: {}", said(&errors));
+                return Err(Answer::NotNow(why));
+            }
+        }
+        sync(&self.writer.git.join("refs/langspan"))?;
+        Ok(sync(&self.writer.git.join("refs"))?)
     }
 
     /// Git flushes no single object that an author's commit wrote unless told.
-    fn flush(&mut self, commits: &[String]) -> Result<(), Answer> {
-        if commits.is_empty() {
-            return Ok(());
-        }
-        let ask = [
-            "diff-tree",
-            "--stdin",
-            "--always",
-            "-r",
-            "-t",
-            "--format=%H%n%T",
-        ];
-        let brought = self.lines(&ask, commits.join("\n") + "\n")?;
+    fn flush(&mut self) -> Result<(), Answer> {
+        let ask = "diff-tree --stdin --always -r -t --format=%H%n%T";
+        let brought = self.lines(ask, self.brought.join("\n") + "\n")?;
         let ids = brought
             .iter()
-            .filter_map(|line| match line.strip_prefix(':') {
-                Some(raw) if raw.contains(" 160000 ") => None,
-                Some(raw) => raw.split(' ').nth(3),
-                None => Some(&**line),
+            .filter_map(|line| match *line.split(' ').collect::<Vec<_>>() {
+                [one] => Some(one),
+                [_, mode, _, id, ..] if mode != "160000" => Some(id),
+                _ => None,
             });
         let ids = ids.filter(|id| Oid::is_valid(id) && id.bytes().any(|digit| digit != b'0'));
         let ids: BTreeSet<&str> = ids.collect();
         let names = ids.iter().map(|id| format!("{id}\n")).collect::<String>();
-        let there = self.lines(&["cat-file", "--batch-check"], names)?;
+        let there = self.lines("cat-file --batch-check", names)?;
         if let Some(lost) = there.iter().find(|line| line.ends_with(" missing")) {
             return Err(self.blame(format!("an object of the piece is not here: {lost}")));
         }
@@ -633,56 +655,32 @@ impl<'a> Git<'a> {
             sync(&folder.join(file))?;
             folders.insert(folder);
         }
-        for folder in folders {
-            sync(&folder)?;
-        }
-        Ok(())
+        Ok(folders.iter().try_for_each(|folder| sync(folder))?)
     }
 
     /// Again if Git fails: `git gc` may just have removed an empty objects folder.
-    fn merge(&mut self, ours: &str, change: &Change) -> Result<String, Answer> {
-        let attributes = format!("--attr-source={ours}");
-        let base = format!("--merge-base={}", change.base);
-        let ask = [
-            "merge-tree",
-            "--write-tree",
-            "-z",
-            "--name-only",
-            "--no-messages",
-        ];
-        let ask = [
-            &[&*attributes],
-            ask.as_slice(),
-            &[&base, ours, &change.commit],
-        ]
-        .concat();
-        let (mut status, mut output, mut errors) = self.run(&ask, "")?;
-        if !matches!(status.code(), Some(0 | 1)) {
-            (status, output, errors) = self.run(&ask, "")?;
+    fn merge(&mut self, ours: String, theirs: &str, base: &str) -> Result<String, Answer> {
+        let how = "merge-tree --write-tree -z --name-only --no-messages";
+        let ask = format!("--attr-source={ours} {how} --merge-base={base} {ours} {theirs}");
+        let mut ran = self.run(&ask, "")?;
+        if !matches!(ran.0.code(), Some(0 | 1)) {
+            ran = self.run(&ask, "")?;
         }
-        let output = String::from_utf8_lossy(&output);
+        let (output, errors) = (String::from_utf8_lossy(&ran.1), &ran.2);
         let mut fields = output.split_terminator('\0');
-        match (status.code(), fields.next()) {
+        match (ran.0.code(), fields.next()) {
             (Some(0), Some(tree)) => Ok(tree.to_owned()),
             (Some(1), Some(_)) => {
-                let sides = [ours, &change.commit].map(|side| format!("~{side}"));
-                let moved = |file| {
-                    sides
-                        .iter()
-                        .find_map(|side| str::strip_suffix(file, &**side))
-                };
-                let files = fields.map(|file| moved(file).unwrap_or(file).to_owned());
-                let files: BTreeSet<_> = files.collect();
+                let [one, two] = [&*ours, theirs].map(|side| format!("~{side}"));
+                let named = |file: &str| file.replace(&one, "").replace(&two, "");
+                let mut files: BTreeSet<_> = fields.map(named).collect();
+                files.extend(String::from_utf8_lossy(errors).lines().map(str::to_owned));
                 Err(Answer::Clash(files.into_iter().collect()))
             }
-            _ => {
-                let why = format!("git merge-tree failed: {}", said(&errors));
-                Err(if self.partial {
-                    Answer::NotNow(why)
-                } else {
-                    self.blame(why)
-                })
-            }
+            _ => match format!("git merge-tree failed: {}", said(errors)) {
+                why if self.partial => Err(Answer::NotNow(why)),
+                why => Err(self.blame(why)),
+            },
         }
     }
 }
