@@ -378,7 +378,9 @@ impl Owner {
             let first_maps = goes_on || self.urgent.iter().any(unmapped);
             self.next_urgent = ended + if first_maps { Duration::ZERO } else { rest };
         } else {
-            let checkouts = langspan_core::live_workspaces(self.parts.store.state()).len();
+            let live = langspan_core::live_workspaces(self.parts.store.state());
+            let there = |id: &&&str| !self.retired_workspaces.contains(**id);
+            let checkouts = live.iter().filter(there).count();
             let quiet = self.scan_began.duration_since(self.stirred);
             self.next_scan = ended + rest_of_turn(took, self.scan_every, quiet, checkouts);
         }
