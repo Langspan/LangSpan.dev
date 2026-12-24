@@ -1065,6 +1065,7 @@ mod daemon {
         daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
         let mut compaction = daemon
             .compact(30, true)
+            .env(langspan::ipc::autostart::ENV, "off")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
