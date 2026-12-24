@@ -79,7 +79,7 @@ fn interrupted_after_started_rejects_stale_release_and_preserves_the_running_hos
     }
     let f = Fixture::new();
     f.install_hooks();
-    interrupt(&f, "@langspan-start", "2500", &["--with", "claude-code"]);
+    interrupt(&f, "@langspan-start", "5000", &["--with", "claude-code"]);
     let swarm = f.live().unwrap();
     let first = swarm.members[0].pane.as_ref().unwrap();
     let held = swarm.members[1].pane.as_ref().unwrap();

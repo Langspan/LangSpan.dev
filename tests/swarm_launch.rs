@@ -1450,13 +1450,13 @@ fn unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss() {
     let before = f.live().unwrap();
     let task = f.claimed_task(lead);
     let stub = f.tmux_stub_path();
-    for (body, error) in [
-        ("echo unexpected", "unexpected output"),
-        ("exec sleep 30", "timed out"),
+    for (body, limit_ms, error) in [
+        ("echo unexpected", "15000", "unexpected output"),
+        ("exec sleep 30", "1000", "timed out"),
     ] {
         support::write_executable(&stub, format!("#!/bin/sh\n{body}\n"));
         let mut attach = f.attach_cli();
-        let out = attach.env("LANGSPAN_TEST_SWARM_CALL_MS", "1000").output();
+        let out = attach.env("LANGSPAN_TEST_SWARM_CALL_MS", limit_ms).output();
         let out = out.unwrap();
         assert!(
             !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(error),

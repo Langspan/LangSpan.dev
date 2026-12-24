@@ -451,7 +451,7 @@ fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
     let mut daemon = start(&root.0, Some(0));
     support::holds_for(
         "the coordinator keeps running with the idle exit off",
-        Duration::from_secs(1),
+        Duration::from_millis(1500),
         || daemon.child().try_wait().unwrap().is_none(),
     );
     assert!(answers(&root.0.join("state")));
