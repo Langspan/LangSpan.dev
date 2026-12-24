@@ -130,22 +130,6 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
     reply
 }
 
-fn held_rewrite(reason: String, detail: String) -> Reply {
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_rewrite",
-        detail,
-    }
-}
-
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
     let mut keys = std::collections::BTreeSet::new();
     for target in crate::shell::write_targets(command)? {
@@ -301,8 +285,8 @@ impl Session<'_> {
                 self.deadline,
             )
         {
-            if let Some(reason) = hold.reason {
-                return held_rewrite(reason, hold.detail);
+            if let Some((next, why)) = &hold.reason {
+                return Reply::deny("denied_rewrite", (next, why), hold.detail);
             }
             rewrite = Some(hold.detail);
         }

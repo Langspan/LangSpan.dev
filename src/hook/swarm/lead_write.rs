@@ -91,23 +91,17 @@ pub(in crate::hook) struct LeadWrite<'a> {
 const SHOWN_FILES: usize = 4;
 
 pub(in crate::hook) fn deny_lead(refused: &LeadWrite, workspace: &str, lead: &str) -> Reply {
-    let reason = reason(refused, workspace, lead);
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_lead",
-        detail: "a swarm lead's write; refused with workers to hand it to".into(),
-    }
+    Reply::deny(
+        "denied_lead",
+        (
+            "LangSpan swarm lead. Hand this write to a worker instead of making it.",
+            &why(refused, workspace, lead),
+        ),
+        "a swarm lead's write; refused with workers to hand it to",
+    )
 }
 
-fn reason(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
+fn why(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
     let mut files: Vec<String> = refused
         .paths
         .iter()
@@ -118,11 +112,20 @@ fn reason(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
         files.push(format!("{} more", refused.paths.len() - SHOWN_FILES));
     }
     let (workspace, lead) = (clean(workspace, 128), clean(lead, 128));
-    let mut text = format!(
-        "LangSpan swarm lead. You lead swarm {}, so hand this write of {} to a worker instead of making it. ",
+    let mut text = match refused.workers.first().or(refused.starting.first()) {
+        Some(worker) => format!(
+            "Send the task with `langspan message {workspace} \"TASK\" --to {} --request-id ID` and record it with `langspan task add TITLE --session {lead} --request-id ID`. ",
+            clean(&worker.session_id, 128)
+        ),
+        None => format!(
+            "No worker is live. Add one with `langspan swarm add --session {lead} --host claude-code --request-id ID`, then send it the task with `langspan message {workspace} \"TASK\" --to SESSION --request-id ID` once it joins. "
+        ),
+    };
+    text.push_str(&format!(
+        "You lead swarm {}, and this write is of {}. ",
         clean(refused.swarm_id, 128),
         truncate(&files.join(", "), REASON_LIMIT / 2),
-    );
+    ));
     let member = |r: &SwarmReservation, state: &str| {
         format!(
             "{} ({}, {state})",
@@ -157,15 +160,6 @@ fn reason(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
             named.join("; ")
         ));
     }
-    match refused.workers.first().or(refused.starting.first()) {
-        Some(worker) => text.push_str(&format!(
-            "Send the task with `langspan message {workspace} \"TASK\" --to {} --request-id ID` and record it with `langspan task add TITLE --session {lead} --request-id ID`.",
-            clean(&worker.session_id, 128)
-        )),
-        None => text.push_str(&format!(
-            "No worker is live. Add one with `langspan swarm add --session {lead} --host claude-code --request-id ID`, then send it the task with `langspan message {workspace} \"TASK\" --to SESSION --request-id ID` once it joins."
-        )),
-    }
     let unchecked: Vec<String> = refused
         .unchecked
         .iter()
@@ -174,10 +168,10 @@ fn reason(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
         .map(|path| format!("{:?}", clean(path, SUMMARY_LIMIT)))
         .collect();
     if unchecked.is_empty() {
-        text.push_str(" A file Git ignores stays yours to write.");
+        text.push_str("A file Git ignores stays yours to write.");
     } else {
         text.push_str(&format!(
-            " LangSpan couldn't check whether Git ignores {}, so it counts as kept; a file Git ignores stays yours to write.",
+            "LangSpan couldn't check whether Git ignores {}, so it counts as kept; a file Git ignores stays yours to write.",
             unchecked.join(", ")
         ));
     }

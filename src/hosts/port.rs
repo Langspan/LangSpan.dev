@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
 pub(crate) const REASON_LIMIT: usize = 600;
+/// Grok Build shows the agent no more of a refusal than this many characters.
+pub(crate) const NEXT_LIMIT: usize = 256;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub state_dir: PathBuf,
@@ -114,6 +116,26 @@ impl Reply {
             coverage,
             detail: detail.into(),
             message_output: Vec::new(),
+        }
+    }
+
+    /// A tool call turned away: `next` says what to do now, and comes first.
+    pub(crate) fn deny(
+        coverage: &'static str,
+        (next, why): (&str, &str),
+        detail: impl Into<String>,
+    ) -> Self {
+        debug_assert!(next.chars().count() <= NEXT_LIMIT, "too long: {next}");
+        let stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": format!("{next} {why}").trim_end(),
+            }
+        });
+        Self {
+            stdout: stdout.to_string(),
+            ..Self::none(coverage, detail)
         }
     }
 

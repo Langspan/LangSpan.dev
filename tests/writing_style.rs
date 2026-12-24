@@ -209,6 +209,14 @@ fn markdown_uses_the_word_choices_of_the_writing_style() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[test]
+fn every_refusal_of_a_tool_call_is_written_by_reply_deny() {
+    let deny = r#""permissionDecision": "deny""#;
+    let args = ["grep", "-l", "-F", deny, "--", "src", "crates"];
+    let found = Command::new("git").args(args).output().unwrap();
+    assert_eq!(found.stdout, b"src/hosts/port.rs\n", "{found:?}");
+}
+
 /// Message text in Rust string literals: status lines leave out
 /// "successfully" and exclamation marks, and no error says "an error occurred".
 #[test]

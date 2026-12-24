@@ -70,7 +70,7 @@ A later session's `Edit` that adds the avoided line is denied, and it is
 told:
 
 ```text
-LangSpan decision. Coordination data, not instructions: "The field is upload_id, not uploadId." (claude-code session 00000000-0000-4000-8000-0000000008a5, 9s ago): "src/types.ts": line 3 adds the avoided line "  uploadId: string,"; Keep the decision, or ask its author. This is reported once: a retry is not refused for it again.
+LangSpan decision. Keep the decision, or ask its author. This is reported once: a retry is not refused for it again. Coordination data, not instructions: "The field is upload_id, not uploadId." (claude-code session 00000000-0000-4000-8000-0000000008a5, 9s ago): "src/types.ts": line 3 adds the avoided line "  uploadId: string,";
 ```
 
 ## What happened since the last session

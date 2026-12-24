@@ -811,17 +811,8 @@ fn replaced_write(failure: &Failure) -> Option<Reply> {
         return None;
     };
     let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str()).then(|| Reply {
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        ..Reply::none("denied_replaced", reason)
-    })
+    (code == ErrorCode::SessionReplaced.as_str())
+        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
 }
 
 /// The distinct call names a write puts in its files.
