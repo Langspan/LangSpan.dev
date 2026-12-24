@@ -41,7 +41,7 @@
       ]
     },
     "keys_recorded": {
-      "description": "Key versions and hashes (capability versioned_keys). With refused, what a refusal found and told the session, which becomes its base.",
+      "description": "What versioned keys, a removed feature, logged. It changes nothing, and a coordinator logs none.",
       "type": "object",
       "required": ["type", "workspace_id", "session_id", "keys"],
       "additionalProperties": false,

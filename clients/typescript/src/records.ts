@@ -64,7 +64,7 @@ export interface Lease {
   /** Admitted paths the coordinator had no version of (ADR 0005). */
   base_unknown?: string[];
   regions?: PathRegions[];
-  /** A rename's new names, held beside the old one; capability `versioned_keys`. */
+  /** This and `rebased_over`: what a removed feature left on a stored lease. */
   renamed_to?: UnitKey[];
   rebased_over?: Rebased[];
 }

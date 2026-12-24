@@ -138,63 +138,20 @@ export interface PathRegions {
   regions: Region[];
 }
 
-/** A coordinated thing: a file, or a definition in it (`keys.rs`, ADR 0043). */
+/** A coordinated thing: a file, or a definition in it (`subscription.rs`, ADR 0043). */
 export type UnitKey =
   | { type: "file"; path: string }
   | { type: "symbol"; path: string; symbol: string[] };
 
 export type ChangeKind = "body_edit" | "signature_change" | "rename" | "add" | "remove" | "replace";
 
-/** One key of a tool admission. Hashes are SHA-256 in hexadecimal, or `missing`. */
-export interface KeyedWrite {
-  key: UnitKey;
-  kind: ChangeKind;
-  base_version?: number;
-  base_hash: string;
-  observed_hash: string;
-  renamed_to?: string[];
-}
-
-/** A key's hash after a completed write. */
-export interface KeyHash {
-  key: UnitKey;
-  hash: string;
-}
-
-/** One changed key of a completed write, with the keys enclosing it. */
-export interface KeyReport {
-  key: UnitKey;
-  kind: ChangeKind;
-  hash: string;
-  renamed_to?: string[];
-  enclosing?: KeyHash[];
-}
-
-/** A key's recorded version and hash: the next write's base. In outcomes. */
-export interface KeyVersion {
-  key: UnitKey;
-  version: number;
-  hash: string;
-}
-
-/** A written key whose base is not current: what is now recorded. In outcomes. */
-export interface StaleKey {
-  key: UnitKey;
-  version: number;
-  hash: string;
-  outside_report?: boolean;
-  changed_by?: string;
-  change?: ChangeKind;
-  intent?: string;
-}
-
+/** What a removed feature left on a stored lease. */
 export interface Rebased {
   key: UnitKey;
   from_version: number;
   to_version: number;
   kind: ChangeKind;
   session_id?: string;
-  /** For a rename the write followed: the key the write now names. */
   rekeyed?: UnitKey;
 }
 

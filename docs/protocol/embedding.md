@@ -57,7 +57,7 @@ The client behaves as follows:
   10, and `OPS` lists them. Each field has its type, and the optional ones
   are marked. `Outcome` has one type per outcome `type`, told apart by
   `type`. The values protocol 1 reads are typed field by field: workspaces,
-  sessions, intents, leases, holders, stale files, versioned keys and
+  sessions, intents, leases, holders, stale files and
   recorded events. Other nested values have the name of their Rust type and
   no field types yet (`Fields`). A newer coordinator can answer with an
   outcome this client doesn't know; check with `isKnownOutcome`.

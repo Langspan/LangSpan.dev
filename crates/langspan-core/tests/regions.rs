@@ -96,7 +96,6 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         regions,
         overwrites: Vec::new(),
         whole_file: Vec::new(),
-        keys: Vec::new(),
         called: Vec::new(),
         exclusive_files: false,
         revalidated_from: Vec::new(),

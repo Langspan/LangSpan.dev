@@ -125,7 +125,6 @@ impl Session<'_> {
                     revalidated_from,
                     overwrites: overwrites.clone(),
                     whole_file: whole_file.clone(),
-                    keys: Vec::new(),
                     called: called.clone(),
                     git_ignored: git_ignored.clone(),
                 },

@@ -12,7 +12,7 @@ import type {
   Reservation,
   StaleFile,
 } from "../records.ts";
-import type { KeyVersion, StaleKey, SwarmReservation, SwarmWaitingMember, U64, WrittenLines } from "../values.ts";
+import type { SwarmReservation, SwarmWaitingMember, U64, WrittenLines } from "../values.ts";
 
 export interface IntentOutcome {
   type: "intent";
@@ -80,8 +80,6 @@ export interface BriefingOutcome {
 export interface StaleBaseOutcome {
   type: "stale_base";
   stale: StaleFile[];
-  /** The written keys whose base is not current; capability `versioned_keys`. */
-  keys?: StaleKey[];
 }
 
 /**
@@ -116,11 +114,4 @@ export interface SourceObservedOutcome {
   type: "source_observed";
   session_id: string;
   files: number;
-}
-
-/** The versions a key report recorded; capability `versioned_keys`. */
-export interface KeysReportedOutcome {
-  type: "keys_reported";
-  session_id: string;
-  keys: KeyVersion[];
 }

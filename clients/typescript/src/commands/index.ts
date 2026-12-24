@@ -33,7 +33,6 @@ import type {
   AdmitExpectedCommand,
   AdmitToolCommand,
   ObserveSourceCommand,
-  ReportKeysCommand,
   CompleteCommand,
   ObserveCommand,
   ObserveToolCommand,
@@ -257,7 +256,6 @@ export const OPS = [
   "remote_sent",
   "remote_withdrawn",
   "report",
-  "report_keys",
   "reserve",
   "retract_message",
   "send_message",
@@ -332,7 +330,6 @@ export type Command =
   | AdmitExpectedCommand
   | AdmitToolCommand
   | ObserveSourceCommand
-  | ReportKeysCommand
   | CompleteCommand
   | ObserveCommand
   | ObserveToolCommand

@@ -83,7 +83,6 @@ export const CAPABILITIES = [
   "trails",
   "unreadable_waits",
   "usage",
-  "versioned_keys",
   "withheld_events",
 ] as const;
 

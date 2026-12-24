@@ -111,7 +111,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         write_runs: _,
         conflict_waits: _,
         unsettled: _,
-        units: _,
     } = state;
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();

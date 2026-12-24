@@ -9,14 +9,14 @@ use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
-    Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
-    PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
-    RecordedEvent, RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
-    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
-    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
-    WrittenLines, is_false, is_zero, is_zero_u64,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
+    MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PlanEdge,
+    PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap, RecordedEvent,
+    RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
+    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn, Workspace,
+    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
+    is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -226,9 +226,6 @@ pub enum Outcome {
     /// Nothing was admitted: the session's view of these files is out of date.
     StaleBase {
         stale: Vec<StaleFile>,
-        /// The written keys whose base is not current (`versioned_keys`).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        keys: Vec<StaleKey>,
     },
     /// Nothing was admitted: the edit would change lines other live
     /// sessions wrote recently, and this session has not read the file.
@@ -254,12 +251,6 @@ pub enum Outcome {
     SourceObserved {
         session_id: String,
         files: u32,
-    },
-    /// The versions a report recorded: each changed key's, and those of the
-    /// enclosing keys it refreshed. Capability `versioned_keys`.
-    KeysReported {
-        session_id: String,
-        keys: Vec<KeyVersion>,
     },
     RemoteLink {
         link: RemoteLink,

@@ -28,7 +28,6 @@ mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
-mod keys;
 mod lines;
 mod message_symbol;
 mod messages;
@@ -129,10 +128,6 @@ pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
-pub use keys::{
-    ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
-    MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
-};
 pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
@@ -194,7 +189,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
+pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
 pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
@@ -889,9 +884,6 @@ fn decide_checked(
             files,
             origin,
         } => admission::decide_observe_source(state, session_id, files, origin, now_ms),
-        Command::ReportKeys { session_id, keys } => {
-            keys::decide_report_keys(state, session_id, keys)
-        }
         Command::Policy { workspace_id } => admission::decide_policy(state, workspace_id),
         Command::SetPolicy {
             workspace_id,
@@ -1361,18 +1353,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded {
-            workspace_id,
-            session_id,
-            refused,
-            keys,
-        } => keys::apply_keys_recorded(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            &SessionId::from(session_id.as_str()),
-            *refused,
-            keys,
-        )?,
+        Event::KeysRecorded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }

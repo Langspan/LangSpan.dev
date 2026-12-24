@@ -228,13 +228,12 @@ fn validate_rebinding(state: &State, workspace: &Workspace) -> Result<(), CoreEr
 
 /// Clear checkout-derived state, drop other workspaces' verified-overlap links to `id`,
 /// and advance `id`'s registration revision.
-fn clear_checkout_state(state: &mut State, id: &str, sessions: &[String]) {
+fn clear_checkout_state(state: &mut State, id: &str) {
     for other in state.workspaces.values_mut() {
         if other.workspace_id != id {
             other.verified_overlaps.retain(|linked| linked != id);
         }
     }
-    state.units.forget_workspace(id, sessions);
     state.workspace_git.remove(id);
     state.scan_failures.remove(id);
     state.scan_coverage.remove(id);
@@ -268,7 +267,7 @@ pub(crate) fn apply_moved(
             activity.known.clear();
         }
     }
-    clear_checkout_state(state, id, &sessions);
+    clear_checkout_state(state, id);
     Ok(())
 }
 
@@ -374,6 +373,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.test_learning.remove(id);
     state.kept_tests.remove(id);
     state.write_runs.remove(id);
-    clear_checkout_state(state, id, &sessions);
+    clear_checkout_state(state, id);
     Ok(())
 }

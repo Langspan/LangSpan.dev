@@ -36,7 +36,6 @@ import type {
   InterfaceHeldOutcome,
   LeadWriteOutcome,
   SourceObservedOutcome,
-  KeysReportedOutcome,
 } from "./admission.ts";
 import type {
   StatusOutcome,
@@ -185,7 +184,6 @@ export const OUTCOME_TYPES = [
   "interface_dependents_observed",
   "interface_held",
   "interface_observed",
-  "keys_reported",
   "landed",
   "lead_write",
   "message_acknowledged",
@@ -293,7 +291,6 @@ export type Outcome =
   | InterfaceHeldOutcome
   | LeadWriteOutcome
   | SourceObservedOutcome
-  | KeysReportedOutcome
   | StatusOutcome
   | StatusRecordsOutcome
   | EventsOutcome

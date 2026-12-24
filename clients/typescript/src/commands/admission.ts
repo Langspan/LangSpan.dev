@@ -1,8 +1,6 @@
 
 import type {
   FileState,
-  KeyReport,
-  KeyedWrite,
   ObservedFile,
   PathRegions,
   SourceOrigin,
@@ -79,8 +77,6 @@ export interface AdmitToolCommand {
   overwrites?: WrittenLines[];
   /** Paths whose entire contents the tool replaces. */
   whole_file?: string[];
-  /** Per-key bases and kinds of change; capability `versioned_keys`. */
-  keys?: KeyedWrite[];
   /** The names the written text calls; capability `interface_calls`. */
   called?: string[];
   git_ignored?: string[];
@@ -91,13 +87,6 @@ export interface ObserveSourceCommand {
   session_id: string;
   files: ObservedFile[];
   origin: SourceOrigin;
-}
-
-/** A completed write's changed keys and their hashes; capability `versioned_keys`. */
-export interface ReportKeysCommand {
-  op: "report_keys";
-  session_id: string;
-  keys: KeyReport[];
 }
 
 /** Ends the lease `lease_id`: the write it admitted is done. */

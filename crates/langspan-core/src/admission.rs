@@ -43,13 +43,10 @@ pub struct Lease {
     /// whole, which is also how a lease recorded before regions replays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
-    /// The new names of the renames it admits, held with its regions, so a
-    /// peer cannot edit a definition under the name it is about to take.
-    /// Capability `versioned_keys`.
+    /// What versioned keys, a removed feature, left on a stored lease: this
+    /// and `rebased_over` load and are kept as they are, and decide nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed_to: Vec<UnitKey>,
-    /// The peer changes a stale write was admitted over, because the
-    /// conflict table says they commute. Capability `composition_table`.
     #[serde(
         rename = "rebased_over",
         default,
@@ -405,7 +402,7 @@ pub(crate) fn decide_observation(
     };
     let scope: Vec<String> = scope.into_iter().collect();
     let held = lease
-        .map(|lease| (lease.regions.as_slice(), lease.renamed_to.as_slice()))
+        .map(|lease| lease.regions.as_slice())
         .unwrap_or_default();
     let concurrent_holders = conflicts(state, &session.workspace_id, &scope, held, now_ms)
         .into_iter()
@@ -460,11 +457,11 @@ fn holders_of(
     session_id: &SessionId,
     workspace_id: &WorkspaceId,
     paths: &[String],
-    held: (&[PathRegions], &[UnitKey]),
+    regions: &[PathRegions],
     tool_call: bool,
     now_ms: u64,
 ) -> Vec<Conflict> {
-    conflicts(state, workspace_id.as_str(), paths, held, now_ms)
+    conflicts(state, workspace_id.as_str(), paths, regions, now_ms)
         .into_iter()
         .filter(|holder| !tool_call || holder.session_id != session_id.as_str())
         .collect()
@@ -474,28 +471,12 @@ fn conflicts(
     state: &State,
     workspace_id: &str,
     paths: &[String],
-    (regions, renamed_to): (&[PathRegions], &[UnitKey]),
+    regions: &[PathRegions],
     now_ms: u64,
 ) -> Vec<Conflict> {
-    let located = |list: &'_ [PathRegions], path: &str| -> Option<PathRegions> {
-        list.iter().find(|entry| entry.path == path).cloned()
-    };
-    let held = |list: &'_ [PathRegions], renamed: &[UnitKey], path: &str| {
-        located(list, path).map(|mut entry| {
-            entry
-                .regions
-                .extend(renamed.iter().filter_map(|key| match key {
-                    UnitKey::Symbol { path: at, symbol } if at == path => Some(Region::Symbol {
-                        key: symbol.clone(),
-                        digest: String::new(),
-                        start_line: 0,
-                        end_line: 0,
-                    }),
-                    _ => None,
-                }));
-            entry
-        })
-    };
+    fn located<'a>(list: &'a [PathRegions], path: &str) -> Option<&'a PathRegions> {
+        list.iter().find(|entry| entry.path == path)
+    }
     state
         .leases
         .values()
@@ -508,10 +489,7 @@ fn conflicts(
                 .filter(|path| lease.paths.binary_search(path).is_ok())
                 .filter(|path| {
                     lease.exclusive_files
-                        || !separate(
-                            held(regions, renamed_to, path).as_ref(),
-                            held(&lease.regions, &lease.renamed_to, path).as_ref(),
-                        )
+                        || !separate(located(regions, path), located(&lease.regions, path))
                 })
                 .cloned()
                 .collect();
@@ -524,7 +502,7 @@ fn conflicts(
                     session_id: lease.session_id.clone(),
                     regions: intersection
                         .iter()
-                        .filter_map(|path| located(&lease.regions, path))
+                        .filter_map(|path| located(&lease.regions, path).cloned())
                         .collect(),
                     paths: intersection,
                 })
@@ -689,7 +667,6 @@ struct AdmitArgs<'a> {
     expected: &'a [ObservedFile],
     regions: &'a [PathRegions],
     overwrites: &'a [WrittenLines],
-    keys: &'a [crate::KeyedWrite],
     called: &'a [String],
     whole_file: &'a [String],
     exclusive_files: bool,
@@ -730,7 +707,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             base,
             regions,
             overwrites,
-            keys,
             called,
             whole_file,
             exclusive_files,
@@ -759,7 +735,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 base: Some(normalized_files(base)?),
                 regions,
                 overwrites,
-                keys,
                 called,
                 whole_file,
                 exclusive_files: *exclusive_files,
@@ -794,28 +769,22 @@ fn ensure_requested(
 }
 
 enum BaseCheck {
-    Ready {
-        base_unknown: Vec<String>,
-        check: crate::keys::KeyCheck,
-    },
+    Ready { base_unknown: Vec<String> },
     Refused(Box<Decision>),
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_admit_base(
     state: &State,
     session: &Session,
     paths: &[String],
     expected: &[ObservedFile],
     args: &AdmitArgs<'_>,
-    check: crate::keys::KeyCheck,
     refused: &impl Fn(RefusalKind, Option<&String>) -> Event,
     now_ms: u64,
 ) -> Result<BaseCheck, CoreError> {
     let Some(base) = &args.base else {
         return Ok(BaseCheck::Ready {
             base_unknown: Vec::new(),
-            check,
         });
     };
     ensure_requested(base, paths, "invalid_base", "Base version")?;
@@ -836,20 +805,15 @@ fn check_admit_base(
         expected,
         args.whole_file,
     ));
-    stale.retain(|file| !check.paths.contains(&file.path));
-    if !stale.is_empty() || !check.stale.is_empty() {
-        let mut events = told_stale(state, session, &stale, check.told, now_ms);
-        let peer = stale
-            .iter()
-            .find_map(|file| file.changed_by.as_ref())
-            .or_else(|| check.stale.iter().find_map(|key| key.changed_by.as_ref()));
-        events.push(refused(RefusalKind::StaleBase, peer));
+    if !stale.is_empty() {
+        let peer = stale.iter().find_map(|file| file.changed_by.as_ref());
+        let events = vec![
+            told_stale(state, session, &stale, now_ms),
+            refused(RefusalKind::StaleBase, peer),
+        ];
         return Ok(BaseCheck::Refused(Box::new(Decision {
             events,
-            outcome: Outcome::StaleBase {
-                stale,
-                keys: check.stale,
-            },
+            outcome: Outcome::StaleBase { stale },
         })));
     }
     let unread = lines::unread_lines(state, session, base, args.overwrites);
@@ -877,7 +841,7 @@ fn check_admit_base(
         })));
     }
     let known = known_versions(state, &session.session_id);
-    let mut base_unknown: Vec<String> = paths
+    let base_unknown = paths
         .iter()
         .filter(|path| {
             let supplied = base.iter().find(|file| &file.path == *path);
@@ -888,13 +852,7 @@ fn check_admit_base(
         })
         .cloned()
         .collect();
-    base_unknown.retain(|path| !check.paths.contains(path));
-    base_unknown.extend(check.unknown.iter().cloned());
-    base_unknown.sort();
-    Ok(BaseCheck::Ready {
-        base_unknown,
-        check,
-    })
+    Ok(BaseCheck::Ready { base_unknown })
 }
 
 pub(crate) fn decide_admit(
@@ -911,13 +869,6 @@ pub(crate) fn decide_admit(
     ensure_requested(&expected, &paths, "invalid_expected", "Expected version")?;
     lines::validate_overwrites(args.overwrites, &paths)?;
     let regions = trusted_regions(args.regions, &paths, args.base.iter().flatten())?;
-    let check = crate::keys::check_writes(
-        state,
-        &SessionId::from(args.session_id),
-        &WorkspaceId::from(session.workspace_id.as_str()),
-        &paths,
-        args.keys,
-    )?;
     ensure(
         (1..=60_000).contains(&args.ttl_ms),
         "invalid_ttl",
@@ -946,10 +897,7 @@ pub(crate) fn decide_admit(
         &SessionId::from(args.session_id),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
-        (
-            if args.exclusive_files { &[] } else { &regions },
-            &check.renamed_to,
-        ),
+        if args.exclusive_files { &[] } else { &regions },
         tool_call,
         now_ms,
     );
@@ -983,15 +931,11 @@ pub(crate) fn decide_admit(
             outcome: Outcome::Conflict { holders },
         });
     }
-    let (base_unknown, check) = match check_admit_base(
-        state, session, &paths, &expected, &args, check, &refused, now_ms,
-    )? {
-        BaseCheck::Ready {
-            base_unknown,
-            check,
-        } => (base_unknown, check),
-        BaseCheck::Refused(decision) => return Ok(*decision),
-    };
+    let base_unknown =
+        match check_admit_base(state, session, &paths, &expected, &args, &refused, now_ms)? {
+            BaseCheck::Ready { base_unknown } => base_unknown,
+            BaseCheck::Refused(decision) => return Ok(*decision),
+        };
     if let Some(held) = interface_hold(
         state,
         session,
@@ -1013,15 +957,14 @@ pub(crate) fn decide_admit(
         operation: args.operation,
         base_unknown,
         regions,
-        renamed_to: check.renamed_to,
-        rebased: check.rebased,
+        renamed_to: Vec::new(),
+        rebased: Vec::new(),
     };
     let granted = Event::LeaseGranted {
         lease: lease.clone(),
     };
-    let first_seen = keys_recorded(session, false, check.first_seen);
     Ok(Decision {
-        events: [Some(granted), first_seen].into_iter().flatten().collect(),
+        events: vec![granted],
         outcome: Outcome::Admitted { lease },
     })
 }
@@ -1057,16 +1000,10 @@ fn unseen_whole_files(
         .collect()
 }
 
-/// What a stale-base refusal records: each stale file's version on disk and
-/// each stale key's hash, as what `session` was told and so its next base.
-fn told_stale(
-    state: &State,
-    session: &Session,
-    stale: &[StaleFile],
-    keys: Vec<crate::RecordedKey>,
-    now_ms: u64,
-) -> Vec<Event> {
-    let files = (!stale.is_empty()).then(|| Event::SourceObserved {
+/// What a stale-base refusal records: each stale file's version on disk, as
+/// what `session` was told and so its next base.
+fn told_stale(state: &State, session: &Session, stale: &[StaleFile], now_ms: u64) -> Event {
+    Event::SourceObserved {
         session_id: session.session_id.clone(),
         files: stale
             .iter()
@@ -1078,21 +1015,7 @@ fn told_stale(
         origin: SourceOrigin::Refused,
         at_ms: now_ms,
         generation: state.generation,
-    });
-    files
-        .into_iter()
-        .chain(keys_recorded(session, true, keys))
-        .collect()
-}
-
-/// The record of `keys` for `session`, when there are any.
-fn keys_recorded(session: &Session, refused: bool, keys: Vec<crate::RecordedKey>) -> Option<Event> {
-    (!keys.is_empty()).then(|| Event::KeysRecorded {
-        workspace_id: session.workspace_id.clone(),
-        session_id: session.session_id.clone(),
-        refused,
-        keys,
-    })
+    }
 }
 
 pub(crate) fn decide_complete(
