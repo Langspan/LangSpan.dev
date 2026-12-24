@@ -151,7 +151,6 @@ mod tests {
             share_prompt: true,
             presence: Default::default(),
             outline_reads: false,
-            usage: false,
         };
         json!({"type": "command", "command": registration.command_for(Vendor::Codex)})
     }

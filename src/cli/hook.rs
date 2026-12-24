@@ -1,7 +1,7 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
-use crate::flags::{ParsedOptions, number, parse_options, state_dir};
-use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
+use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
+use langspan::cli::options::{outline_reads, presence, switch};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::{
@@ -62,7 +62,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let result = (|| -> Result<u8, langspan::Error> {
         let ParsedOptions {
             args, mut options, ..
-        } = parse_options(input)?;
+        } = parse_options(without_unknown(input))?;
         let vendor = match args.as_slice() {
             [hook, name] if hook == "hook" => Vendor::from_name(name),
             _ => None,
@@ -123,10 +123,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             presence: presence.shown,
             presence_window_ms: presence.window_ms(),
             outline_reads: outline_reads(&mut options)?,
-            usage: usage(&mut options)?,
             ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
         };
-        no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
         let now = std::time::Instant::now();
@@ -401,7 +399,6 @@ mod tests {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
         }
     }
 

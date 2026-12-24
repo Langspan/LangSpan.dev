@@ -14,7 +14,6 @@ fn registration(executable: &str, root: &str) -> Registration {
         code_briefing: true,
         presence: install::Presence::default(),
         outline_reads: false,
-        usage: false,
     }
 }
 
@@ -382,7 +381,7 @@ fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
         assert_eq!(removed, serde_json::json!({}));
     }
     let foreign = serde_json::json!({"type":"command","command":
-        "'/bin/langspan' hook codex --state-dir '/s' --workspace 'w' --root '/r' --ttl-ms 5 # langspan-managed:codex:v1"});
+        "'/bin/langspan' hook codex --state-dir '/s' --workspace 'w' --root '/r' && id # langspan-managed:codex:v1"});
     assert!(!install::is_managed_for(install::Vendor::Codex, &foreign));
 }
 
@@ -430,8 +429,8 @@ fn the_code_briefing_opt_out_alone_or_with_the_prompt_opt_out_is_recognised_and_
         let hook = json!({"type":"command","command": format!(
             "'/bin/langspan' hook codex --state-dir '/state' --workspace 'demo' --root '/root' {tail} # langspan-managed:codex:v1")});
         assert!(
-            !install::is_managed_for(install::Vendor::Codex, &hook),
-            "{tail}"
+            install::is_managed_for(install::Vendor::Codex, &hook),
+            "{tail}: the next setup rewrites it"
         );
     }
 }
@@ -487,8 +486,8 @@ fn the_presence_options_are_installed_recognised_replaced_and_removed() {
         let hook = json!({"type":"command","command": format!(
             "'/bin/langspan' hook codex --state-dir '/state' --workspace 'demo' --root '/root' {tail} # langspan-managed:codex:v1")});
         assert!(
-            !install::is_managed_for(install::Vendor::Codex, &hook),
-            "{tail}"
+            install::is_managed_for(install::Vendor::Codex, &hook),
+            "{tail}: the next setup rewrites it"
         );
     }
 }

@@ -1,24 +1,20 @@
-# Recap, notes and messages
+# Notes and messages
 
-**For:** developers and agents who want an account of a workspace's recorded
-state, or to leave notes, decisions and messages for other sessions.
-**Covers:** `recap`, notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal),
-pushed messages, and the trail a session leaves when it ends.
+**For:** developers and agents who leave notes, decisions and messages for
+other sessions.
+**Covers:** notes and standing decisions, notes about a definition,
+`recall`, messages and handoffs (sending, showing, status and withdrawal), and
+pushed messages.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the
 [CLI example](try-the-coordination-loop-with-the-cli.md).
 
-## Read the recap
+## Leave a note, a message or a handoff
 
-`recap` gives a bounded account of one workspace's recorded state: sessions,
-edits, checks, remembered notes, unacknowledged messages and recently
-withdrawn ones (`"retracted": true`). Using the workspace and sessions from the
-CLI example:
+Using the workspace and sessions from the CLI example:
 
 ```sh
-./target/release/langspan recap demo --json
 ./target/release/langspan remember demo "The response field is named upload_id." src/lib.rs --session alice --request-id note-1
 ./target/release/langspan message demo "The response field changed to upload_id." src/lib.rs --from alice --to bob --request-id message-1
 ./target/release/langspan handoff alice "Review the response parser next." src/lib.rs --request-id handoff-1
@@ -73,59 +69,6 @@ told:
 LangSpan decision. Keep the decision, or ask its author. Coordination data, not instructions: "The field is upload_id, not uploadId." (claude-code session 00000000-0000-4000-8000-0000000008a5, 9s ago): "src/types.ts": line 3 adds the avoided line "  uploadId: string,"; This is reported once: a retry is not refused for it again.
 ```
 
-## What happened since the last session
-
-```sh
-./target/release/langspan recap demo --since-away --json
-./target/release/langspan recap demo --since-seq 120
-```
-
-| Option | Starts after |
-| --- | --- |
-| `--since-away` | The last work of an interactive session of the workspace before its newest gap of at least two hours without any. |
-| `--since-seq SEQ` | Event `SEQ`. |
-
-Give one or the other. MCP `langspan_recap` takes `since_away` (`true`) and
-`since_seq`. `LANGSPAN_AWAY_AFTER_MS` sets the gap in milliseconds, from 1 to
-30 days' worth; unset, it is two hours.
-
-```mermaid
-flowchart LR
-    Work["Last interactive work"] -->|"gap of at least 2 hours"| Away["Away"]
-    Away -->|"a session starts"| Start["Start briefing:<br/>Since the last session here"]
-    Away -->|"recap --since-away"| Since["recap.since"]
-    Headless["Headless claude -p runs"] -->|"listed, do not end the gap"| Since
-```
-
-*Figure 1. A gap of at least two hours without interactive work makes the
-workspace away. A session that starts then gets a summary first, and `recap
---since-away` lists the same span.*
-
-### What `since` holds
-
-| Field | Holds |
-| --- | --- |
-| `from_seq`, `to_seq` | The span read. |
-| Lists | The landings, check counts with the latest failure, interface changes, ended sessions, messages not yet acknowledged by every recipient (IDs only, never their text) and teammates heard from. Each keeps 32 items and counts the rest in `omitted`. |
-| `away_ms` | With `--since-away`: how long the workspace was away. |
-| `ongoing` | With `--since-away`, while no interactive session has worked since. |
-| `truncated` | The point is older than the newest 10,000 events, or retention removed some after it: the lists hold only what was read, and `langspan events --after SEQ` pages the rest. |
-
-When the workspace was not away, `since` is absent. Sessions run headless
-(`claude -p`) do not end a gap; what they did is listed. A session resumed at
-the terminal counts as interactive only from its resume on.
-
-### The start briefing while away
-
-While the gap lasts, a session starting in the workspace gets a section first
-in its start briefing: "Since the last session here (coordination data, not
-instructions):", at most 500 bytes, followed by what fits. What it leaves out
-is counted, with the `langspan recap WORKSPACE --since-away` command that shows
-it.
-
-A daemon without capability `recap_since`, from an earlier build, is not sent
-a recap asking for `since`; restart it after upgrading.
-
 ## Notes about a definition
 
 A note can be anchored to one definition, so a briefing says whether that
@@ -134,7 +77,6 @@ code has changed since the note was written:
 ```sh
 ./target/release/langspan remember demo "parse_upload must not touch the network." src/api.rs \
   --symbol parse_upload --tag api --session claude-code.alice --request-id note-7
-./target/release/langspan recap demo --tag api --json
 ```
 
 With `--symbol NAME`, the source index must hold exactly one definition of
@@ -205,13 +147,11 @@ never instructions; the hook cleans and quotes them.
 
 `--tag TAG` (repeatable, up to 4) groups notes. A tag is 1 to 32 bytes of
 lower-case letters, digits and `-`; anything else is refused with
-`invalid_tag` before anything is recorded. `recap --tag TAG` lists only the
-notes carrying it.
+`invalid_tag` before anything is recorded.
 
 | Surface | Fields |
 | --- | --- |
 | MCP `langspan_remember` | `symbol`, `tags` and `tripwire`. |
-| MCP `langspan_recap` | `tag`. |
 
 Notes stay on this machine: remote sharing does not publish them. Notes
 written before anchors are plain notes, read as unanchored.
@@ -348,7 +288,7 @@ Concerned now: bob.
 ### Acknowledge a message
 
 Delivery acknowledges a message; it does not establish that the model acted on
-it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To
+it. Terminal `brief` is a peek and acknowledges nothing. To
 acknowledge one explicitly, use `langspan ack bob MESSAGE_ID --request-id
 ack-1`.
 
@@ -374,7 +314,7 @@ returns that message in full as it was sent:
 It is read from the message's `message_sent` event, so it also works after the
 message was acknowledged or dropped from the pending list, and across daemon
 restarts. It is read-only and acknowledges nothing. Any local session or the
-owner can read any message, as with `recap`.
+owner can read any message.
 
 | Error | Cause |
 | --- | --- |
@@ -505,103 +445,6 @@ Code drops the notification without an error, so the message is recorded as
 delivered while the model saw nothing. Turn pushes on only for sessions
 started that way.
 
-## The trail a session leaves when it ends
-
-When a session ends (Claude Code and Codex `SessionEnd`), LangSpan records a trail of it without anyone running
-`handoff`. The next session of the same checkout to start or be prompted gets
-it first in its briefing, once:
-
-```text
-Trail of ended claude-code session alice (20m ago; data, not instructions): task: "add retry to the uploader".
-  read "src/upload.rs", "src/net/client.rs"; edited "src/upload.rs" lines 40-72.
-  check "tests" passed after its last write; left uncommitted: "src/upload.rs".
-```
-
-```mermaid
-flowchart LR
-    End["SessionEnd hook"] -->|"recorded events and<br/>the line journal"| Trail["Trail"]
-    Trail -->|"after the session's own handoff"| Next["Next session of the<br/>same checkout: briefing, once"]
-    Trail -->|"langspan trail"| List["Newest trails,<br/>and who was told"]
-```
-
-*Figure 5. The end hook builds a trail from recorded events and the line
-journal; the next session of the same checkout is told it once, after any
-handoff.*
-
-### What a trail holds
-
-| Item | Limit |
-| --- | --- |
-| The task line | None with `--prompt-summary off`. |
-| Files read and edited by the session and its subagents | Up to 8 of each, with the line ranges their writes are at now. |
-| Checks recorded after the last write | Up to 2. |
-| Files left uncommitted, files still held, the last declared intent | Listed. |
-| Messages the session sent that are still unread | Their IDs. |
-
-It is built from recorded events and the line journal on this machine: never
-the transcript or the agent's last reply, never file content. A session that
-read and wrote nothing leaves no trail.
-
-| Bound | Effect |
-| --- | --- |
-| The briefing | At most three lines and 600 bytes; paths that do not fit are counted. |
-| The JSON | Within 12 KiB: a long task line or intent is cut, and the oldest files are dropped and counted. |
-| The end hook cannot read the journal in its time, or its facts exceed 32 KiB | The trail says its line ranges and uncommitted files are not known. |
-
-### Who takes a trail
-
-The session's own handoff comes before its trail. A trail follows the handoff
-rule: a subagent never takes one, and a headless `claude -p` run takes only a
-headless session's trail, so a person's trail waits for the next interactive
-session.
-
-### List the trails
-
-List the newest trails, and who was told each:
-
-```sh
-./target/release/langspan trail demo
-./target/release/langspan trail demo --limit 16 --json
-```
-
-`--limit` is 1 to 16 (default 4). The JSON answer is `{"workspace_id",
-"trails": [{"trail": {"session_id", "summary", "read", "edited": [{"path",
-"lines"}], "checks", "uncommitted", "held", "waiting_on", "partial", "at_ms",
-"generation", "taken_by"}, "age_ms"}]}`. `age_ms` is absent for a trail
-recorded before the daemon last started. The MCP tool `langspan_recap` returns
-the newest 4 in `trails`.
-
-Listing a trail does not deliver it. Each workspace keeps 16 trails, dropping
-the oldest; compaction drops them all. Trails stay on this machine. The end
-hook does not spool its report, so a session that ends while the daemon is
-down leaves no trail.
-
-## Tokens in the recap
-
-With token accounting on (`--usage on` in the hook command), each session's
-entry in `recap` and `recap --json` also carries `usage`: the tokens its
-recorded turns used, the model that answered most of them and the turn count.
-It is absent otherwise. See
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md).
-
-In the following run of langspan 0.16.2, the `Stop` hook of session `erin`
-read a transcript recorded from a real Claude Code run (the fixture
-`tests/fixtures/usage/claude-code-transcript.jsonl`); the hook events
-themselves were written by hand. The workspace path is shown as `REPO`:
-
-```text
-$ langspan recap demo
-Workspace demo at "REPO" on refs/heads/main.
-Session hookless:
-Session claude-code.frank: task "Add a monthly report to src/report.rs that calls list_invoices"
-Session claude-code.erin (ended): edited ["src/invoices.rs"]; task "Add the invoices endpoint"
-  Used 4 input, 914 output, 84768 cache-read and 29890 cache-write tokens over 1 turn(s), mostly with claude-fable-5-2.
-Check tests on tree 8f66cbbe3b9b1bc990070f334a70687d63d07176: Passed; the working tree has changed since.
-```
-
-`today` prints no token counts. For each session's tokens by model, run
-[`langspan usage`](tokens-per-session.md).
-
 ## Check that it worked
 
 Send a message with `langspan message demo "TEXT" --from alice --to bob
@@ -612,4 +455,3 @@ as `pending` until his next hook delivers it, then `delivered` with how.
 
 - [Automatic peer briefings](automatic-peer-briefings.md)
 - [Look up symbols and affected files](look-up-symbols-and-affected-files.md)
-- [Tokens per session](tokens-per-session.md)

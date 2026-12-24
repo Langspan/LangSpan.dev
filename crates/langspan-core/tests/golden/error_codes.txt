@@ -14,7 +14,6 @@ index_unavailable
 internal
 invalid_adoption
 invalid_alert
-invalid_away
 invalid_base
 invalid_batch
 invalid_branch_oids
@@ -82,7 +81,6 @@ invalid_told
 invalid_ttl
 invalid_turn
 invalid_wait
-invalid_window
 invalid_workspace_verification
 lease_expired
 lease_id_reused
@@ -114,8 +112,6 @@ remote_messages_quota
 remote_messages_unsupported
 remote_not_enabled
 remote_sharing_on
-report_busy
-report_unavailable
 request_id_conflict
 response_too_large
 root_derived_id

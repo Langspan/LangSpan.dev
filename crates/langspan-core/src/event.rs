@@ -66,7 +66,7 @@ pub enum Event {
         sha256: String,
     },
     /// The daemon's clock read with the wall clock as a generation started,
-    /// so its times can be placed on a day (the status line, `langspan today`).
+    /// so its times can be placed on a day (the status line).
     ClockAnchored {
         anchor: ClockAnchor,
     },
@@ -81,9 +81,8 @@ pub enum Event {
         /// The other session the refusal names, when there is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
-        /// The refused tool call's input digest (`ToolIdentity`), so the
-        /// coordination report can tell an identical retry from a changed
-        /// call. Absent for a held commit and from records written before it
+        /// The refused tool call's input digest (`ToolIdentity`), which
+        /// tells an identical retry from a changed call. Absent for a held commit and from records written before it
         /// was kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
@@ -108,8 +107,7 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// One turn's token counts from the session's host transcript (issue
-    /// #92). Changes no state: `langspan usage` reads these from the log.
+    /// Usage is removed: read from an earlier build's log, and changes nothing.
     UsageRecorded {
         session_id: String,
         workspace_id: String,
@@ -206,9 +204,7 @@ pub enum Event {
     WorkspaceGitObserved {
         git: WorkspaceGit,
     },
-    /// A Git command in the session's shell met trouble (issue #83). Changes
-    /// no state: `langspan git-trouble` counts these from the log. No command
-    /// text, output or commit message is kept.
+    /// Removed: read from an earlier build's log, and changes nothing.
     GitTroubleObserved {
         session_id: String,
         workspace_id: String,
@@ -318,10 +314,7 @@ pub enum Event {
         /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
-        /// The paths this delivery showed the session, at most
-        /// `MAX_BRIEFED_PATHS` (issue #43): what `briefing_stats` settles
-        /// against the session's later reads and writes. Absent from an
-        /// earlier delivery, which settles nothing.
+        /// No longer written: read from an earlier build's log, and unused.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         paths: Vec<String>,
     },

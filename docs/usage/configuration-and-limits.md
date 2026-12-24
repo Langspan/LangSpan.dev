@@ -87,7 +87,7 @@ the CLI's; the CLI's answers are unchanged.
 | Case | What happens |
 | --- | --- |
 | A page of `langspan_events`, `langspan_changes` or `langspan_status` with `all` that would not fit | It is cut, and the result ends with a text note starting "LangSpan cut this page to fit one MCP reply" that names the `after` to call again with for the rest. |
-| The `status` view and `langspan_recap` | They leave more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
+| The `status` view | It leaves more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
 | A result no rule can cut, such as an oversized landing report | Replaced by the error `reply_too_large`, which keeps the operation's `exit_code` and outcome; the CLI's `--json` gives the whole answer. |
 
 History is read in bounded pages; large status snapshots remain subject to the

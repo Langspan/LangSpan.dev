@@ -651,7 +651,7 @@ fn the_quickstart_gates_every_step_on_the_one_before() {
 }
 
 #[test]
-fn the_readme_lists_each_headless_command_in_the_events_row() {
+fn the_readme_names_the_status_command_for_scripts() {
     let readme = read("README.md");
     let table = readme
         .split_once("## Pick how you work\n")
@@ -660,12 +660,7 @@ fn the_readme_lists_each_headless_command_in_the_events_row() {
         .split_once("\n## ")
         .unwrap()
         .0;
-    let events = table
-        .lines()
-        .find(|row| row.starts_with("| Events for scripts and CI |"))
-        .unwrap();
-    for command in ["`langspan watch --ndjson`", "`langspan status --json`"] {
-        assert_eq!(events.matches(command).count(), 1);
-    }
-    assert!(events.contains("`langspan status --json` adds `summary` counts."));
+    assert!(table.contains(
+        "\n| Status for scripts and CI | `langspan status --json` adds `summary` counts. |"
+    ));
 }

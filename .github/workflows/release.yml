@@ -5,14 +5,13 @@ name: Release
 # creates the tag vX.Y.Z at once and a draft Release. The jobs below then build
 # the binaries from that tag, run the two-developer demonstration on each,
 # write checksums, an SBOM per target and attestations, attach them to the
-# draft and publish it. verify-published then downloads each archive, checks
-# it and runs the demonstration again; withdraw handles a failure, and after
-# a pass homebrew-tap updates the Homebrew formula and npm calls
-# npm-publish.yml to publish the npm package.
-# On train dispatch, release-please prepares the bump on a branch at the
-# soaked commit and the tag names that commit. release-record then opens the
-# pull request that records the version bump and the changelog on main, and
-# when it merges release-pr-refresh updates the open release pull request.
+# draft and publish it, once smoke passed on the packed archives and the
+# owner reviewed any change of hosted policy since the last release.
+# verify-published then downloads each archive, checks it and runs the
+# demonstration again; withdraw handles a failure, and after a pass
+# homebrew-tap updates the Homebrew formula and npm calls npm-publish.yml to
+# publish the npm package. verify-latest installs the result from npm, and
+# kill-switch stops later releases if that fails.
 #
 # A draft first, so the assets are attached before anyone sees the release.
 # A release is immutable only when the repository setting "Enable release
@@ -32,12 +31,6 @@ name: Release
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      sha:
-        required: true
-        type: string
-        description: The soaked @next commit to release
 permissions: {}
 concurrency:
   group: release
@@ -51,46 +44,12 @@ jobs:
     environment: release
     timeout-minutes: 10
     permissions:
-      actions: read
       contents: read
-      issues: read
     outputs:
-      release_created: ${{ steps.rp.outputs.release_created || steps.train.outputs.release_created }}
-      tag: ${{ steps.rp.outputs.tag_name || steps.train.outputs.tag }}
-      stamp: ${{ steps.train.outputs.stamp }}
-      proved: ${{ steps.train.outputs.proved }}
-      train_head: ${{ steps.train.outputs.train_head }}
-      train_pr: ${{ steps.train.outputs.train_pr }}
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
     steps:
-      - name: Require main for train releases
-        if: github.event_name == 'workflow_dispatch'
-        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      - id: train-gates
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          LATEST_TRAIN_MODE: ${{ vars.LATEST_TRAIN_MODE }}
-        run: bash .github/latest-train/gates.sh
-      - name: Require a live train for the requested SHA
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          SHA: ${{ inputs.sha }}
-          READY: ${{ steps.train-gates.outputs.ready }}
-          SOAKED: ${{ steps.train-gates.outputs.soaked }}
-          LATEST_TRAIN_MODE: ${{ vars.LATEST_TRAIN_MODE }}
-        run: |
-          set -euo pipefail
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          [ "$READY" = true ] && [ "$LATEST_TRAIN_MODE" = live ] && [ "$SOAKED" = "$SHA" ]
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push'
         with:
           sparse-checkout: .github/release-please
           persist-credentials: false
@@ -118,119 +77,13 @@ jobs:
           permission-pull-requests: write # open and update the release pull request
           permission-issues: write # its labels (autorelease: pending / tagged)
       - id: rp
-        if: github.event_name == 'push'
         env:
           INPUT_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node release-please-action/dist/index.js
-      - id: train
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          SHA: ${{ inputs.sha }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          refs="repos/$GH_REPO/git/refs"
-          branch="release-train/$SHA"
-          if ! gh api "$refs" -f ref="refs/heads/$branch" -f sha="$SHA" > /dev/null 2>"$RUNNER_TEMP/create-ref.err"; then
-            cat "$RUNNER_TEMP/create-ref.err" >&2
-            grep -qi 'reference already exists' "$RUNNER_TEMP/create-ref.err"
-            existing=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)
-            [ "$existing" = "$SHA" ]
-          fi
 
-          outputs=$(mktemp)
-          env "GITHUB_OUTPUT=$outputs" "INPUT_TOKEN=$GH_TOKEN" "INPUT_TARGET-BRANCH=release-train/$SHA" \
-            "INPUT_SKIP-GITHUB-RELEASE=true" node release-please-action/dist/index.js
-          # actions/core writes setOutput values using a unique heredoc delimiter.
-          pr=$(awk '/^pr<</ { end=substr($0,5); next } end && $0 == end { exit } end { print }' "$outputs")
-          head=$(jq -er '.headBranchName' <<< "$pr")
-          number=$(jq -er '.number' <<< "$pr")
-          [[ "$number" =~ ^[1-9][0-9]*$ ]]
-          git fetch origin "refs/heads/$head"
-          bump=$(git rev-parse FETCH_HEAD)
-          [ "$(git show -s --format=%P "$bump")" = "$SHA" ]
-          version=$(git show "$bump:.release-please-manifest.json" | jq -er '."."')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if git show-ref --verify --quiet "refs/tags/v$version"; then
-            echo "Tag v$version already exists" >&2
-            exit 1
-          fi
-          notes=$(mktemp)
-          git diff --unified=0 "$SHA" "$bump" -- CHANGELOG.md |
-            awk -v v="$version" '/^\+/ && !/^\+\+\+ / {
-              line=substr($0,2)
-              if (line ~ /^## /) section=(index(line, "## [" v "]") == 1 || line == "## " v)
-              if (section) print line
-            }' > "$notes"
-          test -s "$notes"
-          gh api "$refs" -f ref="refs/tags/v$version" -f sha="$SHA" > /dev/null
-          gh release create "v$version" --draft --verify-tag --title "v$version" --notes-file "$notes"
-          printf '%s\n' release_created=true "tag=v$version" stamp=true "proved=$SHA" \
-            "train_head=$bump" "train_pr=$number" >> "$GITHUB_OUTPUT"
-
-  # Issue #662: release-please doesn't regenerate its pull request for a
-  # commit that changes no release notes, so after a train's record of the
-  # release merges, the open release pull request keeps an old version. When
-  # this push merged a release-record/ branch, update the release branch with
-  # main, as the release app so its checks run. It runs after release-please,
-  # which may have rewritten the branch already; then there is nothing to do.
-  release-pr-refresh:
-    name: Update the release pull request after a release record merges
-    needs: release-please
-    if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    environment: release
-    timeout-minutes: 5
-    permissions:
-      contents: read # which pull request this push merged
-      pull-requests: read
-    env:
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - id: merged
-        name: Whether this push merged a release-record pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          heads=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
-            --jq '.[] | select(.merged_at != null) | .head.ref')
-          if grep -q '^release-record/v' <<< "$heads"; then
-            echo "record=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "record=false" >> "$GITHUB_OUTPUT"
-          fi
-      - id: app-token
-        if: steps.merged.outputs.record == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write # merge main into the release branch
-          permission-pull-requests: write # update the release pull request
-      - name: Update the release pull request's branch with main
-        if: steps.merged.outputs.record == 'true'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          pr=$(gh pr list --base main --state open \
-            --head release-please--branches--main--components--langspan \
-            --json number,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-          if [ -z "$pr" ]; then
-            echo "No release pull request is open; nothing to update."
-            exit 0
-          fi
-          gh pr update-branch "$pr"
-
-  # The licence notices, then the four targets' archives from the tag:
-  # release-build.yml, which next.yml calls too, so an @next pre-release is
-  # built and packed the same way. It uploads each archive as an artifact
-  # named for its target, and the notices as `notices`.
+  # The licence notices, then the four targets' archives from the tag. It
+  # uploads each archive as an artifact named for its target, and the notices
+  # as `notices`.
   build:
     name: Build
     needs: release-please
@@ -241,7 +94,6 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.tag }}
       tag: ${{ needs.release-please.outputs.tag }}
-      stamp: ${{ needs.release-please.outputs.stamp == 'true' }}
 
   # The SBOM of each target comes from Cargo's metadata for that target, not
   # from the build, so one Linux job makes all four while the builds run.
@@ -313,12 +165,78 @@ jobs:
           subject-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.tar.gz
           sbom-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.cdx.json
 
+  # The packed release itself, before anyone can install it. Each platform
+  # packs the npm package from the archives as npm-publish.yml stages it,
+  # installs it and runs it end to end, then upgrades a golden store and one
+  # written by the release npm lists as latest, and checks the time limits.
+  smoke:
+    name: Smoke ${{ matrix.platform }}
+    needs: [release-please, build]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { platform: macos, os: macos-26, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      SMOKE: tools/release-smoke/target/release/release-smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/release
+          pattern: "*-*-*"
+          merge-multiple: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18"
+          package-manager-cache: false
+      - name: Build release-smoke and gate-checks
+        run: |
+          rustup toolchain install
+          cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
+          cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
+      - id: pack
+        name: Checksums, npm tarball and this platform's binary
+        run: |
+          set -euo pipefail
+          npm_dir="$GITHUB_WORKSPACE/packaging/npm"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 langspan-*.tar.gz > SHA256SUMS
+          node "$npm_dir/stage.js" SHA256SUMS "$RUNNER_TEMP/langspan-npm"
+          npm pack "$RUNNER_TEMP/langspan-npm"
+          tar -xzf "langspan-$TAG-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          echo "CANDIDATE=$RUNNER_TEMP/langspan-$TAG-$TARGET/langspan" >> "$GITHUB_ENV"
+      # Each suite runs even when an earlier one failed, so the log shows
+      # every fault; any failure fails the job and so stops publish.
+      - name: Packaged-binary smoke
+        run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz"
+      - name: Upgrade smoke on the golden store
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE"
+      - name: Upgrade smoke from langspan@latest
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE" --from-npm-latest
+      - name: Perf ratchets
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: $SMOKE perf --binary "$CANDIDATE" --gate-checks tools/gate-checks/target/release/gate-checks --runs 9
+
   # @latest publishes only when the commit its tag names passed Rust checks
-  # (Linux), Windows and macOS post-merge on main, the rule @next uses
-  # (scripts/green-sha.sh). The release pull request ran the fast lane only,
-  # so nothing else proves that commit. This waits for its runs, dispatches
-  # macOS post-merge when it has none, and fails at the limit, so publish is
-  # skipped and the draft Release stays a draft.
+  # (Linux), Windows and macOS post-merge on main (scripts/green-sha.sh).
+  # The release pull request ran the fast lane only, so nothing else proves
+  # that commit. This waits for its runs, dispatches macOS post-merge when it
+  # has none, and fails at the limit, so publish is skipped and the draft
+  # Release stays a draft.
   platforms-green:
     name: Linux, Windows and macOS passed the release candidate
     needs: release-please
@@ -328,6 +246,7 @@ jobs:
     permissions:
       actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml
       contents: read
+      issues: read # the kill switch
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
@@ -336,6 +255,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop while @latest is paused
+        run: |
+          set -euo pipefail
+          paused=$(gh issue list --state open --search 'in:title "@latest paused"' --json number,title \
+            --jq '[.[] | select(.title | startswith("@latest paused"))] | .[0].number // empty')
+          [ -z "$paused" ] || { echo "the kill switch is on: issue #$paused is open; close it, then rerun this job" >&2; exit 1; }
       - name: Require the release candidate green on every platform
         run: |
           set -euo pipefail
@@ -366,9 +291,76 @@ jobs:
             { echo "the release candidate $sha is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
           echo "The release candidate $sha passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
 
+  # A path on the hosted-policy list that changed since the last release holds
+  # this one for the owner
+  # (docs/security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner).
+  # The list is the last release's, so a change cannot take its own path off.
+  policy:
+    name: Hosted policy since the last release
+    needs: release-please
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the review environment's protection rules
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          fetch-depth: 0 # the last release's tag
+          persist-credentials: false
+      - id: compare
+        name: Compare hosted policy with the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base=$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')
+          policy=$(git show "refs/tags/$base:.langspan/promotion.json")
+          workflow=$(jq -er '.workflow | strings' <<< "$policy")
+          hosted=$(jq -er '.hosted_policy | if type == "array" and length > 0 and all(type == "string") then .[] else error("hosted_policy must be a list of paths") end' <<< "$policy")
+          paths=()
+          while IFS= read -r path; do paths+=("$path"); done <<< "$hosted"
+          # The run publishes with the workflows of its own commit, which can be newer than the tag.
+          changed=""
+          for commit in HEAD "$GITHUB_SHA"; do
+            found=$(git --literal-pathspecs diff --name-only "refs/tags/$base" "$commit" -- \
+              .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
+            changed+=${found:+"$found"$'\n'}
+          done
+          if [ -z "$changed" ]; then
+            echo "Hosted policy is as in $base." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Hosted policy changed since %s; the owner reviews these before anything is published:\n\n%s\n' "$base" "$changed" | tee -a "$GITHUB_STEP_SUMMARY"
+          # GitHub creates a missing environment, without protection.
+          reviewers=$(gh api "repos/$GH_REPO/environments/next-policy-review" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+          [ "$reviewers" -gt 0 ] ||
+            { echo "the next-policy-review environment has no required reviewers" >&2; exit 1; }
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  # Waits for the owner unless `policy` said nothing changed. It always runs:
+  # a skipped job would skip publish.
+  policy-review:
+    name: Owner review of hosted policy
+    needs: [release-please, policy]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: ${{ needs.policy.outputs.changed == 'false' && 'release' || 'next-policy-review' }}
+    steps:
+      - run: echo "Hosted policy is unchanged or reviewed."
+
   publish:
     name: Checksums, provenance and publish
-    needs: [release-please, platforms-green, build, sbom, sbom-attestation]
+    needs: [release-please, policy-review, platforms-green, build, smoke, sbom, sbom-attestation]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -421,83 +413,6 @@ jobs:
           gh release upload "$TAG" dist/langspan-*.tar.gz dist/langspan-*.cdx.json dist/install.sh dist/SHA256SUMS \
             "dist/langspan-$TAG.sigstore.json"
           gh release edit "$TAG" --draft=false --latest
-
-  # A train tags the soaked commit, so main does not hold the version bump and
-  # the changelog yet. This opens the pull request that records them, as the
-  # release app so its checks run. Nothing from the checkout runs here, and
-  # the bump may touch only the paths release-please writes.
-  release-record:
-    name: Open the pull request that records the release on main
-    needs: [release-please, publish]
-    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.train_head != ''
-    runs-on: ubuntu-24.04
-    environment: release
-    timeout-minutes: 10
-    permissions: {}
-    env:
-      SHA: ${{ needs.release-please.outputs.proved }}
-      TRAIN_PR: ${{ needs.release-please.outputs.train_pr }}
-      TRAIN_HEAD: ${{ needs.release-please.outputs.train_head }}
-      TAG: ${{ needs.release-please.outputs.tag }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write # push the record's branch
-          permission-pull-requests: write # open its pull request
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-          persist-credentials: false
-      - name: Commit, push and open the pull request
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          SLUG: ${{ steps.app-token.outputs.app-slug }}
-        run: |
-          set -euo pipefail
-          version=${TAG#v}
-          # The Rust releaser also bumps each workspace member's Cargo.toml.
-          members=$(python3 -I -c 'import json, tomllib
-          with open("Cargo.toml", "rb") as f:
-              print(json.dumps([p + "/Cargo.toml" for p in tomllib.load(f)["workspace"]["members"]]))')
-          extra=$(jq --argjson members "$members" -ce '[.packages["."]["extra-files"][].path] + $members' release-please-config.json)
-          git fetch origin "$TRAIN_HEAD"
-          git diff --binary "$TAG" "$TRAIN_HEAD" | git apply --index
-          git diff --cached --no-renames --name-only -z | while IFS= read -r -d '' path; do
-            case $path in .release-please-manifest.json | Cargo.toml | Cargo.lock | CHANGELOG.md) continue ;; esac
-            if jq -e --arg path "$path" 'index($path) != null' <<< "$extra" >/dev/null; then continue; fi
-            echo "the bump touches $path, which release-please does not write" >&2
-            exit 1
-          done
-          branch="release-record/$TAG"
-          git -c user.name="${SLUG}[bot]" -c user.email="${SLUG}[bot]@users.noreply.github.com" \
-            commit -q -m "chore(main): release $version"
-          git push "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title "chore(main): release $version" \
-            --body "Records release v$version on main with its version bump and changelog. The tag points at the soaked @next commit $SHA."
-      - name: Close the temporary train pull request and remove its branches
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          base="release-train/$SHA"
-          if ! head=$(gh pr view "$TRAIN_PR" --json baseRefName,headRefName,headRefOid,isCrossRepository |
-            jq -er --arg base "$base" --arg bump "$TRAIN_HEAD" \
-              'select(.baseRefName == $base and .headRefOid == $bump and (.isCrossRepository | not)) | .headRefName'); then
-            echo "::warning::Could not verify branches for temporary PR #$TRAIN_PR; inspect them manually"
-            exit 0
-          fi
-          gh pr close "$TRAIN_PR" --comment "Recorded $TAG in the release catch-up pull request on main." ||
-            echo "::warning::Could not close temporary PR #$TRAIN_PR"
-          for branch in "$head" "$base"; do
-            gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch" ||
-              echo "::warning::Could not delete $branch"
-          done
 
   # What a user gets: the published assets, downloaded on each target's own
   # runner, checked the way docs/install.md says, then run. The targets and
@@ -647,6 +562,82 @@ jobs:
     uses: ./.github/workflows/npm-publish.yml # zizmor: ignore[self-repository] - GitHub's documented form for this repository's workflow at this commit; actionlint rejects '$/'
     with:
       tag: ${{ needs.release-please.outputs.tag }}
+
+  # What `npm install -g langspan` gives a user now: the version this run
+  # published, installed into an empty HOME. The registry can take a few
+  # minutes to list it.
+  verify-latest:
+    name: Install @latest from npm and run it
+    needs: [release-please, npm]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {}
+    outputs:
+      previous: ${{ steps.install.outputs.previous }}
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - id: install
+        name: Install langspan@latest into an empty HOME and run it
+        run: | # zizmor: ignore[adhoc-packages] - installing the published package is the check
+          set -euo pipefail
+          version=${TAG#v}
+          previous=$(npm view langspan versions --json |
+            jq -r --arg v "$version" '[.[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | map(select(. != $v)) | last // empty')
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          for _ in $(seq 20); do
+            latest=$(npm view langspan dist-tags.latest --prefer-online)
+            [ "$latest" != "$version" ] || break
+            sleep 15
+          done
+          [ "$latest" = "$version" ] || { echo "npm's latest is $latest, not $version" >&2; exit 1; }
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home"
+          export HOME="$home" PATH="$home/.npm-global/bin:$PATH"
+          npm install "langspan@latest" --global --prefix "$home/.npm-global" --no-audit --no-fund
+          said=$(langspan --version)
+          [ "$said" = "langspan $version" ] || { echo "installed langspan says '$said', not 'langspan $version'" >&2; exit 1; }
+          langspan demo
+
+  # While its issue is open, platforms-green publishes no further release.
+  kill-switch:
+    name: Pause @latest after a failed post-publish check
+    needs: [release-please, verify-latest]
+    if: failure() && needs.verify-latest.result == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # open the kill-switch issue
+    steps:
+      - name: Open the "@latest paused" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          PREVIOUS: ${{ needs.verify-latest.outputs.previous }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="@latest paused: post-publish check failed for ${TAG#v}"
+          body="$RUNNER_TEMP/paused.md"
+          {
+            printf 'Installing langspan@%s from npm into an empty HOME and running it failed: %s\n\n' "${TAG#v}" "$RUN_URL"
+            printf "No release is published until this issue is closed. Add a \`Prevented-by: <test path, check or PR>\` line to the body or a comment before closing, or the incident guard reopens it.\n\n"
+            printf 'To restore the previous @latest, run with an npm account that may publish langspan:\n\n'
+            printf '    npm dist-tag add langspan@%s latest\n' "${PREVIOUS:-<previous version>}"
+          } > "$body"
+          open=$(gh issue list --state open --search 'in:title "@latest paused"' --json number,title \
+            --jq '[.[] | select(.title | startswith("@latest paused"))] | .[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
 
   # A published release that fails verification stops being the one users
   # get: it is marked a prerelease, the previous release becomes latest

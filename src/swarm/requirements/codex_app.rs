@@ -288,7 +288,6 @@ fn missing(
             share_prompt: true,
             presence: Default::default(),
             outline_reads: false,
-            usage: false,
         };
         let existing = Some(settings).filter(|settings| !settings.is_null());
         settings = install::plan_user_for(vendor, existing, Some(&registration))?;
@@ -437,7 +436,6 @@ mod tests {
             code_briefing: false,
             presence: Default::default(),
             outline_reads: true,
-            usage: false,
         };
         let hooks = install::plan_for(Vendor::Codex, None, Some(&registration)).unwrap();
         let home = detect::UserHome::new(Some(base.join("home"))).unwrap();

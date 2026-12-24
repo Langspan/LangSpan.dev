@@ -62,7 +62,6 @@ impl Scratch {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
             vendor,
             user_level: false,
             native_grok: false,

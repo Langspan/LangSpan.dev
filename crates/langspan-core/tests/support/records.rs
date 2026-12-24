@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, IntentPart, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions,
-    Rebased, RemoteWork, SinceFrom, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity,
-    TrailFacts, TurnQueueing, TypedMentions, UnitKey, WrittenLines, apply, decide,
+    Rebased, RemoteWork, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing,
+    TypedMentions, UnitKey, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -863,25 +863,6 @@ impl Remember {
     }
 }
 
-/// Optional fields of `Command::SessionEnd`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct SessionEnd {
-    pub trail: Option<TrailFacts>,
-}
-
-#[allow(dead_code)]
-impl SessionEnd {
-    /// Builds `Command::SessionEnd` for `session`.
-    pub fn of(self, session: impl Into<String>) -> Command {
-        let SessionEnd { trail } = self;
-        Command::SessionEnd {
-            session_id: session.into(),
-            trail,
-        }
-    }
-}
-
 /// Optional fields of `Command::SessionPrompt`.
 #[derive(Default)]
 #[allow(dead_code)]
@@ -919,27 +900,6 @@ impl SessionStop {
             session_id: session.into(),
             failure,
             prompt_id,
-        }
-    }
-}
-
-/// Optional fields of `Command::Recap`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct Recap {
-    pub tag: Option<String>,
-    pub since: Option<SinceFrom>,
-}
-
-#[allow(dead_code)]
-impl Recap {
-    /// Builds `Command::Recap` for `workspace`.
-    pub fn of(self, workspace: impl Into<String>) -> Command {
-        let Recap { tag, since } = self;
-        Command::Recap {
-            workspace_id: workspace.into(),
-            tag,
-            since,
         }
     }
 }

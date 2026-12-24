@@ -1,47 +1,145 @@
-//! A log or snapshot that holds what a removed feature recorded still loads
-//! and is read back whole, and what it recorded changes nothing.
+//! A stored log and snapshot that hold what removed features recorded still
+//! load. The log is the replay fixture, which holds every event type; a cut
+//! moves its names from `LEAVING` to the lists of what is `GONE`.
+
+use std::collections::BTreeSet;
 
 use langspan_core::{
     Event, NoticeVia, Outcome, SessionActivity, SnapshotRecord, State, apply, decide,
 };
 use serde_json::{Value, json};
 
-#[test]
-fn events_of_a_removed_feature_are_read_back_whole_and_change_nothing() {
-    let mut state = State::default();
-    for line in [
-        r#"{"type":"booted","generation":1}"#,
-        r#"{"type":"workspace_registered","workspace":{"workspace_id":"app","root":"/repos/app"}}"#,
-    ] {
-        apply(&mut state, &serde_json::from_str(line).unwrap()).unwrap();
-    }
-    let before = state.clone();
-    for line in [
-        include_str!("../../../fixtures/wake-enabled-event-v10.json"),
-        include_str!("../../../fixtures/wake-started-event-v10.json"),
-        include_str!("../../../fixtures/wake-bound-event-v10.json"),
-        include_str!("../../../fixtures/wake-answered-event-v10.json"),
-        include_str!("../../../fixtures/wake-finished-event-v10.json"),
-        include_str!("../../../fixtures/wake-failed-event-v10.json"),
-        include_str!("../../../fixtures/wake-disabled-event-v10.json"),
-        include_str!("../../../fixtures/keys-recorded-event-v10.json"),
-        include_str!("../../../fixtures/conflict-table-loaded-event-v10.json"),
-    ] {
-        let event: Event = serde_json::from_str(line).unwrap();
-        assert_eq!(serde_json::to_string(&event).unwrap(), line.trim_end());
-        apply(&mut state, &event).unwrap();
-    }
-    assert_eq!(state, before);
+/// Read back whole, and change nothing.
+const GONE: [&str; 16] = [
+    "conflict_table_loaded",
+    "example_recorded",
+    "example_retired",
+    "example_shown",
+    "git_trouble_observed",
+    "keys_recorded",
+    "trail_recorded",
+    "trail_taken",
+    "usage_recorded",
+    "wake_answered",
+    "wake_bound",
+    "wake_disabled",
+    "wake_enabled",
+    "wake_failed",
+    "wake_finished",
+    "wake_started",
+];
+
+/// Of features to be removed: read back whole, and still applied.
+const LEAVING: [&str; 5] = [
+    "collision_resolved",
+    "policy_set",
+    "read_outlined",
+    "refusal_settled",
+    "reserved",
+];
+
+/// What a removed feature kept in a snapshot: where, one value, and whether
+/// the snapshot written next still holds it.
+fn snapshot_fields() -> [(&'static str, Value, bool); 11] {
+    let intent = json!([{"kind": "rename", "symbol": "send", "to": "transmit"}]);
+    let trail = json!({"work": [{"session_id": "alice", "workspace_id": "work", "at_ms": 5,
+        "generation": 1, "summary": "a task", "read": ["src/api.rs"], "taken_by": "dana"}]});
+    let claim = json!({"key": "adr", "number": 40, "scope": "repo", "session_id": "bob",
+        "workspace_id": "work", "at_ms": 12});
+    [
+        (
+            "/state/wakes",
+            json!({"work": {"starts": [{"at_ms": 1}]}}),
+            false,
+        ),
+        ("/examples", json!({"work": []}), false),
+        (
+            "/example_offers",
+            json!({"work": {"example-1": ["bob"]}}),
+            false,
+        ),
+        ("/conflict_waits", json!({"work": 400}), true),
+        ("/trails", trail, false),
+        (
+            "/unsettled",
+            json!({"bob": [{"kind": "conflict", "paths": ["src/a.rs"], "at_ms": 5}]}),
+            true,
+        ),
+        (
+            "/state/reservations",
+            json!({"repo": {"adr": {"claims": [claim], "highest": 40}}}),
+            true,
+        ),
+        (
+            "/state/activity/alice/outlined",
+            json!([{"path": "src/big.rs", "digest": "3".repeat(64)}]),
+            true,
+        ),
+        ("/state/intents/typed/parts", intent, true),
+        ("/state/intents/typed/changes", json!(["http.api"]), true),
+        ("/state/intents/typed/reads", json!(["db.schema"]), true),
+    ]
+}
+
+fn put(value: &mut Value, pointer: &str, field: Value) {
+    let (parent, name) = pointer.rsplit_once('/').unwrap();
+    value.pointer_mut(parent).expect(pointer)[name] = field;
+}
+
+fn load(line: &str) -> Event {
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"))
 }
 
 #[test]
-fn a_snapshot_with_a_removed_feature_loads_without_it() {
-    let mut snapshot: Value = serde_json::to_value(State::default()).unwrap();
-    let clean = snapshot.clone();
-    snapshot["wakes"] =
-        json!({"app": {"setting": {"host": "claude-code"}, "starts": [{"at_ms": 1}]}});
-    let state: State = serde_json::from_value(snapshot).unwrap();
-    assert_eq!(serde_json::to_value(&state).unwrap(), clean);
+fn a_log_and_snapshot_with_what_removed_features_kept_still_load() {
+    let mut state = State::default();
+    let mut seen = BTreeSet::new();
+    for line in include_str!("fixtures/replay/events.jsonl").lines() {
+        let raw: Value = serde_json::from_str(line).unwrap();
+        let name = raw["type"].as_str().unwrap().to_string();
+        for (kind, pointer, field) in [
+            (
+                "intent_set",
+                "/intent/parts",
+                json!([{"kind": "remove", "symbol": "send"}]),
+            ),
+            ("intent_set", "/intent/changes", json!(["http.api"])),
+            ("intent_set", "/intent/reads", json!(["db.schema"])),
+            ("landed", "/landing/adapted", json!(["4".repeat(40)])),
+            ("briefing_delivered", "/paths", json!(["src/api.rs"])),
+        ] {
+            if kind == name {
+                let mut older = raw.clone();
+                put(&mut older, pointer, field);
+                apply(&mut state.clone(), &load(&older.to_string())).expect(pointer);
+            }
+        }
+        let event = load(line);
+        assert_eq!(serde_json::to_string(&event).unwrap(), line);
+        let before = state.clone();
+        apply(&mut state, &event).unwrap_or_else(|e| panic!("{e}: {line}"));
+        if GONE.contains(&name.as_str()) {
+            assert_eq!(state, before, "{name} changes nothing");
+        }
+        seen.insert(name);
+    }
+    for name in GONE.iter().chain(&LEAVING) {
+        assert!(seen.contains(*name), "the log holds a {name}");
+    }
+
+    let mut stored = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
+    let typed = json!({"session_id": "typed", "workspace_id": "work", "paths": [],
+        "summary": "rename send", "generation": 1});
+    put(&mut stored, "/state/intents/typed", typed);
+    for (pointer, field, _) in snapshot_fields() {
+        put(&mut stored, pointer, field);
+    }
+    let read: SnapshotRecord = serde_json::from_value(stored).unwrap();
+    let written = serde_json::to_value(SnapshotRecord::of(&read.into_state())).unwrap();
+    for (pointer, field, kept) in snapshot_fields() {
+        let expected = kept.then_some(field);
+        assert_eq!(written.pointer(pointer), expected.as_ref(), "{pointer}");
+    }
 }
 
 /// The between-steps watcher: the notices it told and the replies it counted

@@ -968,8 +968,6 @@ mod tests {
             "langspan_flaky_tests",
             "langspan_recall",
             "langspan_history",
-            "langspan_today",
-            "langspan_report",
             "langspan_policy",
         ] {
             assert_eq!(

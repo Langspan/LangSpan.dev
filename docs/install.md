@@ -82,7 +82,7 @@ The package needs Node.js 18 or later and supports the four targets above.
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 
-Each release is published to npm with provenance, after the release workflow has checked the published archives. npm's `latest` tag names the release these docs describe. The `next` tag names a pre-release built from `main`; install it with `npm install -g langspan@next`. The [threat model](security/threat-model.md#npm-publishing) describes how both are published. The source is [`packaging/npm`](../packaging/npm).
+Each release is published to npm with provenance, after the release workflow has checked the published archives. npm's `latest` tag names the release these docs describe. The [threat model](security/threat-model.md#npm-publishing) describes how it is published. The source is [`packaging/npm`](../packaging/npm).
 
 ## Use the Claude Code plugin
 
@@ -136,7 +136,7 @@ The block does the following:
 
 zsh and bash 5.1 or later take a pasted block as a whole, so setup's question waits for you. An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 
-On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Setup shows LangSpan's Codex hooks and asks about them on their own. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan watch` to follow their activity. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
+On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Setup shows LangSpan's Codex hooks and asks about them on their own. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
 
 <a id="verify-a-download"></a>
 

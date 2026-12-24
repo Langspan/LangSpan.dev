@@ -104,7 +104,7 @@ Usage: langspan --help
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
-                                 workspace out of status, recap, briefings and the
+                                 workspace out of status, briefings and the
                                  dashboard; its events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
@@ -312,51 +312,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
-                                 edits, interface changes, checks, landings, notes and
-                                 messages not yet acknowledged, then withdrawn ones.
-                                 --tag lists only the notes carrying TAG.
-                                 --since-away (or --since-seq SEQ) adds what happened
-                                 since the last interactive session before a gap of
-                                 2 hours (LANGSPAN_AWAY_AFTER_MS), or since event SEQ
-  trail WORKSPACE [--limit N]    Trails ended sessions left, newest first (--limit 1
-                                 to 16, default 4): task line, files read and edited
-                                 with line ranges, checks after the last write, files
-                                 left uncommitted, and who was told. Reads only
-  today [WORKSPACE] [--since RFC3339]
-                                 What each session did since local midnight (or the
-                                 time given), refusals by kind, checks, landings, and
-                                 what is still open. Reads only; acknowledges nothing
-  usage [WORKSPACE] [--since RFC3339]
-                                 Tokens per session, host and model, as hooks
-                                 installed with --usage on recorded them at each stop.
-                                 Tokens only; a cost column appears only when
-                                 prices.json in the state directory gives prices,
-                                 and says it is computed from that file
-  report WORKSPACE [--since RFC3339]
-                                 Per session and per host kind: edits admitted, those
-                                 not compared with a read, edits observed without
-                                 admission, shell writes seen only after the command,
-                                 reads, intents set/ended/left open, refusals,
-                                 unchanged retries, briefings. Counts of recorded
-                                 events (all of them without --since). Reads only
-  report ledger --since TIME [--until TIME] [--rev REV] [--runs FILE] [--junit DIR]
-                [--issues FILE] [--out FILE] [--root DIR]
-                                 Landed commits in the window on REV's first parent
-                                 (default origin/main), reverts and Fixes-landed
-                                 fix-ups within 7 days of their landing, retried tests
-                                 in nextest JUnit reports, CI reruns that passed and
-                                 main-red and trunk-red issues opened, from files
-                                 gh saved. Markdown, or the JSON with --out or --json
-  report touches (--repo OWNER/NAME | --from FILE) --person LOGIN... [--since DATE]
-                 [--limit N] [--save FILE]
-                                 Person-touches per merged pull request, by ISO week:
-                                 merges, approvals, reviews, comments, commits and
-                                 needs-owner, read through gh or from a saved file
-  count [--month YYYY-MM]        Refusals in one local month (default: this one), by
-                                 kind and workspace, once per session, kind and files
-                                 a day, and how many were retried and let through.
-                                 Says what LangSpan did, not what it saved. Reads only
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired
@@ -366,24 +321,6 @@ Usage: langspan --help
                                  Mark an open collision resolved by hand, naming
                                  the session that did it (none from your own
                                  terminal). One already closed is left as it is
-  git-trouble WORKSPACE [--weeks N]
-                                 Per ISO week (default 26, at most 104) of the
-                                 checkout's history: commits, reverts and merges
-                                 that name a conflict, from `git log` (at most 20,000
-                                 commits and 10 s). Then the conflicts, rejected
-                                 pushes and reverts hooks saw in agents' shells.
-                                 Computed here; nothing is sent. Reads only
-  briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
-                                 after a read, written unread, read only or unopened,
-                                 and the files written that no briefing named. Counts
-                                 of what sessions did after a briefing, not of what it
-                                 caused. Reads only
-  tokens --onto BRANCH [--days N] [--root DIR]
-                                 Claude Code tokens per merged change by local day
-                                 (default 14 days): usage counts from the transcripts
-                                 in CLAUDE_CONFIG_DIR or ~/.claude, first-parent
-                                 commits of BRANCH, process changes marked, and the
-                                 confounders. No daemon. Reads only
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only
@@ -559,12 +496,9 @@ Usage: langspan --help
   websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
                                  ("websocket" in config.json), printed once and kept
                                  only as a digest; revoke stops it at once
-  watch --ndjson [--root DIR] [--max-lines N]
-                                 Stream a snapshot followed by one line per event.
-                                 Stop after N lines when --max-lines is given
   statusline [--root DIR] [--deadline-ms N] [--width N]
-                                 Working sessions, prompts needing you, prevented
-                                 conflicts and broken builds since midnight, as
+                                 Working sessions, prompts needing you and
+                                 refusals since midnight, as
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
@@ -637,14 +571,11 @@ Usage: langspan --help
                                  refuses a session's first whole read
                                  of a large indexed file once, with the file's
                                  definitions and their lines as the reason.
-                                 --usage on (off by default; Claude Code) records
-                                 each turn's token counts from the transcript at
-                                 its stop; off, no transcript is opened
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
-                                 [--usage on] [--skill] [--apply]
+                                 [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -656,7 +587,7 @@ Usage: langspan --help
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
+          [--outline-reads on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

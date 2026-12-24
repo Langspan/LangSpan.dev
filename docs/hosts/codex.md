@@ -72,7 +72,7 @@ Codex runs `langspan hook codex` at these events:
 | `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
 | `SubagentStart` | | Registers the subagent below your session, tells it its own session ID and adds the full briefing. |
 | `SubagentStop` | | Ends the subagent's own session, not its parent's. |
-| `SessionEnd` | | Ends the session and leaves its trail. |
+| `SessionEnd` | | Ends the session. |
 
 Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events, all but `SubagentStart`. A subagent uses the ID it is told when it calls LangSpan's MCP tools, so that a commit takes its own work alone.
 

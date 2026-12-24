@@ -9,7 +9,7 @@ pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, outline_reads, presence, switch, usage};
+use super::options::{no_unused_options, outline_reads, presence, switch};
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -171,7 +171,6 @@ fn project_registration(
         code_briefing: switch(options, "--code-briefing")?,
         presence: presence(options)?,
         outline_reads: outline_reads(options)?,
-        usage: usage(options)?,
     })
 }
 
@@ -187,7 +186,6 @@ fn user_hook_options(
         share_prompt: switch(options, "--prompt-summary")?,
         presence: presence(options)?,
         outline_reads: outline_reads(options)?,
-        usage: usage(options)?,
     })
 }
 

@@ -19,7 +19,6 @@ pub mod codex;
 mod decision_hold;
 mod deny;
 mod ended_workers;
-mod git_trouble;
 mod held_once;
 mod lifecycle;
 mod main_moved;
@@ -38,7 +37,6 @@ mod spool;
 pub(crate) mod swarm;
 mod tool_call;
 pub mod unknown_tool;
-mod usage;
 mod wait;
 mod workspace;
 use crate::briefing::context;
@@ -75,7 +73,6 @@ pub(crate) use context::{
     interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
 };
 pub(crate) use deny::*;
-pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]

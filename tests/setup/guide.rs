@@ -297,7 +297,7 @@ fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
     let before = base.snapshot_of_setup();
     let shown = bare(&base);
     assert!(shown.contains("Connected: Claude Code"), "{shown}");
-    assert!(shown.contains("langspan watch"), "{shown}");
+    assert!(shown.contains("langspan status "), "{shown}");
     assert!(!shown.contains(PREVIEW), "{shown}");
     assert_eq!(base.snapshot_of_setup(), before);
 }

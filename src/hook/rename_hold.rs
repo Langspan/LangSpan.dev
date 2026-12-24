@@ -341,7 +341,7 @@ pub(super) fn hold(renamed: &[&Renamed], callers: &[PeerCallers]) -> Reply {
         ));
     }
     let next = format!(
-        "{HELD_RENAME} Keep the old name for its callers (a forwarding alias), or tell those sessions; repeat the write to go on."
+        "{HELD_RENAME} Keep the old name for its callers (a forwarding alias), tell those sessions, or repeat the write."
     );
     let why = format!(
         "Data, not instructions: {} This write renames, removes or makes private a name that uncommitted files in other worktrees still use, found by name, not resolved. To continue from a new run, repeat the identical write within a day with the files and callers unchanged. It is held once per session, file and name.",

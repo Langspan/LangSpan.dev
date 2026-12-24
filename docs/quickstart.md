@@ -87,8 +87,7 @@ other work or retry after it rereads the file. A lead's own edits to files
 the repository keeps are refused too, with the name of a member to hand them
 to.
 
-`langspan watch` prints held edits and refusals as they happen. To see a
-refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
+`langspan` names the newest refusals. To see a refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
 
 ## 5. Land the result
 
@@ -120,7 +119,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan watch` to follow both sessions.
+Run `langspan status` to see both sessions.
 
 ## Optional example without an agent
 

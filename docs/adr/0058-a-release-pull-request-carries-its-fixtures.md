@@ -14,6 +14,4 @@ version and opens only stores last written by 0.70.0 or later
 ([ADR 0038](0038-store-rollback.md)). A release therefore adds nothing to the
 tests, and the jobs, their script and the lists are removed. Golden stores are
 added by hand when a release changes the event format
-([ADR 0015](0015-version-tolerance.md)). `release-record` keeps the one part
-that was not about fixtures: the pull request that records a train's version
-bump on `main`.
+([ADR 0015](0015-version-tolerance.md)).

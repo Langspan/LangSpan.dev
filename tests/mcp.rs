@@ -194,15 +194,11 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_map"
                 | "langspan_plan_work"
                 | "langspan_blind_spots"
-                | "langspan_recap"
                 | "langspan_show_message"
                 | "langspan_message_status"
                 | "langspan_recall"
                 | "langspan_history"
-                | "langspan_today"
-                | "langspan_report"
                 | "langspan_land_queue"
-                | "langspan_briefing_stats"
                 | "langspan_doctor"
                 | "langspan_collisions"
                 | "langspan_flaky_tests"
@@ -1803,64 +1799,6 @@ async fn stdio_decide_records_replays_lists_and_refuses_as_the_cli_does() {
         .await,
     );
     assert_eq!(listed.outcome, Outcome::Decisions { decisions: vec![] });
-    disconnect(client).await;
-}
-
-/// Roadmap C9: the recap tool answers with the trail an ended session left,
-/// read-only, and asking for it neither delivers nor takes it.
-#[tokio::test]
-async fn stdio_recap_lists_an_ended_sessions_trail_without_taking_it() {
-    let directory = TestDirectory::new();
-    let state_dir = directory.state_dir();
-    let root = directory.workspace();
-    let _daemon = Daemon::start(&state_dir).await;
-    for phase in ["PreToolUse", "PostToolUse"] {
-        claude_write_hook(&state_dir, &root, "alice", "src/shared.rs", "x\n", phase);
-    }
-    call_ipc(
-        &state_dir,
-        "end-alice",
-        Operation::SessionEnd {
-            session_id: "claude-code.alice".into(),
-            trail: None,
-        },
-    )
-    .await;
-    let client = connect(&state_dir).await;
-    let recap =
-        response(call_tool(&client, "langspan_recap", json!({"workspace_id": "app"})).await);
-    let Outcome::Recap { recap } = &recap.outcome else {
-        panic!("{recap:?}");
-    };
-    let trail = &recap.trails[0].trail;
-    assert_eq!(trail.session_id, "claude-code.alice");
-    assert_eq!(trail.edited[0].path, "src/shared.rs");
-    assert!(trail.partial);
-    assert_eq!(trail.taken_by, None);
-    disconnect(client).await;
-}
-
-/// `langspan_briefing_stats` (issue #43) answers over the real MCP stdio
-/// server and daemon from the persisted log. A workspace with no
-/// briefed session yields zeros. The daemon and socket are what
-/// is verified; the settling rules are in the core tests.
-#[tokio::test]
-async fn stdio_briefing_stats_answers_from_the_log_through_the_daemon() {
-    let directory = TestDirectory::new();
-    let state_dir = directory.state_dir();
-    let _daemon = Daemon::start(&state_dir).await;
-    let client = connect(&state_dir).await;
-    let result = call_tool(
-        &client,
-        "langspan_briefing_stats",
-        json!({"workspace_id": "app"}),
-    )
-    .await;
-    assert_ne!(result.is_error, Some(true), "{result:?}");
-    let value = result.structured_content.expect("structured stats");
-    assert_eq!(value["workspace_id"], "app");
-    assert_eq!(value["sessions"], 0);
-    assert_eq!(value["exit_code"], 0);
     disconnect(client).await;
 }
 

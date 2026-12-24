@@ -37,10 +37,7 @@ struct HostEvent {
     tool_input: Option<Value>,
     cwd: Option<String>,
     is_interrupt: Option<bool>,
-    /// A completed `Bash` call's `stdout` and `stderr`, read only for Git trouble (issue #83).
     tool_response: Option<Value>,
-    /// A failed call's message; for `Bash`, `Exit code N` and its output.
-    error: Option<String>,
     /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
     #[serde(default, rename = "toolInputTruncated")]
@@ -173,13 +170,9 @@ fn failure_type(error: Option<&Value>) -> String {
 
 fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     let kind = match event.hook_event_name.as_str() {
-        "Stop" => TurnKind::Stop {
-            failure: None,
-            read_usage: true,
-        },
+        "Stop" => TurnKind::Stop { failure: None },
         "StopFailure" => TurnKind::Stop {
             failure: Some(failure_type(event.error.as_ref())),
-            read_usage: true,
         },
         "SubagentStop" => TurnKind::SubagentStop,
         "PostToolBatch" => {
@@ -509,52 +502,7 @@ fn shell(
     if let Phase::ShellPost { ran, .. } = &mut operation.phase {
         *ran = event.hook_event_name != "PermissionDenied";
     }
-    let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
-    Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))
-}
-
-/// Parses a finished `Bash` call's output from Claude Code 2.1.332 (`fixtures/claude-code-2.1.332`).
-/// Interrupted calls return `None`.
-fn shell_result(
-    phase: Phase,
-    response: Option<&Value>,
-    error: Option<&str>,
-) -> Option<crate::hook::ShellResult> {
-    match phase {
-        Phase::Post(ToolResult::Succeeded) => {
-            let response = response?;
-            if response.get("interrupted") == Some(&Value::Bool(true)) {
-                return None;
-            }
-            let text = |key| {
-                response
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-            };
-            let grok = text("output_for_prompt");
-            Some(crate::hook::ShellResult {
-                exit: response
-                    .get("exit_code")
-                    .and_then(Value::as_i64)
-                    .and_then(|code| code.try_into().ok()),
-                output: format!("{}\n{}{grok}", text("stdout"), text("stderr")),
-            })
-        }
-        Phase::Post(ToolResult::Failed) => {
-            let error = error?;
-            let (exit, output) = error
-                .strip_prefix("Exit code ")
-                .and_then(|rest| rest.split_once('\n'))
-                .and_then(|(code, output)| Some((Some(code.parse::<i32>().ok()?), output)))
-                .unwrap_or((None, error));
-            Some(crate::hook::ShellResult {
-                exit,
-                output: output.into(),
-            })
-        }
-        _ => None,
-    }
+    Ok(crate::hook::execute(operation, &config, deadline).timed(started))
 }
 
 #[cfg(test)]
