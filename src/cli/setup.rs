@@ -813,6 +813,10 @@ pub fn user_install(
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
+        if vendor == Vendor::ClaudeCode {
+            let dir = &home.files(vendor).config_dir;
+            task_skills.extend(crate::cli::task_skills::plan_retired(dir)?);
+        }
         if install && !with_skill {
             continue;
         }

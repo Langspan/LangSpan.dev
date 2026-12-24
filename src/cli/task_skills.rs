@@ -160,6 +160,14 @@ const RETIRED: TaskSkill = TaskSkill {
     body: "",
 };
 
+/// The plan that takes the retired skill's file from Claude Code's
+/// configuration directory `dir`, when LangSpan's is there.
+pub(crate) fn plan_retired(dir: &Path) -> Result<Option<(&'static TaskSkill, Plan)>, crate::Error> {
+    let path = dir.join("skills").join(RETIRED.name).join("SKILL.md");
+    let plan = plan_file(&RETIRED, path, false)?;
+    Ok((!plan.unchanged()).then_some((&RETIRED, plan)))
+}
+
 /// Every task skill's plan under Claude Code's configuration directory `dir`.
 pub(crate) fn plan_all(
     dir: &Path,
@@ -167,9 +175,7 @@ pub(crate) fn plan_all(
 ) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
     SKILLS
         .iter()
-        .map(|skill| (skill, install))
-        .chain([(&RETIRED, false)])
-        .map(|(skill, install)| {
+        .map(|skill| {
             let path = dir.join("skills").join(skill.name).join("SKILL.md");
             Ok((skill, plan_file(skill, path, install)?))
         })

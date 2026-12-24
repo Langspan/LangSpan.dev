@@ -1116,6 +1116,17 @@ fn user_skill_findings(
             findings.push((false, format!("{name}: {problem}.")));
         }
     }
+    if vendor == crate::install::Vendor::ClaudeCode
+        && let Ok(Some((_, plan))) = crate::cli::task_skills::plan_retired(&files.config_dir)
+    {
+        findings.push((
+            false,
+            format!(
+                "{name}: the skill in {} names commands that are gone; run `langspan install --hosts {name} --apply` to remove it.",
+                plan.path.display()
+            ),
+        ));
+    }
 }
 
 fn default_state_dir_finding(
