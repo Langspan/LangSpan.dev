@@ -1,8 +1,8 @@
-//! Remembered notes, scan outcomes and the bounded account of a workspace.
+//! Remembered notes, scan outcomes and the history of a definition.
 #[path = "support/records.rs"]
 mod records;
 
-use langspan_core::{Command, Event, Outcome, Recap, State, ToolResult, apply, decide};
+use langspan_core::{Command, Event, Outcome, State, ToolResult, apply, decide};
 use records::{Brief, Remember, run};
 
 fn ready() -> State {
@@ -65,21 +65,6 @@ fn notes_for(state: &mut State, session: &str, id: &str) -> Vec<String> {
     }
 }
 
-fn recap(state: &mut State) -> Recap {
-    match run(
-        state,
-        "read",
-        Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-        },
-        100,
-    ) {
-        Outcome::Recap { recap } => recap,
-        other => panic!("{other:?}"),
-    }
-}
-
 #[test]
 fn a_note_reaches_sessions_it_concerns_and_survives_a_restart_until_forgotten() {
     let mut state = ready();
@@ -113,7 +98,7 @@ fn a_note_reaches_sessions_it_concerns_and_survives_a_restart_until_forgotten() 
 
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     assert_eq!(
-        recap(&mut state).notes.len(),
+        state.notes()["work"].len(),
         2,
         "remembered across a restart"
     );
@@ -144,7 +129,7 @@ fn a_note_reaches_sessions_it_concerns_and_survives_a_restart_until_forgotten() 
         again.outcome,
         Outcome::Forgotten { removed: false, .. }
     ));
-    assert_eq!(recap(&mut state).notes[0].note_id, "n-file");
+    assert_eq!(state.notes()["work"][0].note_id, "n-file");
 }
 
 #[test]
@@ -212,69 +197,15 @@ fn a_failed_scan_is_recorded_once_and_cleared_by_a_complete_one() {
         1
     );
     assert_eq!(
-        recap(&mut state).scan_failure.unwrap().detail,
+        state.scan_failures()["work"].detail,
         "file-count bound exceeded"
     );
     run(&mut state, "s4", scan(None), 5);
-    assert!(recap(&mut state).scan_failure.is_none());
+    assert!(!state.scan_failures().contains_key("work"));
     let long = "x\n".repeat(400);
     run(&mut state, "s5", scan(Some(&long)), 6);
     let detail = &state.scan_failures()["work"].detail;
     assert!(detail.len() <= 200 && !detail.contains('\n'));
-}
-
-#[test]
-fn a_recap_is_bounded_and_orders_current_sessions_first() {
-    let mut state = ready();
-    for index in 0..20 {
-        let session = format!("peer{index:02}");
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.clone(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-        for file in 0..12 {
-            edited(
-                &mut state,
-                &session,
-                &format!("src/f{file}.rs"),
-                100 + index * 20 + file,
-            );
-        }
-    }
-    let recap = recap(&mut state);
-    assert_eq!(recap.sessions.len(), 16);
-    assert_eq!(recap.omitted_sessions, 6);
-    assert_eq!(recap.sessions[0].session_id, "peer19", "most recent first");
-    assert!(
-        recap
-            .sessions
-            .iter()
-            .all(|session| session.recent.len() <= 8)
-    );
-    assert!(
-        serde_json::to_vec(&recap).unwrap().len() < 48 * 1024,
-        "fits one frame"
-    );
-    assert!(matches!(
-        decide(
-            &state,
-            &Command::Recap {
-                workspace_id: "nowhere".into(),
-                tag: None,
-            },
-            "r",
-            1
-        )
-        .outcome,
-        Outcome::Error { .. }
-    ));
 }
 
 #[test]
@@ -294,7 +225,7 @@ fn a_partial_scan_shows_its_coverage_until_a_scan_versions_everything() {
         }
     };
     run(&mut state, "c1", scan(None, Some(partial.clone())), 1);
-    assert_eq!(recap(&mut state).scan_coverage, Some(partial.clone()));
+    assert_eq!(state.scan_coverage().get("work"), Some(&partial));
     assert!(
         decide(&state, &scan(None, Some(partial.clone())), "c2", 2)
             .events
@@ -302,9 +233,9 @@ fn a_partial_scan_shows_its_coverage_until_a_scan_versions_everything() {
         "the same coverage again is the same fact"
     );
     run(&mut state, "c3", scan(Some("deadline elapsed"), None), 3);
-    assert_eq!(recap(&mut state).scan_coverage, Some(partial));
+    assert_eq!(state.scan_coverage().get("work"), Some(&partial));
     run(&mut state, "c4", scan(None, Some(Default::default())), 4);
-    assert_eq!(recap(&mut state).scan_coverage, None);
+    assert_eq!(state.scan_coverage().get("work"), None);
     let too_many = langspan_core::ScanCoverage {
         too_large: 20,
         too_large_paths: (0..9).map(|i| format!("f{i}")).collect(),

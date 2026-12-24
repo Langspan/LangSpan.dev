@@ -92,7 +92,7 @@ pub struct State {
     pub(crate) messages: BTreeMap<String, Vec<Message>>,
     /// The latest messages sent per workspace, newest first, at most
     /// `MAX_MESSAGES`, with every session that received each one and
-    /// whether it was withdrawn: what a withdrawal and the recap read.
+    /// whether it was withdrawn: what a withdrawal reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) message_history: BTreeMap<String, Vec<Message>>,
     /// IDs of the messages per workspace that newer ones pushed out of

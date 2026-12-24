@@ -36,7 +36,6 @@ pub const CAPABILITIES: &[&str] = &[
     "landing_rewrites",
     "lead_writes",
     "message_paths",
-    "notice_recipients",
     "observed_unadmitted",
     "opaque_events",
     "outline_reads",

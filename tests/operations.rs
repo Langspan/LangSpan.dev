@@ -341,7 +341,7 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
 }
 
 #[test]
-fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_up() {
+fn a_remembered_note_reaches_the_next_session_on_that_file_until_forgotten() {
     let mut w = World::new();
     w.start();
     w.edits("alice", "a1", "src/api.rs");

@@ -508,10 +508,9 @@ fn the_notice_told_event_survives_a_round_trip() {
 }
 
 /// Issue #489: a session that claims a dependent file and then prompts is
-/// recorded as told once, however often the hook reports it, and the recap
-/// names it as the notice's recipient.
+/// recorded as told once, however often the hook reports it.
 #[test]
-fn a_prompt_after_claiming_a_dependent_file_records_one_delivery_and_names_the_recipient() {
+fn a_prompt_after_claiming_a_dependent_file_records_one_delivery() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
     notice(&mut state, "n1", &["src/api.rs"], 2_000);
@@ -522,24 +521,4 @@ fn a_prompt_after_claiming_a_dependent_file_records_one_delivery_and_names_the_r
     assert_eq!(told(&first).len(), 1, "{first:?}");
     let again = shown(&mut state, "s2", &[&ids[0]], 3_200);
     assert!(told(&again).is_empty(), "{again:?}");
-    let (outcome, _) = run(
-        &mut state,
-        "r1",
-        Command::Recap {
-            workspace_id: "main".into(),
-            tag: None,
-        },
-        4_000,
-    );
-    let Outcome::Recap { recap } = outcome else {
-        panic!("not a recap")
-    };
-    assert_eq!(
-        recap.notice_recipients,
-        vec![langspan_core::NoticeRecipient {
-            notice_id: ids[0].clone(),
-            session_id: "alice".into(),
-            via: NoticeVia::Briefing,
-        }]
-    );
 }

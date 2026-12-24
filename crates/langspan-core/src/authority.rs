@@ -99,7 +99,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveCheckoutRun { .. }
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
-        | Command::Recap { .. }
         | Command::Recall { .. }
         | Command::History { .. }
         | Command::StateSummary { .. }

@@ -488,14 +488,6 @@ pub struct ToldNotice {
     pub via: NoticeVia,
 }
 
-/// A session an interface notice was told to, and how (issue #489).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NoticeRecipient {
-    pub notice_id: String,
-    pub session_id: String,
-    pub via: NoticeVia,
-}
-
 /// An exported symbol of a file changed between two indexed versions, with
 /// the files that mention the name. A rename shows as a removal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

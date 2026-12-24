@@ -585,7 +585,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             sessions.join(", "),
             paths.join(", ")
         ),
-        Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::History { history } => print_history(history)?,
         Outcome::Collisions { list, .. } => collisions::print(list),

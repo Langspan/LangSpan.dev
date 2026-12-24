@@ -38,7 +38,7 @@ gen-docs`).
 
 | Capability | Fields it adds |
 | --- | --- |
-| `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags`; `recap`'s `tag` (roadmap E1) |
+| `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags` (roadmap E1) |
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) |
 | `briefing_outcomes` | a delivery's `paths` in an event page (issue #43) |
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
@@ -63,7 +63,6 @@ gen-docs`).
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) |
 | `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
-| `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) |
 | `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) |
@@ -145,7 +144,7 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `git_trouble`,
+  granted the rest and goes on. `git_trouble`, `notice_recipients`,
   `recap_since`, `refusal_outcomes`, `trails`, `usage` and `wake` were withdrawn
   on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart

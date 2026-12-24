@@ -10,7 +10,7 @@ use crate::{
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
     Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
-    PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
+    PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall,
     RecordedEvent, RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SemanticEdge,
     SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
     StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
@@ -455,9 +455,6 @@ pub enum Outcome {
     UncoordinatedObserved {
         sessions: Vec<String>,
         paths: Vec<String>,
-    },
-    Recap {
-        recap: Recap,
     },
     Recall {
         recall: Recall,

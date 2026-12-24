@@ -290,7 +290,6 @@ cases! {
     CheckoutObserved => "observe checkout",
     CheckoutRunObserved => "observe checkout run",
     UncoordinatedObserved => "observe uncoordinated",
-    Recap => "recap request",
     Recall => "recall",
     History => "graph history",
     StateSummary => "state summary request",
@@ -711,11 +710,6 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.request(
-        "recap request",
-        "read",
-        json!({"op": "recap", "workspace_id": "w"}),
-    );
     t.case("graph history", &["graph", "history", "w", "parse"]);
     t.case("compact", &["compact"]);
     t.case("workspace remove", &["workspace", "remove", "w"]);

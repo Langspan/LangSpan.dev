@@ -907,25 +907,6 @@ impl SessionStop {
     }
 }
 
-/// Optional fields of `Command::Recap`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct Recap {
-    pub tag: Option<String>,
-}
-
-#[allow(dead_code)]
-impl Recap {
-    /// Builds `Command::Recap` for `workspace`.
-    pub fn of(self, workspace: impl Into<String>) -> Command {
-        let Recap { tag } = self;
-        Command::Recap {
-            workspace_id: workspace.into(),
-            tag,
-        }
-    }
-}
-
 /// Optional fields of `Command::TakeTurn`.
 #[derive(Default)]
 #[allow(dead_code)]

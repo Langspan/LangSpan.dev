@@ -81,7 +81,6 @@ impl Command {
             | Command::LandingReadiness { .. }
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
-            | Command::Recap { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }

@@ -488,33 +488,6 @@ fn replaying_the_persisted_events_reproduces_the_same_state() {
     );
 }
 
-#[test]
-fn a_recap_lists_the_messages_still_owed_newest_first_and_bounded() {
-    let (mut state, mut log) = ready();
-    for index in 0..20 {
-        run(
-            &mut state,
-            &mut log,
-            &format!("m{index}"),
-            send(None, Some("bob"), &format!("message {index}"), &[]),
-        );
-    }
-    let recap = match run(
-        &mut state,
-        &mut log,
-        "read",
-        Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-        },
-    ) {
-        Outcome::Recap { recap } => recap,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(recap.messages.len(), 16);
-    assert_eq!(recap.messages[0].message_id, "m19");
-}
-
 mod headless_handoffs {
     use super::*;
 
@@ -886,53 +859,6 @@ mod retraction {
         assert!(unread.is_empty() && disregard.is_empty());
         assert!(delivered(&mut state, &mut log, "bob", "b1").is_empty());
         assert!(delivered(&mut state, &mut log, "alice", "a1").is_empty());
-    }
-
-    #[test]
-    fn a_recap_shows_a_withdrawn_message_as_retracted() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(None, Some("bob"), "one", &[]),
-        );
-        run(
-            &mut state,
-            &mut log,
-            "m2",
-            send(None, Some("bob"), "two", &[]),
-        );
-        run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", None, Some("m1")),
-        );
-        let recap = match run(
-            &mut state,
-            &mut log,
-            "read",
-            Command::Recap {
-                workspace_id: "work".into(),
-                tag: None,
-            },
-        ) {
-            Outcome::Recap { recap } => recap,
-            other => panic!("{other:?}"),
-        };
-        let shown: Vec<(&str, bool)> = recap
-            .messages
-            .iter()
-            .map(|message| (message.message_id.as_str(), message.retracted))
-            .collect();
-        assert_eq!(shown, [("m2", false), ("m1", true)]);
-        let wire = serde_json::to_value(&recap).unwrap();
-        assert_eq!(wire["messages"][1]["retracted"], true);
-        assert!(
-            wire["messages"][0].get("retracted").is_none(),
-            "a message that stands is written as before"
-        );
     }
 
     #[test]

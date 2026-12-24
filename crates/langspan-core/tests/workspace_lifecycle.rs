@@ -202,22 +202,6 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
     assert!(state.auto_checks().contains_key("work"));
     assert!(state.activity()["alice"].known.is_empty());
 
-    let Outcome::Recap { recap } = run(
-        &mut state,
-        "read",
-        Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-        },
-        11,
-    ) else {
-        panic!("recap")
-    };
-    assert_eq!(recap.root, "/work/app");
-    assert_eq!(recap.notes.len(), 1);
-    assert_eq!(recap.checks.len(), 1);
-    assert_eq!(recap.landings.len(), 1);
-
     assert!(matches!(
         run(
             &mut state,
@@ -567,7 +551,7 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
 
 /// A withdrawn message is in the workspace's message history and, until
 /// delivered, in each reader's withdrawal notices. Removal clears both, so
-/// the dashboard and recap stop showing it, and the ID or a session ID
+/// the dashboard stops showing it, and the ID or a session ID
 /// registered again does not bring the old withdrawal back.
 #[test]
 fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {

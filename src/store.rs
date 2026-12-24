@@ -675,13 +675,6 @@ impl Store {
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
-                    Outcome::Recap { mut recap } => {
-                        recap.collisions = self
-                            .collision_list(&recap.workspace_id, true)?
-                            .unwrap_or_default();
-                        recap.shrink_until(|recap| fits(recap, PAGE_BUDGET_BYTES));
-                        Outcome::Recap { recap }
-                    }
                     // Within the daemon's frame. The MCP result carries the
                     // answer twice, once escaped again as text, so the MCP
                     // adapter trims it once more against its encoded result.

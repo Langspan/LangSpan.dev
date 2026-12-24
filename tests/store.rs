@@ -1654,46 +1654,6 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 }
 
 #[test]
-fn a_recap_of_the_largest_valid_notes_still_fits_one_frame() {
-    let database = Database::new();
-    let mut store = Store::open(&database.path()).unwrap();
-    register(&mut store);
-    for index in 0..20 {
-        let paths: Vec<String> = (0..8)
-            .map(|n| format!("{}/{index:02}{n}", "d".repeat(500)))
-            .collect();
-        let command = Command::Remember {
-            workspace_id: "workspace".into(),
-            author: None,
-            text: "n".repeat(400),
-            paths,
-            symbol: None,
-            tags: Vec::new(),
-        };
-        let outcome = store
-            .execute(&format!("note-{index}"), &command, &command, 10)
-            .unwrap()
-            .outcome;
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    }
-    let command = Command::Recap {
-        workspace_id: "workspace".into(),
-        tag: None,
-    };
-    let outcome = store
-        .execute("read", &command, &command, 20)
-        .unwrap()
-        .outcome;
-    let bytes = serde_json::to_vec(&outcome).unwrap().len();
-    assert!(bytes <= 48 * 1024 + 64, "{bytes}");
-    let Outcome::Recap { recap } = outcome else {
-        panic!()
-    };
-    assert!(recap.omitted_items > 0, "what was left out is counted");
-    assert!(!recap.notes.is_empty());
-}
-
-#[test]
 fn a_store_written_before_the_branch_namespace_choice_still_opens() {
     let database = Database::new();
     let enable = Command::RemoteEnable {
@@ -2036,7 +1996,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "turn_queue",
         "workspace_list",
         "workspace_remove",
-        "recap",
         "policy",
         "holders",
         "recall",

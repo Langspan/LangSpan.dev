@@ -1,5 +1,5 @@
 //! Taking over an ended session's uncommitted work (issue #161): who may
-//! adopt whom, the recorded transfer, its reason, the recap, replay, and the
+//! adopt whom, the recorded transfer, its reason, replay, and the
 //! briefing that names an ended session's work left in the checkout.
 #[path = "support/records.rs"]
 mod records;
@@ -210,7 +210,7 @@ fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_r
 }
 
 #[test]
-fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
+fn a_replay_of_the_transfer_gives_the_same_state() {
     let mut state = ready();
     let mut log = Vec::new();
     for (id, command) in [(
@@ -227,29 +227,8 @@ fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
             log.push(event);
         }
     }
-    let recap = match run(
-        &mut state,
-        "read",
-        Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-        },
-        20,
-    ) {
-        Outcome::Recap { recap } => recap,
-        other => panic!("{other:?}"),
-    };
-    let session = |id: &str| {
-        recap
-            .sessions
-            .iter()
-            .find(|session| session.session_id == id)
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(session("alice").adopted_by.as_deref(), Some("bob"));
-    assert_eq!(session("bob").adopted, vec!["alice".to_owned()]);
-    assert!(session("carol").adopted_by.is_none() && session("carol").adopted.is_empty());
+    assert_eq!(state.adoptions()["alice"].session_id.as_str(), "bob");
+    assert_eq!(state.adoptions().len(), 1);
 
     let mut replayed = ready();
     for event in &log {

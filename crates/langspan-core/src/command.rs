@@ -715,13 +715,6 @@ pub enum Command {
     ObserveHosts {
         not_installed: Vec<String>,
     },
-    /// Read-only: a bounded account of one workspace. With `tag`, only
-    /// notes carrying it are listed (roadmap E1).
-    Recap {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tag: Option<String>,
-    },
     /// Read-only: the held notes of one workspace that hold every word of
     /// `query`, about `path` or the whole workspace when a path is given
     /// (roadmap E2). Never recorded, never counted as delivered.
