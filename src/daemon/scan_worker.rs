@@ -40,8 +40,6 @@ pub(super) struct ScanResult {
     pub(super) took: Duration,
 }
 
-/// What the last scan of each checkout read. A checkout not scanned for
-/// `MEMO_FOR` was removed or retired.
 struct Memos {
     kept: std::collections::HashMap<PathBuf, Kept>,
     aside: PathBuf,
@@ -49,7 +47,6 @@ struct Memos {
 }
 
 struct Kept {
-    used: Instant,
     memo: observer::memo::Memo,
     patience: Duration,
     /// Whether all was read once. Until then a look that runs out of time
@@ -58,7 +55,6 @@ struct Kept {
     glance: Option<u64>,
 }
 
-const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
 /// How often Git is asked about a checkout for what no glance shows, such as a
 /// setting, or later: all of them share half a percent of a core for it.
 const ASK_EVERY: Duration = Duration::from_secs(60);
@@ -139,7 +135,7 @@ impl Memos {
     }
 
     fn scan(&mut self, root: &Path) -> StoreResult<Arc<Snapshot>> {
-        self.kept.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
+        self.kept.retain(|root, _| root.exists());
         let told = {
             let mut all = self.asked.all();
             all.retain(|root, _| self.kept.contains_key(root));
@@ -169,7 +165,6 @@ impl Memos {
 impl Kept {
     fn new(memo: observer::memo::Memo) -> Self {
         Self {
-            used: Instant::now(),
             memo,
             patience: PATIENCE,
             whole: false,
@@ -184,7 +179,6 @@ impl Kept {
         told: Option<BTreeSet<String>>,
         others: &[&observer::memo::Memo],
     ) -> StoreResult<Arc<Snapshot>> {
-        self.used = Instant::now();
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
         let patience = if self.whole {
             self.patience

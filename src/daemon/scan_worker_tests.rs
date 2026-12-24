@@ -77,6 +77,28 @@ fn a_new_checkout_borrows_and_asks_git_every_time_until_its_files_are_settled() 
 }
 
 #[test]
+fn a_folder_lends_what_was_read_for_as_long_as_it_is_there() {
+    let (base, root) = repository("lends-on");
+    fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "x"]);
+    let mut memos = Memos::new(&base);
+    memos.scan(&root).unwrap();
+    let mut new_folder = |name: &str| {
+        let at = format!("../{name}");
+        git(&root, &["worktree", "add", "-q", "--detach", &at]);
+        let new = fs::canonicalize(base.join(name)).unwrap();
+        std::thread::sleep(Duration::from_millis(15));
+        memos.scan(&new).unwrap();
+        (memos.kept[&new].memo.reads, memos.kept.len())
+    };
+    assert_eq!(new_folder("w"), (0, 2), "read though it was there to borrow");
+    fs::remove_dir_all(base.join("w")).unwrap();
+    assert_eq!(new_folder("v"), (0, 2), "a folder that is gone is forgotten");
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
 fn a_first_map_reads_on_without_asking_git_again() {
     let (base, root) = repository("reads-on");
     for file in 0..30 {
