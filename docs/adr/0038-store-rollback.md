@@ -52,11 +52,11 @@ golden store from before the table gains it.
 
 What a build promises to builds before and after it.
 
-- **Clients.** The daemon answers clients of protocol version 3 to the
-  current one (10), each in its own shape, and agrees on features by named
-  capabilities ([ADR 0037](0037-protocol-capabilities.md)). An event a client
-  can't read is left out of its pages. A client of this build ignores fields
-  it doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
+- **Clients.** The daemon answers protocol version 10 and no other (since 23
+  December 2026; before, versions 3 to 10, each in its own shape). It sends
+  every client the whole answer. A client of this build ignores fields it
+  doesn't know in responses and reads an event it doesn't know as an opaque
+  one ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
   A build opens every store last written by a release from the floor (below)
   on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later

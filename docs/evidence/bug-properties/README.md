@@ -92,7 +92,7 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #288 | 54a2d0d2 | The between-steps watcher exits 0 or 2 whatever its input. | Needs a process | The hook process. |
 | #303 | 6bdc370d | — | None | A flaky harness test's own fix. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |
-| #331 | 9b84f231 | A page encoded for a client holds only event types that client reads. | Property test | `protocol::a_page_encoded_for_a_frozen_version_holds_only_event_types_it_reads` and `capability_filtering_is_monotone_and_counts_withheld_events`. The first fails without the fix (mutation: `NoteAnchorChanged` mapped to `OLDEST_PROTOCOL_VERSION`). |
+| #331 | 9b84f231 | A page is the same, every event whole and in order, whatever the client names. | Property test | `answers::a_page_is_whole_whatever_the_client_names`. The filtering this bug was in was removed with protocol versions 3 to 9 (ADR 0037). |
 | #333 | ee0947ac | An older build on a newer store refuses with the newer build's name. | Needs a process | A temporary SQLite store. |
 | #392 | bece9dc6 | Bounded redaction fits every limit, including one shorter than the mark. | Property test | `tests/parser_properties.rs`: `bounded_redaction_fits_a_limit_shorter_than_the_mark` (issue #337). |
 | #397 | eacafa22 | — | None | Golden-file normalization in the tests. |

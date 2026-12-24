@@ -301,10 +301,7 @@ pub struct InterfaceChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_name: Option<String>,
     /// The old name, for `renamed` only: always `name` (roadmap D7). Absent
-    /// from notices recorded before it was kept. This field, `evidence`,
-    /// `before_path` and `private` are left out of replies to protocol
-    /// version 3 clients, and so is a change with `private` set
-    /// (`protocol::encode_for` in the daemon).
+    /// from notices recorded before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_name: Option<String>,
     /// What links the two, for `renamed` only (roadmap D7): `same_body`
@@ -576,8 +573,7 @@ pub struct InflightSymbol {
     pub signature: String,
     pub mentioned_in: Vec<String>,
     /// The name `HEAD` gave this symbol, when the worktree renamed it
-    /// (roadmap D7): files that mention either name are told. Left out of
-    /// replies to protocol version 3 clients.
+    /// (roadmap D7): files that mention either name are told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
 }

@@ -1349,14 +1349,7 @@ fn attempt(
                 .map(|adapted| adapted.commit.clone())
                 .collect(),
         };
-        let version = renew(format!("{number}-push"))?;
-        if !crate::protocol::fits(version, &record_landing) {
-            return Err(format!(
-                "{}; nothing was pushed",
-                crate::protocol::older_daemon(version)
-            )
-            .into());
-        }
+        renew(format!("{number}-push"))?;
         let verify = format!(
             "git -C {} ls-remote {} refs/heads/{}",
             shell_word(&root.to_string_lossy()),

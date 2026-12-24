@@ -159,7 +159,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `daemon` | `repository.rs`, `request_id.rs`, `scan_worker.rs`, `seen.rs`, `subscriptions.rs`, `symbol_message.rs`, `typed_mentions.rs`, `wake_worker.rs`, `websocket.rs`, `workspace_reader.rs` | Coordinator daemon | Settled |
 | `daemon/index_queries` | `brief.rs`, `frame_tests.rs`, `inflight.rs`, `inflight_tests.rs`, `rename_callers.rs` | Coordinator daemon | Settled |
 | `daemon/subscriptions` | `queue_full_tests.rs`, `relay.rs` | Coordinator daemon | Settled |
-| `daemon/unix` | `capability_tests.rs`, `event_paging_tests.rs`, `frame_tests.rs`, `liveness_tests.rs`, `registration_tests.rs`, `retire_tests.rs` | Coordinator daemon | Settled |
+| `daemon/unix` | `capability_tests.rs`, `frame_tests.rs`, `liveness_tests.rs`, `registration_tests.rs`, `retire_tests.rs` | Coordinator daemon | Settled |
 | `daemon/websocket` | `tokens.rs` | Coordinator daemon | Settled |
 | `dashboard` | `mobile.rs`, `redirect.rs`, `replay.rs` | Person-facing web dashboard | Decision · Web dashboard |
 | `dashboard` | `steps.rs`, `terminal.rs` | Person-facing terminal data | Decision · Terminal dashboard data |

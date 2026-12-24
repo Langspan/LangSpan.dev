@@ -72,16 +72,11 @@ fn register(store: &mut Store) {
 }
 
 #[test]
-fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
-    use langspan::protocol::{
-        Capabilities, PROTOCOL_VERSION, Request, Response, encode_with, fits_with,
-    };
+fn swarm_start_receipt_survives_restart_and_the_dashboard_shows_it() {
+    use langspan::protocol::Request;
     let request: Request =
         serde_json::from_slice(include_bytes!("../fixtures/swarm-start-command-v10.json")).unwrap();
     let command = request.command;
-    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, None);
-    assert!(!fits_with(earlier, &command));
-    assert!(fits_with(Capabilities::ALL, &command));
     let db = Database::new();
     let mut store = Store::open(&db.path()).unwrap();
     execute(
@@ -120,21 +115,11 @@ fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
         1
     );
 
-    let dashboard = Response {
-        version: PROTOCOL_VERSION,
-        request_id: "dashboard".into(),
-        replayed: false,
-        generation: store.state().generation(),
-        lease_valid: None,
-        outcome: execute(&mut store, "dashboard", Command::Dashboard, 4),
+    let Outcome::Dashboard { dashboard } = execute(&mut store, "dashboard", Command::Dashboard, 4)
+    else {
+        panic!("expected a dashboard")
     };
-    let field = |caps| {
-        let wire = encode_with(caps, None, &dashboard).unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-        value.pointer("/outcome/dashboard/swarms").cloned()
-    };
-    assert!(field(earlier).is_none());
-    assert_eq!(field(Capabilities::ALL).unwrap()[0]["swarm_id"], "s1");
+    assert_eq!(dashboard.swarms[0].swarm.swarm_id, "s1");
 }
 
 #[test]
@@ -315,7 +300,7 @@ fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
 
 #[test]
 fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
-    use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Request, fits_with};
+    use langspan::protocol::Request;
     use langspan_core::Event;
     use serde_json::json;
 
@@ -346,18 +331,12 @@ fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
         ));
     }
     let mut receipts = Vec::new();
-    let swarm_only = ["swarms".to_owned()];
     for wire in [
         include_str!("../fixtures/task-add-command-v10.json"),
         include_str!("../fixtures/task-update-command-v10.json"),
         include_str!("../fixtures/task-list-command-v10.json"),
     ] {
         let req: Request = serde_json::from_str(wire).unwrap();
-        assert!(!fits_with(
-            Capabilities::negotiate(PROTOCOL_VERSION, Some(&swarm_only)),
-            &req.command
-        ));
-        assert!(fits_with(Capabilities::ALL, &req.command));
         let first = store
             .execute(&req.request_id, &req.command, &req.command, 2)
             .unwrap();

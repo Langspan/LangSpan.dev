@@ -821,9 +821,7 @@ impl Store {
         }
         Ok(match command {
             Command::StatusRecords { after, page_bytes } => {
-                self.status_page(after.as_deref(), *page_bytes, |record| {
-                    serde_json::to_string(record).map_err(|error| error.to_string())
-                })
+                self.status_page(after.as_deref(), *page_bytes)
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
             Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
@@ -1128,62 +1126,6 @@ mod tests {
         assert!(store.compaction_due(Instant::now(), Instant::now()));
         drop(store);
         assert!(chain::verify(&path).unwrap().ok);
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
-
-    /// Issue #259, at the store: events the client does not read count
-    /// against neither the page's bytes nor its limit, and those after the
-    /// last event it reads are left to the next page.
-    #[test]
-    fn an_event_page_does_not_spend_its_budget_on_unread_events() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-event-page-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        let mut commands: Vec<Command> = (0..30)
-            .map(|n| Command::WorkspaceRegister {
-                workspace_id: format!("w{n}"),
-                root: format!("/{n}{}", "a".repeat(2000)),
-            })
-            .collect();
-        let register = |session: &str| Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: "w0".into(),
-            parent: None,
-            headless: false,
-        };
-        commands.extend([register("one"), register("two")]);
-        commands.push(Command::WorkspaceRegister {
-            workspace_id: "late".into(),
-            root: "/late".into(),
-        });
-        for (index, command) in commands.iter().enumerate() {
-            let execution = store
-                .execute(&format!("fixture-{index}"), command, command, 1)
-                .unwrap();
-            assert!(!matches!(execution.outcome, Outcome::Error { .. }));
-        }
-        let sessions = |event: &Event| matches!(event, Event::SessionRegistered { .. });
-        let page = |after, limit| match store.event_page(after, limit, sessions, false).unwrap() {
-            Outcome::Events { events } => events,
-            other => panic!("{other:?}"),
-        };
-        let first = page(0, 1);
-        let last = first.last().unwrap();
-        assert!(
-            sessions(&last.event),
-            "the page reached a session: {first:?}"
-        );
-        assert!(first.len() > 30, "the workspaces were held for the reply");
-        let second = page(last.seq, 1);
-        assert!(sessions(&second.last().unwrap().event));
-        let rest = page(second.last().unwrap().seq, 1);
-        assert_eq!(rest.len(), 1, "{rest:?}");
-        assert!(!sessions(&rest[0].event));
-        drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

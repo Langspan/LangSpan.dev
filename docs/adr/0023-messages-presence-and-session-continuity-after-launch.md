@@ -215,11 +215,6 @@ Decisions the issue left open, each the smallest that meets it:
   definition's file.
 - A note recorded before E1 has no anchor and reads as unanchored; its
   `remembered` event is read as before.
-- Wire protocol version 9 adds the note fields, `symbol`, `tags` and `tag`
-  (version 8 is issue #262's `inflight_partial`, ADR 0008).
-  A client of version 8 or earlier is told an anchored note only while it is
-  `current`, without the new fields, and a note with a symbol or tags, or a
-  recap by tag, is not sent to an earlier daemon.
 - `graph symbol --detail` lists an anchored note only with its own
   definition and only while `current`, since that list has no state; it is
   found by its anchor, so a note made without paths is listed too.
@@ -300,7 +295,7 @@ trails are kept per workspace, the oldest dropped. Trails are derived from
 the event log on replay, so a restart keeps them (their age is then not
 given, since it was measured on the earlier run's clock); compaction, which
 replaces old events with a snapshot, drops them, as it does recorded
-renames. A version 3 client is told no trail.
+renames.
 
 The end event is not spooled when the daemon is down (ADR 0014 covers tool
 reports only), so a session that ends then is not marked ended and leaves no

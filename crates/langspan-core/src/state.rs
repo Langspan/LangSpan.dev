@@ -233,11 +233,6 @@ impl State {
         self.generation = generation;
     }
 
-    /// Each session's activity, to reshape for an older client.
-    pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
-        self.activity.values_mut()
-    }
-
     pub fn generation(&self) -> u64 {
         self.generation
     }

@@ -15,10 +15,7 @@ mod support;
 mod json_schema;
 
 use json_schema::Schemas;
-use langspan::protocol::{
-    CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response, answers, encode_for,
-    encode_with,
-};
+use langspan::protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 use langspan_core::{Command, Event, RecordedEvent, State, apply, decide, expiry_events};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -45,10 +42,9 @@ fn meets(reference: &str, value: &Value, what: &str) {
 }
 
 #[test]
-fn intent_lease_schema_and_capability_agree_with_the_wire() {
+fn intent_lease_schema_agrees_with_the_wire() {
     let mut response: Response =
         serde_json::from_str(include_str!("../fixtures/intent-outcome-v10.json")).unwrap();
-    let old = Capabilities::negotiate(10, None);
     let langspan_core::Outcome::Intent { intent, .. } = &mut response.outcome else {
         panic!("expected intent fixture");
     };
@@ -60,33 +56,18 @@ fn intent_lease_schema_and_capability_agree_with_the_wire() {
         meets("request.schema.json", &wire, op);
         wire["command"]["ttl_ms"] = json!(1000);
         meets("request.schema.json", &wire, op);
-        let request: Request = serde_json::from_value(wire.clone()).unwrap();
-        assert!(langspan::protocol::fits_with(
-            Capabilities::OWN,
-            &request.command
-        ));
-        let contracts_only = Capabilities::negotiate(10, Some(&["intent_contracts".into()]));
-        assert!(!langspan::protocol::fits_with(
-            contracts_only,
-            &request.command
-        ));
+        serde_json::from_value::<Request>(wire.clone()).unwrap();
         wire["command"]["ttl_ms"] = json!("1000");
         assert!(schemas().check("request.schema.json", &wire).is_err());
     }
-    for (caps, expected) in [(old, None), (Capabilities::OWN, Some(1500))] {
-        let line = encode_with(caps, None, &response).unwrap();
-        let wire: Value = serde_json::from_slice(&line).unwrap();
-        meets("response.schema.json", &wire, "intent response");
-        meets(
-            "event.schema.json",
-            &json!({"type":"intent_set","intent":wire["outcome"]["intent"]}),
-            "intent event",
-        );
-        assert_eq!(
-            wire["outcome"]["intent"]["expires_at_ms"].as_u64(),
-            expected
-        );
-    }
+    let wire = serde_json::to_value(&response).unwrap();
+    meets("response.schema.json", &wire, "intent response");
+    meets(
+        "event.schema.json",
+        &json!({"type":"intent_set","intent":wire["outcome"]["intent"]}),
+        "intent event",
+    );
+    assert_eq!(wire["outcome"]["intent"]["expires_at_ms"], 1500);
 }
 
 /// Fold `events` into `state` as entries of the log after `log`, checking
@@ -125,11 +106,7 @@ fn replay(name: &str, vector: &Value) -> Value {
         meets("request.schema.json", &step["request"], &what);
         let request: Request = serde_json::from_value(step["request"].clone())
             .unwrap_or_else(|e| panic!("{what}: the wire decoder refuses the request: {e}"));
-        assert!(
-            answers(request.version),
-            "{what}: version {}",
-            request.version
-        );
+        assert_eq!(request.version, PROTOCOL_VERSION, "{what}");
         let now_ms = step["now_ms"]
             .as_u64()
             .unwrap_or_else(|| panic!("{what}: no now_ms"));
@@ -149,11 +126,8 @@ fn replay(name: &str, vector: &Value) -> Value {
     actual
 }
 
-/// The response frame's `outcome`, and its `capabilities` when it carries
-/// them, as the reference encodes `outcome` for `request`'s version and the
-/// capabilities it names (ADR 0037): the shape that client is sent.
+/// The response frame's `outcome`, as the client is sent it.
 fn frame(request: &Request, outcome: &langspan_core::Outcome, what: &str) -> Value {
-    let named = request.capabilities.as_deref();
     let response = Response {
         version: request.version,
         request_id: request.request_id.clone(),
@@ -162,15 +136,9 @@ fn frame(request: &Request, outcome: &langspan_core::Outcome, what: &str) -> Val
         lease_valid: None,
         outcome: outcome.clone(),
     };
-    let granted = Capabilities::negotiate(request.version, named);
-    let wire: Value =
-        serde_json::from_slice(&encode_with(granted, named, &response).unwrap()).unwrap();
+    let wire = serde_json::to_value(&response).unwrap();
     meets("response.schema.json", &wire, what);
-    let mut frame = json!({"outcome": wire["outcome"]});
-    if let Some(capabilities) = wire.get("capabilities") {
-        frame["capabilities"] = capabilities.clone();
-    }
-    frame
+    json!({"outcome": wire["outcome"]})
 }
 
 #[test]
@@ -252,7 +220,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
 }
 
 /// The first event page a newly started reference coordinator gives a
-/// version-10 client that names no capabilities meets the schema: it holds
+/// client meets the schema: it holds
 /// `booted` and `clock_anchored`. A real store file, because what opening
 /// one logs is what this verifies.
 #[test]
@@ -273,7 +241,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
         lease_valid: execution.lease_valid,
         outcome: execution.outcome,
     };
-    let wire: Value = serde_json::from_slice(&encode_for(10, &response).unwrap()).unwrap();
+    let wire = serde_json::to_value(&response).unwrap();
     let types: Vec<&Value> = wire["outcome"]["events"]
         .as_array()
         .unwrap()
@@ -372,7 +340,7 @@ fn the_spec_marks_as_not_built_only_what_the_coordinator_lacks() {
     let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
     for name in NOT_BUILT {
         assert!(
-            !CAPABILITIES.iter().any(|(known, _)| *known == name),
+            !CAPABILITIES.contains(&name),
             "the coordinator now has {name}: describe it as built in docs/protocol/README.md, add its schema and vectors, and remove it from NOT_BUILT"
         );
         assert!(
@@ -397,9 +365,8 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
 }
 
 /// Protocol 1 is wire version 10 with the four capabilities of ADR 0043's
-/// "Versioning" table: the spec's status table names the same four, and
-/// each one the reference knows has no "since" version, so a client of
-/// versions 3 to 10 that names none never gets it (issue #639).
+/// "Versioning" table: the spec's status table names the same four, and a
+/// client that names them is granted them.
 #[test]
 fn protocol_1_is_wire_10_with_the_four_capabilities_named_alike_everywhere() {
     let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/0043-coordination-protocol.md");
@@ -416,22 +383,8 @@ fn protocol_1_is_wire_10_with_the_four_capabilities_named_alike_everywhere() {
         ]
     );
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
-    for (name, since) in CAPABILITIES {
-        if protocol_1.contains(name) {
-            assert_eq!(*since, None, "{name} reaches a client that did not name it");
-        }
-    }
     let named: Vec<String> = protocol_1.iter().map(|name| (*name).to_string()).collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named)).names();
-    let known: Vec<&str> = CAPABILITIES.iter().map(|(name, _)| *name).collect();
-    let expected: Vec<&str> = protocol_1
-        .into_iter()
-        .filter(|name| known.contains(name))
-        .collect();
-    assert_eq!(
-        granted, expected,
-        "a protocol 1 client is granted what the reference knows"
-    );
+    assert_eq!(Capabilities::negotiate(Some(&named)).names(), protocol_1);
 }
 
 /// The checker fails closed: an extra field, a missing one, a wrong type,

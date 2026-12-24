@@ -133,8 +133,6 @@ export interface Response {
   outcome: Outcome;
   /** Present when the request named a capability the coordinator lacks. */
   capabilities?: string[];
-  /** Events of a page left out because this client can't read their type. */
-  withheld?: number;
 }
 
 /** A response whose outcome is not an error: the client throws those. */

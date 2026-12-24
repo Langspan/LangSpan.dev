@@ -138,9 +138,8 @@ issues #628 and #653: a subscribed session is pushed a peer's change, tested
 with two sessions on a real coordinator over both transports; no hook or host
 subscribes yet, and no browser run is retained);
 [protocol 1 versioning](adr/0043-coordination-protocol.md#versioning)
-(issue #639: wire version 10 plus four named capabilities; a scenario vector
-replays a version 3 client beside a protocol 1 client against the reference
-core, and the TypeScript client's test names a capability a real coordinator
+(issue #639: wire version 10 plus four named capabilities; the TypeScript
+client's test names a capability a real coordinator
 lacks and is told what it was granted; the coordinator grants all four).
 `chained_events` (issue #631) gives each event on a page and in a subscription
 frame its `digest`, `prev_digest` and stored JSON; tests against a real

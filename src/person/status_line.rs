@@ -26,7 +26,6 @@ pub const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
-    Line(StatusLine),
     Summary(StateSummary, Option<StatusLine>, u32),
     NoCounts(&'static str),
     Unavailable,
@@ -72,7 +71,6 @@ impl Answer {
 
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
-            Self::Line(line) => line.text(),
             Self::Summary(s, _, passed) => summary_text(s, *passed, width),
             Self::NoCounts(message) => (*message).into(),
             Self::Unavailable => UNAVAILABLE.into(),
@@ -81,7 +79,6 @@ impl Answer {
 
     pub fn json(&self) -> Value {
         let (line, summary) = match self {
-            Self::Line(line) => (Some(line), None),
             Self::Summary(summary, line, _) => (line.as_ref(), Some(summary)),
             Self::NoCounts(_) | Self::Unavailable => (None, None),
         };
@@ -190,30 +187,22 @@ pub(crate) fn ask_for_output(
             let checks_passed = passed(&summary, None);
             return Answer::Summary(summary, None, checks_passed);
         }
-        Ok(Outcome::StateSummary { summary, .. }) => Some(summary),
-        Err(crate::ipc::client::ClientError::Refused(_)) => None,
-        Ok(Outcome::Error { code, .. })
-            if code == "invalid_request" || code == "unsupported_version" =>
-        {
-            None
-        }
+        Ok(Outcome::StateSummary { summary, .. }) => summary,
         Ok(other) => return without_counts(other),
+        Err(crate::ipc::client::ClientError::Refused(_)) => {
+            return Answer::NoCounts("langspan · status unavailable");
+        }
         Err(_) => return Answer::Unavailable,
     };
     let line = call(Command::StatusLine {
         root: root.clone(),
         from_ms,
     });
-    match (summary, line) {
-        (Some(s), Ok(Outcome::StatusLine { line })) => {
-            let checks_passed = passed(&s, Some(&line));
-            Answer::Summary(s, Some(line), checks_passed)
-        }
-        (Some(s), _) => Answer::Summary(s, None, 0),
-        (None, Ok(Outcome::StatusLine { line })) => Answer::Line(line),
-        (None, Ok(other)) => without_counts(other),
-        (None, Err(_)) => Answer::NoCounts("langspan · status unavailable"),
+    if let Ok(Outcome::StatusLine { line }) = line {
+        let checks_passed = passed(&summary, Some(&line));
+        return Answer::Summary(summary, Some(line), checks_passed);
     }
+    Answer::Summary(summary, None, 0)
 }
 
 /// The status-line query for `root` resolved as workspace roots are stored

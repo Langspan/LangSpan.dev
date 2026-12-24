@@ -3,7 +3,7 @@
 
 use super::Registration;
 use super::unix::{Job, ask_as, error, now_ms, relayed, unsupported_version};
-use crate::protocol::{self, PROTOCOL_VERSION, Response};
+use crate::protocol::{PROTOCOL_VERSION, Response};
 use langspan_core::{Command, ErrorCode, Outcome, State, validate_request_id};
 use std::{
     fs,
@@ -178,7 +178,7 @@ pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Trans
     else {
         return;
     };
-    let refused = if !protocol::answers(version) {
+    let refused = if version != PROTOCOL_VERSION {
         Some(refuse(ErrorCode::UnsupportedVersion, unsupported_version()))
     } else if let Err(e) = validate_request_id(&request_id) {
         Some(relayed(

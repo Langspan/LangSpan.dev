@@ -39,8 +39,8 @@ mod support;
 use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 use langspan::protocol::{
-    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION,
-    Request, Response, answers, encode, read_frame,
+    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
+    read_frame,
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
@@ -2566,36 +2566,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     );
 }
 
-#[test]
-fn s12_protocol_versions_and_capability_sets_exhaustive() {
-    for version in (0..=255_u16).chain(std::iter::once(u16::MAX)) {
-        let expected = (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&version);
-        assert_eq!(answers(version), expected, "answers({version})");
-    }
-    assert_eq!(OLDEST_PROTOCOL_VERSION, 3);
-    assert_eq!(PROTOCOL_VERSION, 10);
-
-    let mut previous = Capabilities::negotiate(OLDEST_PROTOCOL_VERSION, None);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        for &(name, since) in CAPABILITIES {
-            let expected = since.is_some_and(|intro| intro <= version);
-            assert_eq!(
-                granted.has(name),
-                expected,
-                "version {version} capability {name} (since {since:?})"
-            );
-            if previous.has(name) {
-                assert!(
-                    granted.has(name),
-                    "version {version} dropped capability {name} present in earlier version"
-                );
-            }
-        }
-        previous = granted;
-    }
-}
-
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 256,
@@ -2610,7 +2580,6 @@ proptest! {
     /// names grants exactly the known named capabilities in table order.
     #[test]
     fn s12_named_capabilities_grant_exact_known_subset(
-        version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION,
         mask in any::<u128>(),
         unknown in prop::collection::vec("unknown_[a-z]{1,8}", 0..4),
     ) {
@@ -2618,11 +2587,11 @@ proptest! {
             .iter()
             .enumerate()
             .filter(|(bit, _)| (mask >> bit) & 1 == 1)
-            .map(|(_, (name, _))| (*name).to_owned())
+            .map(|(_, name)| (*name).to_owned())
             .collect();
         let expected = asked.clone();
         asked.extend(unknown);
-        let granted = Capabilities::negotiate(version, Some(&asked));
+        let granted = Capabilities::negotiate(Some(&asked));
         prop_assert_eq!(granted.names(), expected);
     }
 }
