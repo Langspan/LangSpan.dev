@@ -37,10 +37,9 @@
 //! replayed first on every later run; commit that file with the fix.
 
 use langspan_core::{
-    CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
-    MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE,
-    MAX_UNSETTLED, ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity,
-    TurnQueueing, apply, decide, expiry_events,
+    CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_CHECKS,
+    MAX_KNOWN, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE, MAX_UNSETTLED, ObservedFile, Outcome,
+    SnapshotRecord, SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1422,13 +1421,6 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             activity.known.len()
         );
     }
-    for (session, notices) in state.check_notices() {
-        prop_assert!(
-            notices.len() <= MAX_CHECK_NOTICES,
-            "session {session} holds {} check notices, above {MAX_CHECK_NOTICES}",
-            notices.len()
-        );
-    }
     Ok(())
 }
 
@@ -1442,11 +1434,6 @@ fn record_check_command(workspace_id: &str, name: &str, oid: String) -> Command 
         inputs: Vec::new(),
         result: CheckResult::Passed {},
         duration_ms: 10,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
         symbol_findings: None,
     }
 }

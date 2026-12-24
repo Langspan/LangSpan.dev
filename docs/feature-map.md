@@ -287,14 +287,14 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 ### Recorded checks
 
-`checks`: Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.
+`checks`: Run a command and bind its result to the exact tree it ran on.
 
 - **Status:** released
-- **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
-- **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
+- **Where you meet it:** `langspan check run WORKSPACE`
+- **Code:** `src/cli/check.rs`, `crates/langspan-core/src/checks.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/awareness/auto_checks.rs`, `tests/awareness/wider_checks.rs`
-- **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
+- **Tests:** `tests/land/landing.rs`
+- **Verify:** langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree
 
 ### Combined check
 

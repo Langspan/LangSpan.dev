@@ -118,7 +118,6 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #688 | bf663f74 | One hunk `commit --mine` can't attribute doesn't block the session's other hunks. | Needs a process | A Git repository with a mixed hunk. |
 | #689 | f45a859a, caf36e39 | A golden update or tree-wide formatter is seen whatever surrounds it; a joined line is credited to both its authors. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace` and `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Both fail without the fix (mutations: `LANGSPAN_UPDATE_GOLDEN` not recognized; a joined line credited to none). |
 | #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |
-| #703 | 68581fc0 | A session whose file a build error names is told. | Property test | `core_bugs::a_session_whose_file_a_build_error_names_is_told`. Fails without the fix (mutation: `add_editors` omitted in `report_events`). |
 | #706 | d8261d7f | The graph holds no rows of removed workspaces after compaction. | Needs a process | A graph database file. |
 | #714 | dd4b9b1a | An open reply extends the active window to two hours after the last step. | Property test and historical replay | Idle boundaries, restart and moved-checkout reproduction, in the Git history. |
 | #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |

@@ -13,8 +13,8 @@ when the coordinator starts.
 Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
-{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
- "flaky_rerun_max_s":30,"host_check_ms":3600000,
+{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,
+ "host_check_ms":3600000,
  "recent_window_ms":14400000}
 ```
 
@@ -33,8 +33,6 @@ read again at use. A value out of range stops the start.*
 | `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
 | `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `max_clients` | 1–128 | Client count. |
-| `auto_check_debounce_ms` | 50–60000 | Debounce of the automatic check. |
-| `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
@@ -92,7 +90,6 @@ does and names the setting:
 
 | Command | What it does with your authority |
 | --- | --- |
-| `langspan check auto WORKSPACE -- COMMAND` | Runs a program after a session's writes. |
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
@@ -137,7 +134,7 @@ isn't what grants the command: writing the state directory is
 | --- | --- |
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
-| Never refused | Turning a grant off (`check auto --off`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
+| Never refused | Every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
 
 ## Subscriptions
 

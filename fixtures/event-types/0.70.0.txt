@@ -1,11 +1,7 @@
-auto_check_disabled
-auto_check_enabled
 booted
 branch_observed
 briefing_delivered
-check_delivered
 check_recorded
-check_reported
 checkout_changed
 checkout_run_observed
 clock_anchored
@@ -17,7 +13,6 @@ disk_observed
 example_recorded
 example_retired
 example_shown
-flaky_test_forgotten
 forgotten
 git_trouble_observed
 handoff_offered
@@ -85,7 +80,6 @@ swarm_started
 swarm_stopped
 task_added
 task_changed
-tests_recorded
 told_forgotten
 tool_batch_observed
 trail_recorded

@@ -110,7 +110,6 @@ fn local_commands_work_with_networking_blocked() {
         vec!["recall", "w", "note"],
         vec!["message", "w", "hello"],
         vec!["graph", "map", "w"],
-        vec!["check", "status", "w"],
         vec!["intent", "end", "s"],
         vec!["doctor", "--root", root, "--home", home.to_str().unwrap()],
         vec!["setup", "--home", home.to_str().unwrap()],

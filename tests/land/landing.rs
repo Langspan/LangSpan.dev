@@ -175,7 +175,7 @@ impl Drop for World {
 }
 
 #[test]
-fn a_check_result_stops_applying_the_moment_the_working_tree_differs() {
+fn a_check_is_recorded_for_the_exact_working_tree() {
     let w = World::new();
     let before = w.checkout();
     let (code, text) = w.cli(&[
@@ -183,26 +183,18 @@ fn a_check_result_stops_applying_the_moment_the_working_tree_differs() {
     ]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("unit passed on tree"), "{text}");
-    let (_, status) = w.cli(&["check", "status", "app"]);
-    assert!(
-        status.contains("Applies to the working tree as it is now"),
-        "{status}"
-    );
     assert_eq!(w.checkout(), before, "snapshotting moved nothing");
 
     fs::write(w.work().join("new-untracked.txt"), "x").unwrap();
-    let (_, status) = w.cli(&["check", "status", "app"]);
-    assert!(status.contains("Does NOT apply"), "{status}");
-    assert!(
-        status.contains("passed"),
-        "the old result is kept as history: {status}"
-    );
+    let again = || {
+        recorded_tree(
+            &w.cli(&["check", "run", "app", "--name", "unit", "--", "true"])
+                .1,
+        )
+    };
+    assert_ne!(again(), recorded_tree(&text));
     fs::remove_file(w.work().join("new-untracked.txt")).unwrap();
-    let (_, status) = w.cli(&["check", "status", "app"]);
-    assert!(
-        status.contains("Applies to the working tree"),
-        "the same tree again: {status}"
-    );
+    assert_eq!(again(), recorded_tree(&text));
 
     let (code, text) = w.cli(&["check", "run", "app", "--name", "lint", "--", "false"]);
     assert_eq!(code, 1, "{text}");
@@ -523,8 +515,6 @@ fn check_run_in_a_sparse_checkout_records_heads_tree_when_nothing_changed() {
     let (code, text) = w.cli(&["check", "run", "app", "--name", "unit", "--", "true"]);
     assert_eq!(code, 0, "{text}");
     assert_eq!(recorded_tree(&text), head_tree, "{text}");
-    let (_, status) = w.cli(&["check", "status", "app"]);
-    assert!(status.contains("Applies to the working tree"), "{status}");
     assert!(
         git(&work, &["status", "--porcelain"]).is_empty(),
         "the owner's index is untouched"
@@ -1606,14 +1596,15 @@ fn a_secret_on_a_check_command_line_never_reaches_the_store_or_the_cli() {
     ]);
     assert_eq!(code, 0, "{text}");
     assert!(!text.contains(&token) && !text.contains(password), "{text}");
-    let (code, status) = w.cli(&["check", "status", "app", "--json"]);
+    let read = r#"{"version":10,"request_id":"read","command":{"op":"check_status","workspace_id":"app"}}"#;
+    let (code, status) = w.cli(&["request", read, "--json"]);
     assert_eq!(code, 0, "{status}");
     assert!(
         !status.contains(&token) && !status.contains(password),
         "{status}"
     );
     let status: serde_json::Value = serde_json::from_str(status.trim()).unwrap();
-    let record = &status["checks"][0]["record"];
+    let record = &status["outcome"]["checks"][0]["record"];
     assert_eq!(record["name"], "deploy", "{status}");
     assert_eq!(
         record["command"], "true --token [redacted] [redacted]",

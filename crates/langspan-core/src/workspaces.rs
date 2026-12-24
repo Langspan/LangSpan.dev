@@ -22,7 +22,6 @@ pub struct WorkspaceSummary {
     pub notes: u32,
     pub messages_pending: u32,
     pub checks: u32,
-    pub auto_check: bool,
     /// Always false: sharing was removed, and 0.70.0 reads the field.
     pub remote_sharing: bool,
 }
@@ -45,7 +44,6 @@ pub struct WorkspaceEnding {
     pub intents: u32,
     pub notes: u32,
     pub messages_pending: u32,
-    pub auto_check: Option<String>,
 }
 
 pub const MAX_ENDING_SESSIONS: usize = 32;
@@ -105,7 +103,6 @@ pub(crate) fn list(
                 notes: map_len(&state.notes, id),
                 messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
-                auto_check: state.auto_checks.contains_key(id),
                 remote_sharing: false,
             }
         })
@@ -282,7 +279,6 @@ pub(crate) fn decide_remove(
         ),
         notes: map_len(&state.notes, workspace_id),
         messages_pending: count(state.messages.pending(workspace_id)),
-        auto_check: state.auto_checks.get(workspace_id).map(|c| c.name.clone()),
     };
     Ok(Decision {
         events: if apply {
@@ -300,7 +296,7 @@ pub(crate) fn decide_remove(
     })
 }
 
-/// Remove derived workspace/session state while keeping `writes`.
+/// Remove derived workspace/session state.
 pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(), CoreError> {
     registered(state, workspace_id)?;
     let id = workspace_id;
@@ -318,10 +314,8 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.session_liveness.remove(session);
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
-        state.check_notices.remove(session);
         crate::messages::mail::leave(state, session);
         state.presence.remove(session);
-        state.first_writes.remove(session);
         state.unsettled.remove(session);
     }
     state.intents.retain(|_, i| i.workspace_id != id);
@@ -339,10 +333,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.renames.remove(id);
     state.notes.remove(id);
     state.messages.remove_workspace(id);
-    state.auto_checks.remove(id);
-    state.test_learning.remove(id);
-    state.kept_tests.remove(id);
-    state.write_runs.remove(id);
     clear_checkout_state(state, id);
     Ok(())
 }

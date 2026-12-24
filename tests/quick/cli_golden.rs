@@ -304,8 +304,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     ],
     &["compact", "--keep-days", "99999999999"],
     &["statusline", "--deadline-ms", "1"],
-    &["check", "auto", "w", "--off", "--name", "n"],
-    &["check", "flaky", "w", "--forget", "t1"],
     &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
     &[
         "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
@@ -415,8 +413,6 @@ const FAMILIES: &[&str] = &[
     "mcp",
     "workspace add w ROOT --request-id r1",
     "check run w --name n -- true",
-    "check auto w",
-    "check flaky w",
     "integrate check w --onto main --name n b -- true",
     "land-cancel w --onto main --request-id r1",
     "commit --mine -m text",

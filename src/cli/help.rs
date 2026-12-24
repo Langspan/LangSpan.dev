@@ -91,9 +91,9 @@ Usage: langspan --help
                                  List the swarm's tasks with their state and owner
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
-                                 sessions, notes, pending messages, check records
-                                 and automatic check; a page at a
-                                 time, in ID order, naming the next page's command
+                                 sessions, notes, pending messages, check records;
+                                 a page at a time, in ID order, naming the next
+                                 page's command
   workspace move ID NEW_ROOT [--switch] --request-id ID
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
@@ -123,25 +123,11 @@ Usage: langspan --help
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on
-  check status WORKSPACE         Which recorded results apply to the tree as it is now
   check --mine [--session ID] [--root DIR] -- COMMAND...
                                  Run COMMAND against HEAD plus only this session's
                                  uncommitted lines, in a temporary tree, and leave
                                  this checkout as it is. Its exit code is COMMAND's.
                                  CARGO_TARGET_DIR is the one this process was given
-  check auto WORKSPACE --name NAME [--timeout-s N] -- COMMAND... | --off
-                                 Off by default. When on, the daemon runs COMMAND after
-                                 a session's batch of writes (Claude Code PostToolBatch,
-                                 Claude Code and Codex Stop), on the exact working tree,
-                                 records it as check NAME and tells that session the
-                                 result at its next briefing. Without options: show it
-    [COMMAND... --on-interface-change NAME2 [--timeout-s N] -- COMMAND2...]
-                                 When the writes changed an indexed export that other
-                                 files mention, COMMAND2 runs whole after COMMAND on the
-                                 same tree, recorded as NAME2 and graded kept or broke
-  check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
-                                 Tests that flipped on unchanged code (two results on
-                                 one tree, no write between); --forget clears one
   integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
        -- COMMAND...
                                  Combine branches onto the remote's BRANCH without

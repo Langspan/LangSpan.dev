@@ -286,27 +286,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => {
             println!("Batch of {calls} tool call(s) recorded for {session_id}.")
         }
-        Outcome::AutoCheck { check } => {
-            println!(
-                "Automatic check {} is on for workspace {}: after a session's writes, {:?} runs on the exact working tree (time limit {} s).",
-                check.name,
-                check.workspace_id,
-                crate::checks::landing::command_line(&check.argv),
-                check.timeout_s
-            );
-            if let Some(wider) = &check.on_interface_change {
-                println!(
-                    "On an interface change: {} runs {:?} whole, after {} on the same tree, when the writes changed an indexed export that other files mention (time limit {} s).",
-                    wider.name,
-                    crate::checks::landing::command_line(&wider.argv),
-                    check.name,
-                    wider.timeout_s
-                );
-            }
-        }
-        Outcome::AutoCheckDisabled { workspace_id } => {
-            println!("Automatic check is off for workspace {workspace_id}.")
-        }
         Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
         Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
         Outcome::Briefing { briefing } => {
@@ -361,12 +340,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
         Outcome::Checks { checks } => println!("{} check record(s).", checks.len()),
-        Outcome::FlakyTests { tests, .. } => {
-            println!("{} test(s) known to flip on unchanged code.", tests.len())
-        }
-        Outcome::FlakyTestForgotten {
-            test, forgotten, ..
-        } => println!("Forgot {test:?}: {forgotten}."),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",

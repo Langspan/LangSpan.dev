@@ -20,8 +20,10 @@ fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
 
 /// Keys of `config.json` that belong to removed features: read past, so a file
 /// written for them loads.
-pub(crate) const REMOVED_SETTINGS: [&str; 10] = [
+pub(crate) const REMOVED_SETTINGS: [&str; 12] = [
+    "auto_check_debounce_ms",
     "dispatch",
+    "flaky_rerun_max_s",
     "notify",
     "notify_handoff_after_ms",
     "notify_hourly_limit",

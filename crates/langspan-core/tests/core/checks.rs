@@ -302,11 +302,6 @@ fn definition_findings_are_kept_with_a_combined_check_bounded_and_never_change_i
                 result: CheckResult::Passed {},
                 duration_ms: 1200,
                 symbol_findings: findings,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
             },
             10,
         )
@@ -375,11 +370,6 @@ fn the_newest_promotion_verdict_outlives_every_other_check() {
             result,
             duration_ms: 0,
             symbol_findings: None,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
         };
         run(state, id, command, 10);
     };

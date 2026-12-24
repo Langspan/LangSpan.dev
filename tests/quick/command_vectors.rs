@@ -48,10 +48,6 @@ vectors! {
         AdmitTool => "admit-tool-command-v10.json",
         ObserveSource => "observe-source-command-v10.json",
         RecordCheck => "record-check-command-v10.json",
-        FlakyTests => "flaky-tests-command-v10.json",
-        ForgetFlakyTest => "forget-flaky-test-command-v10.json",
-        AutoCheckEnable => "auto-check-enable-command-v10.json",
-        AutoCheckDisable => "auto-check-disable-command-v10.json",
         TaskAdd => "task-add-command-v10.json",
         TaskList => "task-list-command-v10.json",
         TaskUpdate => "task-update-command-v10.json",
@@ -210,9 +206,9 @@ fn recorded_route(op: &str) -> Route {
         | "message_status"
         | "retract_message"
         | "confirm_message_output" => Route::Store,
-        "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
-        | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        "status" | "dashboard" | "status_line" | "check_status" | "landing_readiness"
+        | "turn_queue" | "workspace_list" | "policy" | "holders" | "recall" | "recap"
+        | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,

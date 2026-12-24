@@ -130,11 +130,6 @@ fn record_pass(
             inputs,
             result: CheckResult::Passed {},
             duration_ms,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
             symbol_findings: None,
         },
     )?;

@@ -231,8 +231,6 @@ cases! {
     Adopted => "adopt",
     SessionStopped => "session stop",
     ToolBatchObserved => "observe tool batch",
-    AutoCheck => "auto check enable",
-    AutoCheckDisabled => "auto check disable",
     Swarm => "swarm",
     TaskLedger => "task ledger",
     Briefing => "brief",
@@ -244,8 +242,6 @@ cases! {
     Compaction => "compact",
     CheckRecorded => "record check",
     Checks => "check status",
-    FlakyTests => "flaky tests",
-    FlakyTestForgotten => "forget flaky test",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -734,27 +730,6 @@ fn transcript_of_the_remaining_outcomes() {
         "landing readiness",
         "read",
         json!({"op": "landing_readiness", "workspace_id": "w", "name": "unit", "tree_oid": tree}),
-    );
-    t.request(
-        "flaky tests",
-        "read",
-        json!({"op": "flaky_tests", "workspace_id": "w"}),
-    );
-    t.request(
-        "forget flaky test",
-        "r-k2",
-        json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
-    );
-    t.request(
-        "auto check enable",
-        "r-k3",
-        json!({"op": "auto_check_enable", "workspace_id": "w", "name": "auto", "argv": ["true"],
-            "timeout_s": 30}),
-    );
-    t.request(
-        "auto check disable",
-        "r-k4",
-        json!({"op": "auto_check_disable", "workspace_id": "w"}),
     );
     t.request(
         "swarm",

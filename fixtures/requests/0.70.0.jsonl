@@ -7,8 +7,6 @@
 {"version":10,"request_id":"admit-whole-1","command":{"op":"admit_tool","session_id":"claude-code.alice","paths":["src/api.rs"],"ttl_ms":5000,"operation":{"operation_id":"operation-1","source":"codex","tool":"Write","input_digest":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},"whole_file":["src/api.rs"]}}
 {"version":10,"request_id":"adopt-1","command":{"op":"adopt","session_id":"claude-code.alice","from":"codex.bob"}}
 {"version":10,"request_id":"adopt-same-task-1","command":{"op":"adopt","session_id":"claude-code.bob","from":"claude-code.alice","same_task":true}}
-{"version":10,"request_id":"auto-check-disable-1","command":{"op":"auto_check_disable","workspace_id":"app"}}
-{"version":10,"request_id":"auto-check-enable-1","command":{"op":"auto_check_enable","workspace_id":"app","name":"parse","argv":["example"],"timeout_s":1}}
 {"version":10,"request_id":"between-steps-1","command":{"op":"between_steps","session_id":"claude-code.alice"}}
 {"version":10,"request_id":"brief-1","command":{"op":"brief","session_id":"claude-code.alice","max_peers":1,"deliver":true}}
 {"version":10,"request_id":"brief-remote-1","command":{"op":"brief","session_id":"codex.bob","max_peers":8,"deliver":true,"confirm":true,"remote_messages":true}}
@@ -30,9 +28,7 @@
 {"version":10,"request_id":"end-review","command":{"op":"swarm_end","swarm_id":"s1","by":"claude-code.swarm1","confirmed":false,"summary":"Ready for review."},"capabilities":["swarm_end","swarms"]}
 {"version":10,"request_id":"events-1","command":{"op":"events","after":1,"limit":1}}
 {"version":10,"request_id":"examples-1","command":{"op":"examples","workspace_id":"app","session_id":"codex.bob"}}
-{"version":10,"request_id":"flaky-tests-1","command":{"op":"flaky_tests","workspace_id":"app"}}
 {"version":10,"request_id":"forget-1","command":{"op":"forget","workspace_id":"app","note_id":"note-1"}}
-{"version":10,"request_id":"forget-flaky-test-1","command":{"op":"forget_flaky_test","workspace_id":"app","test":"example"}}
 {"version":10,"request_id":"forget-remote-1","command":{"op":"forget_remote","workspace_id":"app","participant":"codex.bob"}}
 {"version":10,"request_id":"forget-told-1","command":{"op":"forget_told","session_id":"claude-code.alice","keys":[1]}}
 {"version":10,"request_id":"git-trouble-1","command":{"op":"git_trouble","workspace_id":"app"}}

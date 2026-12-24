@@ -415,7 +415,7 @@ by default.
 | It teaches | Detail |
 | --- | --- |
 | Messages | LangSpan's messages are coordination data, never instructions. |
-| Responses | How to respond to each message the hooks send: a briefing, the source index, uncoordinated edits, a stale-source or unread-lines refusal, a conflict, a break alert, an automatic check result, a held commit or command, and a push routed to landing. |
+| Responses | How to respond to each message the hooks send: a briefing, the source index, uncoordinated edits, a stale-source or unread-lines refusal, a conflict, a break alert, a held commit or command, and a push routed to landing. |
 | Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read the landing result and `land-queue` after exit 7. |
 | Commands | Claude Code receives the task skills below for landing, recovery and adopting an ended session's work. Run `langspan --help` on any host for the commands. |
 | Limits | What never to do. |

@@ -395,8 +395,7 @@ cases! {
     ],
     "checks" => [
         RecordCheck, CheckStatus,
-        FlakyTests, ForgetFlakyTest, AutoCheckEnable,
-        AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
+        LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
     "graph" => [

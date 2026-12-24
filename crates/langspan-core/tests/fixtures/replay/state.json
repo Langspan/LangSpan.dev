@@ -7,37 +7,6 @@
   "conflict_waits": {
     "work": 400
   },
-  "first_writes": {
-    "alice": 0,
-    "bob": 2
-  },
-  "kept_tests": {
-    "work": {
-      "auto-1": {
-        "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "results": {
-          "failed": [
-            "net::times_out"
-          ],
-          "passed": [
-            "api::uploads"
-          ]
-        },
-        "writes_before": 3
-      },
-      "check-1": {
-        "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "results": {
-          "all_passed": true,
-          "passed": [
-            "api::uploads",
-            "net::times_out"
-          ]
-        },
-        "writes_before": 3
-      }
-    }
-  },
   "path_refusals": [
     {
       "at_ms": 70,
@@ -748,40 +717,6 @@
         "workspace_id": "work"
       }
     },
-    "test_learning": {
-      "work": {
-        "last": {
-          "fast": {
-            "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            "results": {
-              "all_passed": true,
-              "passed": [
-                "api::uploads"
-              ],
-              "skipped": [
-                "net::times_out"
-              ]
-            },
-            "tree_oid": "1111111111111111111111111111111111111111",
-            "writes": 3
-          },
-          "tests": {
-            "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            "results": {
-              "all_passed": true,
-              "passed": [
-                "api::uploads"
-              ],
-              "skipped": [
-                "net::times_out"
-              ]
-            },
-            "tree_oid": "1111111111111111111111111111111111111111",
-            "writes": 3
-          }
-        }
-      }
-    },
     "uncoordinated": {
       "work": [
         {
@@ -833,9 +768,6 @@
         "root": "/repos/work",
         "workspace_id": "work"
       }
-    },
-    "writes": {
-      "work": 3
     }
   },
   "witnessed_hosts": {
@@ -846,19 +778,5 @@
   },
   "workspace_revisions": {
     "spare": 2
-  },
-  "write_runs": {
-    "work": [
-      {
-        "first": 1,
-        "last": 1,
-        "session_id": "alice"
-      },
-      {
-        "first": 3,
-        "last": 3,
-        "session_id": "bob"
-      }
-    ]
   }
 }

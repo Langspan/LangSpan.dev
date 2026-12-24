@@ -98,12 +98,10 @@ names what it left out (`omitted`, `omitted_sessions`, `omitted_open`) and
 | --- | --- |
 | Links, turns and the workspaces of the sessions and admissions shown | Stay. |
 | A workspace nothing shown refers to, such as an old worktree registered once | Goes (`langspan workspace list` pages every one). |
-| An automatic check | Left out only when its command alone is near a frame. |
 | Open admissions, then the sessions that held them | Newest kept; they go only when they alone are larger than a frame. |
 
 LangSpan's own commands that decide from one of these parts (`land`
-recognising a retried landing, `doctor` judging a workspace's scan,
-`auto-check`, `check evidence`) read it complete when the view left it out.
+recognising a retried landing, `doctor` judging a workspace's scan) read it complete when the view left it out.
 
 ### Read every record
 

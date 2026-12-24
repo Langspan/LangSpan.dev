@@ -209,10 +209,7 @@ fn the_option_table_covers_every_option_and_command_in_the_help() {
     let help = crate::help::HELP;
     for word in help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
         let option = word.trim_end_matches('-');
-        if option.starts_with("--")
-            && option.len() > 2
-            && !["--version", "--on-interface-change"].contains(&option)
-        {
+        if option.starts_with("--") && option.len() > 2 && option != "--version" {
             assert!(
                 OPTIONS.iter().any(|(name, _)| *name == option),
                 "the help names {option}, which the option table does not test"

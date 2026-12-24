@@ -36,9 +36,7 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage.md#error-codes",
     "docs/usage/automatic-peer-briefings.md",
     "docs/usage/checks-and-landing.md",
-    "docs/usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes",
     "docs/usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate",
-    "docs/usage/checks-and-landing.md#tests-that-flip-on-unchanged-code",
     "docs/usage/commits-in-a-shared-checkout.md",
     "docs/usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell",
     "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch",
@@ -46,7 +44,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/configuration-and-limits.md",
     "docs/usage/configuration-and-limits.md#retention",
     "docs/usage/connect-a-native-agent.md",
-    "docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd",
     "docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code",
     "docs/usage/connect-a-native-agent.md#one-project",
     "docs/usage/coordination-policies.md",
@@ -1546,15 +1543,9 @@ fn docs_external_paths_stay_static() {
 #[test]
 fn docs_synopsis_flags_are_checked() {
     let mut runner = Runner::new("synopsis");
-    let findings = runner.commands(
-        "usage.md",
-        "```sh\nlangspan check flaky WORKSPACE [--name NAME] [--json]\n```",
-    );
+    let findings = runner.commands("usage.md", "```sh\nlangspan status [--all] [--json]\n```");
     assert!(findings.is_empty(), "{findings:?}");
-    let findings = runner.commands(
-        "usage.md",
-        "```sh\nlangspan check flaky WORKSPACE [--frob]\n```",
-    );
+    let findings = runner.commands("usage.md", "```sh\nlangspan status [--frob]\n```");
     expect_finding(
         &findings,
         "usage.md",

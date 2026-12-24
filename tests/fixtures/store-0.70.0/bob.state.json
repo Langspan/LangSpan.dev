@@ -4,9 +4,6 @@
     "generation": 2,
     "wall_ms": 1798000891118
   },
-  "first_writes": {
-    "codex.codex-9": 0
-  },
   "state": {
     "activity": {
       "codex.codex-9": {
@@ -171,18 +168,6 @@
         "root": "/tmp/ls-demo.jJt5jF/bob",
         "workspace_id": "app"
       }
-    },
-    "writes": {
-      "app": 4
     }
-  },
-  "write_runs": {
-    "app": [
-      {
-        "first": 1,
-        "last": 2,
-        "session_id": "codex.codex-9"
-      }
-    ]
   }
 }

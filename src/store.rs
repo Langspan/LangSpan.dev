@@ -611,9 +611,6 @@ impl Store {
         prepared: &Command,
         now_ms: u64,
     ) -> StoreResult<Execution> {
-        if let Some(refused) = crate::text::redact::refuse_secret(original) {
-            return Ok(self.execution(refused, false, now_ms));
-        }
         if let Some(replayed) = self.replay(request_id, original, now_ms)? {
             return Ok(replayed);
         }

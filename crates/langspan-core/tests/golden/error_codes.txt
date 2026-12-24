@@ -17,7 +17,6 @@ invalid_branch_oids
 invalid_branch_ref
 invalid_calls
 invalid_check
-invalid_check_report
 invalid_checkout
 invalid_command
 invalid_content_digest
@@ -64,8 +63,6 @@ invalid_swarm
 invalid_symbol
 invalid_tag
 invalid_task
-invalid_test_name
-invalid_test_results
 invalid_told
 invalid_ttl
 invalid_turn
@@ -96,8 +93,6 @@ recipient_not_found
 request_id_conflict
 response_too_large
 root_derived_id
-secret_in_command
-secret_in_test_name
 sender_not_in_workspace
 session_conflict
 session_ended

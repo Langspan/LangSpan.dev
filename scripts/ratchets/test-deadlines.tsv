@@ -4,7 +4,6 @@
 # never raise a count.
 tests/coordinator/anchored_notes.rs	4
 tests/hosts/antigravity.rs	1
-tests/awareness/auto_checks.rs	12
 tests/shipped/binary_versions.rs	1
 tests/awareness/break_alerts.rs	5
 tests/awareness/briefing.rs	5
@@ -49,5 +48,4 @@ tests/quick/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1
 tests/swarm/tmux.rs	2
 tests/hosts/user_install.rs	4
-tests/awareness/wider_checks.rs	3
 tests/coordinator/workspace_lifecycle.rs	3

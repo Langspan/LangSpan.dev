@@ -4,10 +4,6 @@
     "generation": 1,
     "wall_ms": 1798000886573
   },
-  "first_writes": {
-    "claude-code.claude-1": 0,
-    "codex.codex-1": 2
-  },
   "path_refusals": [
     {
       "at_ms": 374950,
@@ -145,8 +141,7 @@
             "at_ms": 374681,
             "path": "NOTES.md"
           }
-        ],
-        "wrote_since_boundary": true
+        ]
       },
       "codex.codex-1": {
         "briefed": "a55695eafb40d53c",
@@ -199,8 +194,7 @@
             "at_ms": 375137,
             "path": "src/upload.rs"
           }
-        ],
-        "wrote_since_boundary": true
+        ]
       }
     },
     "checks": {
@@ -454,38 +448,6 @@
         "root": "/tmp/ls-demo.jJt5jF/alice",
         "workspace_id": "app"
       }
-    },
-    "writes": {
-      "app": 13
     }
-  },
-  "write_runs": {
-    "app": [
-      {
-        "first": 1,
-        "last": 2,
-        "session_id": "claude-code.claude-1"
-      },
-      {
-        "first": 3,
-        "last": 4,
-        "session_id": "codex.codex-1"
-      },
-      {
-        "first": 5,
-        "last": 6,
-        "session_id": "claude-code.claude-1"
-      },
-      {
-        "first": 7,
-        "last": 7,
-        "session_id": "codex.codex-1"
-      },
-      {
-        "first": 12,
-        "last": 12,
-        "session_id": "codex.codex-1"
-      }
-    ]
   }
 }

@@ -1,8 +1,6 @@
 #[allow(dead_code)]
 mod support;
 
-#[path = "awareness/auto_checks.rs"]
-mod auto_checks;
 #[path = "awareness/break_alerts.rs"]
 mod break_alerts;
 #[path = "awareness/briefing.rs"]
@@ -17,5 +15,3 @@ mod graph;
 mod graph_arrival;
 #[path = "awareness/graph_golden.rs"]
 mod graph_golden;
-#[path = "awareness/wider_checks.rs"]
-mod wider_checks;

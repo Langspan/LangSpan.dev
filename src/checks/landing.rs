@@ -799,11 +799,6 @@ fn run_check(
             inputs: merged.inputs.clone(),
             result,
             duration_ms,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
             symbol_findings,
         },
     )?

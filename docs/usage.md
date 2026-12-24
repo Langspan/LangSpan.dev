@@ -62,14 +62,6 @@ and a check that shows it working.
 
 ## [Checks and landing](usage/checks-and-landing.md)
 
-### [Automatic checks after a session's writes](usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes)
-
-#### [Which tests a write broke](usage/checks-and-landing.md#which-tests-a-write-broke)
-
-#### [The wider check after an interface change](usage/checks-and-landing.md#the-wider-check-after-an-interface-change)
-
-#### [Tests that flip on unchanged code](usage/checks-and-landing.md#tests-that-flip-on-unchanged-code)
-
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
 
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
@@ -131,7 +123,6 @@ time:
 | `invalid_branch_ref` | No | A branch is not a valid `refs/heads/` name. |
 | `invalid_calls` | No | A write check's calls or renamed names are out of bounds. |
 | `invalid_check` | No | A check's name, command or definition findings are out of bounds. |
-| `invalid_check_report` | No | A check report's sessions, classes, interface details or output are invalid. |
 | `invalid_checkout` | No | A checkout change names nothing that changed. |
 | `invalid_command` | No | A checkout run's command is too long or has control characters. |
 | `invalid_content_digest` | No | A file content digest is not 64 hexadecimal characters. |
@@ -178,8 +169,6 @@ time:
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
 | `invalid_task` | No | The task ID, text, count or requested change is invalid. |
-| `invalid_test_name` | No | A test name is invalid. |
-| `invalid_test_results` | No | Test results do not match their run. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
@@ -210,8 +199,6 @@ time:
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |
-| `secret_in_command` | No | The command holds what looks like a secret and was not recorded. |
-| `secret_in_test_name` | No | A test name holds what looks like a secret. |
 | `sender_not_in_workspace` | No | The sending or withdrawing session belongs to another workspace. |
 | `session_conflict` | No | The session ID is bound to another workspace. |
 | `session_ended` | No | The session has ended. |

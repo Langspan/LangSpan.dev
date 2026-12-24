@@ -71,7 +71,6 @@ impl Command {
             | Command::Dashboard
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
-            | Command::FlakyTests { .. }
             | Command::LandingReadiness { .. }
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
@@ -98,9 +97,6 @@ impl Command {
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
             | Command::RecordCheck { .. }
-            | Command::ForgetFlakyTest { .. }
-            | Command::AutoCheckEnable { .. }
-            | Command::AutoCheckDisable { .. }
             | Command::TaskAdd { .. }
             | Command::TaskUpdate { .. }
             | Command::SwarmEnd { .. }

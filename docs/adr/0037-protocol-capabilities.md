@@ -40,7 +40,6 @@ gen-docs`).
 | --- | --- |
 | `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags` (roadmap E1) |
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) |
-| `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) |
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |

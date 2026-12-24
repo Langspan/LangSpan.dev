@@ -1787,11 +1787,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
         symbol_findings: None,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     };
     {
         let mut store = Store::open(&database.path()).unwrap();
@@ -1846,11 +1841,6 @@ fn old_check(command: String) -> Command {
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
         symbol_findings: None,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     }
 }
 
@@ -1951,7 +1941,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "task_list",
         "swarm_get",
         "check_status",
-        "flaky_tests",
         "landing_readiness",
         "turn_queue",
         "workspace_list",

@@ -40,14 +40,6 @@ pub(crate) fn last_peer_edit<'a>(
         .max_by_key(|(id, at)| (*at, smallest_id_first(id)))
 }
 
-/// Whether the session wrote a file since its last tool batch or stop.
-pub(crate) fn wrote_since_boundary(state: &State, session_id: &str) -> bool {
-    state
-        .activity
-        .get(session_id)
-        .is_some_and(|activity| activity.wrote_since_boundary)
-}
-
 pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String> {
     state
         .leases

@@ -236,17 +236,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["check", "auto", _]),
-        switches: &["--off"],
-        values: &["--name", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["check", "flaky", _]),
-        values: &["--name", "--forget"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| matches!(before, ["check", "run" | "status", _]),
         values: &["--name", "--timeout-s"],
         ..Flags::NONE

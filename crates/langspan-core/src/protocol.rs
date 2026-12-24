@@ -13,7 +13,6 @@ pub const PROTOCOL_VERSION: u16 = 10;
 pub const CAPABILITIES: &[&str] = &[
     "anchored_notes",
     "briefing_memory",
-    "build_errors",
     "chained_events",
     "checkout_clock",
     "confirmed_briefings",
@@ -64,7 +63,7 @@ pub const CAPABILITIES: &[&str] = &[
 const _: () = assert!(CAPABILITIES.len() <= 128, "Capabilities is a 128-bit set");
 
 /// The place of `chained_events` in `CAPABILITIES`.
-const CHAINED_EVENTS: usize = 3;
+const CHAINED_EVENTS: usize = 2;
 const _: () = match CAPABILITIES.split_at(CHAINED_EVENTS).1 {
     [name, ..] => assert!(matches!(name.as_bytes(), b"chained_events")),
     [] => panic!("chained_events is not in CAPABILITIES"),

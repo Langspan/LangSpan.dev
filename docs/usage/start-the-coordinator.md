@@ -57,7 +57,7 @@ host's API keys:
 A relative host configuration directory is made absolute against the caller's
 working directory, since the coordinator runs in `/`.
 
-The login service sets `PATH` to the one setup ran with, so automatic checks
+The login service sets `PATH` to the one setup ran with, so its programs
 find the same tools. It keeps `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if they
 were set then, so its host checks read the directories
 setup installed into. [ADR 0040](../adr/0040-one-command-setup.md) records the
@@ -114,15 +114,10 @@ refused at start.
 SIGTERM, SIGINT and SIGHUP stop the daemon between requests, with reason
 `signal` and exit status 0. `langspan uninstall --apply` sends SIGTERM.
 
-A daemon that stops while an automatic check runs cancels the check and kills
-its command's process group first, waiting up to two seconds for it. A check
-still running then is logged as `auto_check_not_stopped`. SIGKILL can't be
-caught, so a running check outlives a daemon killed that way.
-
 ### Idle exit in a debug build
 
-A debug build of the daemon also exits after five minutes with no client and
-no automatic check running (reason `idle`), so a coordinator left by a test
+A debug build of the daemon also exits after five minutes with no client
+(reason `idle`), so a coordinator left by a test
 that was killed ends by itself. The test-only variable
 `LANGSPAN_TEST_IDLE_EXIT_MS` changes that limit (`0` turns it off). A release
 build has no idle exit and ignores the variable.

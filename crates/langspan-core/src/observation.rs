@@ -895,20 +895,12 @@ pub(crate) fn apply_operation_observed(
             .iter()
             .map(|path| located_symbols(lease, path))
             .collect();
-        if !observation.paths.is_empty() {
-            classes::wrote(
-                state,
-                &observation.workspace_id,
-                Some(&observation.session_id),
-            );
-        }
         let activity = activity_mut(state, &observation.session_id);
         if observation.is_unadmitted_edit()
             && let Some(count) = &mut activity.edits_observed_unadmitted
         {
             *count = count.saturating_add(1);
         }
-        activity.wrote_since_boundary |= !observation.paths.is_empty();
         activity
             .known
             .retain(|version| !observation.paths.contains(&version.path));
@@ -1137,12 +1129,10 @@ pub(crate) fn apply_disk_observed(
         .before
         .as_ref()
         .is_some_and(|before| before != &observation.after)
+        && let Some(records) = state.checks.get_mut(&observation.workspace_id)
     {
-        classes::wrote(state, &observation.workspace_id, None);
-        if let Some(records) = state.checks.get_mut(&observation.workspace_id) {
-            for record in records.iter_mut().filter(|r| r.inputs.is_empty()) {
-                record.changed_since = true;
-            }
+        for record in records.iter_mut().filter(|r| r.inputs.is_empty()) {
+            record.changed_since = true;
         }
     }
     Ok(())

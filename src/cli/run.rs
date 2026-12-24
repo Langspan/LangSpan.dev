@@ -1,6 +1,6 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
-use crate::check::{auto_check, evidence, flaky_tests};
+use crate::check::evidence;
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue};
@@ -219,21 +219,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             let state_dir = std::path::absolute(home.state_dir(state_option))?;
             return hosts_report(&home, &state_dir, json);
         }
-        ["check", "auto", workspace] => {
-            return auto_check(&state_dir, workspace, &command, &mut options, json);
-        }
-        ["check", "flaky", workspace] if command.is_empty() => {
-            return flaky_tests(&state_dir, workspace, &mut options, json);
-        }
-        ["check", "run", workspace] | ["check", "status", workspace] => {
-            return evidence(
-                &state_dir,
-                workspace,
-                before_command[1] == "run",
-                &command,
-                &mut options,
-                json,
-            );
+        ["check", "run", workspace] => {
+            return evidence(&state_dir, workspace, &command, &mut options, json);
         }
         ["land-queue", workspace] | ["land-cancel", workspace] if command.is_empty() => {
             return landing_queue(

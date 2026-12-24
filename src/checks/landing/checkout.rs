@@ -170,7 +170,12 @@ pub(super) fn execute(
 ) -> Result<(integrate::Ran, u64), Error> {
     let limit = std::time::Duration::from_secs(check.timeout_s);
     let Some(path) = &check.log else {
-        return Ok(integrate::run_command(dir, &check.argv, limit, state_dir)?);
+        return Ok(integrate::run_command(
+            dir,
+            &check.argv,
+            limit,
+            Some(state_dir),
+        )?);
     };
     if before != merged.tree {
         super::baseline::empty(path)?;

@@ -1,5 +1,4 @@
 //! Briefings: peer work and what changed, as text within byte budgets.
-pub(crate) mod blame;
 pub(crate) mod closing;
 pub(crate) mod context;
 pub(crate) mod inflight;

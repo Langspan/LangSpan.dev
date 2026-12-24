@@ -50,7 +50,6 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         more_messages: 0,
         checkout_changes: Vec::new(),
         uncoordinated: Vec::new(),
-        checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
         tasks: Vec::new(),
@@ -214,19 +213,6 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
     assert_placed_items_are_shown(&text, &placed);
     let next = &delivered.stale_reads[placed.stale_reads.len()].path;
     assert!(!text.contains(&quoted(next)), "{text}");
-}
-
-#[test]
-fn peer_lines_left_out_for_a_check_result_are_not_placed() {
-    let mut delivered = briefing(vec![peer("bob", &paths("a", 2, 4))]);
-    delivered.checks = vec![super::code_briefing_text::failed_check("failed")];
-    let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM, None);
-    assert!(text.contains(PEERS_NOT_SHOWN), "{text}");
-    assert!(placed.peers.is_empty());
-    assert_eq!(
-        unplaced_keys(&delivered, Some(&placed)),
-        unplaced_keys(&delivered, None)
-    );
 }
 
 #[test]

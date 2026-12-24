@@ -10,13 +10,13 @@ use crate::TokenCounts;
 use crate::{WakeEnded, WakeRun, WakeSetting};
 
 use crate::{
-    Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
-    CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
-    Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
-    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind,
-    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
-    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    Adoption, AnchorState, BranchObservation, CheckRecord, CheckoutChange, CheckoutRun,
+    ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Landing, LandingAttempt,
+    Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile,
+    Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind, RemoteLink, RemotePeer,
+    Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin,
+    Stamp, Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult, Workspace,
+    WorkspaceGit, WorktreeFile, is_false,
 };
 
 /// A definition by its name, file and signature, as the index gave them.
@@ -407,16 +407,6 @@ pub enum Event {
     },
     CheckRecorded {
         check: CheckRecord,
-        /// The per-test results of a working-tree record, kept to compare a
-        /// later run with (issue #69). Absent from older logs.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tests: Option<KeptTests>,
-    },
-    AutoCheckEnabled {
-        check: AutoCheck,
-    },
-    AutoCheckDisabled {
-        workspace_id: String,
     },
     TaskAdded {
         swarm_id: String,
@@ -513,43 +503,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_source: Option<String>,
         at: crate::Stamp,
-    },
-    /// An automatic check's result, to be delivered once to each of
-    /// `session_ids`. Follows the `CheckRecorded` of the same record.
-    CheckReported {
-        session_ids: Vec<String>,
-        notice: CheckNotice,
-    },
-    /// The result was placed in the session's context.
-    CheckDelivered {
-        session_id: String,
-        check_id: String,
-    },
-    /// Which tests one run of check `name` failed and passed on `tree_oid`:
-    /// names only, no output. Follows the `CheckRecorded` of record
-    /// `check_id`; `rerun` for the run made again on the same tree, which is
-    /// no record of its own. Compared with the check's last such result of
-    /// the same `command_id`, unless a write was recorded in the workspace
-    /// since.
-    TestsRecorded {
-        workspace_id: String,
-        check_id: String,
-        name: String,
-        tree_oid: String,
-        command: String,
-        command_id: String,
-        results: TestResults,
-        #[serde(default, skip_serializing_if = "is_false")]
-        rerun: bool,
-        at_ms: u64,
-    },
-    /// The owner cleared what was learned about `test`, in check `name` or
-    /// in every check.
-    FlakyTestForgotten {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        test: String,
     },
     Landed {
         landing: Landing,
