@@ -643,6 +643,47 @@ fn a_write_stored_just_before_the_coordinator_ended_is_not_done_twice() {
 }
 
 #[test]
+fn a_start_under_way_is_waited_for_and_one_that_ended_is_not() {
+    use langspan::ipc::autostart::{Outcome, ensure};
+    let base = Base::new();
+    let start = |state: &str, program: &Path, wait| {
+        let home = base.home();
+        let until = Instant::now() + Duration::from_millis(wait);
+        ensure(&base.0.join(state), program, Some(&home), until)
+    };
+    let slow = base.0.join("slow.sh");
+    let begins = format!(
+        "#!/bin/sh\n[ \"$1\" != daemon ] || sleep 1\nexec {} \"$@\"\n",
+        env!("CARGO_BIN_EXE_langspan")
+    );
+    support::write_executable(&slow, &begins);
+    let checked_by_macos = Process::new(&slow).arg("--version").output().unwrap();
+    assert!(checked_by_macos.status.success());
+    let first = start("slow", &slow, 100);
+    assert!(
+        matches!(first, Outcome::Started { ready: false, .. }),
+        "{first:?}"
+    );
+    assert_eq!(start("slow", &slow, 20_000), Outcome::Running);
+    assert_eq!(daemons_for(&base.0).len(), 1);
+
+    let broken = Path::new("/usr/bin/false");
+    let Outcome::Started { pid, ready: false } = start("broken", broken, 100) else {
+        panic!("nothing was started");
+    };
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    support::wait_until("the start to end", Duration::from_secs(10), || {
+        rustix::process::test_kill_process(pid).is_err()
+    });
+    let asked = Instant::now();
+    assert_eq!(
+        start("broken", broken, 20_000),
+        Outcome::Skipped("started_recently")
+    );
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
 fn a_start_waits_only_as_long_as_another_process_holds_the_lock() {
     let base = Base::new();
     let state_dir = base.0.join("state");
