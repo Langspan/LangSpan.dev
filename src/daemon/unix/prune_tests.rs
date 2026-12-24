@@ -610,6 +610,65 @@ fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
     }
 }
 
+impl Harness {
+    fn next_job(&mut self) -> (u64, Registration) {
+        let since = self.clock.ms.load(Ordering::SeqCst);
+        for _ in 0..20_000 {
+            let asked = self.owner_rx.try_recv().ok();
+            self.step(asked);
+            if let Ok((of, _)) = self.scan_jobs.try_recv() {
+                return (self.clock.ms.load(Ordering::SeqCst) - since, of);
+            }
+            self.clock.advance(50);
+        }
+        panic!("no scan in 1000 s");
+    }
+
+    fn end(&mut self, of: Registration, took: u64, snapshot: Result<Snapshot, &str>) {
+        self.clock.advance(took);
+        let snapshot = snapshot.map_err(Into::into);
+        let snapshot = snapshot.and_then(|snapshot| {
+            scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot))
+        });
+        let took = Duration::from_millis(took);
+        let result = ScanResult { of, snapshot, took };
+        self.scan_results.send(result).unwrap();
+        self.step(None);
+    }
+}
+
+#[test]
+fn looks_of_many_seconds_leave_time_for_everything_else() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let (mut h, dirs) = Harness::new("long", &[("large", body)]);
+    let mut left = 100_000;
+    let mut share = |h: &mut Harness, seconds: u64, took: u64, reads_on: bool| {
+        let (mut spent, mut passed) = (0, 0);
+        while passed < seconds * 1000 {
+            let (rested, of) = h.next_job();
+            left -= 1;
+            let mut snapshot = snapshot_of(&dirs["large"], body);
+            snapshot.coverage.omitted = left;
+            h.end(of, took, reads_on.then_some(snapshot).ok_or("no answer"));
+            (spent, passed) = (spent + took, passed + rested + took);
+        }
+        spent * 100 / passed
+    };
+    for took in [6_000, 15_000] {
+        let reading = share(&mut h, 600, took, true);
+        share(&mut h, 150, 20, false);
+        let quiet = share(&mut h, 3_000, took, false);
+        assert!(
+            reading <= 75 && quiet <= 5,
+            "looks of {took} ms took {reading} % while a map is read and {quiet} % in quiet"
+        );
+    }
+}
+
 #[test]
 fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -58,7 +58,7 @@ const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
 /// The longest wait between turns. A scan looks at every file, which in a
 /// very large repository takes long enough that a turn every two seconds
-/// would keep a good part of a core busy.
+/// would keep a core busy. In quiet, thirty times a look where that is longer.
 const LONGEST_REST: Duration = Duration::from_secs(30);
 const STIRS: Duration = Duration::from_secs(120);
 
@@ -106,12 +106,12 @@ fn rest_of_turn(took: Duration, most: Duration, stirs: bool, checkouts: usize) -
     if most < Duration::from_secs(2) {
         return rest_after(took, 50, most);
     }
-    let (times, least) = if stirs {
-        (50 / checkouts.clamp(1, 5) as u32, 5)
+    let (times, least, longest) = if stirs {
+        (50 / checkouts.clamp(1, 5) as u32 - 1, 4, LONGEST_REST)
     } else {
-        (50, 50)
+        (49, 49, LONGEST_REST.max(took * 30))
     };
-    rest_after(took, times, most).max((took * least).min(LONGEST_REST))
+    rest_after(took, times, most).max((took * least).min(longest))
 }
 
 impl Owner {
@@ -375,15 +375,16 @@ impl Owner {
         if self.was_urgent || !nothing {
             self.stirred = self.scan_began;
         }
+        let ended = self.scan_began + took;
         if self.was_urgent {
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
-            let times = if others_wait || goes_on { 2 } else { 5 };
-            self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
+            let times = if others_wait || goes_on { 1 } else { 4 };
+            self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
         } else {
             let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
             let checkouts = self.parts.store.state().workspaces().len();
             let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
-            self.next_scan = self.scan_began + rest;
+            self.next_scan = ended + rest;
         }
         if goes_on && !self.urgent.contains(&workspace_id) {
             self.urgent.push_back(workspace_id.clone());
