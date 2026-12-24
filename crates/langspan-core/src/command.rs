@@ -16,7 +16,6 @@ use crate::{
     TestResults, ToSymbol, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult,
     WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
-use crate::{GitTroubleKind, GitVerb};
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
 #[cfg(doc)]

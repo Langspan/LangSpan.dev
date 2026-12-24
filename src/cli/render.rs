@@ -26,7 +26,6 @@ use messages::{print_message_sent, print_message_shown, print_message_status};
 use recaps::{print_history, print_recall, print_recap};
 use remote::{print_compaction, print_remote_sent};
 use state::print_status;
-use today::utc;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 

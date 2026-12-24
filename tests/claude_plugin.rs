@@ -109,7 +109,6 @@ fn the_plugin_hook_is_silent_without_the_program_and_beside_setups_hooks() {
         share_prompt: true,
         presence: Presence::default(),
         outline_reads: false,
-        usage: false,
     };
     let own = plan_user_for(Vendor::ClaudeCode, None, Some(&registration)).unwrap();
     std::fs::create_dir(home.join(".claude")).unwrap();
@@ -171,7 +170,6 @@ fn setups_own_server_is_told_from_another_and_from_none() {
         share_prompt: true,
         presence: Presence::default(),
         outline_reads: false,
-        usage: false,
     };
     let hooks = plan_user_for(Vendor::ClaudeCode, None, Some(&registration)).unwrap();
     std::fs::create_dir_all(home.join(".claude")).unwrap();

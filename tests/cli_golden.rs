@@ -399,7 +399,6 @@ const FAMILIES: &[&str] = &[
     "guidance install --root ROOT --file AGENTS.md",
     "notify status",
     "statusline",
-    "count",
     "request REQUEST",
     "hook claude-code",
     "hooks install claude-code --workspace w --root ROOT",

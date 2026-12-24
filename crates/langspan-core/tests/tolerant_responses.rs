@@ -144,8 +144,6 @@ const STRICT: &[&str] = &[
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
     "unread-lines-response-v10.json /outcome/lines/N",
     "unread-lines-response-v10.json /outcome/lines/N/lines/N",
-    "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
-    "usage-outcome-v10.json /outcome/usage/tokens",
     "versioned-keys-response-v10.json /outcome/lease",
     "versioned-keys-response-v10.json /outcome/lease/renamed_to/N",
     "workspace-git-outcome-v10.json /outcome/git",
