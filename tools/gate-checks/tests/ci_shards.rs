@@ -189,7 +189,7 @@ fn events_other_than_a_pull_request_always_select_the_full_suite() {
         "",
         "unknown",
     ] {
-        let result = select(event, &["tests/adopt.rs"], Some(&root));
+        let result = select(event, &["tests/windows_coordinator.rs"], Some(&root));
         assert_full(&result, event);
         let label = if event.is_empty() { "unknown" } else { event };
         assert_eq!(
@@ -211,7 +211,7 @@ fn fallback_paths_always_select_the_full_suite() {
         "build.rs",
         "crates/langspan-core/Cargo.toml",
         "crates/langspan-core/src/lib.rs",
-        "crates/langspan-core/tests/briefing.rs",
+        "crates/langspan-core/tests/core/briefing.rs",
         "crates/langspan-graph/src/lib.rs",
         "crates/langspan-windows/src/lib.rs",
         "src/lib.rs",
@@ -277,13 +277,17 @@ fn a_deleted_test_file_selects_the_full_suite() {
 #[test]
 fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
     let root = repo_root();
-    let result = select("pull_request", &["tests/adopt.rs"], Some(&root));
+    let result = select(
+        "pull_request",
+        &["tests/windows_coordinator.rs"],
+        Some(&root),
+    );
     assert_eq!(result.mode, "selected", "{result:?}");
     let readers = readers_of(&root);
     assert!(readers.contains(&"langspan::ci_workflows".to_string()));
     assert!(readers.contains(&"langspan::engineering_knowledge".to_string()));
     let mut expected: Vec<String> = readers;
-    expected.push("langspan::adopt".into());
+    expected.push("langspan::windows_coordinator".into());
     expected.push("langspan::ratchets".into());
     expected.sort();
     expected.dedup();
@@ -299,7 +303,11 @@ fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
         .map(|t| format!("binary_id(={t})"))
         .collect();
     assert_eq!(result.filter, filter.join(" | "));
-    assert!(result.filter.contains("binary_id(=langspan::adopt)"));
+    assert!(
+        result
+            .filter
+            .contains("binary_id(=langspan::windows_coordinator)")
+    );
     assert!(result.filter.contains("binary_id(=langspan::ratchets)"));
     assert_eq!(
         result.reason,
@@ -312,7 +320,7 @@ fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
 
 #[test]
 fn no_repository_root_selects_the_full_suite() {
-    let result = select("pull_request", &["tests/adopt.rs"], None);
+    let result = select("pull_request", &["tests/windows_coordinator.rs"], None);
     assert_full(&result, "no root");
     assert_eq!(
         result.reason,
@@ -324,15 +332,11 @@ fn no_repository_root_selects_the_full_suite() {
 fn an_integration_test_submodule_maps_to_its_parent_target() {
     let result = select(
         "pull_request",
-        &["tests/land_gate_ci/contracts.rs"],
+        &["tests/land/land_gate_ci/contracts.rs"],
         Some(&repo_root()),
     );
     assert_eq!(result.mode, "selected", "{result:?}");
-    assert!(
-        result
-            .targets
-            .contains(&"langspan::land_gate_ci".to_string())
-    );
+    assert!(result.targets.contains(&"langspan::land".to_string()));
     assert!(result.targets.contains(&"langspan::ratchets".to_string()));
     let orphan = select(
         "pull_request",
@@ -346,20 +350,24 @@ fn an_integration_test_submodule_maps_to_its_parent_target() {
 fn a_graph_integration_test_maps_to_the_graph_package_and_ratchets() {
     let result = select(
         "pull_request",
-        &["crates/langspan-graph/tests/calls.rs"],
+        &["crates/langspan-graph/tests/languages/calls.rs"],
         Some(&repo_root()),
     );
     assert_eq!(result.mode, "selected", "{result:?}");
     assert!(
         result
             .targets
-            .contains(&"langspan-graph::calls".to_string())
+            .contains(&"langspan-graph::languages".to_string())
     );
     assert!(result.targets.contains(&"langspan::ratchets".to_string()));
-    assert!(result.filter.contains("binary_id(=langspan-graph::calls)"));
+    assert!(
+        result
+            .filter
+            .contains("binary_id(=langspan-graph::languages)")
+    );
     assert_eq!(
         result.targets.last().map(String::as_str),
-        Some("langspan-graph::calls")
+        Some("langspan-graph::languages")
     );
 }
 
@@ -368,7 +376,7 @@ fn a_test_change_mixed_with_any_fallback_path_selects_the_full_suite() {
     for extra in ["src/lib.rs", "docs/roadmap.md"] {
         let result = select(
             "pull_request",
-            &["tests/adopt.rs", extra],
+            &["tests/windows_coordinator.rs", extra],
             Some(&repo_root()),
         );
         assert_full(&result, extra);
@@ -712,9 +720,13 @@ fn changed_paths_can_come_from_stdin_or_a_file() {
             "--paths-file",
             "-",
         ],
-        Some("tests/adopt.rs\n\n  \n"),
+        Some("tests/windows_coordinator.rs\n\n  \n"),
     ));
-    let direct = select("pull_request", &["tests/adopt.rs"], Some(Path::new(&*root)));
+    let direct = select(
+        "pull_request",
+        &["tests/windows_coordinator.rs"],
+        Some(Path::new(&*root)),
+    );
     assert_eq!(
         piped,
         format!(
@@ -725,7 +737,10 @@ fn changed_paths_can_come_from_stdin_or_a_file() {
         )
     );
     let tree = Scratch::new("paths-file");
-    tree.write("paths.txt", "./tests/adopt.rs\r\nsrc/lib.rs\n");
+    tree.write(
+        "paths.txt",
+        "./tests/windows_coordinator.rs\r\nsrc/lib.rs\n",
+    );
     let listed = tree.0.join("paths.txt");
     let from_file = parse(&stdout(&ci_shards(
         &[

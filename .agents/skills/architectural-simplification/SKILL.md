@@ -23,10 +23,10 @@ ports and adapters, one contract).
 
 - List the supported contracts: CLI commands and output, MCP tools, hook
   replies, wire versions, stored schemas and refusals.
-- Freeze the reference: pin the base revision and keep `tests/cli_golden.rs`,
-  `tests/cli_transcript.rs`, `tests/protocol.rs` and the byte vectors in
-  `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
-  `crates/langspan-core/tests/event_vectors.rs` unchanged.
+- Freeze the reference: pin the base revision and keep `tests/quick/cli_golden.rs`,
+  `tests/shipped/cli_transcript.rs`, `tests/quick/protocol.rs` and the byte vectors in
+  `tests/quick/outcome_vectors.rs`, `tests/quick/command_vectors.rs` and
+  `crates/langspan-core/tests/core/event_vectors.rs` unchanged.
 
 ## Method
 

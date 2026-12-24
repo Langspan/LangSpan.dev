@@ -264,7 +264,7 @@ fn agy_hooks(
     Err(requirement.into())
 }
 
-fn probe_version(program: &Path) -> Option<String> {
+fn probe_version(program: &Path, answers: std::time::Duration) -> Option<String> {
     use crate::process::{
         bounded::{self, BoundedOutput},
         group::GroupCommand,
@@ -274,7 +274,7 @@ fn probe_version(program: &Path) -> Option<String> {
     let command = GroupCommand::configured(program, |command| {
         command.arg("--version");
     });
-    let deadline = Instant::now() + std::time::Duration::from_secs(15);
+    let deadline = Instant::now() + answers;
     let BoundedOutput::Exited {
         status,
         stdout,
@@ -338,17 +338,22 @@ impl Host {
         self.sign_in.missing(self.id, &program, home, root)
     }
 
-    pub(super) fn notices(&self, program: Option<&Path>, home: Option<&Path>) -> Vec<String> {
-        let mut notices: Vec<_> = self.version_notice(program).into_iter().collect();
+    pub(super) fn notices(&self, program: Option<&Path>, env: &Env) -> Vec<String> {
+        let version = self.version_notice(program, env.version_answers);
+        let mut notices: Vec<_> = version.into_iter().collect();
         if self.id == CODEX_HOST {
-            notices.extend(super::codex_sandbox::notice(home));
+            notices.extend(super::codex_sandbox::notice(env.home.as_deref()));
         }
         notices
     }
 
-    fn version_notice(&self, program: Option<&Path>) -> Option<String> {
+    fn version_notice(
+        &self,
+        program: Option<&Path>,
+        answers: std::time::Duration,
+    ) -> Option<String> {
         let name = crate::hosts::display_name(self.id);
-        match program.and_then(probe_version) {
+        match program.and_then(|program| probe_version(program, answers)) {
             Some(version) if self.verified_versions.contains(&version.as_str()) => None,
             Some(version) => Some(format!("not verified with {name} {version}")),
             None => Some(format!("could not read the {name} version")),
@@ -448,6 +453,11 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_has_fifteen_seconds_to_say_its_version() {
+        assert_eq!(Env::current().version_answers.as_secs(), 15);
+    }
 
     #[test]
     fn host_version_words() {

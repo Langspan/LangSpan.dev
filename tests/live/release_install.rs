@@ -8,7 +8,7 @@
 //! suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_RELEASE=1 cargo nextest run --test release_install --run-ignored only
+//! LANGSPAN_LIVE_RELEASE=1 cargo nextest run --test live --run-ignored only release_install::
 //! ```
 //!
 //! `LANGSPAN_RELEASE=vX.Y.Z` picks a release; the default is the latest.
@@ -21,8 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 const REPO: &str = "Langspan/LangSpan.dev";
 const SIGNER: &str = "Langspan/LangSpan.dev/.github/workflows/release.yml";

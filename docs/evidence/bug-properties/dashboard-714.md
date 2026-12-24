@@ -11,10 +11,10 @@ The reference uses accepted prompts and stops for two session IDs. The most rece
 The generated check runs 256 cases, up to sixteen ordered prompts and stops, both boundaries, one millisecond beyond each, and an additional sampled age up to six hours. A separate example reboots, reattaches the same identity and records a fresh step. Its previous reply must cease to extend its idle time. A new prompt must start extending it again. These are synchronous core transitions with a monotonic clock within each generation. They establish no wall-clock progress, process liveness or delivery guarantee.
 
 ```sh
-PROPTEST_RNG_SEED=714 cargo test --locked -p langspan-core --test dashboard reply_age::
+PROPTEST_RNG_SEED=714 cargo test --locked -p langspan-core --test core dashboard::reply_age::
 ```
 
-For a historical replay, copy `crates/langspan-core/tests/dashboard/reply_age.rs` into the same path in each historical checkout, and append the following lines to that checkout's `crates/langspan-core/tests/dashboard.rs`. Give the parent and the child separate empty Cargo target directories. Run the same command in each.
+For a historical replay, copy `crates/langspan-core/tests/core/dashboard/reply_age.rs` to `crates/langspan-core/tests/dashboard/reply_age.rs` in each historical checkout, and append the following lines to that checkout's `crates/langspan-core/tests/dashboard.rs`. Give the parent and the child separate empty Cargo target directories. Run the same command in each.
 
 ```rust
 #[path = "dashboard/reply_age.rs"]

@@ -238,13 +238,8 @@ pub fn gate_checks() -> &'static std::path::Path {
     })
 }
 
-pub fn gate_checks_cache() -> std::path::PathBuf {
-    std::env::var_os("LANGSPAN_GATE_CHECKS_CACHE")
-        .filter(|cache| !cache.is_empty())
-        .map_or_else(
-            || std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
-            std::path::PathBuf::from,
-        )
+pub fn gate_checks_cache() -> std::ffi::OsString {
+    std::env::var_os("LANGSPAN_GATE_CHECKS_CACHE").unwrap_or_default()
 }
 
 #[cfg(unix)]

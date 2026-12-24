@@ -227,10 +227,10 @@ proposed a `test_flipped` event per flip; a flip is derived from two
 `tests_recorded` events instead, so the log holds what was seen and the rule
 that reads it has one owner.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/flaky_tests.rs`; the
+**Evidence.** Core rules in `crates/langspan-core/tests/core/flaky_tests.rs`; the
 parsers' unit tests in `src/test_output.rs`; through the real daemon, hooks,
 Git and a `cargo test`-shaped program that fails on a schedule, in
-`tests/auto_checks.rs`: a failure that passes on its rerun records one flip;
+`tests/awareness/auto_checks.rs`: a failure that passes on its rerun records one flip;
 a failure, a write, then a pass records none; after two flips the briefing
 labels the failure, `check status` still says failed and a landing is not
 ready; `--forget` makes the next failure unlabeled; a failure that took
@@ -319,7 +319,7 @@ published (the remote payload of ADR 0006 is unchanged). Classification is
 one comparison in the state owner when the record arrives; no hook and no
 extra run does any work for it.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/failure_classes.rs`
+**Evidence.** Core rules in `crates/langspan-core/tests/core/failure_classes.rs`
 (the baseline is from before the first write; a baseline that passed makes a
 failure new; no baseline or no names means no classes; writers between the
 two trees are named, each session never told of itself, and a write after the
@@ -329,7 +329,7 @@ run whose write count moved before it was recorded is no baseline, live or
 replayed from an older event; an older `check_recorded` still applies; the state replays equal). Breaking the writers rule makes two of them fail. The rendered text
 and its bound, at the most names, writers and output it can carry, in
 `src/hook.rs`. Through the real daemon, hooks and Git in
-`tests/auto_checks.rs`: a real `cargo test` crate where the write breaks two
+`tests/awareness/auto_checks.rs`: a real `cargo test` crate where the write breaks two
 tests (`new`), one failed before (`already_failing`) and one is repaired
 (`fixed`), with `check status` and `land` unchanged; a second session's write
 named; an unknown runner's briefing exactly as before; 200 failing tests within
@@ -408,9 +408,9 @@ the index had no complete scan (`index_incomplete`), so a passing fast check
 is not read as covering callers. A daemon stop loses ungraded changes, as it
 loses triggers waiting for their debounce.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/wider_checks.rs`.
+**Evidence.** Core rules in `crates/langspan-core/tests/core/wider_checks.rs`.
 Through the real hook executable, a real daemon, real Git, the real indexer
-and a two-crate Rust workspace (`tests/wider_checks.rs`, with commands that
+and a two-crate Rust workspace (`tests/awareness/wider_checks.rs`, with commands that
 log how they ran): a body-only change runs only the regular command; a
 signature change runs the wider command after it on the same tree, whole,
 with no argument added, grades a failure `broke` with the mentioning file
@@ -454,13 +454,13 @@ and gated by the `build_errors` capability ([ADR 0037](0037-protocol-capabilitie
 a client without it is answered without them, and a daemon without it is
 asked to record the check without them.
 
-**Evidence.** Core tests (`crates/langspan-core/tests/build_errors.rs`) tell
+**Evidence.** Core tests (`crates/langspan-core/tests/core/build_errors.rs`) tell
 the editor and the other writer apart, name an ended editor without telling
 it, refuse unbounded errors and errors on a pass, and keep the older notice
 shape; breaking the rule that tells the editor makes the first fail. The
 daemon's reader is tested on real files (`src/checks/auto_check/build_errors.rs`),
 the briefing text alone (`src/briefing/blame.rs`), and the wiring through
-the real hook, daemon and check process (`tests/auto_checks.rs`,
+the real hook, daemon and check process (`tests/awareness/auto_checks.rs`,
 `a_build_error_in_one_sessions_file_tells_it_to_fix_it_and_the_other_to_wait`).
 **Not observed on a host:** a real agent session told it broke the build,
 and whether it fixes the build before ending its turn.
@@ -513,7 +513,7 @@ and whether it fixes the build before ending its turn.
 ## Evidence and what is not verified
 
 Tests through the real hook executable, a real daemon, a real Git checkout
-and real child processes (`tests/auto_checks.rs`): with the check off nothing
+and real child processes (`tests/awareness/auto_checks.rs`): with the check off nothing
 runs; after one batch of writes one check runs on exactly the tree they left,
 is recorded as a check of that tree, and its failure and output are
 delivered once at the next prompt; three batches 400 ms apart inside a 5 s
@@ -523,7 +523,7 @@ tree; a check that writes a file itself is recorded inconclusive and not run
 again; a hook run made while a 30 s check runs returns at once, and turning the
 check off kills it; a command past its 1 s limit is killed with the child it
 started; a Codex `Stop` after a patch runs the check; a command with a secret
-shape is refused. Core rules are in `crates/langspan-core/tests/auto_checks.rs`.
+shape is refused. Core rules are in `crates/langspan-core/tests/core/auto_checks.rs`.
 
 Claude Code's `PostToolBatch` input is in the shape captured from Claude Code
 2.1.330; Codex's `Stop` in its documented shape only (ADR 0027). **Not

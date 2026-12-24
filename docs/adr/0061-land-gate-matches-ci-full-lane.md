@@ -154,10 +154,10 @@ keeps GitHub's `Linux` check required before merge. The observe-mode comparison
 and its revisit condition are recorded in [ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion).
 
 Change the existing assertions with the implementing issues (#1184, #1183, #1188,
-#1180 and #1153). In `tests/land_gate.rs`, replace the expectation in
+#1180 and #1153). In `tests/land/land_gate.rs`, replace the expectation in
 `a_landing_is_refused_only_for_a_failure_the_base_does_not_have` and extend
 `the_gate_comes_from_the_integration_branch_not_from_the_commits_landed` to change
-the script at the same path. The replacement assertions in `tests/land_gate_ci.rs`
+the script at the same path. The replacement assertions in `tests/land/land_gate_ci.rs`
 cover the declared steps, their critical path and the hosted full lane.
 
 ## Consequences on 1 December

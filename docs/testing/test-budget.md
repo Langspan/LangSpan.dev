@@ -71,9 +71,9 @@ The coordinator scans each workspace on a fixed 2 s tick
 (`src/daemon.rs`), and a rescan a hook asks for waits at least 5 s
 (`URGENT_AFTER`). A test that writes a file and waits for the coordinator
 to see it pays several scans. This puts a floor of about 6 to 10 s under 20
-tests in `tests/graph.rs`, the slowest at 16.6 / 17.7, and under tests in
-`tests/anchored_notes.rs`, `tests/wider_checks.rs` and
-`tests/auto_checks.rs`.
+tests in `tests/awareness/graph.rs`, the slowest at 16.6 / 17.7, and under tests in
+`tests/coordinator/anchored_notes.rs`, `tests/awareness/wider_checks.rs` and
+`tests/awareness/auto_checks.rs`.
 
 ### A larger input than the assertion needs (#457, #459)
 

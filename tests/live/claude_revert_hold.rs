@@ -10,7 +10,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_revert_hold --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_revert_hold::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The peer is a second session whose
@@ -27,8 +27,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 const PEER: &str = "00000000-0000-4000-8000-0000000007aa";
 const INDEX: &str = "# Records\n\n- ADR 0054: the landing gate\n";

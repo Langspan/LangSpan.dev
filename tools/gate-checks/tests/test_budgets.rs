@@ -516,9 +516,7 @@ fn first_matching_timeout_wins_in_both_orders() {
 #[test]
 fn live_timeout_documents_both_opt_ins() {
     let config = include_str!("../../../.config/nextest.toml");
-    let (before, _) = config
-        .split_once("binary(=antigravity_whole_file_write)")
-        .unwrap();
+    let (before, _) = config.split_once("binary(=live)").unwrap();
     let (before, _) = before.rsplit_once("[[profile.default.overrides]]").unwrap();
     let note = before.trim_end().rsplit_once("\n\n").unwrap().1;
     for variable in ["LANGSPAN_LIVE_CLAUDE=1", "LANGSPAN_LIVE_ANTIGRAVITY=1"] {

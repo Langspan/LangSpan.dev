@@ -85,6 +85,6 @@ can then find the same helpers with one read, which leaves little room to
 save steps. This run does not show fewer steps to a first correct edit. It
 does not show less repair or relay either: nothing was edited, and the
 earlier session was driven through the hook executable rather than a model.
-The integration tests in `tests/code_briefing.rs` and `tests/auto_checks.rs`
+The integration tests in `tests/awareness/code_briefing.rs` and `tests/awareness/auto_checks.rs`
 cover the rules this run does not exercise: once per session, retirement,
 staleness after a helper's signature changes, and a live peer's files.

@@ -30,7 +30,7 @@ answers, on a thread of its own (until 23 December 2026 at open, which read ever
 receipt first: 15 s for one store of 4.5 million), logged once to stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
 dashboard's denial search skips such receipts. Test:
 `a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled`
-(`tests/store.rs`), which failed before the change (the store did not open).
+(`tests/quick/store.rs`), which failed before the change (the store did not open).
 
 **A retry of an unreadable receipt's request is settled, never run again
 (issue #1352, 9 December 2026).** Until then such a retry was answered
@@ -70,7 +70,7 @@ Receipts are never read leniently to get an answer. The crash windows:
   error, which never repeats an effect. Only damaged bytes inside an intact page reach a retry: in a receipt the
   retry is settled as above; in an event the store does not open.
 
-Tests (`tests/store.rs`):
+Tests (`tests/quick/store.rs`):
 `a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
 (a message and a push turn, which ran twice before the change),
 `a_retry_the_log_cannot_settle_is_refused_without_running_again`,
@@ -92,9 +92,9 @@ Event types the demonstration does not produce (for example `scan_failed`,
 `message_sent`, `checkout_changed`) are not covered by these fixtures.
 Each store's events, folded by the core's `apply`, must also give the state
 committed beside it, `<store>.state.json`
-(`every_golden_store_replays_to_its_committed_state`, `tests/golden_stores.rs`).
+(`every_golden_store_replays_to_its_committed_state`, `tests/quick/golden_stores.rs`).
 A synthetic log in the core's suite applies every event type
-(`crates/langspan-core/tests/replay.rs`, issue #317).
+(`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving
 side parses into its own structures without `deny_unknown_fields` and keeps
@@ -106,7 +106,7 @@ removes or redefines a field bumps the payload version, which an older build
 does not read. What this build writes is unchanged, and the internal protocol
 and the event store keep rejecting unknown fields. Test:
 `a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown`
-(`tests/remote.rs`): a publication with extra fields at three levels is
+(`tests/land/remote.rs`): a publication with extra fields at three levels is
 received and briefed; one over 16 KiB and one with a 33-byte host name are
 not. It failed before the change.
 
@@ -132,7 +132,7 @@ No wire-only mirror type is added: those core types simply no longer carry
   stored. A response holding one of them with a field this build lacks still
   fails to read.
 
-Tests (`crates/langspan-core/tests/tolerant_responses.rs`): every response
+Tests (`crates/langspan-core/tests/core/tolerant_responses.rs`): every response
 vector, with a field added to each of its objects in turn, still reads, except
 at the places its list of stored objects names; a type made strict or tolerant
 without changing that list fails it. Every request and event vector rejects a

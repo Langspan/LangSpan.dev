@@ -1,6 +1,6 @@
 # Worked bounded check
 
-For the [interface-hold model](../../../../crates/langspan-core/tests/interface_hold_model.rs),
+For the [interface-hold model](../../../../crates/langspan-core/tests/core/interface_hold_model.rs),
 record the revision, depth, number of sessions, files and worktrees, and the
 test count. Preserve a shortest failing action trace. An exhaustive pass within
 that model leaves longer histories, unmodeled transitions and scheduler

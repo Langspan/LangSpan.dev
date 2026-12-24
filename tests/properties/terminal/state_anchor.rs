@@ -1,6 +1,6 @@
 //! Properties of the coordinator's check on its own state directory (issue
 //! #239). Compiled into the library's tests from `src/daemon.rs`. That the
-//! process then exits is `tests/coordinator_lifetime.rs`.
+//! process then exits is `tests/coordinator/coordinator_lifetime.rs`.
 //!
 //! - The coordinator keeps serving exactly while the directory it started
 //!   with is at its path and open to its owner alone; otherwise it knows

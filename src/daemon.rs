@@ -277,7 +277,11 @@ mod unix {
     /// exit and never reads the variable.
     #[cfg(debug_assertions)]
     fn idle_limit() -> Option<Duration> {
-        idle_limit_of(std::env::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok().as_deref())
+        idle_limit_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS")
+                .ok()
+                .as_deref(),
+        )
     }
     #[cfg(not(debug_assertions))]
     fn idle_limit() -> Option<Duration> {
@@ -458,7 +462,9 @@ mod unix {
     #[cfg(debug_assertions)]
     #[allow(clippy::panic, reason = "the test-only switch exists to panic")]
     fn panic_for_test(request_id: &str) {
-        if std::env::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref() == Ok(request_id) {
+        if crate::text::test_setting::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref()
+            == Ok(request_id)
+        {
             panic!("LANGSPAN_TEST_PANIC_ON_REQUEST named request {request_id}");
         }
     }
