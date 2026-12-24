@@ -18,7 +18,7 @@ mod swarm_view;
 pub mod task_skills;
 mod touches;
 
-pub use swarm::{check_owner, run as swarm, wait_for_assignment};
+pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};
 use langspan_core::{Command, Outcome};

@@ -121,6 +121,41 @@ pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>
     Err(NOT_ON_WINDOWS.into())
 }
 
+pub(crate) const OWN_TERMINAL: &str = "Use your own terminal.";
+
+/// The processes above this one, or a refusal when a session's host is among them.
+pub fn check_owner(
+    state: &Path,
+    (action, target): (&str, &str),
+    instead: &str,
+) -> Result<Vec<langspan_core::ProcessIdentity>, crate::Error> {
+    if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
+        return Err(format!("Only the owner can {action} {target}. {instead}").into());
+    }
+    #[cfg(unix)]
+    {
+        use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
+        let caller = ancestors(64, STOP_LISTING_TIMEOUT).ok_or_else(|| {
+            format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
+        })?;
+        let deadline = std::time::Instant::now() + STOP_LISTING_TIMEOUT;
+        let hosts = crate::ipc::client::session_processes(state, deadline)?;
+        if let Some(host) = hosts.iter().find(|host| caller.contains(&host.process)) {
+            let session = &host.session_id;
+            return Err(format!(
+                "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
+            )
+            .into());
+        }
+        Ok(caller)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state;
+        Ok(Vec::new())
+    }
+}
+
 pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
     stop_selected(state, workspace, None)
 }
@@ -995,23 +1030,7 @@ mod unix {
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
-        if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-            return Err("Only the owner can stop a swarm. Use your own terminal.".into());
-        }
-        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
-            .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
-        let bindings = crate::ipc::client::full_state(state_dir)?;
-        if let Some(binding) = bindings
-            .session_liveness()
-            .values()
-            .find(|b| caller.contains(&b.process))
-        {
-            let session = &binding.session_id;
-            return Err(format!(
-                "Only the owner can stop a swarm. Session {session} cannot stop it."
-            )
-            .into());
-        }
+        let caller = super::check_owner(state_dir, ("stop", "a swarm"), super::OWN_TERMINAL)?;
         let wait = super::stop::stop_lock_wait();
         let _panes = super::stop::lock_panes(state_dir, &swarm_id, "stop", wait)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;

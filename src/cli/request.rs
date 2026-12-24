@@ -608,7 +608,7 @@ pub(crate) fn request(
         let instead = format!(
             "Add `{flag}` with your session ID: `langspan status` lists them, `langspan session start` registers one for this workspace."
         );
-        langspan::cli::check_owner(&state_dir, action, &instead)?;
+        langspan::swarm::check_owner(&state_dir, action, &instead)?;
     }
     if let (Command::RemoteEnable { workspace_id, .. }, Some(root)) =
         (&request.command, enable_root.as_ref())

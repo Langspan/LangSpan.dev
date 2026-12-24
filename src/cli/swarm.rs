@@ -1,12 +1,11 @@
 //! The workspace and terminal arguments to the swarm launcher.
 use crate::cli::options::no_unused_options;
 use crate::cli::swarm_workspace as workspace;
-use crate::swarm::{self, launch::Launch};
+use crate::swarm::{self, OWN_TERMINAL, check_owner, launch::Launch};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const OWN_TERMINAL: &str = "Use your own terminal.";
 const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
 
 pub fn run(
@@ -618,38 +617,6 @@ fn headless_end_target(
     record_end_target(state, request_id, &swarm_id)
 }
 
-pub fn check_owner(
-    state: &Path,
-    (action, target): (&str, &str),
-    instead: &str,
-) -> Result<(), crate::Error> {
-    if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-        return Err(format!("Only the owner can {action} {target}. {instead}").into());
-    }
-    #[cfg(unix)]
-    {
-        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
-            .ok_or_else(|| {
-                format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
-            })?;
-        let bindings = crate::ipc::client::full_state(state)?;
-        if let Some(binding) = bindings
-            .session_liveness()
-            .values()
-            .find(|b| caller.contains(&b.process))
-        {
-            let session = &binding.session_id;
-            return Err(format!(
-                "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
-            )
-            .into());
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = state;
-    Ok(())
-}
-
 fn try_stop_headless(
     state: &Path,
     id: Option<&str>,
@@ -947,7 +914,7 @@ fn attach(
     id: Option<&str>,
     member: Option<&str>,
 ) -> Result<(), crate::Error> {
-    let owner = check_owner(state, ("attach to", "a swarm"), OWN_TERMINAL);
+    let owner = check_owner(state, ("attach to", "a swarm"), OWN_TERMINAL).map(drop);
     if let Some(member) = member {
         owner?;
         let dashboard = super::swarm_view::dashboard(state)?;

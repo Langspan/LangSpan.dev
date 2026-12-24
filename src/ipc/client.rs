@@ -735,6 +735,31 @@ pub fn full_state(state_dir: &std::path::Path) -> Result<langspan_core::State, C
     Ok(state)
 }
 
+/// The process of each session, of every workspace, read without the rest of the state.
+pub(crate) fn session_processes(
+    state_dir: &std::path::Path,
+    deadline: std::time::Instant,
+) -> Result<Vec<langspan_core::SessionLiveness>, ClientError> {
+    use langspan_core::{Command, Outcome};
+    const FROM: &str = "session_liveness:";
+    let mut first = Some(format!("{FROM}0+0+0:"));
+    let state = read_all(|resumed| {
+        let command = first
+            .take()
+            .map_or(resumed, |after| Command::StatusRecords {
+                after: Some(after),
+                page_bytes: None,
+            });
+        let request = crate::protocol::Request::new("read", command);
+        let mut outcome = call_until(state_dir, &request, deadline)?.outcome;
+        if let Outcome::StatusRecords { next, .. } = &mut outcome {
+            next.take_if(|next| !next.starts_with(FROM));
+        }
+        Ok(outcome)
+    })?;
+    Ok(state.session_liveness().values().cloned().collect())
+}
+
 /// The bounded status view, with each part named in `needed` complete: if
 /// the view left one out to fit a frame, it is read back from every record
 /// (`read_all`). A caller that decides from one of these parts (a retry's
