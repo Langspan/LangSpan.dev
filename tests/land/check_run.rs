@@ -71,20 +71,7 @@ impl World {
         let state = base.join("state");
         support::private_dir(&state);
         let mut world = Self { base, daemon: None };
-        let mut daemon = support::gate_command();
-        daemon.env("LANGSPAN_AUTOSTART", "off");
-        world.daemon = Some(
-            daemon
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(&state))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        support::wait_until("the daemon to answer", support::DAEMON_START_HANG, || {
-            world.cli(&["status"]).0 == 0
-        });
+        world.start();
         let root = world.work();
         let (code, text) = world.cli(&[
             "workspace",
@@ -96,6 +83,45 @@ impl World {
         ]);
         assert_eq!(code, 0, "{text}");
         world
+    }
+    fn start(&mut self) {
+        self.daemon = Some(
+            support::gate_command()
+                .env("LANGSPAN_AUTOSTART", "off")
+                .args(["daemon", "--state-dir"])
+                .arg(support::socket_fits(&self.base.join("state")))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        support::wait_until("the daemon to answer", support::DAEMON_START_HANG, || {
+            self.cli(&["status"]).0 == 0
+        });
+    }
+    /// A `check run` whose command has written its process ID and ends once
+    /// `go` exists.
+    fn long_check(&self) -> (support::Owned, i32) {
+        let (pid, go) = (self.base.join("pid"), self.base.join("go"));
+        let script =
+            "echo $$ > \"$1.new\"; mv \"$1.new\" \"$1\"; until [ -e \"$2\" ]; do sleep 0.1; done";
+        let check = support::Owned::spawn(
+            support::gate_command()
+                .env("LANGSPAN_AUTOSTART", "off")
+                .arg("--state-dir")
+                .arg(self.base.join("state"))
+                .args(["check", "run", "app", "--name", "long", "--timeout-s", "60"])
+                .args(["--", "sh", "-c", script, "sh"])
+                .args([&pid, &go])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
+        support::wait_until("the check to start", Duration::from_secs(30), || {
+            pid.exists()
+        });
+        let pid = fs::read_to_string(pid).unwrap().trim().parse().unwrap();
+        (check, pid)
     }
     fn work(&self) -> PathBuf {
         self.base.join("work")
@@ -352,4 +378,37 @@ fn a_secret_on_a_check_command_line_never_reaches_the_store_or_the_cli() {
         !shown.contains(&token) && !shown.contains(password),
         "{shown}"
     );
+}
+
+#[test]
+fn a_check_ends_with_the_command_that_reads_its_result() {
+    let w = World::new();
+    let (mut check, command) = w.long_check();
+    let caller = check.child().id().to_string();
+    let sent = Process::new("kill").args(["-TERM", &caller]).status();
+    assert!(sent.unwrap().success());
+    let runs = |pid: i32| {
+        let asked = Process::new("kill").args(["-0", &pid.to_string()]).output();
+        asked.unwrap().status.success()
+    };
+    support::wait_until("the caller to end", Duration::from_secs(10), || {
+        check.child().try_wait().unwrap().is_some()
+    });
+    let left = runs(command);
+    fs::write(w.base.join("go"), "").unwrap();
+    assert!(!left, "the check runs on with nobody to read its result");
+}
+
+#[test]
+fn a_check_outlives_its_coordinator_and_the_next_one_records_it() {
+    let mut w = World::new();
+    let (mut check, _) = w.long_check();
+    let mut first = w.daemon.take().unwrap();
+    first.kill().unwrap();
+    first.wait().unwrap();
+    w.start();
+    fs::write(w.base.join("go"), "").unwrap();
+    assert!(check.child().wait().unwrap().success());
+    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    assert!(events.contains(r#""name":"long""#), "{events}");
 }
