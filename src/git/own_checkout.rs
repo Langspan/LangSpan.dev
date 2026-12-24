@@ -13,7 +13,7 @@ use std::{
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
-const MOVE_NO_CHECKOUT: [&str; 10] = [
+const MOVE_NO_CHECKOUT: [&str; 11] = [
     "GIT_ASKPASS",
     "GIT_AUTHOR_DATE",
     "GIT_AUTHOR_EMAIL",
@@ -24,6 +24,7 @@ const MOVE_NO_CHECKOUT: [&str; 10] = [
     "GIT_EDITOR",
     "GIT_PAGER",
     "GIT_TERMINAL_PROMPT",
+    "GIT_TRACE2_EVENT",
 ];
 
 pub(crate) struct Checkout {

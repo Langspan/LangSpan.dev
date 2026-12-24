@@ -58,7 +58,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts and files, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup repository`, bare `langspan` (shows the plan before setup)
+- **Where you meet it:** `langspan setup`, bare `langspan` (shows the plan before setup)
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
 - **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`

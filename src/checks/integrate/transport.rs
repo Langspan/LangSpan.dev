@@ -24,15 +24,13 @@ pub(crate) fn remote_tip(
     deadline: Instant,
 ) -> Result<String, Error> {
     let (remote, onto) = (revision(remote)?, revision(onto)?);
-    if text(root, &["rev-parse", "--is-shallow-repository"], deadline)? != "false" {
+    let ask = ["rev-parse", "--is-shallow-repository"];
+    let place = ["--path-format=absolute", "--git-common-dir"];
+    let found = text(root, &[ask, place].concat(), deadline)?;
+    let Some(common) = found.strip_prefix("false\n") else {
         return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
-    }
-    let common = text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        deadline,
-    )?;
-    let lock = local::private_file(&Path::new(&common).join("langspan-fetch.lock"), true)?;
+    };
+    let lock = local::private_file(&Path::new(common).join("langspan-fetch.lock"), true)?;
     crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
         match lock.try_lock() {
             Ok(()) => Ok(Some(())),
@@ -54,6 +52,7 @@ pub(crate) fn remote_tip(
             "fetch",
             "--quiet",
             "--no-tags",
+            "--no-auto-maintenance",
             "--no-write-fetch-head",
             "--refmap=",
             remote,
@@ -97,27 +96,25 @@ impl Refusal {
 
 /// Push `commit` to the remote's `onto` branch. Never forced: if the branch
 /// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
-/// run, as for any push of their code.
+/// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
-    remote: &str,
-    onto: &str,
+    (remote, address, onto): (&str, &str, &str),
     commit: &str,
+    no_hook_file: bool,
     deadline: Instant,
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
     let target = format!("{commit}:{destination}");
+    let no_file = if no_hook_file {
+        ["-c", "core.hooksPath=/dev/null"].as_slice()
+    } else {
+        &[]
+    };
+    let push = ["push", "--porcelain", "--quiet", address, &target];
     let (status, out, said) = git::network_output_in_c(
         root,
-        &[
-            "-c",
-            crate::git::PUSH_CHECKED,
-            "push",
-            "--porcelain",
-            "--quiet",
-            revision(remote)?,
-            &target,
-        ],
+        &[&["-c", crate::git::PUSH_CHECKED], no_file, &push].concat(),
         deadline,
         64 * 1024,
     )?;

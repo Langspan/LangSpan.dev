@@ -46,12 +46,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveSource { .. }
         | Command::RecordCheck { .. }
         | Command::CheckStatus { .. }
-        | Command::LandingReadiness { .. }
-        | Command::RecordLanding { .. }
-        | Command::TakeTurn { .. }
-        | Command::ReleaseTurn { .. }
-        | Command::LeaveTurnQueue { .. }
-        | Command::TurnQueue { .. }
         | Command::ObserveInterface { .. }
         | Command::Remember { .. }
         | Command::ObserveNoteAnchors { .. }

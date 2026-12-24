@@ -43,7 +43,7 @@ call and of a file version a session read or wrote, and the event log with
 its pages.
 
 The reference coordinator also answers many other commands: briefings,
-messages, notes, checks and landing, turns and the source index. Those stay features of the reference implementation,
+messages, notes, checks and the source index. Those stay features of the reference implementation,
 outside protocol 1. A coordinator MAY implement them. A protocol 1 client
 MUST NOT depend on them.
 
@@ -397,7 +397,7 @@ know, and still read the rest of the page.
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
-| `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or, `landing_held` or `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
+| `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
 
 The state at `seq` N is the fold of events 1 to N. A coordinator MAY store

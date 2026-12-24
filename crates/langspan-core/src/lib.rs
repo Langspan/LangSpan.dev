@@ -255,10 +255,8 @@ fn decide_checked(
             command,
             tree_oid,
             head_oid,
-            inputs,
             result,
             duration_ms,
-            symbol_findings,
         } => checks::decide_record_check(
             state,
             request_id,
@@ -267,75 +265,14 @@ fn decide_checked(
             command,
             tree_oid,
             head_oid,
-            inputs,
             result,
             duration_ms,
-            symbol_findings,
             now_ms,
         ),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
         } => checks::decide_check_status(state, workspace_id, tree_oid),
-        Command::LandingReadiness {
-            workspace_id,
-            name,
-            tree_oid,
-        } => checks::decide_landing_readiness(state, workspace_id, name, tree_oid),
-        Command::RecordLanding {
-            workspace_id,
-            onto,
-            commit_oid,
-            tree_oid,
-            inputs,
-            check_id,
-            rebased,
-            adapted,
-        } => checks::decide_record_landing(
-            state,
-            request_id,
-            workspace_id,
-            onto,
-            commit_oid,
-            tree_oid,
-            inputs,
-            check_id,
-            rebased,
-            adapted,
-        ),
-        Command::TakeTurn {
-            workspace_id,
-            onto,
-            session_id,
-            ttl_ms,
-            turn_id,
-            queue,
-        } => checks::decide_take_turn(
-            state,
-            request_id,
-            workspace_id,
-            onto,
-            session_id,
-            ttl_ms,
-            turn_id,
-            queue,
-            now_ms,
-        ),
-        Command::LeaveTurnQueue {
-            workspace_id,
-            onto,
-            ticket,
-            reason,
-        } => checks::decide_leave_turn_queue(state, workspace_id, onto, ticket, reason),
-        Command::TurnQueue { workspace_id, onto } => {
-            checks::decide_turn_queue(state, workspace_id, onto, now_ms)
-        }
-        Command::ReleaseTurn {
-            workspace_id,
-            onto,
-            turn_id,
-            attempts,
-        } => checks::decide_release_turn(state, workspace_id, onto, turn_id, attempts),
         Command::Observe {
             session_id,
             operation_id,
@@ -656,38 +593,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::MessagesRead { .. }
         | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
         Event::CheckRecorded { check } => checks::apply_check_recorded(state, check)?,
-        Event::Landed { landing } => checks::apply_landed(state, landing)?,
-        Event::TurnTaken { turn } => checks::apply_turn_taken(state, turn)?,
-        Event::TurnQueueJoined { waiter } => checks::apply_turn_queue_joined(state, waiter)?,
-        Event::TurnQueueSeen {
-            workspace_id,
-            onto,
-            ticket,
-            seen_until_ms,
-        } => checks::apply_turn_queue_seen(state, workspace_id, onto, ticket, seen_until_ms)?,
-        Event::TurnQueueLeft {
-            workspace_id,
-            onto,
-            ticket,
-            ..
-        } => checks::apply_turn_queue_left(state, workspace_id, onto, ticket)?,
-        Event::TurnReleased {
-            workspace_id,
-            onto,
-            turn_id,
-            attempts,
-        } => checks::apply_turn_released(state, workspace_id, onto, turn_id, attempts)?,
-        Event::TurnRenewed {
-            workspace_id,
-            onto,
-            turn_id,
-            expires_at_ms,
-        } => checks::apply_turn_renewed(state, workspace_id, onto, turn_id, expires_at_ms)?,
-        Event::TurnExpired {
-            workspace_id,
-            onto,
-            turn_id,
-        } => checks::apply_turn_expired(state, workspace_id, onto, turn_id)?,
         Event::OperationObserved { observation } => {
             observation::apply_operation_observed(state, observation)?
         }
@@ -877,34 +782,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
         .map(|lease| Event::LeaseExpired {
             lease_id: lease.lease_id.clone(),
         })
-        .chain(
-            state
-                .turns
-                .values()
-                .filter(|turn| turn.expires_at_ms <= now_ms)
-                .map(|turn| Event::TurnExpired {
-                    workspace_id: turn.workspace_id.clone(),
-                    onto: turn.onto.clone(),
-                    turn_id: turn.turn_id.clone(),
-                }),
-        )
-        .chain(
-            state
-                .turn_queues
-                .values()
-                .flatten()
-                .filter(|waiter| !still_waiting(waiter, state.generation, now_ms))
-                .map(|waiter| Event::TurnQueueLeft {
-                    workspace_id: waiter.workspace_id.clone(),
-                    onto: waiter.onto.clone(),
-                    ticket: waiter.ticket.clone(),
-                    reason: if waiter.deadline_ms <= now_ms {
-                        LeftQueue::TimedOut
-                    } else {
-                        LeftQueue::Stopped
-                    },
-                }),
-        )
         .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }

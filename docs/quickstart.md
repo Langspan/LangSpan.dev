@@ -39,10 +39,8 @@ status line to Claude Code and Grok Build, and keeps one you already have. For
 Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
 asks about them on their own.
 
-To land work later, the repository needs a landing policy: the branch agents
-land on and the command that must pass before a push. Run
-`langspan setup repository` from the checkout. The release branch comes from
-the chosen remote's default branch.
+Work lands only after a check. If the project names none yet, your agent
+[asks you once](usage/checks-and-landing.md#landing-by-itself) which command it is.
 
 From then on, your agents' status bars show LangSpan, and `langspan` prints
 a short status.

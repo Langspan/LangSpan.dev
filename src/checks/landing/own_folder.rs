@@ -130,6 +130,7 @@ pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Err
     let given = folder.give(&turn.writer, &mut said)?;
     let moved = given && folder.move_to_line(&mut said)?;
     folder.tell_returned(given, &mut said)?;
+    said.extend(folder.place.asks(&folder.git.to_string_lossy())?);
     said.extend(folder.place.stuck());
     Ok((moved, said.join("\n")))
 }
@@ -321,6 +322,7 @@ impl Folder {
                     for id in self.returned()? {
                         run(&self.root, &["update-ref", "-d", &format!("{BACK}{id}")])?;
                     }
+                    self.place.call_again();
                     said.push(format!("langspan: {piece} is on the line."));
                     continue;
                 }

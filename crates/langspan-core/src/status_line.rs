@@ -58,10 +58,6 @@ pub enum RefusalKind {
     /// A commit would take another live session's changes
     /// (`denied_commit`). Decided by the hook and reported to the daemon.
     CommitHeld,
-    /// A landing held while the integration branch is red: its commits
-    /// don't declare they fix the failure (issue #739). Decided by `land`
-    /// and reported to the daemon; `paths` are the files they change.
-    LandingHeld,
     /// A write held once because it renames or removes a name another
     /// worktree's uncommitted files still use (issues #213, #810). Decided
     /// by the hook and reported to the daemon with the names (`renamed`).
@@ -70,13 +66,10 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// A refusal decided outside the coordinator and reported to it: of a
-    /// commit, a landing or a rename held once, so no later admission
+    /// commit or a rename held once, so no later admission
     /// settles it.
     pub(crate) fn reported(&self) -> bool {
-        matches!(
-            self,
-            Self::CommitHeld | Self::LandingHeld | Self::RenameHeld
-        )
+        matches!(self, Self::CommitHeld | Self::RenameHeld)
     }
 }
 

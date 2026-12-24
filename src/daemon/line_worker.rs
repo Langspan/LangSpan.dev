@@ -18,6 +18,7 @@ pub(super) fn start_line_workers(
     is_landing: Arc<AtomicBool>,
 ) -> std::io::Result<()> {
     const EVERY: Duration = Duration::from_millis(500);
+    let bell = crate::ownership::own_folder::Bell::hang(&directory);
     let mut keeper = crate::checks::landing::Keeper::new(directory.clone());
     let mut clearer = crate::checks::landing::Clearer::new(directory);
     let state = move |sessions: &std::collections::BTreeSet<&str>| {
@@ -28,19 +29,18 @@ pub(super) fn start_line_workers(
         let kinds = ["session_liveness", "activity"];
         crate::ipc::client::records_of(&kinds, sessions, read).ok()
     };
-    let rest = || crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
     let land = move || {
         panic_in_thread_for_test();
         loop {
             is_landing.store(keeper.look(), Ordering::Relaxed);
-            rest();
+            bell.wait(EVERY);
         }
     };
     let clear = move || {
         panic_in_thread_for_test();
         loop {
             clearer.clear(&state);
-            rest();
+            crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
         }
     };
     let thread = |name: &str| std::thread::Builder::new().name(name.into());

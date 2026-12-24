@@ -1141,7 +1141,7 @@ pub(crate) fn decide_record_refusal(
     ensure(
         kind.reported(),
         "invalid_refusal",
-        "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
+        "Only a held commit or rename is reported; the coordinator records the other refusals itself",
     )?;
     if *kind == RefusalKind::RenameHeld {
         crate::rename_holds::validate_held(renamed)?;

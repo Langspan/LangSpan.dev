@@ -22,10 +22,8 @@
 //! hold the round back, are told through the coordinator (`tell`).
 //!
 //! In a checkout many sessions share, nobody may merge, so a conflict
-//! between the branch's own commits and the incoming ones would wait for
-//! ever (issue #877). [`Prefer::upstream`], off by default, settles it with
-//! the integration branch's side. A conflict with an uncommitted edit always
-//! waits: keeping either side's whole hunk would undo the other's lines in
+//! between the branch's own commits and the incoming ones waits. So does a
+//! conflict with an uncommitted edit: keeping either side's whole hunk would undo the other's lines in
 //! the working tree while the branch holds them.
 
 use super::{Merge, is_ancestor, merge_tree, oid, remote_tip, revision, text, tree_of};
@@ -90,16 +88,6 @@ impl CaughtUp {
             Self::Waiting { .. } | Self::Raced { .. } => 1,
         }
     }
-}
-
-/// What catch-up settles instead of waiting. Off by default.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Prefer {
-    /// `--upstream-wins`: where the branch's own commits conflict with the
-    /// incoming ones, in content or as a change against a deletion, the
-    /// incoming side wins. For a branch whose commits reach the integration
-    /// branch through `land`, which carries the version that landed.
-    pub upstream: bool,
 }
 
 /// A file that holds a round back, and why.
@@ -173,7 +161,6 @@ pub fn catch_up(
     root: &Path,
     remote: &str,
     onto: Option<&str>,
-    prefer: Prefer,
     timeout: Duration,
 ) -> Result<CaughtUp, crate::Error> {
     let deadline = Instant::now() + timeout;
@@ -214,12 +201,7 @@ pub fn catch_up(
     let tree = if fast_forward {
         tree_of(root, &theirs, deadline)?
     } else {
-        let merged = if prefer.upstream {
-            super::upstream_wins(root, &head, &theirs, deadline)?
-        } else {
-            merge_tree(root, &head, &theirs, deadline)?
-        };
-        match merged {
+        match merge_tree(root, &head, &theirs, deadline)? {
             Merge::Clean(tree) => tree,
             Merge::Conflict(paths) => {
                 return waiting(

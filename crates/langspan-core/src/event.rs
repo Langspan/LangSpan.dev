@@ -9,11 +9,10 @@ use crate::HeldRename;
 
 use crate::{
     Adoption, AnchorState, BranchObservation, CheckRecord, CheckoutChange, CheckoutRun,
-    ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Landing, LandingAttempt,
-    Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile, Policy,
-    PolicyCase, RefusalKind, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome,
-    SourceOrigin, Stamp, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult,
-    Workspace, WorkspaceGit,
+    ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Lease, Message, Note,
+    NoteAnchor, NoticeVia, Observation, ObservedFile, Policy, PolicyCase, RefusalKind,
+    ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin, Stamp,
+    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -252,46 +251,6 @@ pub enum Event {
     },
     CheckRecorded {
         check: CheckRecord,
-    },
-    Landed {
-        landing: Landing,
-    },
-    TurnTaken {
-        turn: Turn,
-    },
-    /// The landing ended; `attempts` is how each try went.
-    TurnReleased {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-        attempts: Vec<LandingAttempt>,
-    },
-    TurnRenewed {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-        expires_at_ms: u64,
-    },
-    TurnExpired {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-    },
-    TurnQueueJoined {
-        waiter: TurnWaiter,
-    },
-    /// A waiting landing asked again: it stays in line until `seen_until_ms`.
-    TurnQueueSeen {
-        workspace_id: String,
-        onto: String,
-        ticket: String,
-        seen_until_ms: u64,
-    },
-    TurnQueueLeft {
-        workspace_id: String,
-        onto: String,
-        ticket: String,
-        reason: LeftQueue,
     },
     InterfaceChanged {
         notice: InterfaceNotice,

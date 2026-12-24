@@ -702,13 +702,7 @@ fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() 
     assert!(f.events(&["write_waited"]).is_empty());
     assert_eq!(f.events(&["write_refused"]).len(), 1);
 
-    for kind in [
-        "advisory",
-        "stale_base",
-        "unread_lines",
-        "commit_held",
-        "landing_not_ready",
-    ] {
+    for kind in ["advisory", "stale_base", "unread_lines", "commit_held"] {
         let (code, text) = f.cli(&[
             "policy",
             "set",

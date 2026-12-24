@@ -1,20 +1,19 @@
 //! `langspan install`, `uninstall`, `hooks` and `setup`: the user-level and project installs.
 
-mod brand;
 mod grok_flag;
 mod overview;
 mod own_folders;
-mod repository;
 pub use overview::overview;
-pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
 use super::options::switch;
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
+use crate::checks::landing::consent::known;
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
+use crate::ownership::own_folder;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -278,7 +277,7 @@ impl Missing {
 
     fn show(&self) {
         for note in &self.notes {
-            println!("{}", brand::literal(note));
+            println!("{}", crate::text::literal(note));
         }
         if let Some((_, why)) = self.skills.first() {
             let paths: Vec<_> = self
@@ -293,7 +292,7 @@ impl Missing {
             };
             println!(
                 "LangSpan's instructions for the agent are {left} in {} ({why}).",
-                brand::literal(paths.join(", "))
+                crate::text::literal(paths.join(", "))
             );
         }
     }
@@ -481,6 +480,14 @@ fn grok_status_line<'a>(
     }))
 }
 
+fn hooks_removed_when(install: bool) -> RemovePolicy {
+    if install {
+        RemovePolicy::Never
+    } else {
+        RemovePolicy::EmptyJsonObject
+    }
+}
+
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator.
 /// Every file is planned before anything is written, and none stops another.
@@ -591,11 +598,8 @@ fn user_install(
     let server = server.as_ref();
     let mut plans: Vec<FilePlan> = Vec::new();
     let registration = registration.as_ref();
-    let hooks_remove = if install {
-        RemovePolicy::Never
-    } else {
-        RemovePolicy::EmptyJsonObject
-    };
+    let folders = (state_dir.as_path(), install, mode.shows_landing());
+    let hooks_remove = hooks_removed_when(install);
     if let Some(dir) = grok_status {
         let line = grok_status_line(dir, status_line, &mut notes);
         plans.extend(missing.planned(GROK, STATUS_LINE, line).flatten());
@@ -613,7 +617,10 @@ fn user_install(
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
                 if vendor == Vendor::ClaudeCode {
-                    return user_install::plan_claude_settings(existing, registration, status_line);
+                    let mut planned =
+                        user_install::plan_claude_settings(existing, registration, status_line)?;
+                    user_install::own_folders::plan(&mut planned.0, folders)?;
+                    return Ok(planned);
                 }
                 Ok((hooks::plan_user_for(vendor, existing, registration)?, None))
             };
@@ -981,20 +988,26 @@ fn plan_and_apply(
         );
     }
     let tools = chosen_tools(options);
-    let takes_status_line = options
+    let takes_claude = options
         .get("--hosts")
-        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"))
-        || options.get("--grok").is_some_and(|grok| grok == "yes");
+        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"));
+    let takes_status_line = takes_claude || options.get("--grok").is_some_and(|grok| grok == "yes");
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    println!("LangSpan setup for {}", brand::literal(home.home.display()));
-    println!("State directory: {}", brand::literal(state_dir.display()));
+    println!(
+        "LangSpan setup for {}",
+        crate::text::literal(home.home.display())
+    );
+    println!(
+        "State directory: {}",
+        crate::text::literal(state_dir.display())
+    );
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
     let (files, codex_hooks, mut without) = user_install(true, &mut plan_options, mode)?;
     for tool in &without {
-        println!("{}", brand::literal(tool));
+        println!("{}", crate::text::literal(tool));
     }
     if takes_status_line
         && options
@@ -1005,6 +1018,12 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none, unless you turned it off; one you already have is kept. Leave it out with --statusline off."
         );
     }
+    let by_a_person = !crate::process::may_be_an_agents();
+    let agreed = own_folder::has_agreed(&state_dir);
+    plan::show_landing(&state_dir, takes_claude, by_a_person || agreed);
+    let here = std::env::current_dir()?;
+    let question = by_a_person.then(|| known(&state_dir, &here)).flatten();
+    super::landing_yes::show_in_setup(question.as_ref());
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     if let Some(version) = &earlier {
@@ -1015,6 +1034,8 @@ fn plan_and_apply(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let set_up = without.is_empty()
         && files == 0
+        && (agreed || !by_a_person)
+        && question.is_none()
         && earlier.is_none()
         && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
@@ -1064,6 +1085,14 @@ fn plan_and_apply(
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
+    if by_a_person && without.is_empty() {
+        own_folder::agree(&state_dir)?;
+    } else if by_a_person && !agreed {
+        println!("Landing stays off until setup reaches every tool.");
+    }
+    if let Some(question) = question.as_ref().filter(|_| without.is_empty()) {
+        super::landing_yes::agreed_in_setup(question);
+    }
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
@@ -1160,11 +1189,11 @@ fn push_hook(
     } else {
         let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
         removed.extend(hook::remove_push_files(program.1, apply)?);
-        removed.extend(own_folders::folders_not_allowed(home, program.1, apply)?);
+        removed.extend(own_folders::landing_ends(program.1, apply)?);
         removed
     };
     for change in &changes {
-        let path = brand::literal(change.path.display());
+        let path = crate::text::literal(change.path.display());
         let line = match (install, apply) {
             (true, true) => format!("Added {path}."),
             (true, false) => format!(

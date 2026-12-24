@@ -7,10 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LandingAttempt,
-    LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase, ProcessIdentity,
-    RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, ToolIdentity, ToolResult,
-    TurnQueueing, WaitResult, WrittenLines, is_false, is_zero_u64,
+    AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LivenessStatus,
+    ObservedFile, PathRegions, Policy, PolicyCase, ProcessIdentity, RefusalKind, ScanCoverage,
+    SourceOrigin, ToolIdentity, ToolResult, WaitResult, WrittenLines, is_false, is_zero_u64,
 };
 
 #[cfg(doc)]
@@ -226,71 +225,14 @@ pub enum Command {
         command: String,
         tree_oid: String,
         head_oid: Option<String>,
-        inputs: Vec<String>,
         result: CheckResult,
         duration_ms: u64,
-        /// For a combined check asked for them: what comparing the
-        /// branches' definitions found, kept with the record.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        symbol_findings: Option<Box<SymbolFindings>>,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.
     CheckStatus {
         workspace_id: String,
         tree_oid: Option<String>,
-    },
-    /// Read-only: may `tree_oid` be landed on the strength of check `name`?
-    LandingReadiness {
-        workspace_id: String,
-        name: String,
-        tree_oid: String,
-    },
-    RecordLanding {
-        workspace_id: String,
-        onto: String,
-        commit_oid: String,
-        tree_oid: String,
-        inputs: Vec<String>,
-        check_id: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        rebased: Vec<Rewritten>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        adapted: Vec<String>,
-    },
-    /// Take the push turn for `onto`, or be told who holds it. With
-    /// `queue`, wait in line for it instead.
-    TakeTurn {
-        workspace_id: String,
-        onto: String,
-        session_id: Option<String>,
-        ttl_ms: u64,
-        /// The turn this landing already holds: extend it to `ttl_ms` from
-        /// now instead of taking a new one. Refused if it has ended.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        turn_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        queue: Option<TurnQueueing>,
-    },
-    /// End a turn this landing holds, recording how each attempt went.
-    ReleaseTurn {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-        attempts: Vec<LandingAttempt>,
-    },
-    /// Stop a landing waiting for the push turn. One that holds it already
-    /// is not stopped.
-    LeaveTurnQueue {
-        workspace_id: String,
-        onto: String,
-        ticket: String,
-        reason: LeftQueue,
-    },
-    /// Who holds `onto`'s push turn and who waits for it. A read.
-    TurnQueue {
-        workspace_id: String,
-        onto: String,
     },
     ObserveInterface {
         workspace_id: String,

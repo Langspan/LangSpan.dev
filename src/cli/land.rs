@@ -24,9 +24,6 @@ pub(crate) fn land_commits(
     Ok(u8::from(!landed))
 }
 
-/// `catch-up`: bring the checkout's branch up to date with the integration
-/// branch file by file (`langspan::checks::integrate::catch_up`), then tell the
-/// sessions whose edits it merged into, or whose edits hold it back.
 pub(crate) fn catch_up(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
@@ -41,9 +38,6 @@ pub(crate) fn catch_up(
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
     };
-    let prefer = catch_up::Prefer {
-        upstream: options.remove("--upstream-wins").is_some(),
-    };
     let timeout_s = number(options, "--timeout-s", catch_up::DEFAULT_TIMEOUT_S)?;
     if !(1..=catch_up::MAX_TIMEOUT_S).contains(&timeout_s) {
         return Err(format!(
@@ -53,7 +47,7 @@ pub(crate) fn catch_up(
         .into());
     }
     let timeout = std::time::Duration::from_secs(timeout_s);
-    let caught = catch_up::catch_up(&root, &remote, onto.as_deref(), prefer, timeout)?;
+    let caught = catch_up::catch_up(&root, &remote, onto.as_deref(), timeout)?;
     let told = catch_up::tell(state_dir, &root, &caught);
     if json {
         let mut value = serde_json::to_value(&caught)?;
@@ -125,9 +119,4 @@ pub(crate) fn catch_up(
         Err(e) => println!("The sessions editing those files were not told: {e}."),
     }
     Ok(caught.exit_code())
-}
-
-pub(crate) fn line(state_dir: &std::path::Path, form: &[&str]) -> Result<u8, langspan::Error> {
-    let here = std::env::current_dir()?;
-    langspan::checks::landing::line(state_dir, &here, form, &mut |said| println!("{said}"))
 }

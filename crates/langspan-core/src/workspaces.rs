@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CoreError, Decision, Event, LeaseRelation, Outcome, Session, State, Workspace, error,
-    lease_relation, normalized_workspace_links, validate_id, validate_workspace, waiting_for,
+    lease_relation, normalized_workspace_links, validate_id, validate_workspace,
 };
 
 /// One registered workspace as `workspace list` shows it.
@@ -30,7 +30,6 @@ pub struct WorkspaceKept {
     pub notes: u32,
     pub messages_pending: u32,
     pub checks: u32,
-    pub landings: u32,
 }
 
 /// What a workspace removal ends (at most `MAX_ENDING_SESSIONS` listed; rest in `more_sessions`).
@@ -118,7 +117,7 @@ fn registered<'a>(state: &'a State, id: &str) -> Result<&'a Workspace, CoreError
     })
 }
 
-/// Refuse move/remove while an admission, push turn or queue waiter is active.
+/// Refuse move/remove while an admission is active.
 fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreError> {
     if let Some(lease) = state.leases.values().find(|l| {
         l.workspace_id == id && lease_relation(state, l, now_ms) == LeaseRelation::Current
@@ -128,29 +127,6 @@ fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreE
             &format!(
                 "Session {} holds an admission in workspace {id} until it completes or expires; wait for it, then retry with a new request ID",
                 lease.session_id
-            ),
-        ));
-    }
-    if let Some(turn) = state.turns.values().find(|t| t.workspace_id == id) {
-        return Err(error(
-            "workspace_busy",
-            &format!(
-                "A landing holds the push turn for {} in workspace {id}; wait for it to finish (`langspan land-queue {id} --onto {}`), then retry with a new request ID",
-                turn.onto, turn.onto
-            ),
-        ));
-    }
-    if let Some(waiter) = state
-        .turn_queues
-        .keys()
-        .flat_map(|key| waiting_for(state, key, now_ms))
-        .find(|w| w.workspace_id == id)
-    {
-        return Err(error(
-            "workspace_busy",
-            &format!(
-                "A landing waits for the push turn for {} in workspace {id}; wait for it or stop it (`langspan land-cancel`), then retry with a new request ID",
-                waiter.onto
             ),
         ));
     }
@@ -182,7 +158,6 @@ pub(crate) fn decide_move(
         notes: map_len(&state.notes, workspace_id),
         messages_pending: count(state.messages.pending(workspace_id)),
         checks: map_len(&state.checks, workspace_id),
-        landings: map_len(&state.landings, workspace_id),
     };
     Ok(Decision {
         events: vec![Event::WorkspaceMoved {
@@ -310,14 +285,9 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.intents.retain(|_, i| i.workspace_id != id);
     state.adoptions.retain(|_, a| a.workspace_id != id);
     state.leases.retain(|_, l| l.workspace_id != id);
-    state.turns.retain(|_, t| t.workspace_id != id);
-    state
-        .turn_queues
-        .retain(|_, waiters| waiters.iter().all(|w| w.workspace_id != id));
     state.refusals.retain(|r| r.workspace_id != id);
     state.conflict_waits.remove(id);
     state.checks.remove(id);
-    state.landings.remove(id);
     state.interface_notices.remove(id);
     state.notes.remove(id);
     state.messages.remove_workspace(id);

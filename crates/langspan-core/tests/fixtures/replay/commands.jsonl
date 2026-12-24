@@ -72,19 +72,10 @@
 # What earlier builds logged of sharing with other computers.
 #
 # Checks, automatic checks and flaky tests.
-{"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inputs":[],"result":{"type":"passed"},"duration_ms":900}}
-{"id":"auto-1","at_ms":132,"command":{"op":"record_check","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"inputs":[],"result":{"type":"failed","exit_code":101},"duration_ms":900}}
+{"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","result":{"type":"passed"},"duration_ms":900}}
+{"id":"auto-1","at_ms":132,"command":{"op":"record_check","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"result":{"type":"failed","exit_code":101},"duration_ms":900}}
 {"id":"auto-seen","at_ms":134,"command":{"op":"brief","session_id":"alice","max_peers":4,"deliver":true}}
 #
-# Landing through the push turn.
-{"id":"turn-alice","at_ms":140,"command":{"op":"take_turn","workspace_id":"work","onto":"main","session_id":"alice","ttl_ms":60000}}
-{"id":"queue-bob","at_ms":141,"command":{"op":"take_turn","workspace_id":"work","onto":"main","session_id":"bob","ttl_ms":60000,"queue":{"ticket":"queue-bob","wait_ms":60000,"joined":false}}}
-{"id":"queue-bob-again","at_ms":8200,"command":{"op":"take_turn","workspace_id":"work","onto":"main","session_id":"bob","ttl_ms":60000,"queue":{"ticket":"queue-bob","wait_ms":60000,"joined":true}}}
-{"id":"renew-alice","at_ms":8300,"command":{"op":"take_turn","workspace_id":"work","onto":"main","session_id":"alice","ttl_ms":60000,"turn_id":"turn-alice"}}
-{"id":"land","at_ms":8400,"command":{"op":"record_landing","workspace_id":"work","onto":"main","commit_oid":"3333333333333333333333333333333333333333","tree_oid":"1111111111111111111111111111111111111111","inputs":[],"check_id":"check-1"}}
-{"id":"release-alice","at_ms":8500,"command":{"op":"release_turn","workspace_id":"work","onto":"main","turn_id":"turn-alice","attempts":[]}}
-{"id":"leave-bob","at_ms":8600,"command":{"op":"leave_turn_queue","workspace_id":"work","onto":"main","ticket":"queue-bob","reason":"cancelled"}}
-{"id":"turn-short","at_ms":8700,"command":{"op":"take_turn","workspace_id":"work","onto":"main","session_id":null,"ttl_ms":5}}
 #
 # What the scan sees.
 {"id":"scan-fail","at_ms":10200,"command":{"op":"observe_scan","workspace_id":"work","failure":"deadline elapsed"}}

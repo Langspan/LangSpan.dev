@@ -48,27 +48,8 @@ pub fn redact_command(command: &mut Command) {
         Command::Remember { text, .. }
         | Command::SendMessage { text, .. }
         | Command::Handoff { text, .. } => *text = redact(text),
-        Command::RecordCheck {
-            command,
-            symbol_findings,
-            ..
-        } => {
+        Command::RecordCheck { command, .. } => {
             *command = redact_bounded(command, langspan_core::MAX_CHECK_COMMAND_BYTES);
-            for finding in symbol_findings.iter_mut().flat_map(|f| &mut f.findings) {
-                for text in [
-                    &mut finding.name,
-                    &mut finding.path,
-                    &mut finding.before,
-                    &mut finding.other_path,
-                ]
-                .into_iter()
-                .chain(&mut finding.after)
-                .chain(&mut finding.renamed_to)
-                .chain(&mut finding.other_after)
-                {
-                    *text = redact_bounded(text, langspan_core::MAX_SYMBOL_FINDING_TEXT);
-                }
-            }
         }
         Command::ObserveCheckoutRun {
             command: Some(command),

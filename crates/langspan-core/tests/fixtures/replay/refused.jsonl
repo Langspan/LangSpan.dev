@@ -3,11 +3,11 @@
 # fold to. refused.txt holds the error each one gets.
 {"line": 13, "set": {"/generation": 2}}
 {"line": 17, "set": {"/intent/workspace_id": "tree"}}
-{"line": 74, "set": {"/session_id": "bob"}}
+{"line": 65, "set": {"/session_id": "bob"}}
 {"line": 18, "set": {"/generation": 2}}
 {"line": 19, "set": {"/paths": ["src/b.rs", "src/a.rs"]}}
 {"line": 19, "set": {"/generation": 2}}
-{"line": 76, "set": {"/adoption/from": "bob"}}
+{"line": 67, "set": {"/adoption/from": "bob"}}
 {"line": 31, "set": {"/generation": 2}}
 {"line": 44, "set": {"/bytes": 2000000}}
 {"line": 42, "set": {"/session_id": "nobody"}}
@@ -21,16 +21,10 @@
 {"line": 14, "set": {"/policy": "advisory"}}
 {"line": 25, "set": {"/observation/workspace_id": "tree"}}
 {"line": 36, "set": {"/observation/lease_id": "lease-alice"}}
-{"line": 70, "set": {"/change/delivered": ["alice"]}}
-{"line": 72, "set": {"/workspace_id": "tree"}}
+{"line": 61, "set": {"/change/delivered": ["alice"]}}
+{"line": 63, "set": {"/workspace_id": "tree"}}
 {"line": 53, "set": {"/check/tree_oid": "not-a-tree"}}
-{"line": 56, "set": {"/turn/generation": 2}}
-{"line": 57, "set": {"/waiter/deadline_ms": 141}}
-{"line": 58, "set": {"/seen_until_ms": 1}}
-{"line": 59, "set": {"/expires_at_ms": 1}}
-{"line": 62, "set": {"/ticket": "no-such-ticket"}}
-{"line": 64, "set": {"/turn_id": "no-such-turn"}}
 {"line": 43, "set": {"/keys": []}}
-{"line": 80, "set": {"/from_root": "/repos/elsewhere"}}
-{"line":98,"set":{"/session_id":"woken"}}
-{"line":98,"set":{"/workspace_id":"quiet"}}
+{"line": 71, "set": {"/from_root": "/repos/elsewhere"}}
+{"line":89,"set":{"/session_id":"woken"}}
+{"line":89,"set":{"/workspace_id":"quiet"}}

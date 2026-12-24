@@ -19,6 +19,7 @@ const PATTERNS: [Pattern; 7] = [
         what: "process",
         owners: &[
             "src/process/bounded.rs",
+            "src/process/git.rs",
             "src/process/group.rs",
             "src/process/terminal.rs",
         ],

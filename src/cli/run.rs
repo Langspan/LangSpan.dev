@@ -125,13 +125,6 @@ fn before_state_dir(
             langspan::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup(options, json)?,
-        [action, what] if action == "setup" && what == "repository" => {
-            if json {
-                return Err("`setup repository` takes no --json".into());
-            }
-            let state_dir = state_dir(options)?;
-            langspan::cli::setup::setup_repository(&state_dir, options)?
-        }
         _ => return Ok(None),
     };
     Ok(Some(code))
@@ -189,7 +182,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             return evidence(&state_dir, workspace, &command, &mut options, json);
         }
         ["line", form @ ..] if command.is_empty() => {
-            return crate::land::line(&state_dir, form);
+            return langspan::cli::line(&state_dir, form, &mut options);
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {

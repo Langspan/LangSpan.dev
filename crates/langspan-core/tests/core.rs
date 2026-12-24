@@ -107,8 +107,6 @@ mod tolerant_responses;
 mod tool_identity;
 #[path = "core/tripwire.rs"]
 mod tripwire;
-#[path = "core/turns.rs"]
-mod turns;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
 #[path = "core/whole_file_write.rs"]

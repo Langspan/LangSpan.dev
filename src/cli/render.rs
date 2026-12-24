@@ -61,13 +61,8 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WorkspaceMoved {
             workspace, kept, ..
         } => println!(
-            "Workspace {} now at {}. Kept: {} notes, {} pending messages, {} check records, {} landings.",
-            workspace.workspace_id,
-            workspace.root,
-            kept.notes,
-            kept.messages_pending,
-            kept.checks,
-            kept.landings
+            "Workspace {} now at {}. Kept: {} notes, {} pending messages, {} check records.",
+            workspace.workspace_id, workspace.root, kept.notes, kept.messages_pending, kept.checks
         ),
         Outcome::WorkspaceRemoval {
             workspace_id,
@@ -247,64 +242,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
         Outcome::Checks { checks } => println!("{} check record(s).", checks.len()),
-        Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
-        Outcome::Landed { landing } => println!(
-            "Landing {} on {} recorded.",
-            landing.commit_oid, landing.onto
-        ),
-        Outcome::Turn { turn } => println!(
-            "Push turn {} for {} held until {} ms.",
-            turn.turn_id, turn.onto, turn.expires_at_ms
-        ),
-        Outcome::TurnBusy { holder, held_ms } => println!(
-            "Another landing holds the push turn for {}: turn {}, for {held_ms} ms.",
-            holder.onto, holder.turn_id
-        ),
-        Outcome::TurnWaiting {
-            position, waiting, ..
-        } => println!(
-            "Waiting for the push turn: number {position} of {} in line.",
-            waiting.len()
-        ),
-        Outcome::TurnUnavailable {
-            waiting,
-            queue_full,
-            ..
-        } => println!(
-            "The push turn is not available: {} landing(s) in line{}.",
-            waiting.len(),
-            if *queue_full {
-                ", and the line is full"
-            } else {
-                ""
-            }
-        ),
-        Outcome::TurnQueue {
-            holder, waiting, ..
-        } => println!(
-            "Push turn {}; {} landing(s) in line.",
-            holder.as_ref().map_or("free".to_owned(), |turn| format!(
-                "held by {}",
-                turn.turn_id
-            )),
-            waiting.len()
-        ),
-        Outcome::TurnQueueLeft { ticket, left } => println!(
-            "Landing {ticket} {}.",
-            if *left {
-                "stopped waiting for the push turn"
-            } else {
-                "was not waiting for the push turn"
-            }
-        ),
-        Outcome::TurnReleased { turn_id, released } => println!(
-            "Push turn {turn_id} {}.",
-            if *released {
-                "released"
-            } else {
-                "had already ended"
-            }
-        ),
         Outcome::InterfaceObserved { notice } => println!(
             "Interface change in {:?}: {} symbol(s).",
             notice.path,

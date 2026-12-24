@@ -42,33 +42,24 @@ The plan is about a screen long:
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
 | Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Landing | Agents work in folders of their own; what they commit goes into one line, is checked together and is pushed to the main branch when it passes. `langspan line off` turns it off in a repository. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`. In a repository that names its check, the plan also asks for [your yes to the first check and push](checks-and-landing.md#your-yes-once-per-repository) there. |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
 custom Antigravity installation.
 
-To set up landing separately, run `langspan setup repository` in your Git
-checkout. It shows the remote, the release branch your Git host uses and any
-landing policy. If the project has none, it prints the policy it would write
-from what it found and the options you give, and asks once. Without a
-terminal, as when an agent runs it, it changes nothing until you add `--yes`:
-
-```sh
-langspan setup repository --onto develop --check "make check"
-langspan setup repository --onto develop --check "make check" --yes
-```
-
-`--yes` also registers the checkout as a workspace. `--remote` names another
-remote. When landings would go to
-the release branch, setup asks about that on its own first, and with `--yes`
-you also add `--release-branch`. Commit
-`.langspan/land.json` on the integration branch to use it. Landing needs a
-remote and at least one commit; everything else works without them.
+Landing needs a remote, at least one commit and a check. If the project names no
+check yet, the agent asks you which command it is and
+[writes it down](checks-and-landing.md#landing-by-itself). Everything else works
+without them.
 
 ## What setup installs
 
-After a yes, setup applies the install, starts the coordinator and runs
-`langspan doctor`. Later a hook starts the coordinator when it finds none
+After a yes, setup applies the install, turns on
+[landing](checks-and-landing.md#landing-by-itself), starts the coordinator and
+runs `langspan doctor`. When an agent runs setup, landing stays off until you
+run `langspan setup` in a terminal of your own; an installation from before
+landing was part of setup is told so once. Later a hook starts the coordinator when it finds none
 ([how it starts](start-the-coordinator.md)).
 
 On Claude Code, setup also installs task skills for landing, recovery and

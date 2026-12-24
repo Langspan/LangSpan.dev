@@ -130,7 +130,6 @@ time:
 | `invalid_hosts` | No | A host name or host list is invalid. |
 | `invalid_id` | No | An ID is not 1 to 128 ASCII letters, digits, dots, underscores or hyphens. |
 | `invalid_input_digest` | No | A tool input digest is not 64 hexadecimal characters. |
-| `invalid_landing` | No | A landing records too many commits. |
 | `invalid_left` | No | A briefing names too many sessions that left work. |
 | `invalid_limit` | No | A count, window or limit is out of its range. |
 | `invalid_line_digests` | No | Prompt line digests are out of bounds. |
@@ -146,7 +145,6 @@ time:
 | `invalid_policy` | No | A coordination policy value is not allowed. |
 | `invalid_process_identity` | No | A process identity lacks a PID or start token. |
 | `invalid_query` | No | A recall query is empty, too long or has too many words. |
-| `invalid_reason` | No | A landing leaves the queue for a reason the caller cannot give. |
 | `invalid_refusal` | No | Only a held commit is reported as a refusal. |
 | `invalid_regions` | No | An admission's line regions are invalid. |
 | `invalid_request` | No | The request does not parse as a typed request, as from a session that started before LangSpan was updated (restart the session), or a field is out of bounds. |
@@ -159,7 +157,6 @@ time:
 | `invalid_tag` | No | A tag or tag list is invalid. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
-| `invalid_turn` | No | A landing both renews and waits for a turn. |
 | `invalid_wait` | No | A wait is out of range or given where it does not apply. |
 | `invalid_workspace_verification` | No | A verified overlap names an unknown workspace or the same root. |
 | `lease_expired` | No | The lease has expired; request a new admission. |
@@ -167,10 +164,8 @@ time:
 | `lease_not_active` | No | The lease is no longer active. |
 | `lease_not_found` | No | The lease does not exist. |
 | `message_not_kept` | No | The message is older than the oldest kept event. |
-| `no_current_evidence` | No | A landing has no passing check for exactly the landed tree. |
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |
-| `not_queued` | No | The landing is no longer waiting for the push turn. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |
@@ -197,12 +192,9 @@ time:
 | `storage_operation` | No | The core refuses a command the daemon's stores answer. |
 | `symbol_ambiguous` | No | The name is defined more than once; name its file. |
 | `symbol_not_found` | No | No indexed definition has that name. |
-| `too_many_attempts` | No | A push turn records at most 3 landing attempts. |
-| `too_many_inputs` | No | A check or landing combines too many commits. |
 | `too_many_paths` | No | A request names too many paths. |
 | `too_many_related_operations` | No | A disk observation correlates too many operations. |
 | `too_many_verified_overlaps` | No | A registration verifies too many overlapping workspaces. |
-| `turn_lost` | No | The landing's push turn has ended. |
 | `unknown_message` | No | No such message is held for this sender. |
 | `unknown_notice` | No | The interface notice is no longer held. |
 | `unknown_session` | No | A checkout run names an unregistered session. |

@@ -616,6 +616,20 @@ fn malformed_events_fail_closed_instead_of_resetting_history() {
     open_fails_without_appending(&database.path());
 }
 
+#[test]
+fn an_event_of_a_removed_feature_is_refused_by_its_name_and_never_skipped() {
+    let database = Database::new();
+    register(&mut Store::open(&database.path()).unwrap());
+    let turn = r#"{"type":"turn_expired","workspace_id":"workspace","onto":"main","turn_id":"t"}"#;
+    let connection = database.connection();
+    connection
+        .execute("INSERT INTO events (event_json) VALUES (?1)", [turn])
+        .unwrap();
+    let error = Store::open(&database.path()).err().unwrap().to_string();
+    assert!(error.contains("turn_expired"), "{error}");
+    open_fails_without_appending(&database.path());
+}
+
 /// The newest build that wrote to the store, as `open` records it (ADR 0038).
 fn newest_writer(database: &Database) -> String {
     database
@@ -645,7 +659,7 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
     }
 }
 
-fn message_and_turn() -> [(&'static str, Command); 2] {
+fn message_and_lease() -> [(&'static str, Command); 2] {
     [
         (
             "message",
@@ -660,14 +674,11 @@ fn message_and_turn() -> [(&'static str, Command); 2] {
             },
         ),
         (
-            "turn",
-            Command::TakeTurn {
-                workspace_id: "workspace".into(),
-                onto: "main".into(),
-                session_id: Some("session".into()),
+            "lease",
+            Command::Admit {
+                session_id: "session".into(),
+                paths: vec!["src/a.rs".into()],
                 ttl_ms: 60_000,
-                turn_id: None,
-                queue: None,
             },
         ),
     ]
@@ -691,7 +702,7 @@ fn effects(store: &mut Store, name: &str) -> usize {
             matches!(
                 (name, &e.event),
                 ("message", langspan_core::Event::MessageSent { .. })
-                    | ("turn", langspan_core::Event::TurnTaken { .. })
+                    | ("lease", langspan_core::Event::LeaseGranted { .. })
             )
         })
         .count()
@@ -701,7 +712,7 @@ fn effects(store: &mut Store, name: &str) -> usize {
 fn a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened() {
     let mut repeated = Vec::new();
     let mut unsettled = Vec::new();
-    for (name, command) in message_and_turn() {
+    for (name, command) in message_and_lease() {
         let database = Database::new();
         let mut store = Store::open(&database.path()).unwrap();
         register(&mut store);
@@ -753,7 +764,7 @@ fn a_retry_the_log_cannot_settle_is_refused_without_running_again() {
              WHERE request_id = 'first'",
         ),
     ] {
-        for (name, command) in message_and_turn() {
+        for (name, command) in message_and_lease() {
             let database = Database::new();
             let mut store = Store::open(&database.path()).unwrap();
             register(&mut store);
@@ -1241,10 +1252,8 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         command: format!("./deploy-test --token {token}"),
         tree_oid: "a".repeat(40),
         head_oid: None,
-        inputs: Vec::new(),
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
-        symbol_findings: None,
     };
     {
         let mut store = Store::open(&database.path()).unwrap();
@@ -1294,10 +1303,8 @@ fn old_check(command: String) -> Command {
         command,
         tree_oid: "a".repeat(40),
         head_oid: None,
-        inputs: Vec::new(),
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
-        symbol_findings: None,
     }
 }
 
@@ -1395,8 +1402,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "status_line",
         "state_summary",
         "check_status",
-        "landing_readiness",
-        "turn_queue",
         "workspace_list",
         "workspace_remove",
         "policy",

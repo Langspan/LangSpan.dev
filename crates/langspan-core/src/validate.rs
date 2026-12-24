@@ -20,9 +20,6 @@ pub fn validate_request_id(id: &str) -> Result<(), CoreError> {
 /// The most operations one tool-batch record names.
 pub const MAX_BATCH_OPERATIONS: usize = 64;
 
-/// Conflicting files one landing attempt records, at most.
-pub(crate) const MAX_CONFLICT_PATHS: usize = 64;
-
 pub(crate) fn ensure(ok: bool, code: &str, message: &str) -> Result<(), CoreError> {
     if ok {
         Ok(())
@@ -143,19 +140,6 @@ pub(crate) fn validate_relative_path(path: &str) -> Result<(), CoreError> {
         "invalid_path",
         "Each file key must be a relative path of at most 512 bytes without empty, dot or parent components, backslashes or NUL",
     )
-}
-
-/// The files a landing attempt that did not combine names: file keys, at
-/// most `MAX_CONFLICT_PATHS` of them.
-pub(crate) fn validate_conflict_paths(paths: &[String]) -> Result<(), CoreError> {
-    ensure(
-        paths.len() <= MAX_CONFLICT_PATHS,
-        "too_many_paths",
-        "A landing attempt records at most 64 conflicting paths; record the first 64",
-    )?;
-    paths
-        .iter()
-        .try_for_each(|path| validate_relative_path(path))
 }
 
 pub(crate) fn normalized_paths(paths: &[String]) -> Result<Vec<String>, CoreError> {
@@ -635,20 +619,5 @@ pub(crate) fn error(code: &str, message: &str) -> CoreError {
     CoreError {
         code: code.into(),
         message: message.into(),
-    }
-}
-
-impl crate::AttemptResult {
-    /// Sorted, deduplicated valid conflict paths, capped at `MAX_CONFLICT_PATHS`.
-    pub fn not_combinable(paths: &[String]) -> Self {
-        let mut paths: Vec<String> = paths
-            .iter()
-            .filter(|p| validate_relative_path(p).is_ok())
-            .cloned()
-            .collect();
-        paths.sort();
-        paths.dedup();
-        paths.truncate(MAX_CONFLICT_PATHS);
-        Self::NotCombinable { paths }
     }
 }
