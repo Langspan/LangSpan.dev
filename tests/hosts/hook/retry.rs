@@ -94,7 +94,6 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
                 name: "a".into(),
                 limit: 1,
                 detail: true,
-                blind_in_scope: false,
                 rank: false,
                 session_id: None,
                 renamed: false,

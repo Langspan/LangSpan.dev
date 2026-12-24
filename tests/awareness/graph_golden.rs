@@ -210,7 +210,7 @@ fn the_fixed_repository_gives_the_golden_answers() {
     let first = Daemon::start(base.0.join("state"), &work);
     let deadline = Instant::now() + WAIT;
     loop {
-        let coverage = first.outcome(&["graph", "symbol", "app", "upload"])["coverage"].clone();
+        let coverage = first.outcome(&["graph", "references", "app", "upload"])["coverage"].clone();
         if coverage["current_files"] == coverage["indexable_files"]
             && coverage["indexable_files"] == 5
         {

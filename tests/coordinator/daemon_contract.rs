@@ -222,7 +222,6 @@ fn symbol(name: &str, limit: u32) -> Command {
         rank: false,
         session_id: None,
         renamed: false,
-        blind_in_scope: false,
     }
 }
 

@@ -213,14 +213,14 @@ Get related work to each agent before its next affected decision, and stop confl
 
 ### Code index lookups
 
-`code-index`: Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.
+`code-index`: Where a name is defined and mentioned, and what a file's change affects.
 
 - **Status:** released
 - **Where you meet it:** `langspan graph symbol|references|impact`
-- **Code:** `src/graph.rs`, `src/graph`, `crates/langspan-graph`, `crates/langspan-core/src/plan.rs`
+- **Code:** `src/graph.rs`, `src/graph`, `crates/langspan-graph`
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
-- **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
+- **Verify:** langspan graph references WORKSPACE NAME names its file and line, with index coverage
 
 ## Swarms
 

@@ -102,7 +102,7 @@ impl World {
     #[track_caller]
     pub fn wait_for_index(&self, symbol: &str, files: usize) {
         wait_for("the index to be current", Duration::from_secs(60), || {
-            let (_, text, _) = self.cli(&["graph", "symbol", "work", symbol, "--json"]);
+            let (_, text, _) = self.cli(&["graph", "references", "work", symbol, "--json"]);
             let reply: Value = serde_json::from_str(&text).unwrap();
             let coverage = &reply["outcome"]["coverage"];
             if coverage["current_files"] == files && coverage["indexable_files"] == files {

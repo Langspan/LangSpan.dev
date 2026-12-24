@@ -118,7 +118,7 @@ impl World {
     fn wait_for_coverage(&self, done: impl Fn(&Value) -> bool) {
         let deadline = Instant::now() + WAIT;
         loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", "upload", "--json"]);
+            let (_, text) = self.cli(&["graph", "references", "app", "upload", "--json"]);
             let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
             if done(&outcome["coverage"]) {
                 return;
@@ -695,7 +695,7 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
 
     let ranked = [
         "graph",
-        "symbol",
+        "references",
         "app",
         "upload",
         "--rank",
@@ -719,7 +719,7 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
     );
     let (code, _) = w.cli(&[
         "graph",
-        "symbol",
+        "references",
         "app",
         "upload",
         "--session",
@@ -926,7 +926,7 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
     assert_eq!(matched["definition_count"], 303, "{outcome:#}");
     let (code, text) = w.cli(&[
         "graph",
-        "symbol",
+        "references",
         "app",
         "upload",
         "--rank",

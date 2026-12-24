@@ -727,11 +727,6 @@ pub enum Command {
         limit: u32,
         #[serde(default, skip_serializing_if = "is_false")]
         detail: bool,
-        /// The client reads `GraphCoverage::blind_in_scope`. A request
-        /// without it is one an earlier build sends, and its answer keeps
-        /// the coverage shape that build knows.
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
         /// Rank the definitions as a code briefing does and give each the
         /// files that mention its name (roadmap C2).
         #[serde(default, skip_serializing_if = "is_false")]
@@ -749,16 +744,12 @@ pub enum Command {
         workspace_id: String,
         name: String,
         limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
     },
     /// Read-only: what `path` exports and which files mention those names.
     GraphImpact {
         workspace_id: String,
         path: String,
         limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
         /// Levels to follow, 1 to `MAX_IMPACT_DEPTH` (roadmap D2). Above 1
         /// the answer adds `levels`; at 1 the field is absent from the
         /// request, which is then the one earlier builds send, and the

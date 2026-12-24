@@ -18,8 +18,6 @@ BRIEF_INTERFACE_NOTICES
 BRIEF_MESSAGES
 BRIEF_PATHS
 BYTES_PER_TOKEN
-BlindSpots
-BlindTotals
 BranchObservation
 BranchTip
 Briefing
@@ -66,7 +64,6 @@ DASHBOARD_ITEMS
 DECISION_LINES
 DECISION_LINE_BYTES
 DECISION_PATHS
-DEFAULT_PATH_HOPS
 DEFAULT_WAIT_MS
 DELIVERED_MEANS
 DENIAL_WINDOW
@@ -94,16 +91,7 @@ FlakyTest
 GitTroubleKind
 GitVerb
 GraphCoverage
-HISTORY_EVENTS
-HISTORY_LIMIT
-HISTORY_MOVES
-HISTORY_NAME_BYTES
 HeldRename
-History
-HistoryEntry
-HistoryMessage
-HistoryNote
-HistoryQuery
 INFLIGHT_BYTES
 INFLIGHT_CANDIDATES
 INFLIGHT_LINES
@@ -127,7 +115,6 @@ KnownVersion
 LINE_HORIZON_MS
 Landing
 LandingAttempt
-LanguageCount
 LastCheck
 LastTests
 Lease
@@ -140,7 +127,6 @@ LeftWork
 LimitKind
 Limited
 LineRange
-LiveClaim
 LivenessStatus
 LookedPath
 MAX_ARITY
@@ -179,17 +165,8 @@ MAX_LANDING_ATTEMPTS
 MAX_LEARNED_CHECKS
 MAX_LEARNED_TESTS
 MAX_LEFT
-MAX_MAP_AREAS
-MAX_MAP_DEPTH
-MAX_MAP_EDGES
 MAX_NOTES
-MAX_PATHS
-MAX_PATH_EDGES
-MAX_PATH_HOPS
 MAX_PATH_REFUSALS
-MAX_PLAN_PATHS
-MAX_PLAN_SYMBOLS
-MAX_PLAN_UNITS
 MAX_PROMPT_LINES
 MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
@@ -236,8 +213,6 @@ MESSAGE_LINE_LIMIT
 MIN_PRESENCE_WINDOW_MS
 MIN_RECENT_WINDOW_MS
 MIN_RETENTION_DAYS
-MapArea
-MapEdge
 Message
 MessageState
 MessageStatus
@@ -258,18 +233,11 @@ PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PartialFile
 PathRefusal
 PathRegions
-PathStep
 PeerCallers
 PeerRelation
 PeerWork
-PlanEdge
-PlanLink
-PlanLive
-PlanReason
-PlanUnit
 Policy
 PolicyCase
 PolicyRow
@@ -376,7 +344,6 @@ SymbolFinding
 SymbolFindingKind
 SymbolFindings
 SymbolNote
-SymbolPath
 SymbolRef
 TAG_BYTES
 TURN_WAITER_SILENCE_MS
@@ -412,7 +379,6 @@ WakeRun
 WakeSetting
 WakeStep
 WiderCheck
-WorkPlan
 Workspace
 WorkspaceEnding
 WorkspaceGit
@@ -433,7 +399,6 @@ call_candidates
 collisions
 dashboard_denials
 decide
-definition_history
 disjoint_holders
 expiry_events
 in_flight_delivered
@@ -447,7 +412,6 @@ live_sessions
 message_status
 owed_messages
 owner_grant_effect
-plan_work
 rank_definitions
 rank_dependents
 rank_inputs

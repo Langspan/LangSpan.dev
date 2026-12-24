@@ -112,16 +112,16 @@ minutes. To see who received it, run
 ## Find where a name is defined and what uses it
 
 ```sh
-langspan graph symbol WORKSPACE refresh
+langspan graph references WORKSPACE refresh
 ```
 
 ```text
 src/session.rs:1 function refresh (exported) — pub fn refresh(token: &str, deadline: Instant) -> Session
+src/login.rs:4 mentions refresh
 Matches are by name, not resolved uses. Index: 2 of 2 supported files at their current content.
 ```
 
-To list where the name is mentioned, run `langspan graph references
-WORKSPACE refresh`. To list what a file exports and which files mention it,
+To list what a file exports and which files mention it,
 run `langspan graph impact WORKSPACE src/session.rs`. Matches are by name, not
 resolved types; [look up symbols](usage/look-up-symbols-and-affected-files.md)
 has every query.

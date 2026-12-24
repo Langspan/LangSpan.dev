@@ -526,18 +526,16 @@ fn workspace_status_findings(
                 ),
             ),
         }
-        if let Ok(Outcome::Graph { coverage, .. }) = ask(
+        if let Ok(Outcome::GraphContext { coverage, .. }) = ask(
             state_dir,
             "read".into(),
-            Command::GraphSymbol {
+            Command::GraphContext {
                 workspace_id: id.clone(),
-                name: "_".into(),
+                names: vec!["_".into()],
                 limit: 1,
-                detail: false,
-                blind_in_scope: true,
                 rank: false,
                 session_id: None,
-                renamed: false,
+                qualifiers: Vec::new(),
             },
         ) {
             let behind = coverage.indexable_files - coverage.current_files;

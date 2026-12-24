@@ -44,12 +44,10 @@ langspan graph impact PROJECT src/api.rs --limit 50 --json
 | Query | Answers |
 | --- | --- |
 | `symbol` | definitions with their location, signature, export status and source digest |
-| `references` | mentions of the name |
+| `references` | the name's definitions with their location and signature, then the mentions of the name |
 | `impact` | the file's exports and the other files mentioning those names, one level deep by default |
-| `path` | the shortest chains of calls from one name to another |
-| `map` | how the workspace's modules relate |
 
-Apart from `path` and `map` where noted below, these queries match names
+These queries match names
 without resolving scopes, types, modules or imports. Common names can produce
 unrelated matches; dynamic uses can be missed.
 
@@ -127,7 +125,7 @@ other indexed file mentions it`, so an agent can skip a search for callers:
 
 ## Find what a change would reach
 
-`references` finds mentions of the name. `impact` lists the file's exports and
+`references` finds the name's definitions and its mentions. `impact` lists the file's exports and
 other files mentioning those names, one level deep.
 
 ```mermaid
@@ -383,7 +381,7 @@ Run a lookup against a name you know is defined and read `coverage` in the
 answer:
 
 ```sh
-langspan graph symbol PROJECT upload --json
+langspan graph references PROJECT upload --json
 ```
 
 The answer lists the definition with its file and line, and `coverage` shows

@@ -142,7 +142,7 @@ impl Transcript {
         loop {
             let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
             let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
-            let (_, symbols, _) = self.run(&["graph", "symbol", workspace, "parse", "--json"]);
+            let (_, symbols, _) = self.run(&["graph", "references", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
             if !answer["outcome"]["scan"].is_null()
                 && symbols["outcome"]["symbols"]
@@ -690,12 +690,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.run(&["session", "start", "s2", "w", "--request-id", "r-s2"]);
 
     t.case("graph symbol", &["graph", "symbol", "w", "parse"]);
-    let units = t.base.join("units.json");
-    std::fs::write(&units, r#"[{"id":"a","paths":["x.rs"]},{"id":"b"}]"#).unwrap();
-    t.case(
-        "plan",
-        &["plan", "w", "--units", &units.display().to_string()],
-    );
     support::owner_grants(&t.base.join("state"), true);
     t.request(
         "graph context",

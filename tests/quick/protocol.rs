@@ -134,7 +134,6 @@ briefing-response-v10.json            "changed":true       ,"allow":true
 recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
-graph-path-response-v10.json          "edge":"defines"     ,"x":1
 graph-symbol-detail-response-v10.json "count":1            ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
 "#,
@@ -553,19 +552,14 @@ fn the_index_read_vectors_keep_their_meaning() {
 /// An impact request says what it asks beyond the plain one, and its
 /// encoding is its own text either way.
 #[test]
-fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
-    for (asked, blind, deep) in [
-        ("", false, 1),
-        (r#","blind_in_scope":true"#, true, 1),
-        (r#","blind_in_scope":true,"depth":2"#, true, 2),
-    ] {
+fn an_impact_request_is_one_deep_unless_it_asks() {
+    for (asked, deep) in [("", 1), (r#","depth":2"#, 2)] {
         let text = format!(
             r#"{{"version":10,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
         );
         let request: Request = read(&text);
         assert!(
-            matches!(request.command, Command::GraphImpact { blind_in_scope, depth, .. }
-                if (blind_in_scope, depth) == (blind, deep)),
+            matches!(request.command, Command::GraphImpact { depth, .. } if depth == deep),
             "{asked}: {request:?}"
         );
         assert_eq!(

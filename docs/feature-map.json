@@ -196,13 +196,13 @@
           "id": "code-index",
           "name": "Code index lookups",
           "status": "released",
-          "summary": "Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.",
+          "summary": "Where a name is defined and mentioned, and what a file's change affects.",
           "where": ["`langspan graph symbol|references|impact`"],
-          "commands": ["graph", "plan"],
-          "modules": ["src/graph.rs", "src/graph", "crates/langspan-graph", "crates/langspan-core/src/plan.rs"],
+          "commands": ["graph"],
+          "modules": ["src/graph.rs", "src/graph", "crates/langspan-graph"],
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],
           "tests": ["tests/awareness/graph.rs", "tests/awareness/graph_golden.rs", "tests/awareness/graph_arrival.rs"],
-          "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
+          "verify": "langspan graph references WORKSPACE NAME names its file and line, with index coverage"
         }
       ]
     },

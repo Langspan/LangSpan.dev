@@ -298,7 +298,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     assert!(doctor.contains("\"big.bin\""), "{doctor}");
 
     w.wait("the index to hold a/lib.rs", || {
-        let (_, text) = w.cli(&["graph", "symbol", "work", "coverage_marker", "--json"]);
+        let (_, text) = w.cli(&["graph", "references", "work", "coverage_marker", "--json"]);
         let value: Value = serde_json::from_str(&text).ok()?;
         (!value["outcome"]["symbols"].as_array()?.is_empty()).then_some(())
     });

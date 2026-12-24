@@ -235,7 +235,7 @@ Usage: langspan --help
                                  by name, notes on its file and last check;
                                  [--renamed]: under the newest name a recorded
                                  rename of NAME leads to
-  graph references WORKSPACE NAME  Where a name is mentioned
+  graph references WORKSPACE NAME  Where a name is defined and where it is mentioned
   graph impact WORKSPACE PATH    What a file exports and which files mention those names.
                                  [--depth N]: 1 to 3 levels, each the files that
                                  mention an export of the level before

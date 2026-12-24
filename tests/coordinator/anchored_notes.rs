@@ -122,7 +122,7 @@ impl World {
     fn wait_for_files(&self, files: u32) {
         let deadline = Instant::now() + WAIT;
         loop {
-            let outcome = self.json(&["graph", "symbol", "app", "parse_upload"]);
+            let outcome = self.json(&["graph", "references", "app", "parse_upload"]);
             let coverage = &outcome["coverage"];
             if coverage["current_files"] == files && coverage["indexable_files"] == files {
                 return;

@@ -1,1 +1,1 @@
-graph symbol --detail: 64558 bytes, 87 of 210 definitions, truncated true
+graph symbol --detail: 64579 bytes, 87 of 210 definitions, truncated true

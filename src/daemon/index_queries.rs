@@ -123,7 +123,7 @@ pub(super) fn graph_query(
                 Ok((symbols, Vec::new(), None))
             }
             Command::GraphReferences { name, .. } => Ok((
-                Vec::new(),
+                graph.symbol(workspace_id, name, limit)?,
                 graph.references(workspace_id, name, None, limit)?,
                 None,
             )),
@@ -147,9 +147,7 @@ pub(super) fn graph_query(
     if detail {
         add_notes_and_checks(state, workspace_id, &mut symbols);
     }
-    if detail || inputs.is_some() {
-        truncated |= fit_frame(&mut symbols, &coverage);
-    }
+    truncated |= fit_frame(&mut symbols, &(&references, &coverage));
     let levels = levels.map(|mut levels| {
         fit_levels(&mut levels, &(&symbols, &references, &coverage));
         truncated |= levels.iter().any(|level| level.truncated);
@@ -281,15 +279,12 @@ fn add_notes_and_checks(
 
 /// Keep the leading definitions whose answer fits one response frame.
 /// Returns whether any was left out.
-fn fit_frame(
-    symbols: &mut Vec<langspan_core::SymbolRef>,
-    coverage: &langspan_core::GraphCoverage,
-) -> bool {
+fn fit_frame(symbols: &mut Vec<langspan_core::SymbolRef>, rest: &impl serde::Serialize) -> bool {
     const ROOM: usize = 1024;
     fn size(value: &impl serde::Serialize) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
     }
-    let mut used = ROOM + size(coverage);
+    let mut used = ROOM + size(rest);
     let keep = symbols
         .iter()
         .take_while(|symbol| {
