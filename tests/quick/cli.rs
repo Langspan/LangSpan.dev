@@ -142,14 +142,14 @@ fn a_command_with_only_an_option_matches_its_own_help_entry() {
 
 #[test]
 fn all_skill_options_must_appear_in_one_help_entry() {
-    let help = "  ship BRANCH --first\n  ship BRANCH\n       [--sync]\n  ship-log --verbose";
-    assert!(help_has_command(help, "langspan ship BRANCH --sync"));
+    let help = "  sail BRANCH --first\n  sail BRANCH\n       [--sync]\n  sail-log --verbose";
+    assert!(help_has_command(help, "langspan sail BRANCH --sync"));
     assert!(!help_has_command(
         help,
-        "langspan ship BRANCH --first --sync"
+        "langspan sail BRANCH --first --sync"
     ));
-    assert!(!help_has_command(help, "langspan ship BRANCH --syn"));
-    assert!(!help_has_command(help, "langspan ship BRANCH --verbose"));
+    assert!(!help_has_command(help, "langspan sail BRANCH --syn"));
+    assert!(!help_has_command(help, "langspan sail BRANCH --verbose"));
 }
 
 #[test]

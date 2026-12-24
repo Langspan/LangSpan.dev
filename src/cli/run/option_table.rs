@@ -62,7 +62,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "check flaky w",
     "integrate check w --onto main --name n b -- true",
     "land w --onto main --name n b",
-    "ship feat c1",
     "catch-up",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
@@ -134,7 +133,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--open", None),
     ("--allow-network", None),
     ("--check-again", None),
-    ("--sync", None),
     ("--merge", None),
     ("--dry-run", None),
     ("--follow", None),
@@ -236,10 +234,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--caller", Some("grok")),
     ("--outline-reads", Some("on")),
     ("--evidence", Some("text")),
-    ("--pr", None),
-    ("--title", Some("text")),
-    ("--body-file", Some("ROOT/body.md")),
-    ("--base", Some("main")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its

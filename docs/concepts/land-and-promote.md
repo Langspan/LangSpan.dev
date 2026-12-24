@@ -84,9 +84,3 @@ exits 7 if it didn't get it. The turn lasts 60 seconds from each renewal, so a
 landing whose process ended holds it for at most a minute. If the push is
 refused because the branch moved, `land` combines again and retries, up to 3
 attempts.
-
-## When the default branch takes only pull requests
-
-`langspan ship BRANCH COMMIT... --pr` puts the commits on a branch and opens
-or updates its pull request. See
-[Ship commits and open a pull request](../usage/checks-and-landing.md#ship-commits-and-open-a-pull-request).
