@@ -2076,6 +2076,7 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
     }
     assert!(!ok("merge_group", "true", "success", "skipped"));
     assert!(!ok("push", "true", "success", "skipped"));
+    assert!(!ok("push", "", "success", "skipped"));
     for build in ["failure", "cancelled", "skipped", ""] {
         assert!(!ok("merge_group", "true", build, "skipped"), "{build}");
         assert!(!ok("pull_request", "true", build, "skipped"), "{build}");
@@ -3677,6 +3678,7 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
 fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     let script = read("scripts/test-foreign-home.sh");
     assert!(script.contains("cargo nextest run --workspace --locked"));
+    assert!(script.contains("cargo nextest archive --workspace --locked"));
     assert!(script.contains("cargo test --doc --workspace --locked"));
     assert!(
         workflow("check.yml")

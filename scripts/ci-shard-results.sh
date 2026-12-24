@@ -65,7 +65,7 @@ elif [ -n "${LINT+set}" ] && [[ ! "$LINT" =~ ^success( success)*$ ]]; then
   verdict="the lint or gate-checks job ended with '$LINT'; its log says what failed"
 elif [ "${TESTS:-}" = success ]; then
   verdict=""
-elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" != true ]; }; then
+elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" = false ]; }; then
   verdict=""
 else
   verdict="the test shards ended with '${TESTS:-}'; open the failed shard's log, or the failed tests below"
