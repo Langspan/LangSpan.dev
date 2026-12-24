@@ -626,8 +626,9 @@ printf '%s\n' "$json" | jq -r "$4"
 "##;
 
 /// Runs release.yml's `policy` step on a release that changed `path` since
-/// v1.0.0: whether it passed, and what it answered.
-fn policy_since_the_last_release(path: &str, review: &str) -> (bool, String) {
+/// v1.0.0, in a run of a later commit that changed `later`: whether it
+/// passed, and what it answered.
+fn policy_since_the_last_release(path: &str, later: &str, review: &str) -> (bool, String) {
     let dir = temp_dir("release-policy");
     let git = |args: &[&str]| {
         let done = Command::new("git").current_dir(&dir).args(args).output();
@@ -649,9 +650,13 @@ fn policy_since_the_last_release(path: &str, review: &str) -> (bool, String) {
     git(&["add", "."]);
     git(&["commit", "--quiet", "-m", "one"]);
     git(&["tag", "v1.0.0"]);
-    write(path, "two\n");
-    git(&["add", "."]);
-    git(&["commit", "--quiet", "-m", "two"]);
+    for (path, tag) in [(path, "v1.1.0"), (later, "run")] {
+        write(path, tag);
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", tag]);
+        git(&["tag", tag]);
+    }
+    git(&["checkout", "--quiet", "v1.1.0"]);
     fs::create_dir(dir.join("bin")).unwrap();
     support::write_prewarmed_executable(dir.join("bin/gh"), FAKE_GH_POLICY);
     let answer = dir.join("answer");
@@ -672,6 +677,7 @@ fn policy_since_the_last_release(path: &str, review: &str) -> (bool, String) {
         )
         .env("GH_REPO", "o/r")
         .env("STUB_REVIEW", review)
+        .env("GITHUB_SHA", "run")
         .env("GITHUB_OUTPUT", &answer)
         .env("GITHUB_STEP_SUMMARY", dir.join("summary"))
         .output()
@@ -689,8 +695,13 @@ fn a_release_that_changes_hosted_policy_waits_for_the_owner() {
     let open = r#"{"protection_rules":[]}"#;
     let said = |text: &str| (true, text.to_owned());
     assert_eq!(
-        policy_since_the_last_release("src/lib.rs", open),
+        policy_since_the_last_release("src/lib.rs", "src/main.rs", open),
         said("changed=false")
+    );
+    assert_eq!(
+        policy_since_the_last_release("src/lib.rs", "scripts/a.sh", reviewed),
+        said("changed=true"),
+        "the run publishes with its own commit's workflow, not the tag's"
     );
     for path in [
         "scripts/a.sh",
@@ -699,13 +710,13 @@ fn a_release_that_changes_hosted_policy_waits_for_the_owner() {
         ".github/workflows/check.yml",
     ] {
         assert_eq!(
-            policy_since_the_last_release(path, reviewed),
+            policy_since_the_last_release(path, "src/main.rs", reviewed),
             said("changed=true"),
             "{path}"
         );
     }
     assert_eq!(
-        policy_since_the_last_release("scripts/a.sh", open),
+        policy_since_the_last_release("scripts/a.sh", "src/main.rs", open),
         (false, String::new())
     );
     let text = workflow("release.yml");

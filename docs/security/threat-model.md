@@ -862,7 +862,7 @@ and the security code; the other two add `check.yml`:
 | `content.yml` | Fails the push of a `land/` branch, so the change needs a pull request. |
 | `scripts/ci-changes.sh` | Gives the pull request the full test suite. |
 | `gate-checks test-integrity` | Keeps the reviewer app from clearing a finding; a person has to. |
-| `release.yml`, job `policy` | Holds a release until the owner approves it, when a listed path differs from the last published release. It reads the list of that release, so a change cannot take its own path off it. |
+| `release.yml`, job `policy` | Holds a release until the owner approves it, when a listed path of the tag, or of the commit the run belongs to, differs from the last published release. It reads the list of that release, so a change cannot take its own path off it. |
 
 Nothing in the list stops a landing on `main`: a listed path that landed
 waits at the next release. The list holds two sets and

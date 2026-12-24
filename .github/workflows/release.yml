@@ -325,8 +325,13 @@ jobs:
           hosted=$(jq -er '.hosted_policy | if type == "array" and length > 0 and all(type == "string") then .[] else error("hosted_policy must be a list of paths") end' <<< "$policy")
           paths=()
           while IFS= read -r path; do paths+=("$path"); done <<< "$hosted"
-          changed=$(git --literal-pathspecs diff --name-only "refs/tags/$base" HEAD -- \
-            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
+          # The run publishes with the workflows of its own commit, which can be newer than the tag.
+          changed=""
+          for commit in HEAD "$GITHUB_SHA"; do
+            found=$(git --literal-pathspecs diff --name-only "refs/tags/$base" "$commit" -- \
+              .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
+            changed+=${found:+"$found"$'\n'}
+          done
           if [ -z "$changed" ]; then
             echo "Hosted policy is as in $base." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "changed=false" >> "$GITHUB_OUTPUT"
