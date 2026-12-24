@@ -565,7 +565,7 @@ fn setup_repository_asks_once_on_a_terminal() {
 }
 
 #[test]
-fn setup_repository_needs_a_separate_yes_for_the_release_branch() {
+fn setup_repository_says_that_landings_go_to_the_release_branch() {
     let base = Base(support::socket_fits(support::scratch_dir("ls-setup-rel")));
     fs::create_dir_all(base.home().join(".claude")).unwrap();
     let root = base.0.join("repo");
@@ -579,26 +579,10 @@ fn setup_repository_needs_a_separate_yes_for_the_release_branch() {
     let policy = root.join(".langspan/land.json");
     let chosen = ["--onto", "main", "--check", "make"];
 
-    let refused = repository(&base, &[&chosen[..], &["--yes"]].concat());
-    assert!(!refused.status.success(), "{}", text(&refused));
-    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(said.contains("add --release-branch"), "{said}");
     let plan = text(&repository(&base, &chosen));
-    assert!(
-        plan.contains("--check 'make' --release-branch --yes"),
-        "{plan}"
-    );
+    assert!(plan.contains("directly to the release branch"), "{plan}");
+    assert!(plan.contains("--check 'make' --yes"), "{plan}");
     assert!(!policy.exists());
-
-    const RELEASE: &str = "Use the release branch for landings?";
-    const CREATE: &str = "Create this landing policy?";
-    let refuse: &[_] = &[(RELEASE, "n\n")];
-    let accept: &[_] = &[(RELEASE, "y\n"), (CREATE, "y\n")];
-    for (steps, written) in [(refuse, false), (accept, true)] {
-        let binary = env!("CARGO_BIN_EXE_langspan");
-        let mut command = inline_terminal(&base.home(), &root, binary, "xterm");
-        command.args(["setup", "repository"]).args(chosen);
-        drive_inline(command, 32, steps);
-        assert_eq!(policy.exists(), written, "{steps:?}");
-    }
+    let made = repository(&base, &[&chosen[..], &["--yes"]].concat());
+    assert!(made.status.success() && policy.exists(), "{}", text(&made));
 }

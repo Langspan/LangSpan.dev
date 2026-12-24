@@ -62,8 +62,7 @@ langspan setup repository --onto develop --check "make check" --yes
 
 `--yes` also registers the checkout as a workspace. `--remote` names another
 remote. When landings would go to
-the release branch, setup asks about that on its own first, and with `--yes`
-you also add `--release-branch`. Commit
+the release branch, the plan says so. Commit
 `.langspan/land.json` on the integration branch to use it. Landing needs a
 remote and at least one commit; everything else works without them.
 

@@ -19,12 +19,10 @@ Usage: langspan --help
                                  --trust-codex-hooks approves exactly the set shown
                                  under that name; if the hooks differ, none
   setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--release-branch] [--yes]
+        [--yes]
                                  Show this checkout's landing policy, or the one it
                                  would write. Asks once; without a terminal it needs
-                                 --yes, which also registers the workspace. Landing on
-                                 the remote's default branch is asked about on its own;
-                                 with --yes it needs --release-branch
+                                 --yes, which also registers the workspace
   demo                           Show a real refusal with no agent: two example
                                  sessions edit one file in a temporary workspace,
                                  with a coordinator of the demo's own. Removes
@@ -111,7 +109,7 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
-  catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
                                  remote's BRANCH (default: the same name) file by file:
@@ -119,9 +117,6 @@ Usage: langspan --help
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
                                  sessions editing those files are told.
-                                 --upstream-wins: where this branch's commits conflict
-                                 with BRANCH's, BRANCH's side wins (commits that land
-                                 with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
   graph references WORKSPACE NAME [--limit N]

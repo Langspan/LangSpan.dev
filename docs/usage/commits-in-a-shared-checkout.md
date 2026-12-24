@@ -303,7 +303,7 @@ disturbing the edits sessions have in progress:
 
 ```sh
 langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
-                  [--upstream-wins] [--timeout-s N] [--json]
+                  [--timeout-s N] [--json]
 ```
 
 In this run, a teammate had pushed a new file and a line
@@ -355,8 +355,7 @@ integration branch changed, and a reset would drop the edit.
 
 Any of these changes nothing at all and is listed (exit 1):
 
-- the branch's own commits conflict with the incoming ones (without
-  `--upstream-wins`, below);
+- the branch's own commits conflict with the incoming ones;
 - the incoming change conflicts with an uncommitted edit, deletes an edited
   file or changes a deleted one;
 - it adds a file that is untracked here with other content;
@@ -374,16 +373,6 @@ what to do. They are found from the
 One round may take `--timeout-s` seconds in all, the fetch included (default
 600, at most 3600). A large repository on a busy disk can take minutes to fetch
 and merge; a round that runs out of time changes nothing.
-
-### Settle a conflict with the branch's own commits
-
-In a checkout many agents share, nobody may run `git merge`, so a round
-that waits on the branch's own commits would wait for ever. With
-`--upstream-wins`, where the branch's own commits conflict with the incoming
-ones, in content or as a change against a deletion, the incoming side wins.
-Use it when those commits reach the integration branch through
-`langspan land`, which carries them as they landed. A conflict of another
-kind, such as a rename against a rename, still waits.
 
 A conflict with an uncommitted edit always waits, and the session is told.
 Keeping either side's whole hunk would undo the other side's lines in the

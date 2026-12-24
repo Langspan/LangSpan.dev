@@ -302,68 +302,8 @@ fn commits_that_conflict_with_the_incoming_ones_hold_the_round() {
     assert_eq!(world.snapshot(), before);
 }
 
-/// A commit here whose reviewed version landed upstream differently, and a
-/// change upstream to a file a commit here deleted: with --upstream-wins,
-/// the incoming side of both, and an uncommitted edit still merged into.
-#[test]
-fn with_upstream_wins_the_incoming_side_settles_a_conflict_between_commits() {
-    let world = World::new();
-    let work = world.work();
-    fs::write(work.join("a.txt"), "a, committed here\n").unwrap();
-    fs::remove_file(work.join("c.txt")).unwrap();
-    git_out(&work, &["commit", "-q", "-am", "local"]);
-    fs::write(work.join("b.txt"), B.replace("seven", "seven, edited here")).unwrap();
-    let upstream = world.upstream(&[
-        ("a.txt", Some("a, as it landed\n")),
-        ("b.txt", Some(&B.replace("one", "one, upstream"))),
-        ("c.txt", Some("c, upstream\n")),
-    ]);
-
-    let (code, out) = world.catch_up_with(&["--upstream-wins"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(out["result"], "moved", "{out}");
-    assert_eq!(world.read("a.txt"), "a, as it landed\n");
-    assert_eq!(world.read("c.txt"), "c, upstream\n");
-    assert_eq!(
-        world.read("b.txt"),
-        B.replace("one", "one, upstream")
-            .replace("seven", "seven, edited here")
-    );
-    let head = git_out(&work, &["rev-parse", "HEAD"]);
-    assert_eq!(
-        git_out(&work, &["rev-parse", &format!("{head}^2")]),
-        upstream
-    );
-    assert_eq!(
-        git_out(&work, &["status", "--porcelain"]),
-        "M b.txt",
-        "only the edit is a change; the index holds the merged versions"
-    );
-}
-
-/// A rename against a rename is no conflict --upstream-wins settles: the
-/// round still waits and changes nothing.
-#[test]
-fn upstream_wins_still_waits_on_a_conflict_that_is_not_about_content() {
-    let world = World::new();
-    let work = world.work();
-    git_out(&work, &["mv", "a.txt", "here.txt"]);
-    git_out(&work, &["commit", "-q", "-m", "local rename"]);
-    let other = world.base.join("other");
-    git_out(&other, &["mv", "a.txt", "there.txt"]);
-    git_out(&other, &["commit", "-q", "-m", "upstream rename"]);
-    git_out(&other, &["push", "-q", "origin", "trunk"]);
-    let before = world.snapshot();
-
-    let (code, out) = world.catch_up_with(&["--upstream-wins"]);
-    assert_eq!(code, 1, "{out}");
-    assert_eq!(out["result"], "waiting", "{out}");
-    assert_eq!(out["left"][0]["why"], "commits_conflict", "{out}");
-    assert_eq!(world.snapshot(), before);
-}
-
-/// With --upstream-wins, an uncommitted edit that conflicts with the
-/// incoming change still holds the round, and nothing is written: keeping
+/// An uncommitted edit that conflicts with the
+/// incoming change holds the round, and nothing is written: keeping
 /// the edit's whole hunk would undo the incoming lines in the working tree
 /// while the branch holds them (issue #877, how sync-trunk.sh's
 /// `merge-file --ours` left the shared checkout unable to build).
@@ -382,7 +322,7 @@ fn an_edit_that_conflicts_with_the_incoming_change_is_never_written_over() {
     ]);
     let before = world.snapshot();
 
-    let (code, out) = world.catch_up_with(&["--upstream-wins"]);
+    let (code, out) = world.catch_up();
     assert_eq!(code, 1, "{out}");
     assert_eq!(
         out["left"],

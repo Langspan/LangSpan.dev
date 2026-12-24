@@ -171,7 +171,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup", "repository"],
-        switches: &["--yes", "--release-branch"],
+        switches: &["--yes"],
         values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },
@@ -216,7 +216,6 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["catch-up"],
-        switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
         ..Flags::NONE
     },
