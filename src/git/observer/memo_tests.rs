@@ -524,6 +524,29 @@ fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
 }
 
 #[test]
+fn a_stash_that_git_status_counts_ends_no_scan() {
+    let repo = Repo::new("stash");
+    repo.git(&["config", "status.showStash", "true"]);
+    repo.git(&["worktree", "add", "-q", "-b", "linked", "../w"]);
+    repo.write("src/a.rs", "pub fn stashed() {}\n");
+    repo.git(&["stash", "-q"]);
+    for checkout in [&repo, &repo.beside("w")] {
+        checkout.write("src/b.rs", "pub fn edited() {}\n");
+        let seen = checkout.try_remembering(&mut checkout.quick());
+        assert!(seen.unwrap().files["src/b.rs"].dirty);
+    }
+}
+
+#[test]
+fn a_header_of_git_status_nobody_asked_for_is_skipped() {
+    let mut status = status::Status::default();
+    status.note(b"# stash 1").unwrap();
+    status.note(b"# later 2").unwrap();
+    assert!(status == status::Status::default());
+    assert!(status.note(b"#stash").is_err());
+}
+
+#[test]
 fn a_linked_worktree_sees_a_branch_moved_from_the_main_checkout() {
     let repo = Repo::new("linked");
     repo.git(&["worktree", "add", "-q", "-b", "linked", "../w"]);

@@ -63,7 +63,7 @@ impl Place {
 }
 
 impl Status {
-    fn note(&mut self, record: &[u8]) -> Result<(), String> {
+    pub(super) fn note(&mut self, record: &[u8]) -> Result<(), String> {
         let malformed = || "Git status enumeration is malformed".to_owned();
         if let Some(path) = record.strip_prefix(b"? ") {
             self.untracked.insert(listed_name(path)?);
@@ -80,6 +80,9 @@ impl Status {
                 ("head", branch) => self.branch = Some(branch.to_owned()),
                 _ => {}
             }
+            return Ok(());
+        }
+        if record.starts_with(b"# ") {
             return Ok(());
         }
         let fields = match record.first() {

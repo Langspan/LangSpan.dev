@@ -534,7 +534,8 @@ const RAW: &str = "--no-replace-objects --literal-pathspecs \
     -c core.trustctime=true -c core.checkStat=default -c core.fileMode=true \
     -c core.symlinks=true -c core.autocrlf=false -c core.attributesFile=/dev/null \
     -c core.hooksPath=/dev/null -c hook.post-index-change.enabled=false \
-    -c core.splitIndex=false -c core.fsmonitor=false -c status.showUntrackedFiles=all";
+    -c core.splitIndex=false -c core.fsmonitor=false -c status.showUntrackedFiles=all \
+    -c status.showStash=false";
 
 fn raw<'a>(args: &[&'a str]) -> Vec<&'a str> {
     RAW.split_whitespace().chain(args.iter().copied()).collect()
