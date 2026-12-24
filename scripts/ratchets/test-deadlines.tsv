@@ -1,4 +1,4 @@
-# Ratchet allowlist for gate-checks test-deadlines: path<TAB>count.
+# Ratchet allowlist for gate-checks ratchets (rules/test_waits.rs): path<TAB>count.
 # A file not listed may hold none. Lower a count or remove the line as
 # raw sleeps and short (< 5 s) wait/poll ceilings migrate to tests/support/waits.rs;
 # never raise a count.
@@ -36,7 +36,6 @@ tests/coordinator/messages.rs	1
 tests/coordinator/messages/output.rs	2
 tests/land/moments_landed.rs	1
 tests/ownership/network_git.rs	1
-tests/coordinator/notify.rs	6
 tests/coordinator/operations.rs	2
 tests/hosts/outline_reads.rs	1
 tests/coordinator/refused_roots.rs	1
@@ -51,7 +50,7 @@ tests/hosts/spool.rs	1
 tests/coordinator/status_history.rs	2
 tests/quick/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1
-tests/swarm/tmux.rs	3
+tests/swarm/tmux.rs	2
 tests/coordinator/typed_intents.rs	2
 tests/hosts/user_install.rs	4
 tests/awareness/wider_checks.rs	3

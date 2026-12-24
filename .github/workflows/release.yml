@@ -274,7 +274,7 @@ jobs:
             if [ -n "$cancelled" ]; then
               gh run rerun "$cancelled" || echo "could not rerun the cancelled check.yml run $cancelled of $sha" >&2
             fi
-            # Ten minutes: rerun-failed.yml may rerun a failed run by itself.
+            # Ten minutes in which someone may rerun a failed run.
             failed=$(gh api "repos/$GH_REPO/actions/workflows/check.yml/runs?event=push&branch=main&head_sha=$sha&per_page=1" \
               --jq '.workflow_runs[0] | select(.conclusion == "failure" and now - (.updated_at | fromdateiso8601) > 600) | .html_url')
             [ -z "$failed" ] || { echo "check.yml failed on $sha: $failed; rerun it, then this job; the draft Release stays a draft" >&2; exit 1; }

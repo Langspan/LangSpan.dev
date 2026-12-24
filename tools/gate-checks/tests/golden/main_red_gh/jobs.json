@@ -1,0 +1,6 @@
+{"jobs": [
+  {"name": "Linux build", "conclusion": "success", "html_url": "https://github.com/o/r/actions/runs/200/job/1"},
+  {"name": "Linux tests 2", "conclusion": "failure", "html_url": "https://github.com/o/r/actions/runs/200/job/2"},
+  {"name": "Linux", "conclusion": "failure", "html_url": "https://github.com/o/r/actions/runs/200/job/3"},
+  {"name": "main-red", "conclusion": null, "html_url": "https://github.com/o/r/actions/runs/200/job/4"}
+]}

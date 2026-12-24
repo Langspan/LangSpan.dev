@@ -153,9 +153,10 @@ impl Index {
                 indexed.insert(path, (row.get(1)?, row.get(2)?));
             }
         }
+        let left_out = crate::git::observer::left_out;
         let removed: Vec<String> = indexed
             .keys()
-            .filter(|path| !files.contains_key(*path) && !unobserved.contains(*path))
+            .filter(|path| !files.contains_key(*path) && !left_out(unobserved, path))
             .cloned()
             .collect();
         let moved = self.moves(workspace_id, &indexed, &removed, files)?;
@@ -735,16 +736,10 @@ mod review_regressions {
         }
         fs::write(root.join("z/README.md"), "notes\n").unwrap();
         let limits = crate::git::observer::Limits {
-            max_files: 2,
             max_file_bytes: 100,
             ..crate::git::observer::Limits::default()
         };
-        let snapshot = crate::git::observer::scan_with_limits(
-            &root,
-            Instant::now() + Duration::from_secs(10),
-            limits,
-        )
-        .unwrap();
+        let snapshot = crate::git::observer::memo::tests::stopped_at(&root, 2, limits);
         let scan = ScanView::of(&snapshot);
         index
             .update(

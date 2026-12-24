@@ -66,6 +66,13 @@ pub(crate) fn related_workspace(state: &State, workspace_id: &str, other: &str) 
 }
 
 pub(crate) fn normalized_files(files: &[ObservedFile]) -> Result<Vec<ObservedFile>, CoreError> {
+    normalized_within(files, 64)
+}
+
+pub(crate) fn normalized_within(
+    files: &[ObservedFile],
+    most: usize,
+) -> Result<Vec<ObservedFile>, CoreError> {
     let mut unique = BTreeMap::new();
     for file in files {
         validate_observed_file(&file.path, &file.state)?;
@@ -78,7 +85,7 @@ pub(crate) fn normalized_files(files: &[ObservedFile]) -> Result<Vec<ObservedFil
                 "Each observed file version may be named once",
             ));
         }
-        if unique.len() > 64 {
+        if unique.len() > most {
             return Err(error(
                 "too_many_paths",
                 "A command can name at most 64 file versions",

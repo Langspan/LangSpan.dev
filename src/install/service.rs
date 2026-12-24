@@ -171,7 +171,7 @@ fn launch_agent(
 		<false/>
 	</dict>
 	<key>ProcessType</key>
-	<string>Background</string>
+	<string>Interactive</string>
 {environment}	<key>StandardOutPath</key>
 	<string>{log}</string>
 	<key>StandardErrorPath</key>
@@ -608,7 +608,7 @@ mod tests {
 		<false/>
 	</dict>
 	<key>ProcessType</key>
-	<string>Background</string>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>/srv/a &amp; b/.local/state/langspan/daemon.log</string>
 	<key>StandardErrorPath</key>
