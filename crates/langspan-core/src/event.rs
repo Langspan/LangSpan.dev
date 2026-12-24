@@ -59,8 +59,8 @@ pub enum Event {
     Booted {
         generation: u64,
     },
-    /// The conflict table a generation decides stale writes by (ADR 0043),
-    /// committed with `booted`, so a replay knows which rules decided it.
+    /// The rules a generation of an earlier build decided stale writes by, a
+    /// removed feature. It changes nothing.
     ConflictTableLoaded {
         /// SHA-256 of the table's bytes, in lowercase hexadecimal.
         sha256: String,

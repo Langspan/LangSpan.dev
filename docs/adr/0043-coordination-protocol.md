@@ -21,16 +21,17 @@ a vector or a new transport changes the trust boundary.
 [Protocol and conformance](../feature-map.md#protocol-and-conformance)
 [Event log](../feature-map.md#event-log)
 
-**Amended 23 December 2026.** Versioned keys (`versioned_keys`) are withdrawn. No
-client ever sent one: of 5,091 tool admissions in the store of the machine
+**Amended 23 December 2026.** Versioned keys (`versioned_keys`) and the conflict
+table (`composition_table`), which decided only their stale writes, are withdrawn.
+No client ever sent a key: of 5,091 tool admissions in the store of the machine
 LangSpan is developed on, none had `keys`, and its log has no `report_keys` and no
 `keys_recorded`. A stale write is decided per file (ADR 0005) and a held one by
 region (ADR 0012), as it always was in practice. The vectors, the
-command and its outcome are gone. Stored `keys_recorded` events and lease fields
-still load and decide nothing. What a client would have to do is in the Git history
-of this record: classify each edit and hash each definition before and after it.
-Bring it back only with a client that sends it, and with evidence that refusals per
-file cost more than that work.
+command, its outcome and the table file are gone. Stored `keys_recorded` and
+`conflict_table_loaded` events and lease fields still load and decide nothing.
+What a client would have to do is in the Git history of this record: classify each
+edit and hash each definition before and after it. Bring it back only with a client
+that sends it, and with evidence that refusals per file cost more than that work.
 
 ## Context
 
@@ -88,7 +89,7 @@ TypeScript client, an editor). It covers the following:
 | Sessions | Registration, identity and liveness. Liveness never extends or releases a lease. |
 | The unit | [Keys](#the-unit) for symbols, line regions and files. |
 | Admission | All-or-none admission of a set of keys, leases, release and expiry, refusals with a stable code. |
-| Conflict rules | The [composition table](#the-conflict-table), as data. |
+| Conflict rules | [Concurrent leases](#concurrent-leases) of one path. |
 | Change reports | A client's report of a completed write, with the resulting hashes and kinds. |
 | Delivery | Event pages (`events --after SEQ`) and [subscriptions](#transport). |
 | The log | The ordered, [hash-chained](#the-audit-log) event log and replay. |
@@ -205,60 +206,7 @@ control characters, lines 1 to 2,000,000.
 decided a stale write per key. See the amendment of 23 December 2026 above. Keys
 remain as what a subscription watches.
 
-### The conflict table
-
-The rules for a stale key are data: one table that the coordinator loads at
-start. The table has one cell for each combination of these three values:
-
-- the **relation** between the written key and the changed key: `same`,
-  `encloses` (the changed key encloses the written one), `enclosed` (the
-  written key encloses the changed one) or `disjoint`;
-- the **recorded change**'s kind;
-- the **stale write**'s kind.
-
-Each cell holds one of three results:
-
-- `commute`: the write is admitted. The answer lists what it was rebased
-  over: each key, its versions from and to, the kind and the session.
-- `rekey`: a rename moved the key. The write's key is replaced by the new
-  key. When the write's base hash is the one the rename started from, its
-  base becomes the rename's result. Then the write is decided again against
-  the new key's later changes, through at most 8 renames.
-- `conflict`: the write is refused with `stale_base`. The refusal carries the
-  other side's change kind, session and intent.
-
-The loader refuses a table with a gap (a missing cell) or a contradiction (a
-cell given twice, or `rekey` where the recorded change is not a `rename`).
-The coordinator does not start with a refused table. It never falls back to
-an unchecked rule. The table's SHA-256 is recorded with the `booted` event
-that starts each daemon generation, so a replay knows which rules decided it.
-
-The first table chooses conflict wherever the composition is not known to be
-safe. The cells for the `same` relation:
-
-| Recorded change \ stale write | `body_edit` | `signature_change` | `rename` | `add` | `remove` | `replace` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `body_edit` | conflict | conflict | conflict | conflict | conflict | conflict |
-| `signature_change` | conflict | conflict | conflict | conflict | conflict | conflict |
-| `rename` | rekey | conflict | conflict | conflict | conflict | conflict |
-| `add` | conflict | conflict | conflict | conflict | conflict | conflict |
-| `remove` | conflict | conflict | conflict | conflict | commute | conflict |
-| `replace` | conflict | conflict | conflict | conflict | conflict | conflict |
-
-The other relations follow these rules:
-
-- `disjoint`: every cell is `commute`. A change to `Store::close` does not
-  make a write to `Store::open` stale.
-- `encloses`: `rekey` when the recorded change is a `rename` (renaming `Store`
-  moves `Store::open` to `NewStore::open`). Otherwise the cell is `conflict`.
-- `enclosed`: `conflict`. The written key's text contains the changed one.
-
-The cells are deliberately cautious. A `body_edit` over a peer's `body_edit`
-of the same symbol conflicts because the coordinator never sees text and
-cannot merge it. A `body_edit` over a peer's `signature_change` conflicts
-because the body may use the old parameters. A cell moves from `conflict` to
-`commute` only with a test and evidence that the two changes compose. That
-change edits the table file and this ADR.
+### Concurrent leases
 
 Concurrent leases keep the overlap rule of ADR 0012 unchanged. Two active
 leases on one path are separate only when both were located and every pair of
@@ -271,44 +219,7 @@ Every other pair conflicts. That includes a file key on either side, a symbol
 key with a line region, line regions with different `file_hash` values, and
 line regions whose ranges intersect without either enclosing the other
 (12–30 and 25–40). The reference is `separate` in
-`crates/langspan-core/src/admission.rs`. The table decides only what a
-**stale** write meets after the fact.
-
-**As built ([#630](https://github.com/Langspan/LangSpan.dev/issues/630)).**
-Where this section is silent, the reference takes the cautious choice:
-
-- The table is `crates/langspan-core/conflict-table.txt`, built into the
-  coordinator. A header names the six write kinds; each row gives a relation,
-  a recorded kind and a cell per column. The store loads and checks it as it
-  opens, and the daemon does not start when the table is refused.
-- Its SHA-256 is a `conflict_table_loaded` event committed in the same
-  transaction as `booted`, not a field of `booted`. A new field there would
-  have changed every construction of the event in the code and its tests;
-  the record and its guarantee are the same.
-- The coordinator keeps a key's last change only, so the table meets the
-  last recorded change of each key in the written key's file after the base.
-  An earlier change that a later one hid can only make the decision
-  stricter, never looser, except where a `remove` follows it, and a removal
-  over a removal is safe whatever came before.
-- A write commutes only when every cell commutes and at least one change is
-  to a related key; otherwise nothing explains the stale base, and it is
-  refused.
-- A refusal names the first change, in version order, whose cell does not
-  commute, another session's when there is one: a rename before the add of
-  its new name, and a peer before the writer's own earlier change.
-- A `rekey` cell follows the rename. The rename's new key is the `add` that
-  `report_keys` records at the next version, and the decision starts again
-  from that version. The changes before the rename must commute. The lease's
-  `rebased_over` lists the rename, with `rekeyed` naming the new key.
-- The coordinator keeps a rename's starting point: the version and hash the
-  key had before it. A write of the renamed key follows the first rename only
-  when its base hash is that hash; a later rename it reaches, or a key inside
-  a renamed key, when its base is no older than that version (a key inside
-  also follows a rename with no starting point). Otherwise, or
-  past 8 renames, or when the log has no `add` after the rename, the write is
-  refused and the refusal names the rename.
-- The capability `composition_table` gates the new fields and the event;
-  the decisions are the same for a client without it.
+`crates/langspan-core/src/admission.rs`.
 
 ### Determinism and replay
 
@@ -321,8 +232,7 @@ The protocol's decisions are a pure function:
   events 1 to N, from a snapshot when there is one (J7 of ADR 0025).
 - Iteration order is defined: keys and maps are ordered (`BTreeMap` in the
   reference), never hash order.
-- The composition table and the protocol version are inputs, recorded in the
-  log.
+- The protocol version is an input, recorded in the log.
 
 Two conforming coordinators that replay the same events answer every later
 command alike. Given the same log, command, request ID and time, each returns
@@ -332,11 +242,6 @@ answers, so an implementation can store it however it likes.
 sequence with its request IDs and times, then the expected events and
 outcomes. A conformance suite replays them against any implementation
 ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).
-
-The client's classification of a change kind is not part of this guarantee.
-Two parser versions can classify one edit differently. The coordinator
-decides deterministically from what it is told, and the spec says how a
-client must classify.
 
 ### The audit log
 
@@ -396,7 +301,6 @@ an addition a capability:
 | Capability | Adds | Slice |
 | --- | --- | --- |
 | `subscriptions` | `subscribe`, its event, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
-| `composition_table` | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 The spec defines
@@ -409,10 +313,6 @@ The mapping is built
 ([#639](https://github.com/Langspan/LangSpan.dev/issues/639)): the table
 above names them, and `tests/protocol_conformance.rs` fails when it or
 the spec's status table names others.
-
-The composition table carries its own `table_version`. A cell change that
-only relaxes a conflict keeps protocol 1. The log records the table's hash,
-so a replay is exact.
 
 The opt-in loopback WebSocket
 ([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) is part of
@@ -455,8 +355,7 @@ The trust model does not change:
 - **Repository and peer text is data.** A symbol name, an intent or a note
   that arrives in a frame is bounded, carries a label and grants nothing. A
   client that shows it to a model shows it as data.
-- **Fail closed.** A table with gaps keeps the coordinator from starting. A
-  write the client cannot classify is a `replace`. Landing on the default
+- **Fail closed.** Landing on the default
   branch keeps its own checks ([ADR 0007](0007-check-evidence-integration-and-landing.md)).
 - **Bounded.** The limits are the frame size, the keys per request, the
   subscriptions per connection, the held connections, the queue per
@@ -504,14 +403,6 @@ subscriptions and the loopback WebSocket (#628, #653) and the embedding API
   subscription's push without another mechanism. The WebSocket covers both.
 - **Wire version 11 for protocol 1.** ADR 0037 exists to avoid one version
   per feature. Every slice here adds fields, so capabilities carry it.
-- **Conflict rules as code.** That is today's state, and Rust's exhaustive
-  `match` already catches a missing case. But another implementation cannot
-  share a `match`, and nothing checks that two implementations agree. A table
-  in data is one owner of the rule for every implementation, with its gaps
-  checked at load.
-- **Keep the per-file stale rule.** It is simple and already shipped. But
-  every peer write to any function refuses every other session's next edit
-  of that file, and that cost grows with the number of agents.
 - **Poll the event log faster instead of pushing.** A hook runs only at a
   tool call. Polling between tool calls costs work on every client for every
   idle interval and still arrives late.
@@ -521,10 +412,8 @@ subscriptions and the loopback WebSocket (#628, #653) and the embedding API
 - An outside implementer gets a specification, a schema, vectors and a suite
   to check a coordinator against. LangSpan becomes one implementation, the
   reference.
-- The first table refuses more than a human might, because it is cautious by
-  construction. Relaxing a cell needs evidence.
 - A subscriber costs the daemon a queue and a connection, both bounded.
-- The log gains a digest per event, and a replay records the table it used.
+- The log gains a digest per event.
 - Every new frame needs a JSON Schema, golden vectors and conformance
   scenarios before it counts as part of protocol 1.
 
@@ -547,12 +436,7 @@ vectors and tests. The slices:
    Per-key versions and hashes. Built in the coordinator, never sent by a
    client, withdrawn on 23 December 2026.
 3. **Conflict rules, [#630](https://github.com/Langspan/LangSpan.dev/issues/630).**
-   The table file, its loader with gap and contradiction checks, a test for
-   every cell, and `rebased_over` and `rekeyed` in the answers. Starts after
-   #629. Built: `crates/langspan-core/conflict-table.txt`,
-   `crates/langspan-core/tests/conflict_table.rs`,
-   `docs/protocol/vectors/conflict-table.json` and
-   `docs/protocol/vectors/conflict-rekey.json`.
+   The table for stale keys. Built, and withdrawn with them.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**
    The chain, `events verify`, `replay --at`, and `chained_events` in pages and
    frames, with unfiltered pages. A test verifies a filtered subscription

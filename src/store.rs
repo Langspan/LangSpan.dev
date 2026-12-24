@@ -328,21 +328,6 @@ fn release(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
-/// The events that start `generation`: `booted`, the SHA-256 of the conflict
-/// table that decides its stale writes (ADR 0043), and its clock anchor. The
-/// coordinator does not start with a table it cannot check.
-fn boot_events(generation: u64, anchor: ClockAnchor) -> StoreResult<[Event; 3]> {
-    langspan_core::ConflictTable::shipped()?;
-    let table = crate::ids::sha256::digest(langspan_core::CONFLICT_TABLE.as_bytes());
-    Ok([
-        Event::Booted { generation },
-        Event::ConflictTableLoaded {
-            sha256: crate::ids::sha256::hex(&table),
-        },
-        Event::ClockAnchored { anchor },
-    ])
-}
-
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// A response's `lease_valid`: for an outcome that names a lease, whether
@@ -558,7 +543,13 @@ impl Store {
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
-        store.commit(&boot_events(generation, anchor)?, None)?;
+        store.commit(
+            &[
+                Event::Booted { generation },
+                Event::ClockAnchored { anchor },
+            ],
+            None,
+        )?;
         Ok(store)
     }
 

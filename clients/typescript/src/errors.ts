@@ -33,7 +33,6 @@ export const ERROR_CODES = [
   "invalid_check_report",
   "invalid_checkout",
   "invalid_command",
-  "invalid_conflict_table",
   "invalid_content_digest",
   "invalid_coverage",
   "invalid_cursor",

@@ -119,7 +119,7 @@
       }
     },
     "conflict_table_loaded": {
-      "description": "The SHA-256 of the conflict table that decides this generation's stale writes, committed with booted (capability composition_table).",
+      "description": "What the conflict table, a removed feature, logged at each start. It changes nothing, and a coordinator logs none.",
       "type": "object",
       "required": ["type", "sha256"],
       "additionalProperties": false,

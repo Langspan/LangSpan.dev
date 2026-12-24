@@ -16,7 +16,6 @@ mod checks;
 mod classes;
 mod collisions;
 mod command;
-mod conflict;
 mod count;
 mod dashboard;
 mod decisions;
@@ -94,7 +93,6 @@ pub use collisions::{
     CollisionList, CollisionQuery, CollisionState, collisions,
 };
 pub use command::Command;
-pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
 pub use count::{
     COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
     count_refusals, validate_count_days,
@@ -1353,7 +1351,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded { .. } => {}
+        Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
@@ -1364,7 +1362,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
-        Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
         Event::Opaque { name } => return Err(unreadable_event(name)),

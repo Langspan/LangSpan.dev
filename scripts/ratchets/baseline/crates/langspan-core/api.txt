@@ -34,7 +34,6 @@ CODEX_HOST
 COLLISIONS_CLOSED
 COLLISIONS_OPEN
 COLLISION_EXPIRY_MS
-CONFLICT_TABLE
 CONTEXT_DEFINITIONS
 CONTEXT_FILES
 CONTEXT_NAMES
@@ -69,11 +68,9 @@ CollisionQuery
 CollisionState
 Command
 CompactionReport
-Composition
 Conflict
 ConflictHistory
 ConflictReceipt
-ConflictTable
 ContestedPath
 ContextUse
 CoreError
@@ -393,7 +390,6 @@ RefusalOutcome
 Refusals
 RefusedRow
 Region
-Relation
 RemoteLink
 RemoteMessage
 RemoteMessageView

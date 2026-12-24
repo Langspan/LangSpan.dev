@@ -30,7 +30,6 @@ export const CAPABILITIES = [
   "checkout_clock",
   "collision_resolve",
   "collisions",
-  "composition_table",
   "confirmed_briefings",
   "delta_briefings",
   "exclusive_files",

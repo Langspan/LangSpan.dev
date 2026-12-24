@@ -27,8 +27,8 @@ impl Log {
         self.events.push(RecordedEvent { seq, event });
     }
 
-    /// As the store starts a generation: `booted` and the conflict table's
-    /// record, then the clock anchor, which an older build did not write.
+    /// As a store of an earlier build starts a generation: `booted`, the
+    /// conflict table's record (0.70.0), then the clock anchor, if it wrote one.
     fn boot(&mut self, generation: u64, clock_ms: u64, wall_ms: Option<u64>) {
         self.record(Event::Booted { generation });
         self.record(Event::ConflictTableLoaded {

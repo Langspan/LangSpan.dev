@@ -23,6 +23,7 @@ fn events_of_a_removed_feature_are_read_back_whole_and_change_nothing() {
         include_str!("../../../fixtures/wake-failed-event-v10.json"),
         include_str!("../../../fixtures/wake-disabled-event-v10.json"),
         include_str!("../../../fixtures/keys-recorded-event-v10.json"),
+        include_str!("../../../fixtures/conflict-table-loaded-event-v10.json"),
     ] {
         let event: Event = serde_json::from_str(line).unwrap();
         assert_eq!(serde_json::to_string(&event).unwrap(), line.trim_end());

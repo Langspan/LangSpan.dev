@@ -25,7 +25,6 @@ grants them all:
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
 | `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
-| `composition_table` | Built in the coordinator | The `conflict_table_loaded` event | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
