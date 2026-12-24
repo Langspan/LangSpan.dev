@@ -42,7 +42,8 @@ FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailab
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no
-decision, and the host's own permission rules apply.
+decision, and the host's own permission rules apply. Each agent session is told
+once that its edits are not coordinated, and once when they are again.
 
 **Fix:** run `langspan setup` to install the coordinator as a login service.
 To run it once in the foreground instead, run `langspan daemon`. A hook also
@@ -183,7 +184,6 @@ LangSpan`; export it again with this build.
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `No supported coding agent found in ~. Start your agent once, then run this again, or use --hosts with claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes.` | LangSpan found no host data directory, supported executable or application for automatic setup. | Start your agent host once, close it, and run `langspan setup` again. |
-| `~/.claude.json does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.` | Claude Code hasn't created its user file. | Start Claude Code once, close it, and run setup again. The hooks are already installed. |
 | `Codex runs a new or changed hook only after you review and trust it with /hooks.` | Codex doesn't run a hook you haven't trusted. | Run `langspan setup`, which shows the hooks and asks, or review them in Codex with `/hooks`. |
 
 ## Refusals an agent sees

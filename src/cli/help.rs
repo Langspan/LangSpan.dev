@@ -507,7 +507,8 @@ Usage: langspan --help
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
-                                 prints "paused · run langspan to restart", exit 0
+                                 prints "starting or busy · wait a moment", or with no
+                                 coordinator "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
   events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)
@@ -621,7 +622,8 @@ Usage: langspan --help
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
-                                 unless --purge. --hosts gemini-cli is refused and
+                                 unless --purge, which also removes the program in
+                                 ~/.local/bin. --hosts gemini-cli is refused and
                                  names the Gemini CLI files to clean by hand
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for

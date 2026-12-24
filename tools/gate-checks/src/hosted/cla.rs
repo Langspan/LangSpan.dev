@@ -477,7 +477,7 @@ fn describe(unsigned: &[String], no_account: &[String]) -> (&'static str, String
     let mut parts = Vec::new();
     if !unsigned.is_empty() {
         parts.push(format!(
-            "Not signed: {}. To sign, comment the line in CLA.md.",
+            "Not signed: {}. To sign, comment the line in CLA.md, then push or reopen.",
             unsigned.join(", ")
         ));
     }

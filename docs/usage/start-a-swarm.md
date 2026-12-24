@@ -42,8 +42,8 @@ terminal it offers to put right what is missing, one question for each tool,
 or to start without that tool. For Codex hooks that wait for your approval it
 shows each hook first. Without a terminal it lists what is missing with the
 command for each, and starts nothing. `langspan swarm check` prints the same
-list as JSON. In Claude Code, `/langspan:start GOAL` reads it and does all of
-this for you ([the plugin](../install.md#use-the-claude-code-plugin)).
+list as JSON. Setup writes the skill `langspan-start` for every tool: say
+"start a swarm on" and your goal where you are, and it does all of this for you.
 
 ## Start from your checkout
 
@@ -170,8 +170,8 @@ a reply, so an Antigravity agent counts as idle after two minutes without a
 sign of it, unless a tool call is open. Ten silent minutes of an open call, or
 of any other agent, are told as such: it may have stopped, or run one long
 command. The
-Claude Code plugin runs `--wait` in the background and tells you in the
-conversation. `langspan swarm attach` focuses that agent's pane;
+start skill runs `--wait` in the background where the tool can, and tells you
+in the conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
 key move between panes. To write to a member, run

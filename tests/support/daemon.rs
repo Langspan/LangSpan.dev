@@ -78,6 +78,16 @@ pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Ow
     daemon
 }
 
+#[cfg(unix)]
+pub fn held_daemon_lock(state_dir: &std::path::Path) -> std::fs::File {
+    let path = state_dir.join("daemon.lock");
+    let lock = std::fs::File::create(&path).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    std::fs::set_permissions(&path, mode).unwrap();
+    lock.try_lock().unwrap();
+    lock
+}
+
 fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
     let mut path = state_dir.as_os_str().to_owned();
     path.push(".stderr");

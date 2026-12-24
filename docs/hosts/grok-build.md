@@ -19,7 +19,8 @@ langspan install --hosts claude-code --apply
 When the Grok home exists, this writes LangSpan's native Grok hooks to
 `~/.grok/hooks/langspan.json` (or under `GROK_HOME`). Each hook carries
 `--caller grok`. LangSpan never writes `~/.grok/config.toml`
-([ADR 0066](../adr/0066-grok-build-native-hooks.md)).
+([ADR 0066](../adr/0066-grok-build-native-hooks.md)). Setup also writes
+`~/.agents/skills/langspan-start/SKILL.md`, the skill that starts a swarm.
 
 ## What the agent sees
 

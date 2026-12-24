@@ -495,7 +495,8 @@ Code only, the one launch host with a status-line command:
   the last 48 hours are kept in memory for the count; they are derived from the events on replay.
 - Failure mode: socket calls within 200 ms (100 to 5000); when the
   coordinator is down or slow it prints
-  `◆ langspan  paused · run langspan to restart` and exits 0. `checks ✓`
+  `◆ langspan  paused · run langspan to restart`, or with a coordinator that
+  starts or is busy `◆ langspan  starting or busy · wait a moment`, and exits 0. `checks ✓`
   shows only when no check failed and at least one passed today in this
   checkout (the `today` read), so a workspace with no checks shows nothing. It never starts the coordinator, uses no network and writes
   nothing. The line shows counts only, never paths, and nothing reaches the

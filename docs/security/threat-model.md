@@ -289,8 +289,9 @@ the owner diagnose installation and grant no permissions.
 ## Uninstall: stopping the coordinator and `--purge`
 
 `langspan uninstall --apply` asks the coordinator on its socket for its process
-id and sends that process SIGTERM. `--purge` removes the state directory. Both
-act on something outside the files `install` wrote.
+id and sends that process SIGTERM. `--purge` removes the state directory, and
+`~/.local/bin/langspan`, where the install script puts the program, when it is
+a regular file. Both act on something outside the files `install` wrote.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
@@ -883,7 +884,7 @@ which files the release bot rewrites),
 `scripts/demo-two-developers.sh` (it runs on each binary before the binary is
 packaged, and decides whether a published release is withdrawn) and
 `scripts/green-sha.sh` (it decides whether a release publishes: only from a
-commit green on Linux, Windows and macOS). The same
+commit green on Linux and macOS). The same
 test fails when one of the three workflows names a `scripts/`, `tools/` or
 `packaging/` file, or `stage.js` copies a file into the package, that is
 neither listed nor named there with its reason. Two kinds are named:
@@ -954,11 +955,7 @@ is not listed, because release-please changes it in every release pull
 request, which would then always need the owner's review. In
 `npm-publish.yml`, npm reads the staged `package.json` in the job
 that holds the npm credential, where a lifecycle script in that
-`package.json` would also run. `windows.yml` is not listed either: only
-`scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary. A change that made it pass without its tests would drop the
-Windows condition from publishing unseen. The
-list is also no defense against a writer who means harm: product code that
+`package.json` would also run. The list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
 
 ## Automatic checks after a session's writes
@@ -1590,11 +1587,12 @@ user who wants more downloads it first and runs
 | --- | --- | --- |
 | **Spoofing**: a server other than GitHub answers | Every download uses `curl --proto '=https' --tlsv1.2`, so a redirect to plain HTTP is refused; the URLs are fixed to this repository's releases. A test runs the script against a stand-in `curl` that refuses any call without `--proto =https`. | Whoever controls the release, or a certificate authority the system trusts, can serve any file. |
 | **Tampering**: an altered archive | The archive's SHA-256 must match its line in `SHA256SUMS` before it is extracted; a mismatch installs nothing. | `SHA256SUMS` comes from the same release as the archive, so the checksum catches a broken or partial download, not a replaced release. With gh installed and its active github.com account signed in, the script also runs `gh attestation verify` on the archive for this repository's `release.yml` before extracting it; a failure installs nothing and shows the first 2000 bytes of gh's output. The sign-in check, `gh auth status --active --hostname github.com`, looks at that account only: a bare `gh auth status` fails when any other account or host has a sign-in problem, which would skip the attestation. A test runs it against a stand-in `gh` that verifies, rejects, is signed out, or has another account's sign-in expired, and with no `gh` on PATH. | Without gh, signed out of github.com, or with gh older than 2.49, provenance isn't checked; the script prints that it was skipped. gh is found on PATH, so a same-user process can replace it. Each `gh` call is stopped after 30 seconds (the sign-in check) or 120 (the attestation). |
-| **Tampering**: a crafted `SHA256SUMS` or archive writes outside the temporary folder | Exactly one listed name must match `langspan-v*-TARGET.tar.gz` with only `[0-9A-Za-z._-]`; only `NAME/langspan` is extracted, into a fresh `mktemp -d` folder removed on exit; the extracted file must be a regular file, not a symlink. Downloads are capped at 64 KiB and 256 MiB. A version argument must look like `v1.2.3`. The script opens the verified, installed binary by its absolute path only in a foreground terminal. It never runs commands from the manifest or executes the unpacked copy. | `tar` itself parses the archive. |
+| **Tampering**: a crafted `SHA256SUMS` or archive writes outside the temporary folder | Exactly one listed name must match `langspan-v*-TARGET.tar.gz` with only `[0-9A-Za-z._-]`; only `NAME/langspan` is extracted, into a fresh `mktemp -d` folder removed on exit; the extracted file must be a regular file, not a symlink. Downloads are capped at 64 KiB and 256 MiB. A version argument must look like `v1.2.3`. The script opens the verified, installed binary by its absolute path only in a foreground terminal. It never runs commands from the manifest. With `--yes` it runs the unpacked copy after the checksum and any attestation check, as `langspan setup` without `--yes` and without input, which only plans; if that refuses, nothing is installed. | `tar` itself parses the archive. |
+| **Tampering**: the script itself is cut off on the way | The whole script is one group, which `sh` reads to its end before it runs any of it; a test cuts it at every seventh line. | None known. |
 | **Tampering**: a failed install breaks the old binary | The new binary is copied next to the destination, made `0755`, then moved over it with a rename, so a running `langspan` is not overwritten in place and a failed copy leaves the old one. | A same-user process can change `~/.local/bin` meanwhile; same-user races are not an isolation boundary. |
-| **Spoofing**: an older `langspan` runs instead of the new one | After the install, the script finds the `langspan` the shell would run first on PATH, compares its folder with `~/.local/bin` after resolving symlinks, and when they differ names that file and prints the line that puts `~/.local/bin` first. It changes no shell startup file. | The user must run the printed line; a shell that has already looked up `langspan` may need `hash -r`. |
+| **Spoofing**: an older `langspan` runs instead of the new one | After the install, the script finds the `langspan` the shell would run first on PATH, compares its folder with `~/.local/bin` after resolving symlinks, and when they differ names that file and prints the line that puts `~/.local/bin` first. With `--yes` it does not look: the hooks, MCP entries and skills it writes call the new program by its full path. It changes no shell startup file. | The user must run the printed line; a shell that has already looked up `langspan` may need `hash -r`. |
 | **Information disclosure** | The script sends only the download requests, and when gh is present, gh's own requests to GitHub for the sign-in check and the attestation. gh uses its own sign-in, which the script never reads. It sends no telemetry. | GitHub sees the requests, as for any download, and with gh signed in, which account looked up the attestation. |
-| **Elevation of privilege** | The installer writes to `~/.local/bin` and a temporary folder without root. The guide reads from the controlling terminal, previews its changes and asks for approval. `LANGSPAN_NO_SETUP=1`, CI, background jobs and redirected output skip the guide. | Anyone who can write `~/.local/bin` can already replace the binary. |
+| **Elevation of privilege** | The installer writes to `~/.local/bin` and a temporary folder without root. The guide reads from the controlling terminal, previews its changes and asks for approval. `LANGSPAN_NO_SETUP=1`, CI, background jobs and redirected output skip the guide. `--yes` on the command line sets up without a question, after the script has said what it does; it never approves Codex's hooks. | Anyone who can write `~/.local/bin` can already replace the binary. |
 
 ## The npm package
 
@@ -1688,19 +1686,15 @@ is each file they run except those that section names with the reason.
 ## The Claude Code plugin
 
 [`packaging/claude-code-plugin`](../../packaging/claude-code-plugin) (issue #85)
-holds only a manifest and hook entries, no code and no binary. Claude Code
-copies it from this repository when a person runs `/plugin install`, and then
-runs its hook commands and its MCP server as that person, as it runs the
-entries `langspan setup` writes. `tests/shipped/claude_plugin.rs` holds its hooks equal
-to the user-level install's.
+holds a manifest and one skill: no hook, no server, no code. Nothing runs when
+it is installed. `/langspan:start` offers to run
+[the install script](#the-install-script) with `--yes`, and then follows the
+skill that setup wrote.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins, and without `langspan` on the `PATH` its hooks do nothing. A swarm therefore counts only setup's hooks. Such a process already runs as the user. |
-| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. The hook commands take no input from the plugin beyond their fixed words. | Whoever can push to the default branch can change what the hooks run, as they can change the binary. |
-| **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
-| **Denial of service** | The same host timeouts as the install: 5 seconds. With both the plugin and `setup`, the plugin's hook ends without acting and its MCP server lists no tools. | Each event still starts a second short process. |
-| **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
+| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. | Whoever can push to the default branch can change what the skill tells Claude, as they can change the binary. |
+| **Elevation of privilege**: the skill runs something the person did not agree to | The skill asks first, and Claude Code asks before each command that changes something. It allows only `langspan swarm check` and `langspan swarm view`, which read. | A person who has allowed such commands in general is not asked by Claude Code. |
 
 ## CI build cache
 
@@ -1744,8 +1738,8 @@ fuzz output.
 ## The CLA check
 
 `cla.yml` asks each pull request's authors to sign [CLA.md](../../CLA.md)
-by comment (issue #539). It runs on `pull_request_target` and
-`issue_comment`, so a fork's pull request gets a token that can write:
+by comment (issue #539). It runs on `pull_request_target` only, when a pull
+request is opened, reopened or pushed to, so a fork's pull request gets a token that can write:
 `contents: write`, to push signatures to the `cla-signatures` branch, and
 `statuses: write`, to set the `CLA` status. The boundary is fork-controlled
 data (commit metadata and comments) reaching a job that holds that token.
@@ -1756,7 +1750,7 @@ data (commit metadata and comments) reaching a job that holds that token.
 | **Spoofing**: a commit names a maintainer or a bot as its author | A commit's author is an email anyone can set, so the pull request's opener, whom GitHub authenticated, must also be signed or exempt. A signature counts only from a comment by the opener or a commit's author, and is stored by account id. Exemption for bots uses GitHub's `type: Bot`, not the login; for maintainers, the opener's `author_association` (`OWNER` or `MEMBER`), which GitHub sets, or a login in the repository variable `CLA_EXEMPT`, which only an administrator can change. A commit whose email has no account fails unless such a maintainer opened the pull request, and so answers for it. | A commit naming a login in `CLA_EXEMPT` passes as that maintainer's, so its opener must still be signed or exempt. Someone can open a pull request carrying another person's commits under their own signature; they then answer for those commits under the CLA, as the opener does under Apache-2.0 section 5. |
 | **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
 | **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
-| **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 15 minutes, which leaves room to install the toolchain and build `gate-checks`. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
+| **Denial of service**: a flood of comments or an oversized pull request | No comment starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 15 minutes, which leaves room to install the toolchain and build `gate-checks`. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
 | **Spoofing**: someone claims the repository admin exemption | The workflow asks GitHub for the authenticated pull request opener's collaborator permission only when the head and base are in the same repository. The check requires an admin role for the opener's numeric account ID. An unavailable lookup grants no exemption. Identified contributors still need a signature or an existing exemption. | GitHub controls the account and permission metadata. |
 | **Information disclosure** | The record holds public GitHub logins and ids, comment URLs and times, no email. | None known. |
 

@@ -209,6 +209,22 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             assert_eq!(there.is_file(), own, "{value}: Grok reads its named home");
             assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
+        if own {
+            let doctor = h
+                .process(env!("CARGO_BIN_EXE_langspan"))
+                .args(["doctor", "--state-dir"])
+                .arg(&h.state)
+                .env("PATH", &bin)
+                .env("GROK_HOME", &grok_home)
+                .output()
+                .unwrap();
+            let found = String::from_utf8(doctor.stdout).unwrap();
+            let there = format!(
+                "ok grok: LangSpan's hooks are in {}",
+                grok_home.join("hooks/langspan.json").display()
+            );
+            assert!(found.contains(&there), "{found}");
+        }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");
         }
@@ -774,6 +790,7 @@ fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_th
     h.cli(&apply);
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    assert!(!h.home.join(NATIVE).exists(), "every host is Grok too");
 }
 
 #[test]
@@ -797,4 +814,27 @@ fn setup_with_grok_build_alone_installs_its_status_line() {
     assert_eq!(fs::read_to_string(&path).unwrap(), written);
     h.cli(&["uninstall", "--hosts", "", "--grok", "yes", "--apply"]);
     assert!(!path.exists());
+}
+
+#[test]
+fn what_grok_build_shares_with_codex_stays_until_grok_build_goes_too() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    fs::create_dir(h.home.join(".codex")).unwrap();
+    let grok = ["--grok", "yes", "--apply"];
+    h.cli(&[&["install", "--skill", "--hosts", "codex"][..], &grok].concat());
+    let skill = h.home.join(".agents/skills/langspan-start/SKILL.md");
+    let push_check = || {
+        fs::read_to_string(h.home.join(".gitconfig"))
+            .unwrap_or_default()
+            .contains("langspan")
+    };
+    assert!(skill.is_file() && push_check());
+
+    h.cli(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert!(h.home.join(NATIVE).is_file());
+    assert!(skill.is_file() && push_check(), "Grok Build uses both");
+
+    h.cli(&[&["uninstall", "--hosts", ""][..], &grok].concat());
+    assert!(!h.home.join(NATIVE).exists() && !skill.exists() && !push_check());
 }

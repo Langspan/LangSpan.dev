@@ -340,7 +340,7 @@ fn tool_call(
         config,
         deadline,
     )?;
-    Ok(crate::hook::execute(
+    Ok(super::coordinator_notice::execute(
         crate::hook::Operation {
             source: config.source().into(),
             host_session,
@@ -503,7 +503,7 @@ fn shell(
     if let Phase::ShellPost { ran, .. } = &mut operation.phase {
         *ran = event.hook_event_name != "PermissionDenied";
     }
-    Ok(crate::hook::execute(operation, &config, deadline).timed(started))
+    Ok(super::coordinator_notice::execute(operation, &config, deadline).timed(started))
 }
 
 #[cfg(test)]

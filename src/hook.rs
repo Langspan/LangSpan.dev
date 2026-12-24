@@ -16,6 +16,7 @@ pub mod antigravity;
 mod baseline;
 pub mod claude_code;
 pub mod codex;
+pub(crate) mod coordinator_notice;
 mod decision_hold;
 mod deny;
 mod ended_workers;
