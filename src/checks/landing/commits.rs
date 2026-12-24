@@ -51,6 +51,7 @@ pub fn land_commits(
         }
         return landed;
     }
+    place.waiting(&main, &[], say)?;
     let given = folder.put_on_the_line(commits, say)?;
     let _lander = place.lander_after_the_one_before(say)?;
     place.rounds(&mut false, &|| place.is_off(), say)?;
@@ -166,9 +167,12 @@ impl Place {
             return Err("the line was just switched on: run this again".into());
         }
         let Some(line) = commit_at(&self.root, LINE) else {
+            let no_line = run(&self.root, &["rev-parse", "HEAD^{tree}"])?;
+            self.swaps(format!("create {ASIDE} {no_line}\n"))?;
             return Ok("0".into());
         };
-        let (remote, onto) = saved(&self.own).ok_or("the line has no branch to land on")?;
+        let here = || (self.remote.clone(), self.onto.clone());
+        let (remote, onto) = saved(&self.own).unwrap_or_else(here);
         let range = format!("refs/langspan/land/{remote}/{onto}..{LINE}^1");
         let waits = run(
             &self.root,
@@ -180,19 +184,25 @@ impl Place {
 
     fn puts_the_line_back(&self) -> Result<(), Error> {
         let _lock = self.lock()?;
-        let Some(line) = commit_at(&self.root, ASIDE) else {
+        let Some(aside) = self.aside() else {
             return Ok(());
         };
-        let now = commit_at(&self.root, LINE).unwrap_or_default();
-        let back = match now.is_empty() {
-            true => format!("create {LINE} {line}\n"),
-            false => format!("update {LINE} {line} {now}\n"),
+        let now = commit_at(&self.root, LINE);
+        let back = match (commit_at(&self.root, ASIDE), now) {
+            (Some(line), Some(now)) => format!("update {LINE} {line} {now}\n"),
+            (Some(line), None) => format!("create {LINE} {line}\n"),
+            (None, Some(now)) => format!("delete {LINE} {now}\n"),
+            (None, None) => String::new(),
         };
-        self.swaps(format!("{back}delete {ASIDE} {line}\n"))
+        self.swaps(format!("{back}delete {ASIDE} {aside}\n"))
+    }
+
+    fn aside(&self) -> Option<String> {
+        run(&self.root, &["rev-parse", "--verify", "--quiet", ASIDE]).ok()
     }
 
     pub(super) fn is_whole(&self) -> Result<(), Error> {
-        let whole = commit_at(&self.root, ASIDE).is_none().then_some(());
+        let whole = self.aside().is_none().then_some(());
         whole.ok_or_else(|| "a landing is at work here: run this again when it is done".into())
     }
 

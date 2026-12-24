@@ -123,6 +123,12 @@ impl World {
         let path = self.base.join(name);
         let (made, text) = self.line(&self.person(), &["folder", path.to_str().unwrap()]);
         assert!(made, "{text}");
+        for line in fs::read_dir(self.base.join("state/line")).unwrap() {
+            let line = line.unwrap().path();
+            if !line.join("lands").exists() {
+                fs::write(line.join("on"), self.person().to_str().unwrap()).unwrap();
+            }
+        }
         path
     }
 

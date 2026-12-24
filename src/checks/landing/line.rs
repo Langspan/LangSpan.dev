@@ -194,10 +194,8 @@ impl Place {
 
     pub(super) fn is_off(&self) -> bool {
         let target = saved(&self.own);
-        target.is_some_and(|(remote, onto)| {
-            !self.own.join(ON).exists()
-                || (remote, onto) != (self.remote.clone(), self.onto.clone())
-        })
+        let here = (self.remote.clone(), self.onto.clone());
+        !self.own.join(ON).exists() || target.is_some_and(|target| target != here)
     }
 
     pub(super) fn fetch(&self) -> Result<String, Error> {
@@ -365,7 +363,7 @@ impl Place {
 
 struct Passed(String);
 
-struct Waiting {
+pub(super) struct Waiting {
     id: String,
     commit: String,
 }
@@ -594,7 +592,7 @@ impl Place {
         Ok(thread.spawn(watch).map(drop)?)
     }
 
-    fn waiting(
+    pub(super) fn waiting(
         &self,
         main: &str,
         bad: &[String],

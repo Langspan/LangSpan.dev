@@ -113,7 +113,7 @@ fn a_landing_waits_for_the_one_before_it_and_follows_one_that_was_killed() {
     first.wait().unwrap();
     world.check_goes_on();
     assert!(second.wait().unwrap().success());
-    assert_eq!(world.on_main(), ["two.txt", "one.txt", "base"]);
+    assert_eq!(world.on_main(), ["two.txt", "base"], "only what was named");
 }
 
 #[test]
@@ -185,6 +185,40 @@ fn the_check_is_the_one_of_main_and_not_of_what_it_checks() {
         assert!(!done && said.contains("BROKEN"), "{file}: {said}");
         assert_eq!(world.on_main(), main, "{file}");
     }
+}
+
+#[test]
+fn a_commit_on_a_newer_main_does_not_clash_with_an_older_line() {
+    let world = World::new();
+    world.on();
+    let daemon = world.coordinator();
+    let folder = world.agent(ONE).sent_away();
+    world.during("echo error: no; exit 1\n");
+    world.piece(&folder, "waits.txt");
+    support::wait_until("the lander to try", LIMIT, || {
+        world.lander_said().contains("goes on trying")
+    });
+    drop(daemon);
+    world.during("");
+    world.project(&[("shared.txt", "new\ntwo\nthree\n")]);
+    let (done, said) = world.land(&[&world.made("shared.txt", "newer\ntwo\nthree\n")]);
+    assert!(done, "{said}");
+    assert!(world.on_hub("shared.txt").starts_with("newer"));
+    assert!(world.on_main().iter().any(|piece| piece == "waits.txt"));
+}
+
+#[test]
+fn a_commit_that_could_not_land_does_not_go_along_with_the_next() {
+    let world = World::new();
+    world.during("echo error: no; exit 1\n");
+    let one = world.made("one.txt", "1\n");
+    let (done, said) = world.land(&[&one]);
+    assert!(!done && said.contains("main itself fails"), "{said}");
+    world.during("");
+    git(&world.person(), &["reset", "-q", "--hard", "HEAD^"]);
+    let (done, said) = world.land(&[&world.made("two.txt", "2\n")]);
+    assert!(done && !said.contains("wait"), "{said}");
+    assert_eq!(world.on_main(), ["two.txt", "base"]);
 }
 
 #[test]
