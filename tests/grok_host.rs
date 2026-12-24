@@ -200,6 +200,7 @@ fn setup_ignores_invalid_grok_home_with_grok_on_path() {
             .current_dir(&cwd)
             .env("PATH", &bin)
             .env("GROK_HOME", &grok_home)
+            .env("LANGSPAN_TEST_SERVICE_START_MS", "200")
             .output()
             .unwrap();
         assert!(output.status.success(), "{value}: {output:?}");

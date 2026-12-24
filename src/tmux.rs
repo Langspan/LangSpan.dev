@@ -925,6 +925,11 @@ impl Tmux {
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const START_OPTION: &str = "@langspan-start";
 
+/// [`START_TIMEOUT`], or for tests a shorter `LANGSPAN_TEST_PANE_START_MS`.
+fn start_timeout() -> Duration {
+    crate::text::test_setting::at_most("LANGSPAN_TEST_PANE_START_MS", START_TIMEOUT)
+}
+
 pub(crate) struct HeldPane {
     pub(crate) pane: CreatedPane,
     permit: String,
@@ -955,7 +960,7 @@ impl Tmux {
                 attempt.into(),
             ],
         );
-        let deadline = Instant::now() + START_TIMEOUT;
+        let deadline = Instant::now() + start_timeout();
         let pane = self.split_pane(target, swarm, state, &spec)?;
         let permit = start_permit(attempt, &pane.pane_id, pane.pid);
         Ok(HeldPane {
@@ -991,7 +996,7 @@ pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error 
         return io::Error::other("missing swarm pane startup arguments or TMUX_PANE").into();
     };
     let permit = start_permit(&attempt, &pane, std::process::id());
-    let deadline = Instant::now() + START_TIMEOUT;
+    let deadline = Instant::now() + start_timeout();
     eprintln!("Waiting for LangSpan to record this pane.");
     #[cfg(debug_assertions)]
     let call_timeout = call_timeout_from_env().unwrap_or(CALL_TIMEOUT);
@@ -1472,6 +1477,7 @@ mod tests {
     #[test]
     fn call_timeout_default_and_debug_override_are_pinned_and_bounded() {
         assert_eq!(CALL_TIMEOUT, Duration::from_secs(3));
+        assert_eq!(start_timeout(), Duration::from_secs(15));
         #[cfg(debug_assertions)]
         {
             for invalid in [None, Some(""), Some("0"), Some("30001"), Some("abc")] {

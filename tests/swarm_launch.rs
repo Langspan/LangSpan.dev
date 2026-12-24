@@ -198,6 +198,7 @@ impl Fixture {
             home: Some(self.home()),
             look: false,
             signed_in: Vec::new(),
+            version_answers: Env::current().version_answers,
         }
     }
 
@@ -1514,7 +1515,11 @@ fn assert_version_launch(answer: &str, notice: Option<&str>) {
     f.install_hooks();
     fs::write(f.base.join("version.sh"), answer).unwrap();
     let start = std::time::Instant::now();
-    let launched = f.start(&["claude-code".into()], &f.env()).unwrap();
+    let env = Env {
+        version_answers: Duration::from_secs(3),
+        ..f.env()
+    };
+    let launched = f.start(&["claude-code".into()], &env).unwrap();
     assert!(
         start.elapsed() < Duration::from_secs(19),
         "launch took {:?}",
