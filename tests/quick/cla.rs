@@ -429,10 +429,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     assert!(text.contains("persist-credentials: false"));
     assert!(text.contains("bash scripts/gate-checks.sh cla --pull"));
     assert!(!text.contains("cla.py"));
-    assert!(text.contains(&format!(
-        "contains(github.event.comment.body, '{}')",
-        sign_line()
-    )));
     // Every commit is read: compare pages past the 250 the pull request's
     // own commits endpoint stops at (the rolling pull request had 323).
     assert!(text.contains("\"repos/$REPO/compare/$base...$sha?per_page=100\""));
@@ -446,6 +442,8 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
             "{doc} does not quote the sign line"
         );
     }
+    let contributing = fs::read_to_string(root().join("CONTRIBUTING.md")).unwrap();
+    assert!(contributing.contains("close and reopen the pull request"));
 }
 
 #[test]

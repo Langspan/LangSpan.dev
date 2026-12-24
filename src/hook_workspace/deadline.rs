@@ -121,11 +121,9 @@ mod retry {
             assert!(!wait_to_retry(
                 start + budget,
                 backoff,
-                Instant::now,
-                crate::process::bounded::wait_for_deadline,
+                || start,
+                |until| panic!("waited {:?}", until - start),
             ));
-            let elapsed = start.elapsed();
-            assert!(elapsed <= Duration::from_millis(100), "{elapsed:?}");
         }
     }
 

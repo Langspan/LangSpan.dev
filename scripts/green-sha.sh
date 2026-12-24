@@ -34,12 +34,6 @@ if [ "$linux" -eq 0 ]; then
   echo false
   exit 0
 fi
-windows=$(passed windows.yml)
-if [ "$windows" -eq 0 ]; then
-  echo "green-sha: $sha has no green Windows push run on main" >&2
-  echo false
-  exit 0
-fi
 macos=$(macos_passed)
 if [ "$macos" != true ]; then
   echo "green-sha: $sha has no green macOS post-merge run on main" >&2

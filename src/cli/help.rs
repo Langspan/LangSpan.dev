@@ -598,7 +598,8 @@ Usage: langspan --help
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
-                                 unless --purge. --hosts gemini-cli is refused and
+                                 unless --purge, which also removes the program in
+                                 ~/.local/bin. --hosts gemini-cli is refused and
                                  names the Gemini CLI files to clean by hand
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for

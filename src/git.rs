@@ -3,6 +3,8 @@ pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
+#[cfg(unix)]
+pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;
 pub(crate) mod own_checkout;
@@ -261,6 +263,7 @@ pub fn run_with_errors(
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
     input: String,
     deadline: Instant,
     limit: usize,
@@ -274,7 +277,7 @@ pub(crate) fn run_with_input(
     run_fed(
         cwd,
         args,
-        &[],
+        env,
         reader.into(),
         (deadline, limit),
         Locks::None,
@@ -639,6 +642,23 @@ fn crlf_committed(
 
 /// Exit status, standard output and standard error of one Git process.
 pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
+
+/// Git settings every combination uses, whatever the owner's configuration:
+/// the result, and so the evidence for it, does not depend on them. Renames
+/// are followed, bounded: inexact renames are looked for among at most 1000
+/// files on each side (exact renames are always found). Conflicts are
+/// marked in the plain two-sided style that
+/// `checks::integrate::hunks` reads.
+pub(crate) const MERGE_SETTINGS: [&str; 8] = [
+    "-c",
+    "merge.renames=true",
+    "-c",
+    "merge.conflictStyle=merge",
+    "-c",
+    "merge.renameLimit=1000",
+    "-c",
+    "diff.renameLimit=1000",
+];
 
 /// One Git process. Standard error keeps only its last 8 KiB, so a chatty
 /// command cannot fill the pipe or memory; the end is where Git says why it

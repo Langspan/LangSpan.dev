@@ -24,6 +24,13 @@ pub(super) fn beside_claude(choice: Choice) -> bool {
     choice != Choice::No
 }
 
+pub(super) fn with_every_host(every_host: bool, choice: Choice) -> Choice {
+    match (every_host, choice) {
+        (true, Choice::Default) => Choice::Yes,
+        _ => choice,
+    }
+}
+
 pub(super) fn allows_empty(choice: Choice) -> bool {
     matches!(choice, Choice::Yes)
 }

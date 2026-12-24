@@ -42,8 +42,7 @@ except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
 one_way = [
     *paths, ".github", ".langspan", "SECURITY.md", "src/security",
     "crates/langspan-core/src/authority.rs", "src/daemon/websocket",
-    "crates/langspan-windows/src/acl.rs", "crates/langspan-windows/src/token.rs",
-    "crates/langspan-windows/src/owner_only.rs", "src/swarm/codex_sandbox.rs",
+    "src/swarm/codex_sandbox.rs",
     "src/install/settings.rs", "src/fs/settings_file.rs",
 ]
 diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",

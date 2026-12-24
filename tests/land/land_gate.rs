@@ -512,23 +512,19 @@ fn repository_issue_ci_uses_the_policy_base_and_exact_main_sha() {
 test "$1 $2 $3 $4 $5" = "run list --repo example/repo --workflow" || exit 1
 test "$7 $8 $9" = "--branch main --event" || exit 1
 test "${10} ${11} ${12}" = "push --commit $EXPECTED_SHA" || exit 1
-case "$6" in
-  check.yml) echo success ;;
-  windows.yml) echo "$WINDOWS" ;;
-  *) exit 1 ;;
-esac
+test "$6" = check.yml && echo "$LINUX"
 "#,
     );
     let mut dirs = vec![w.base.clone()];
     dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(dirs).unwrap();
-    for (windows, expected) in [("failure", false), ("success", true)] {
+    for (linux, expected) in [("failure", false), ("success", true)] {
         let out = Process::new(&argv[0])
             .args(&argv[1..])
             .current_dir(&work)
             .env("PATH", &path)
             .env("EXPECTED_SHA", &sha)
-            .env("WINDOWS", windows)
+            .env("LINUX", linux)
             .output()
             .unwrap();
         assert_eq!(out.status.success(), expected, "{}", text(&out));

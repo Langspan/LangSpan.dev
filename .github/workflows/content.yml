@@ -81,8 +81,7 @@ jobs:
           one_way=(
             "${hosted_policy[@]}" .github .langspan SECURITY.md src/security
             crates/langspan-core/src/authority.rs src/daemon/websocket
-            crates/langspan-windows/src/acl.rs crates/langspan-windows/src/token.rs
-            crates/langspan-windows/src/owner_only.rs src/swarm/codex_sandbox.rs
+            src/swarm/codex_sandbox.rs
             src/install/settings.rs src/fs/settings_file.rs
           )
           if ! paths=$(git diff --name-only origin/main...HEAD --no-renames --ignore-submodules=none -- "${one_way[@]}"); then

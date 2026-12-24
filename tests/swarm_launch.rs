@@ -729,7 +729,7 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
 }
 
 #[test]
-fn the_plugin_alone_is_not_enough_as_its_hooks_need_langspan_on_the_tools_path() {
+fn the_plugin_alone_is_not_enough_as_setup_writes_the_hooks() {
     if !require_tmux() {
         return;
     }
