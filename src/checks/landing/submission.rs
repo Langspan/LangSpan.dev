@@ -164,7 +164,6 @@ pub fn submit(
     if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
         return Err("submit the full commit IDs accepted by review, oldest first".into());
     }
-    gate::refuse_submission(&root, &config, commits, deadline)?;
     let first = super::batch::key(Some(session), commits);
     let series = directory(state, &workspace, &first);
     local::private_directory(&series)?;

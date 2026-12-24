@@ -1314,7 +1314,6 @@ enum BoundStep {
     },
     RecordCheck {
         workspace: usize,
-        promotion: bool,
     },
     RecordLanding {
         workspace: usize,
@@ -1355,8 +1354,7 @@ fn bound_step() -> impl Strategy<Value = BoundStep> {
         6 => ws.clone().prop_map(|workspace| BoundStep::Remember { workspace }),
         1 => (ws.clone(), 0_usize..16)
             .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
-        6 => (ws.clone(), any::<bool>())
-            .prop_map(|(workspace, promotion)| BoundStep::RecordCheck { workspace, promotion }),
+        6 => ws.clone().prop_map(|workspace| BoundStep::RecordCheck { workspace }),
         5 => ws.clone().prop_map(|workspace| BoundStep::RecordLanding { workspace }),
         4 => (sess.clone(), 0..ONTO.len())
             .prop_map(|(session, onto)| BoundStep::JoinTurnQueue { session, onto }),
@@ -1521,14 +1519,10 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 })?;
             }
         }
-        BoundStep::RecordCheck {
-            workspace,
-            promotion,
-        } => {
+        BoundStep::RecordCheck { workspace } => {
             let ws = WORKSPACES[workspace].0;
             let n = run.next_id + 1;
-            let name = if promotion { "promotion" } else { "test" };
-            run.decide_fast(record_check_command(ws, name, hex_oid(n)))?;
+            run.decide_fast(record_check_command(ws, "test", hex_oid(n)))?;
         }
         BoundStep::RecordLanding { workspace } => {
             let ws = WORKSPACES[workspace].0;
@@ -1696,32 +1690,11 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
     }
     assert_eq!(run.state.notes()["w1"].len(), MAX_NOTES);
 
-    run_bound_step(
-        &mut run,
-        &BoundStep::RecordCheck {
-            workspace: 0,
-            promotion: true,
-        },
-    )
-    .expect("promotion check");
     for _ in 0..(MAX_CHECKS + 16) {
-        run_bound_step(
-            &mut run,
-            &BoundStep::RecordCheck {
-                workspace: 0,
-                promotion: false,
-            },
-        )
-        .expect("ordinary check");
+        run_bound_step(&mut run, &BoundStep::RecordCheck { workspace: 0 }).expect("ordinary check");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.checks()["w1"].len(), MAX_CHECKS);
-    assert!(
-        run.state.checks()["w1"]
-            .iter()
-            .any(|check| check.name == "promotion"),
-        "promotion check stays kept within MAX_CHECKS"
-    );
 
     for _ in 0..(MAX_LANDINGS + 16) {
         run_bound_step(&mut run, &BoundStep::RecordLanding { workspace: 0 }).expect("landing");

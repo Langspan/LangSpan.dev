@@ -99,24 +99,6 @@ fn caches(parent: &Path) -> Result<Vec<(SystemTime, PathBuf)>, Error> {
     Ok(list)
 }
 
-/// Free the build output an earlier version's full verification left.
-fn reclaim_target(state: &Path) -> Result<(), Error> {
-    let proof = state.join("promotion-proof");
-    if !proof.try_exists()? {
-        return Ok(());
-    }
-    local::check_private_directory(&proof)?;
-    let Some(_lock) = try_lock(&proof.join("lock"))? else {
-        return Ok(());
-    };
-    let target = proof.join("cargo-target.noindex");
-    if target.try_exists()? {
-        local::check_private_directory(&target)?;
-        fs::remove_dir_all(target)?;
-    }
-    Ok(())
-}
-
 pub(super) fn check_floor(state: &Path) -> Result<(), Error> {
     before_build(state, None).map(|_| ())
 }
@@ -158,16 +140,13 @@ pub(super) fn before_build(
         }
     }
     if free < floor {
-        reclaim_target(state)?;
-        free = volume_bytes(state)?.0;
-        if free < floor {
-            let mut areas = Vec::new();
-            for area in ["gate-checkouts", "promotion-proof", "journal"] {
-                let size = bytes(&state.join(area))
-                    .map_or_else(|e| e.to_string(), |n| format!("{n} bytes"));
-                areas.push(format!("{area}: {size}"));
-            }
-            return Err(DiskFloor(format!(
+        let mut areas = Vec::new();
+        for area in ["gate-checkouts", "journal"] {
+            let size =
+                bytes(&state.join(area)).map_or_else(|e| e.to_string(), |n| format!("{n} bytes"));
+            areas.push(format!("{area}: {size}"));
+        }
+        return Err(DiskFloor(format!(
                 "LangSpan needs {} GB free for gate builds and {} GB is free on the volume containing {} after pruning old gate checkouts. Retrying will not help until space is freed. Free space, or set LANGSPAN_STATE_FLOOR_BYTES. State disk floor details: {}",
                 floor as f64 / GB as f64,
                 free as f64 / GB as f64,
@@ -175,7 +154,6 @@ pub(super) fn before_build(
                 areas.join(", ")
             ))
             .into());
-        }
     }
     let Some(path) = wanted else { return Ok(None) };
     if others >= CHECKOUTS && !path.try_exists()? {

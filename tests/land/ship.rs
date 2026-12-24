@@ -1219,7 +1219,7 @@ fn ship_pr_pins_the_remote_host_over_an_ambient_enterprise_gh_host() {
 /// the merged commit, so it keeps the newer text.
 #[test]
 fn sync_after_the_integration_branch_was_squashed_keeps_what_it_changed_since() {
-    for (edited, promote) in [(0, false), (7, true)] {
+    for edited in [0, 7] {
         let world = World::new();
         world.with_github_remote();
         let work = world.work();
@@ -1232,7 +1232,7 @@ fn sync_after_the_integration_branch_was_squashed_keeps_what_it_changed_since() 
         fs::create_dir(work.join(".langspan")).unwrap();
         write(
             ".langspan/land.json",
-            &format!(r#"{{"version":1,"onto":"trunk","gate":["true"],"promote":{promote}}}"#),
+            r#"{"version":1,"onto":"trunk","gate":["true"]}"#,
         );
         for n in 0..edited {
             write(&format!("doc{n}.md"), "first\n");

@@ -12,7 +12,7 @@ mod plan;
 use super::doctor::doctor;
 use super::options::{no_unused_options, presence, switch};
 use super::skill;
-use super::task_skills::{SHARED, plan_all, plan_retired};
+use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -780,9 +780,6 @@ pub fn user_install(
         notes.extend(note);
     }
     let (mut skills, mut task_skills) = (Vec::new(), Vec::new());
-    if vendors.contains(&Vendor::ClaudeCode) {
-        task_skills.extend(plan_retired(&home.files(Vendor::ClaudeCode).config_dir)?);
-    }
     let program = install.then_some(executable.as_path());
     let shared = with_skill && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
     for &vendor in vendors.iter().filter(|_| with_skill || !install) {

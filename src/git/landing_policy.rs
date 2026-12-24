@@ -21,7 +21,6 @@ pub(crate) struct File {
     pub(crate) timeout_s: Option<u64>,
     pub(crate) close_issue: Option<Vec<String>>,
     pub(crate) issue_ci: Option<Vec<String>>,
-    pub(crate) promote: Option<bool>,
     pub(crate) quarantine: Option<String>,
     /// Paths of the base, besides `.langspan/` and the gate script's own
     /// directory, that the gate reads from its policy checkout (issue #1886).
@@ -51,13 +50,9 @@ const KNOWN_KEYS: &[&str] = &[
     "timeout_s",
     "close_issue",
     "issue_ci",
-    "promote",
     "quarantine",
     "policy",
 ];
-
-/// Keys only promotion read. A file that still has them loads without a word.
-const RETIRED_KEYS: &[&str] = &["max_batch", "snapshot", "commit_override", "repair_checks"];
 
 fn within_one_edit_or_transposition(a: &[char], b: &[char]) -> bool {
     let (longer, shorter) = if a.len() >= b.len() { (a, b) } else { (b, a) };
@@ -156,15 +151,13 @@ impl File {
     /// The file's `bytes`, read from Git at `revision` when one is given.
     pub(crate) fn parse_at(bytes: &[u8], revision: Option<&str>) -> Result<Self, crate::Error> {
         let path = Path::new(CONFIG_PATH);
-        let mut file: Self = serde_json::from_slice(bytes).map_err(|e| {
+        let file: Self = serde_json::from_slice(bytes).map_err(|e| {
             let message = format!("{CONFIG_PATH} is not valid: {e}");
             match revision {
                 Some(revision) => crate::text::or_newer_at(revision, &e, message),
                 None => crate::text::or_newer(path, &e, message),
             }
         })?;
-        file.keys_this_build_ignores
-            .retain(|key, _| !RETIRED_KEYS.contains(&key.as_str()));
         if file.version > 1 {
             let unknown = format!("version {}", file.version);
             return Err(match revision {
@@ -304,7 +297,6 @@ mod tests {
                     "onto" | "remote" | "quarantine" => serde_json::json!("main"),
                     "gate" | "close_issue" | "issue_ci" | "policy" => serde_json::json!(["true"]),
                     "timeout_s" => serde_json::json!(1),
-                    "promote" => serde_json::json!(true),
                     other => panic!("give {other} a value here"),
                 };
                 ((*key).to_owned(), value)
@@ -374,16 +366,6 @@ mod tests {
             );
         }
         File::parse(include_bytes!("../../.langspan/land.json")).unwrap();
-    }
-
-    #[test]
-    fn keys_only_promotion_read_load_without_a_warning() {
-        let file = File::parse(
-            br#"{"version":1,"onto":"main","gate":["true"],"promote":false,"snapshot":true,"commit_override":true,"max_batch":0,"repair_checks":{"":[]},"zz":1}"#,
-        )
-        .unwrap();
-        assert_eq!(file.promote, Some(false));
-        assert_eq!(file.ignored(), [r#""zz""#]);
     }
 
     #[test]

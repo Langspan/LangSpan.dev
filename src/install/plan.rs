@@ -90,22 +90,6 @@ pub fn plan_user_for(
     )
 }
 
-/// Whether `hook` is the background watcher an earlier build wrote beside
-/// its prompt hook: one of `ours` with `--mode between-steps` added. An
-/// install takes it out and writes none.
-fn is_watcher(vendor: Vendor, hook: &Value, user: bool, ours: &dyn Fn(&Value) -> bool) -> bool {
-    vendor == Vendor::ClaudeCode
-        && hook.get("asyncRewake") == Some(&json!(true))
-        && hook
-            .get("command")
-            .and_then(Value::as_str)
-            .and_then(|command| vendor.unmark(command, user))
-            .and_then(|body| body.strip_suffix(" --mode between-steps"))
-            .is_some_and(|body| {
-                ours(&json!({"type": "command", "command": vendor.mark(body, user)}))
-            })
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum HookFile {
     Project,
@@ -126,7 +110,6 @@ pub(super) fn plan_hooks(
         HookFile::Grok => super::grok::EVENTS.to_vec(),
         _ => vendor.hook_events(),
     };
-    let ours = &|hook: &Value| ours(hook) || is_watcher(vendor, hook, user, ours);
     let mut settings = match existing {
         None => Map::new(),
         Some(Value::Object(map)) => map,

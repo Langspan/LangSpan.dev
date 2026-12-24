@@ -64,9 +64,6 @@ pub struct Config {
     pub close_issue: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_ci: Option<Vec<String>>,
-    /// Asks for promotion, which LangSpan no longer does: a landing refuses.
-    #[serde(skip)]
-    pub promote: bool,
     /// The repository file, read from the integration branch, that lists
     /// the flaky tests a landing may fail (`quarantine`, issue #1134).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -173,7 +170,6 @@ fn config(file: File) -> Result<Config, crate::Error> {
         timeout_s,
         close_issue: file.close_issue,
         issue_ci: file.issue_ci,
-        promote: file.promote.unwrap_or(false),
         quarantine: file.quarantine,
         ignored,
         ignored_warning,
@@ -350,15 +346,12 @@ pub(super) fn recorded_command(
     ))
 }
 
-/// The check that lands `merged` onto `tip`, unless that would turn
-/// promotion on.
+/// The check that lands a merge onto `tip`.
 pub(super) fn for_attempt(
     root: &Path,
     tip: &str,
-    merged: &str,
     check: Option<&Check>,
 ) -> Result<Option<Check>, crate::Error> {
-    refuse_turning_on(root, tip, merged)?;
     check
         .filter(|c| c.baseline)
         .map(|c| at_base(root, tip, c))
@@ -523,51 +516,6 @@ pub(super) fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -
     Vec::new()
 }
 
-/// Refuse when `config` still asks for promotion: the branch it names was a
-/// step on the way to another, so a push there alone is not what it says.
-pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
-    if config.promote {
-        return Err(format!(
-            "{CONFIG_PATH} sets \"promote\": true, but LangSpan no longer promotes an integration branch: set \"promote\" to false, name the branch to land on in \"onto\", commit it and land again; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`; nothing was landed"
-        )
-        .into());
-    }
-    Ok(())
-}
-
-/// Refuse a landing of `merged` onto `tip` that would turn promotion on.
-fn refuse_turning_on(root: &Path, tip: &str, merged: &str) -> Result<(), crate::Error> {
-    let deadline = Instant::now() + super::GIT_BUDGET;
-    match read(root, merged, deadline) {
-        Ok(after) if after.promote && !read(root, tip, deadline).is_ok_and(|c| c.promote) => {
-            refuse_promotion(&after)
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Refuse a submission of `commits` whose result would ask for promotion.
-/// Only a checkout or a named commit that asks for it needs the look at the
-/// branch: it may be stale, or the fix may be among `commits`. A conflict is
-/// left for the landing to report.
-pub(super) fn refuse_submission(
-    root: &Path,
-    local: &Config,
-    commits: &[String],
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let asks = |commit: &String| read(root, commit, deadline).is_ok_and(|c| c.promote);
-    if !local.promote && !commits.iter().any(asks) {
-        return Ok(());
-    }
-    let base = integrate::remote_tip(root, &local.remote, &local.onto, deadline)?;
-    let picks = pick::picks(root, commits, deadline)?;
-    match pick::pick_onto(root, &base, &picks, deadline)? {
-        Picked::Tip { tip, .. } => refuse_promotion(&read(root, &tip, deadline)?),
-        Picked::Conflict { .. } => Ok(()),
-    }
-}
-
 /// Land `commits`, oldest first, from the checkout at `root`.
 pub fn land_commits(
     state_dir: &Path,
@@ -646,13 +594,7 @@ pub fn land_commits(
                 },
             ));
         }
-        Picked::Tip { tip, count, .. } => {
-            let after = read(&root, &tip, deadline);
-            if config.promote || after.as_ref().is_ok_and(|after| after.promote) {
-                refuse_promotion(&after?)?;
-            }
-            count
-        }
+        Picked::Tip { count, .. } => count,
         Picked::Conflict {
             commit,
             paths,
@@ -946,20 +888,16 @@ mod tests {
                 timeout_s: DEFAULT_TIMEOUT_S,
                 close_issue: None,
                 issue_ci: None,
-                promote: false,
                 quarantine: None,
                 ignored: Vec::new(),
                 ignored_warning: None,
             }
         );
         let config = parse(
-            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "promote": true}"#,
+            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60}"#,
         )
         .unwrap();
-        assert_eq!(
-            (config.remote.as_str(), config.timeout_s, config.promote),
-            ("up", 60, true)
-        );
+        assert_eq!((config.remote.as_str(), config.timeout_s), ("up", 60));
     }
 
     #[test]

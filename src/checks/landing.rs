@@ -1307,7 +1307,7 @@ fn attempt(
             });
         }
         let commit = Some(merged.commit.clone());
-        let policy = gate::for_attempt(root, &tip, &merged.commit, check_again)?;
+        let policy = gate::for_attempt(root, &tip, check_again)?;
         let check_again = policy.as_ref().or(check_again);
         let check = match (
             gate::current_proof(state_dir, root, target, &merged, policy.as_ref())?,

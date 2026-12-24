@@ -19,8 +19,6 @@ mod checkout;
 mod direct;
 #[path = "land_gate/land_json.rs"]
 mod land_json;
-#[path = "land_gate/promotion.rs"]
-mod promotion;
 #[path = "land_gate/ready.rs"]
 mod ready;
 #[path = "land_gate/submission.rs"]
@@ -857,42 +855,6 @@ fn missing_or_wrong_full_evidence_never_excuses_an_inherited_selected_failure() 
             .unwrap()
             .contains("no applicable full check")
     );
-}
-
-#[test]
-fn a_saved_local_full_verification_diagnoses_a_failed_tier_one_check() {
-    let w = two_tier_world();
-    let work = w.work();
-    let main = w.hub_trunk();
-    let head = w.commit("Alice", "new", "snapshot");
-    git(&work, &["push", "-q", "origin", "trunk"]);
-    let url = "https://github.com/example/app.git";
-    git(
-        &work,
-        &[
-            "config",
-            &format!("url.{}.insteadOf", w.hub().display()),
-            url,
-        ],
-    );
-    git(&work, &["config", "remote.origin.url", url]);
-    let tree = git(&work, &["rev-parse", "HEAD^{tree}"]);
-    let policy = git(&work, &["rev-parse", "HEAD~1^{tree}"]);
-    let id = langspan::hook::wire_id("full", &["example/app", &head, &main, &main]);
-    let dir = w.base.join("state/promotion-proof");
-    support::private_dir(&dir);
-    let path = dir.join(id);
-    fs::write(&path, serde_json::to_vec(&serde_json::json!({"version":1, "repository":"example/app",
-        "head":head, "base":main,"tree":tree.trim(), "policy":policy.trim(), "platform":std::env::consts::OS,
-        "command":["sh","full.sh"],"result":"passed"})).unwrap()).unwrap();
-    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-    let change = w.commit("Alice", "failing.txt", "graph newly_failed\n");
-    let count = w.base.join("count");
-    let result = w.land_cli(&["land", &change], &[("LAND_COUNT", count.as_path())]);
-    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
-    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
-    assert!(log.contains("full check on the base tree passed"), "{log}");
-    assert_eq!(fs::read_to_string(count).unwrap(), "run only=\n");
 }
 
 #[test]

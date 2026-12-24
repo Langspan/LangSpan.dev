@@ -976,35 +976,6 @@ fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
     );
 }
 
-/// `--outline-reads on` of 0.70.0 answered a whole read with an outline.
-#[test]
-fn an_install_with_outline_reads_lets_every_read_go_and_loses_the_option() {
-    let mut home = Home::new();
-    home.claude_and_codex();
-    home.ok(&["install", "--apply"]);
-    home.start();
-    let path = home.home().join(".claude/settings.json");
-    let installed = fs::read_to_string(&path).unwrap();
-    let old = installed.replace(" # langspan", " --outline-reads on # langspan");
-    let old = old.replacen("|Bash\"", "|Bash|Read\"", 1);
-    fs::write(&path, &old).unwrap();
-
-    let repo = home.repo("project");
-    let mut read = edit(&repo.join("src"), &repo.join("src/a.rs"), "toolu_r1");
-    read["tool_name"] = json!("Read");
-    let command = home.installed_command(".claude/settings.json", "PreToolUse");
-    let (reply, coverage) = home.run_hook(&command, &repo, &read);
-    assert_eq!((reply.as_str(), coverage.as_str()), ("", "unsupported"));
-
-    let doctor = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
-    assert!(
-        doctor.contains("have --outline-reads, which this version does not write"),
-        "{doctor}"
-    );
-    home.ok(&["install", "--apply"]);
-    assert_eq!(fs::read_to_string(&path).unwrap(), installed);
-}
-
 #[test]
 fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_out() {
     let home = Home::new();
@@ -1289,36 +1260,6 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     assert!(!nothing.contains("SKILL.md"), "{nothing}");
 
     assert!(!home.langspan(&["uninstall", "--skill"]).status.success());
-}
-
-/// An agent that reads the skill of a removed feature runs commands that are
-/// gone, so an update must not leave it behind.
-#[test]
-fn every_install_takes_away_the_skill_of_a_removed_feature_and_doctor_names_it() {
-    let home = Home::new();
-    home.claude_and_codex();
-    let install = ["install", "--hosts", "claude-code", "--apply"];
-    home.ok(&install);
-    let write = |text: &str| home.write(".claude/skills/langspan-wcp/SKILL.md", text);
-    let doctor = || {
-        let told = home.langspan(&["doctor"]);
-        String::from_utf8_lossy(&told.stdout).into_owned()
-    };
-
-    let retired = write("<!-- langspan-managed:task-skill:v1 -->\nold\n");
-    let told = doctor();
-    let line = told.lines().find(|line| line.contains("langspan-wcp"));
-    let line = line.unwrap_or_else(|| panic!("{told}"));
-    assert!(line.contains(&install.join(" ")), "{line}");
-    let shown = home.ok(&install);
-    assert!(!retired.exists(), "{shown}");
-    assert!(!doctor().contains("langspan-wcp"));
-    assert!(!home.ok(&install).contains("langspan-wcp"));
-
-    let theirs = write("my own skill\n");
-    assert!(!doctor().contains("langspan-wcp"));
-    home.ok(&install);
-    assert_eq!(fs::read_to_string(theirs).unwrap(), "my own skill\n");
 }
 
 /// Issue #87 part 2. The operating system's files and the real executable are

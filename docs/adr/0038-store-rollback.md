@@ -167,7 +167,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
 | `land-queue/*.json` | Not read since held landings were removed; the files are left alone | Same |
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
-| `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
 | `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
 | `land-submissions/WORKSPACE/KEY/receipt.json` | A new top-level field is ignored; a new field in its `Command` is refused | Refused, including a new command |
 | `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |

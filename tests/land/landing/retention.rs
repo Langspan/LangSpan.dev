@@ -163,16 +163,6 @@ fn disk_floor_prunes_idle_state_and_refuses_before_building() {
     let idle = stale_cache(&w, 2);
     let lock = fs::File::open(held.join("lock")).unwrap();
     lock.lock().unwrap();
-    let proof = w.base.join("state/promotion-proof");
-    support::private_dir(&proof);
-    let target = proof.join("cargo-target.noindex");
-    support::private_dir(&target);
-    fs::write(target.join("active"), b"building").unwrap();
-    let verifier = fs::File::create(proof.join("lock")).unwrap();
-    verifier
-        .set_permissions(fs::Permissions::from_mode(0o600))
-        .unwrap();
-    verifier.lock().unwrap();
     let out = gate(&w, &w.work(), "feature-a", u64::MAX);
     assert!(!out.status.success(), "gate built below its disk floor");
     let reason = format!(
@@ -180,11 +170,10 @@ fn disk_floor_prunes_idle_state_and_refuses_before_building() {
         String::from_utf8_lossy(&out.stderr),
         String::from_utf8_lossy(&out.stdout)
     );
-    for area in ["disk floor", "gate-checkouts", "promotion-proof", "journal"] {
+    for area in ["disk floor", "gate-checkouts", "journal"] {
         assert!(reason.contains(area), "{reason}");
     }
     assert!(!idle.exists());
     assert!(held.join("lock").exists());
-    assert_eq!(fs::read(target.join("active")).unwrap(), b"building");
     assert!(!w.base.join("state/land-gate-app.log").exists());
 }

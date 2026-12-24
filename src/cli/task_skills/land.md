@@ -28,9 +28,6 @@ a minus in `git cherry REMOTE/BRANCH BRANCH` marks a patch on the remote.
 Gate cleanup removes ignored files, so keep build output outside the checkout.
 Allow one heavy build per three cores; pause workers if load exceeds cores.
 
-LangSpan promotes nothing. If `land` refuses `"promote": true`, set it to
-`false` and `onto` to the branch to land on, and land that commit.
-
 To bring the default branch into BRANCH use `langspan ship BRANCH --sync`.
 A plain Git merge can revive removed content.
 
