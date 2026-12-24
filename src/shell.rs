@@ -35,6 +35,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -248,7 +249,9 @@ pub fn workspace_identity(root: &Path) -> PathBuf {
 }
 
 pub(crate) fn run_nonce() -> String {
-    format!("{}-{}", std::process::id(), now_ms())
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{call}", std::process::id(), now_ms())
 }
 
 pub fn now_ms() -> u64 {
