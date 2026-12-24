@@ -168,8 +168,7 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     })
 }
 
-/// Every task skill's plan under Claude Code's configuration directory `dir`,
-/// or only the start skill's under the `SHARED` one.
+/// Every task skill's plan in `dir`, or in `SHARED` only the start skill's.
 pub(crate) fn plan_all(
     dir: &Path,
     install: bool,
@@ -254,7 +253,6 @@ mod tests {
         }
     }
 
-    /// Four tools read it: a word of one of them would mislead the others.
     #[test]
     fn the_start_skill_speaks_to_no_single_tool() {
         let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+{
 usage() {
 	cat <<'EOF'
 Installs the langspan binary from a LangSpan release into ~/.local/bin.
@@ -126,7 +127,7 @@ This installs LangSpan in ~/.local/bin and connects it to every supported
 coding tool it finds: Claude Code, Codex, Grok Build and Antigravity get its
 hooks, its tools and its skills. It adds a login service, and a status line
 where there is none. Codex asks you itself before it runs the hooks.
-To undo it: ~/.local/bin/langspan uninstall --apply
+To undo all of it: ~/.local/bin/langspan uninstall --purge --apply
 
 EOF
 fi
@@ -212,6 +213,16 @@ if [ ! -f "$binary" ] || [ -L "$binary" ]; then
 		"Report it at $repo_url/issues"
 fi
 
+if [ -n "$yes" ]; then
+	status=0
+	not_executable_in_tmp=126
+	"$binary" setup </dev/null >"$tmp/plan" 2>&1 || status=$?
+	if [ "$status" != 0 ] && [ "$status" != "$not_executable_in_tmp" ]; then
+		cat "$tmp/plan" >&2
+		fail "LangSpan can't be set up here yet, for the reason above; nothing was installed."
+	fi
+fi
+
 mkdir -p "$bin_dir"
 # Copy next to the destination, then rename, so a running langspan is
 # never overwritten in place and a failed copy leaves the old one.
@@ -224,12 +235,12 @@ printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
 printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
 if [ -n "$yes" ]; then
-	cleanup
-	tmp=
-	"$bin_dir/langspan" setup --yes </dev/null ||
+	if ! { "$bin_dir/langspan" setup --yes && "$bin_dir/langspan" status; } </dev/null >"$tmp/setup" 2>&1; then
+		cat "$tmp/setup" >&2
 		fail "LangSpan is installed, but not set up; the lines above say why." \
-			"To try again, run ~/.local/bin/langspan setup"
-	printf '\nNow say to your coding tool: start a swarm on GOAL\n'
+			"To try again, run the same line, or ~/.local/bin/langspan setup"
+	fi
+	printf 'LangSpan is ready. Now say to your coding tool: start a swarm on GOAL\n'
 	exit 0
 fi
 first=$(command -v langspan 2>/dev/null || true)
@@ -274,3 +285,4 @@ if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 	esac
 fi
 printf '  %s. Choose your agents: %s setup\n' "$step" "$next"
+}

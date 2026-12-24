@@ -30,7 +30,13 @@ The script does the following:
 5. Copies `langspan` to `~/.local/bin`. It doesn't use root or change your shell startup files.
 6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's TUI. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
 
-To install and set up in one step, without a question, add `--yes`: `… | sh -s -- --yes`, from the first release after 0.70.0. It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. To undo the setup, run `langspan uninstall --apply`.
+To install and set up in one step, without a question, paste this into Claude Code, Codex, Grok Build, Antigravity or a terminal, from the first release after 0.70.0:
+
+```text
+! curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- --yes
+```
+
+It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
 
 For an install without onboarding, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start onboarding later.
 
@@ -177,19 +183,20 @@ Upgrade the same way you installed:
 | npm | `npm install -g langspan@latest` |
 | A source build | `git pull`, then the [build](#build-from-source) again |
 
-Then run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
+The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
 A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Start 0.70.0 once on the store, then the new version: nothing is lost. To start with an empty store instead, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
 
 ## Remove LangSpan
 
-The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory. The third deletes the binary.
+The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge
 langspan uninstall --purge --apply
-rm "$(command -v langspan)"
 ```
+
+A program that Homebrew, npm or you put elsewhere stays, and uninstall names it: remove it the way you installed it.
 
 Without `--purge`, the state directory stays, and uninstall prints the `rm` command for it and for the binary.
 

@@ -140,7 +140,7 @@ esac
             support::write_new_executable(
                 dir.join("langspan"),
                 format!(
-                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\nexit \"${{SETUP_STATUS:-0}}\"\n"
+                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\n[ \"$*\" != setup ] || [ -z \"${{PLAN_REFUSAL:-}}\" ] || {{ echo \"$PLAN_REFUSAL\" >&2; exit 1; }}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n[ \"$* ${{SETUP_STATUS:-0}}\" != 'status silent' ] || {{ echo 'no coordinator' >&2; exit 1; }}\n[ \"$*\" != 'setup --yes' ] || [ \"$SETUP_STATUS\" = silent ] || exit \"${{SETUP_STATUS:-0}}\"\n"
                 ),
             );
             fs::write(dir.join("LICENSE"), "licence\n").unwrap();
@@ -202,12 +202,17 @@ esac
 
     /// As a person pastes it: the script arrives on standard input.
     fn run_yes(&self, version: &str, setup_status: &str) -> Output {
+        let script = repo("scripts/install.sh");
+        self.yes(&script, version, setup_status).output().unwrap()
+    }
+
+    fn yes(&self, script: &Path, version: &str, setup_status: &str) -> Command {
         let path = format!("{}:/usr/bin:/bin", self.base.join("stubs").display());
         let own = self.command("Linux", "x86_64", &[], &path);
         let mut piped = Command::new("/bin/sh");
         piped
             .args(["-c", "cat \"$1\" | /bin/sh -s -- --yes $2", "sh"])
-            .arg(repo("scripts/install.sh"))
+            .arg(script)
             .arg(version)
             .env_clear()
             .envs(
@@ -216,7 +221,7 @@ esac
             )
             .env("CHECK_GUIDE_INPUT", "1")
             .env("SETUP_STATUS", setup_status);
-        piped.output().unwrap()
+        piped
     }
 
     fn gh_calls(&self) -> Vec<String> {
@@ -338,7 +343,6 @@ fn installs_a_pinned_version_with_or_without_its_v() {
     }
 }
 
-/// The line for a post: pasting it is the yes, so it first says what it does.
 #[test]
 fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
     for (version, stem) in [("", "langspan-v9.9.9"), ("v9.9.8", "langspan-v9.9.8")] {
@@ -354,26 +358,71 @@ fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
             "Claude Code, Codex, Grok Build and Antigravity",
             "a login service, and a status line",
             "Codex asks you itself",
-            "~/.local/bin/langspan uninstall --apply",
+            "~/.local/bin/langspan uninstall --purge --apply",
         ] {
             assert!(says.contains(fact), "{fact:?} is not said first: {stdout}");
         }
         let ran = fs::read_to_string(fixture.base.join("home/ran")).unwrap();
-        assert_eq!(ran, "setup --yes\n");
-        assert!(stdout.contains("guide received \n"), "no input: {stdout}");
-        assert!(stdout.ends_with("start a swarm on GOAL\n"), "{stdout}");
+        assert_eq!(
+            ran, "setup\nsetup --yes\nstatus\n",
+            "the plan, the change, then whether it runs"
+        );
+        assert!(
+            !stdout.contains("guide received"),
+            "setup is quiet: {stdout}"
+        );
+        let last = stdout.lines().last().unwrap_or_default();
+        assert!(last.contains("start a swarm on "), "{stdout}");
         assert!(!stdout.contains("export PATH"), "{stdout}");
     }
 }
 
 #[test]
 fn with_yes_a_setup_that_fails_is_said_and_fails_the_install() {
-    let fixture = Fixture::new("yes-fails");
-    let output = fixture.run_yes("", "1");
+    for (status, why) in [("1", "guide received"), ("silent", "no coordinator")] {
+        let fixture = Fixture::new(&format!("yes-fails-{status}"));
+        let output = fixture.run_yes("", status);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains(why), "{status}: {stderr}");
+        assert!(stderr.contains("installed, but not set up"), "{stderr}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("start a swarm"));
+    }
+}
+
+#[test]
+fn a_script_cut_off_on_the_way_does_nothing() {
+    let fixture = Fixture::new("cut-script");
+    let whole = fs::read_to_string(repo("scripts/install.sh")).unwrap();
+    let lines: Vec<&str> = whole.split_inclusive('\n').collect();
+    let part = fixture.base.join("part.sh");
+    for kept in (0..lines.len()).step_by(7).chain([lines.len() - 1]) {
+        fs::write(&part, lines[..kept].concat()).unwrap();
+        let _ = fixture.yes(&part, "", "0").output().unwrap();
+        assert!(fixture.downloads().is_empty(), "{kept} lines downloaded");
+        assert_eq!(fixture.installed(), "#!/bin/sh\necho earlier\n", "{kept}");
+        assert!(!fixture.base.join("home/ran").exists(), "{kept} lines ran");
+    }
+}
+
+#[test]
+fn with_yes_what_setup_would_refuse_is_said_before_anything_is_installed() {
+    let fixture = Fixture::new("yes-refused");
+    let output = fixture
+        .yes(&repo("scripts/install.sh"), "", "0")
+        .env("PLAN_REFUSAL", "No supported coding agent found.")
+        .output()
+        .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("installed, but not set up"), "{stderr}");
-    assert!(!String::from_utf8_lossy(&output.stdout).contains("start a swarm"));
+    assert!(
+        stderr.contains("No supported coding agent found."),
+        "{stderr}"
+    );
+    assert!(stderr.contains("nothing was installed"), "{stderr}");
+    assert_eq!(fixture.installed(), "#!/bin/sh\necho earlier\n");
+    let ran = fs::read_to_string(fixture.base.join("home/ran")).unwrap();
+    assert_eq!(ran, "setup\n");
 }
 
 #[test]

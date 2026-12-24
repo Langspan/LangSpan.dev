@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 #[path = "claude_plugin/issue_close.rs"]
 mod issue_close;
 
-#[cfg(unix)]
-use crate::support;
-
 const PLUGIN: &str = "packaging/claude-code-plugin";
 
 fn read_json(relative: &str) -> Value {
@@ -20,8 +17,6 @@ fn read_json(relative: &str) -> Value {
     serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
 }
 
-/// Setup writes the hooks, the MCP server and the steps of the start: a second
-/// copy here would run them twice.
 #[test]
 fn the_plugin_holds_only_a_skill_that_leads_to_the_one_setup_writes() {
     fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
