@@ -917,22 +917,9 @@ fn accepts_connections(_: &std::path::Path) -> bool {
 /// service when `setup` installed one, otherwise by stopping process `pid`
 /// (when known) and starting it again. Never run by `doctor` itself.
 fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    use crate::install::service::{self, Manager};
     let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
-    if service::installed_for(home, state_dir) {
-        match Manager::current() {
-            Some(Manager::Launchd) => {
-                return format!(
-                    "`launchctl kickstart -k {}/{}` ({then})",
-                    service::launchd_domain(),
-                    service::LABEL
-                );
-            }
-            Some(Manager::Systemd) => {
-                return format!("`systemctl --user restart {}` ({then})", service::UNIT);
-            }
-            None => {}
-        }
+    if let Some(command) = crate::install::service::restart_command(home, state_dir) {
+        return format!("{command} ({then})");
     }
     format!(
         "stop it ({}) and start it with `langspan daemon --state-dir {}` ({then})",

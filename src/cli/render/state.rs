@@ -23,11 +23,19 @@ fn left_out(parts: &[String]) -> String {
     line
 }
 
+fn print_older_coordinator(state_dir: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    if let Some(older) = crate::hook::coordinator_notice::older(state_dir, deadline) {
+        println!("{older}");
+    }
+}
+
 pub(super) fn print_status(
     state: &State,
     summary: &Option<StatusSummary>,
     state_dir: &std::path::Path,
 ) -> Result<(), crate::Error> {
+    print_older_coordinator(state_dir);
     println!("LangSpan generation {}", state.generation());
     for workspace in state.workspaces().values() {
         println!("Workspace {}: {:?}", workspace.workspace_id, workspace.root);

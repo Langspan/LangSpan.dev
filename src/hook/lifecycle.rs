@@ -373,7 +373,7 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids, event_name != "PostToolUse");
-    let (own_id, id_room) = own_id_line(starting, &ids.session_id);
+    let (own_id, id_room) = own_id_line(starting, &ids.session_id, (room, &session));
     let room = room.saturating_sub(id_room + swarm_room);
     let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
@@ -565,14 +565,25 @@ impl PendingReply<'_> {
 
 /// A starting context's first line, its own session ID, which `--session`
 /// and a reply to a message name (issue #687); and the room it takes.
-fn own_id_line(starting: bool, session_id: &str) -> (Option<String>, usize) {
+fn own_id_line(
+    starting: bool,
+    session_id: &str,
+    (room, session): (usize, &Session<'_>),
+) -> (Option<String>, usize) {
     if !starting {
         return (None, 0);
     }
-    let line = format!(
+    let mut line = format!(
         "Your LangSpan session ID is {}.",
         crate::text::clean(session_id, 160)
     );
+    if room > 0
+        && session.parent.is_none()
+        && let Some(older) =
+            super::coordinator_notice::older(&session.config.state_dir, session.deadline)
+    {
+        line = format!("{line}\n{older}");
+    }
     let room = line.len() + 2;
     (Some(line), room)
 }

@@ -471,6 +471,11 @@ mod unix {
     #[cfg(not(debug_assertions))]
     fn panic_for_test(_: &str) {}
 
+    fn running_version() -> String {
+        crate::text::test_setting::var("LANGSPAN_TEST_VERSION")
+            .unwrap_or_else(|_| crate::install::binary_version::VERSION.into())
+    }
+
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -1180,7 +1185,7 @@ mod unix {
                     generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
-                        version: crate::install::binary_version::VERSION.into(),
+                        version: running_version(),
                         pid: std::process::id(),
                     },
                 };
