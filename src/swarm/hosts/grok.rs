@@ -1,4 +1,4 @@
-use super::{Host, Joins, Lead};
+use super::{Fix, Host, Joins, Lead, Requirement, SignIn};
 use crate::hosts::vendor::GROK_BUILD;
 use crate::{install::user_install::detect, tmux};
 use langspan_core::CLAUDE_CODE_HOST;
@@ -18,6 +18,12 @@ pub(super) static GROK: Host = Host {
             grok_hooks(state, env.home.as_deref())?;
         }
         Ok(program.map(super::Program::new))
+    },
+    sign_in: SignIn {
+        ask: &["models"],
+        says: "You are not authenticated",
+        with: "login",
+        browser: false,
     },
     argv: |program, _, _| vec![program.into()],
     lead: Lead {
@@ -66,8 +72,14 @@ pub(super) fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate:
     }
     let install = detect::scoped_install_command("'' --grok yes", &home, state);
     Err(match file {
-        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
-        None => format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
+        Some(file) => Requirement {
+            why: format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm.", file.display()),
+            fix: Fix::Run(install),
+        },
+        None => Requirement {
+            why: format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
+            fix: Fix::Open("grok", home.home.clone()),
+        },
     }
     .into())
 }

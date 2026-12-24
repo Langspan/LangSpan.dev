@@ -774,10 +774,10 @@ or edited one of the files its worktree's scan listed in `elsewhere` (issue
 #881), through the same briefing and between-step delivery as a notice of its
 own worktree. Before this, only a write that held a call to the changed name
 told it. Test:
-`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`. A live
-run showed no gain in the share told before its first write, because the
-dependents wrote before the change existed
-([evidence](../evidence/k1-notice-on-read/README.md)).
+`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`.
+It helps only when the change exists before the dependent file is written. The
+evidence of the live run was removed on 23 December 2026 and is in the Git
+history.
 
 A briefing or a between-step delivery can still come after the write, and a
 write-time alert reaches the agent with the write it is about. So admission

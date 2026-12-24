@@ -2056,7 +2056,7 @@ fn an_event_without_a_known_change_runs_everything() {
 #[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
-    repo.commit("benchmarks/coordination/driver.py");
+    repo.commit("src/lib.rs");
     let head = repo.commit("src/cli.rs");
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
@@ -2156,7 +2156,7 @@ report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
 mkdir -p "$report"
 cat > "$report/junit.xml" <<XML
 <testsuites>
-  <testsuite name="langspan::live_terminal"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
+  <testsuite name="langspan::swarm_control"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -2192,7 +2192,7 @@ case " $* " in
 esac
 echo '{"rust-suites":{
   "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
-  "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
+  "langspan::swarm_control":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
   "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
   "langspan::empty":{"testcases":{}}
@@ -2229,8 +2229,8 @@ exit "${result:-0}"
 
 #[test]
 fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
-    for id in ["other::live_terminal", "langspan::ignored"] {
-        let ids = format!("langspan::live_terminal {id}");
+    for id in ["other::swarm_control", "langspan::ignored"] {
+        let ids = format!("langspan::swarm_control {id}");
         let (out, _) = run_fast_check("empty-changed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         let message = format!("changed test binary {id} selected but 0 tests run");
@@ -2282,7 +2282,7 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
         &[
             (
                 "LANGSPAN_CHANGED_BINARIES",
-                "langspan::live_terminal langspan::slow_only",
+                "langspan::swarm_control langspan::slow_only",
             ),
             ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
         ],
@@ -2302,7 +2302,7 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
 #[test]
 fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
     for (id, list_exit) in [
-        ("langspan::live_terminal", "0"),
+        ("langspan::swarm_control", "0"),
         ("langspan::empty", "0"),
         ("langspan::mixed", "0"),
         ("langspan::claude_wake", "1"),
@@ -2335,16 +2335,16 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn changed_live_terminal_runs_even_outside_the_fast_profile() {
+fn a_changed_test_runs_even_outside_the_fast_profile() {
     let repo = Repo::new();
-    repo.commit("tests/live_terminal.rs");
+    repo.commit("tests/swarm_control.rs");
     fs::write(
-        repo.0.join("tests/live_terminal.rs"),
+        repo.0.join("tests/swarm_control.rs"),
         "#[test] fn added_on_this_branch() {}\n",
     )
     .unwrap();
     support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("live_terminal"));
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
     let args = check_sh_fast_args(
@@ -2358,7 +2358,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
     );
     assert!(
         args.windows(2)
-            .any(|pair| pair == ["--test", "live_terminal"])
+            .any(|pair| pair == ["--test", "swarm_control"])
     );
     assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
     let filters: Vec<_> = args
@@ -2371,7 +2371,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
             .iter()
             .any(|f| f.contains("default()") && f.contains("ratchets"))
     );
-    assert!(filters.contains(&"binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)"));
+    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
             .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
@@ -2381,16 +2381,16 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
 #[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
-    let base = repo.commit("tests/live_terminal.rs");
+    let base = repo.commit("tests/swarm_control.rs");
     support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
-    repo.commit("tests/live_terminal/keys.rs");
+    repo.commit("tests/swarm_control/keys.rs");
     repo.commit("crates/langspan-core/tests/report.rs");
     let head = repo.commit("src/lib.rs");
     repo.decide("land", &base, &head);
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
     assert_eq!(changes_value(&output, "select_mode"), "full");
     let ids = changes_value(&output, "changed_binaries");
-    assert_eq!(ids, "langspan-core::report langspan::live_terminal");
+    assert_eq!(ids, "langspan-core::report langspan::swarm_control");
     let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
     for expected in [
         ["--ignore-default-filter", "-E"],
@@ -2400,10 +2400,10 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
             "-E",
             "binary_id(=langspan-core::report) - test(/(^|::)slow_/)",
         ],
-        ["--test", "live_terminal"],
+        ["--test", "swarm_control"],
         [
             "-E",
-            "binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)",
+            "binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)",
         ],
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
@@ -2414,7 +2414,7 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
 fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
     let slow = "- test(/(^|::)slow_/)";
     assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::live_terminal";
+    let ids = "langspan-core::report langspan::swarm_control";
     let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
     for id in ids.split(' ') {
         let expected = format!("binary_id(={id}) {slow}");
@@ -2499,8 +2499,7 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
-    let tui = tui_pr_repo();
-    let git_dir = tui.0.join(".git");
+    let git_dir = repo.0.join(".git");
     let full = check_sh_fast_args(
         "check-fast-full",
         &[
@@ -2511,15 +2510,8 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ],
     );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets_for(&pull_request, &tui));
+    expected_full.extend(fast_targets_for(&pull_request, &repo));
     assert_eq!(full, expected_full);
-}
-
-fn tui_pr_repo() -> Repo {
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/tui/x.rs");
-    repo
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -2541,128 +2533,52 @@ fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
 }
 
 #[test]
-fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
-    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
-    let default_filter = ci_fast_default_filter();
-    let docs = Repo::new();
-    docs.commit("README.md");
-    docs.commit("docs/only.md");
+fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    let plain = fast_targets_for(&pull_request, &docs);
-    for name in names {
-        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
-        assert!(!default_filter.contains(&format!("langspan::{name})")));
-    }
+    let changed = |paths: &[&str]| {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        for path in paths {
+            repo.commit(path);
+        }
+        support::git(
+            &repo.0,
+            &["reset", "-q", "--soft", &format!("HEAD~{}", paths.len())],
+        );
+        support::git(&repo.0, &["commit", "-qm", "squashed"]);
+        repo
+    };
+    let plain = fast_targets_for(&pull_request, &changed(&["src/mcp.rs"]));
     assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
-
-    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
-    let widened_filter =
-        default_filter
-            .replace(' ', "")
-            .replacen(")-test(", &format!("|{fragment})-test("), 1);
-    assert!(widened_filter.contains(fragment), "{widened_filter}");
-    let mut widened = plain.clone();
-    widened.extend(
-        [
-            "--test",
-            "daemon",
-            "--test",
-            "live_terminal",
-            "--test",
-            "swarm_launch",
-            "--test",
-            "tui_matrix",
-            "--ignore-default-filter",
-            "-E",
-        ]
-        .map(str::to_owned),
-    );
-    widened.push(widened_filter);
-
-    for path in [
-        "src/tui/x.rs",
-        "src/tui.rs",
-        "src/dashboard.rs",
-        "src/person/watch.rs",
+    let default_filter = ci_fast_default_filter().replace(' ', "");
+    let watch = "|binary_id(langspan::daemon)&test(/semantic::live::/)";
+    let setup = "|binary_id(langspan::setup)";
+    let (live, bare) = ("src/person/watch.rs", "src/cli/setup/overview.rs");
+    for (paths, bins, tests) in [
+        (&[live][..], &["daemon"][..], watch.to_owned()),
+        (&[bare], &["setup"], setup.to_owned()),
+        (
+            &[live, bare],
+            &["daemon", "setup"],
+            format!("{watch}{setup}"),
+        ),
     ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
-        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
-        assert_eq!(
-            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
-            plain,
-            "{path}, merge group"
-        );
-        assert_eq!(
-            fast_targets_for(
-                &[
-                    ("GITHUB_EVENT_NAME", "pull_request"),
-                    ("EVENT", "pull_request")
-                ],
-                &repo
-            ),
-            plain,
-            "{path}, under ci-changes.sh's setup lane"
-        );
-    }
-    let other = Repo::new();
-    other.commit("README.md");
-    other.commit("src/mcp.rs");
-    assert_eq!(fast_targets_for(&pull_request, &other), plain);
-
-    let tui = Repo::new();
-    tui.commit("README.md");
-    tui.commit("src/tui/x.rs");
-    let git_dir = tui.0.join(".git");
-    let through_check = check_sh_fast_args(
-        "check-fast-tui",
-        &[
-            ("LANGSPAN_SELECT_MODE", "full"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("EVENT", ""),
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-        ],
-    );
-    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected.extend(widened);
-    assert_eq!(through_check, expected);
-}
-
-#[test]
-fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
-    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    for path in ["src/tui/launch.rs", "src/cli/setup/front.rs"] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        let args = fast_targets_for(&pull_request, &repo);
-        for name in ["setup", "tui_matrix"] {
-            let tests = args
-                .windows(2)
-                .filter(|pair| pair[0] == "--test" && pair[1] == name)
-                .count();
-            assert_eq!(tests, 1, "{path} must build {name} once: {args:?}");
+        let repo = changed(paths);
+        let mut widened = plain.clone();
+        for name in bins {
+            assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+            widened.extend(["--test".to_owned(), (*name).to_owned()]);
         }
-        let filter = args
-            .iter()
-            .position(|arg| arg == "-E")
-            .and_then(|at| args.get(at + 1))
-            .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
-        for id in [
-            "binary_id(langspan::setup)",
-            "binary_id(langspan::tui_matrix)",
+        widened.extend(["--ignore-default-filter".to_owned(), "-E".to_owned()]);
+        widened.push(default_filter.replacen(")-test(", &format!("{tests})-test("), 1));
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{paths:?}");
+        for env in [
+            &[][..],
+            &[("GITHUB_EVENT_NAME", "merge_group")],
+            &[pull_request[0], ("EVENT", "pull_request")],
         ] {
-            assert!(filter.contains(id), "{path}: {id} missing from {filter}");
+            assert_eq!(fast_targets_for(env, &repo), plain, "{paths:?} {env:?}");
         }
-        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
-        assert!(
-            !fast_targets_for(&[], &repo)
-                .iter()
-                .any(|arg| arg == "setup"),
-            "{path}, local run"
-        );
     }
 }
 
@@ -2737,7 +2653,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
-            "          LANGSPAN_BENCH_DRY_RUNS: skip\n".into(),
             format!("          name: junit-{platform}-${{{{ matrix.shard }}}}\n"),
         ] {
             assert!(shards.contains(&line), "{tests} lacks {line}");
@@ -2765,25 +2680,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             );
         }
     }
-}
-
-/// The benchmark dry runs take 92 to 132 s each, so the required checks
-/// never run them: every job of check.yml skips them.
-#[test]
-fn check_yml_never_runs_the_benchmark_dry_runs() {
-    let text = workflow("check.yml");
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("LANGSPAN_BENCH_DRY_RUNS:"))
-        .collect();
-    assert_eq!(lines.len(), 4, "{lines:?}");
-    for line in lines {
-        assert_eq!(line.trim(), "LANGSPAN_BENCH_DRY_RUNS: skip");
-    }
-    assert!(
-        !text.contains("outputs.dry_runs"),
-        "check.yml reads dry_runs"
-    );
 }
 
 #[test]
@@ -3162,7 +3058,9 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let repo = tui_pr_repo();
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
     for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
         assert_fast_targets_built(&fast_targets_for(env, &repo));
     }
@@ -3389,7 +3287,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
     );
     let script = read("scripts/test-foreign-home.sh");
     for line in [
-        "    if [ \"${LANGSPAN_BENCH_DRY_RUNS:-}\" = skip ]; then skip=--skip-dry-runs; fi\n",
         "    if [ \"$selected\" != \"$expected\" ]; then\n",
         "      exit 1\n    fi\n    set -- \"$@\" -E \"$filter\"\n",
     ] {
@@ -3494,8 +3391,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
          linux\tlangspan::a\t*\t9.0\t3\n\
          linux\tlangspan::b\tgone\t30.0\t1\n\
          linux\tlangspan::b\t*\t20.0\t2\n\
-         linux\tlangspan::benchmark_harness\tdry_run_x\t50.0\t1\n\
-         linux\tlangspan::benchmark_harness\t*\t1.0\t1\n\
          linux\tlangspan\t*\t5.0\t10\n\
          macos\tlangspan::a\tslow_one\t90.0\t1\n",
     )
@@ -3517,10 +3412,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
             ],
         ),
         ("langspan::b", &[("b1", true), ("b2", true)]),
-        (
-            "langspan::benchmark_harness",
-            &[("dry_run_x", true), ("plain", true)],
-        ),
         ("langspan::c", &[("c1", true), ("c2", true)]),
         ("langspan::d", &[("only_ignored", false)]),
     ];
@@ -3530,46 +3421,41 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
         .iter()
         .flat_map(|(b, tests)| tests.iter().filter(|t| t.1).map(move |t| (*b, t.0)))
         .collect();
-    for skip in [false, true] {
-        let mut seen = vec![0; running.len()];
-        let mut counted = 0;
-        for k in 1..=4 {
-            let shard = format!("{k}/4");
-            let mut args: Vec<&std::ffi::OsStr> = vec![
-                "--times".as_ref(),
-                times.as_os_str(),
-                "assign".as_ref(),
-                "--platform".as_ref(),
-                "linux".as_ref(),
-                "--threads".as_ref(),
-                "2".as_ref(),
-                "--shard".as_ref(),
-                shard.as_ref(),
-            ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
-            args.push(list.as_os_str());
-            let (ok, stdout, stderr) = ci_shards(&args);
-            assert!(ok, "{stderr}");
-            let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
-            let count: usize = count.parse().unwrap();
-            let mine = running
-                .iter()
-                .filter(|(b, t)| selects(filter, b, t))
-                .count();
-            assert_eq!(count, mine, "shard {k}: {filter}");
-            counted += count;
-            for (i, (b, t)) in running.iter().enumerate() {
-                if selects(filter, b, t) {
-                    seen[i] += 1;
-                }
+    let mut seen = vec![0; running.len()];
+    let mut counted = 0;
+    for k in 1..=4 {
+        let shard = format!("{k}/4");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "--times".as_ref(),
+            times.as_os_str(),
+            "assign".as_ref(),
+            "--platform".as_ref(),
+            "linux".as_ref(),
+            "--threads".as_ref(),
+            "2".as_ref(),
+            "--shard".as_ref(),
+            shard.as_ref(),
+        ];
+        args.push(list.as_os_str());
+        let (ok, stdout, stderr) = ci_shards(&args);
+        assert!(ok, "{stderr}");
+        let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
+        let count: usize = count.parse().unwrap();
+        let mine = running
+            .iter()
+            .filter(|(b, t)| selects(filter, b, t))
+            .count();
+        assert_eq!(count, mine, "shard {k}: {filter}");
+        counted += count;
+        for (i, (b, t)) in running.iter().enumerate() {
+            if selects(filter, b, t) {
+                seen[i] += 1;
             }
         }
-        assert_eq!(counted, running.len());
-        for (i, n) in seen.iter().enumerate() {
-            assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
-        }
+    }
+    assert_eq!(counted, running.len());
+    for (i, n) in seen.iter().enumerate() {
+        assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -3791,8 +3677,8 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
 #[test]
 fn measured_shards_balance_the_recorded_times_on_both_platforms() {
     for (platform, threads) in [("linux", "4"), ("macos", "3")] {
-        for (shards, skip) in [("4", false), ("4", true), ("6", true)] {
-            let mut args: Vec<&std::ffi::OsStr> = vec![
+        for shards in ["4", "6"] {
+            let args: Vec<&std::ffi::OsStr> = vec![
                 "balance".as_ref(),
                 "--platform".as_ref(),
                 platform.as_ref(),
@@ -3801,9 +3687,6 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
                 "--shards".as_ref(),
                 shards.as_ref(),
             ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
             let (ok, stdout, stderr) = ci_shards(&args);
             assert!(ok, "{stderr}");
             let seconds: Vec<f64> = stdout
@@ -3816,7 +3699,7 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
             let slowest = seconds.iter().copied().fold(0.0, f64::max);
             assert!(
                 slowest <= mean * 1.2,
-                "{platform}, shards {shards}, dry runs skipped {skip}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
+                "{platform}, shards {shards}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
             );
         }
     }

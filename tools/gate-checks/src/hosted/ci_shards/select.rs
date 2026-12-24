@@ -16,7 +16,7 @@ const FALLBACK_EXACT: [&str; 7] = [
     ".release-please-manifest.json",
 ];
 const FALLBACK_BASENAMES: [&str; 3] = ["Cargo.toml", "Cargo.lock", "build.rs"];
-const FALLBACK_PREFIXES: [&str; 21] = [
+const FALLBACK_PREFIXES: [&str; 20] = [
     ".cargo/",
     ".config/",
     ".github/",
@@ -34,7 +34,6 @@ const FALLBACK_PREFIXES: [&str; 21] = [
     "crates/langspan-graph/tests/support/",
     "crates/langspan-graph/tests/common/",
     "fixtures/",
-    "benchmarks/",
     "clients/",
     "packaging/",
     "fuzz/",

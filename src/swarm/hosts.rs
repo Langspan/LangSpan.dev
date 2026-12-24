@@ -1,6 +1,11 @@
 mod grok;
 
-use super::{Env, codex_hooks, unix::hooked};
+use super::{
+    Env,
+    requirements::{Fix, Requirement, codex, codex_app, sign_in::SignIn},
+    unix::hooked,
+};
+use crate::install::{Vendor, user_install::detect::UserHome};
 use crate::tmux::{self, PaneSpec};
 use grok::GROK;
 use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, SwarmReservation};
@@ -10,15 +15,8 @@ use std::{
     time::Instant,
 };
 
-impl super::Choice {
-    pub(crate) fn check_grok_hooks(&self, state: &Path) -> Result<(), crate::Error> {
-        if self.lead == GROK.id || self.with.iter().any(|host| host == GROK.id) {
-            grok::grok_hooks(state, None)?;
-        }
-        Ok(())
-    }
-}
-
+/// How long Codex may take to start and list its hooks on a busy computer.
+const CODEX_ANSWERS: std::time::Duration = std::time::Duration::from_secs(10);
 const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
 const WORKER_PROMPT: &str = "Start the assignment from your swarm lead. If it has not arrived, run `\"$LANGSPAN_SWARM_CLI\" brief SESSION --wait` with your own session ID from the roster. Keep waiting through timeouts until the lead sends your part or the swarm ends.";
 
@@ -85,6 +83,7 @@ pub(super) struct Host {
     verified_versions: &'static [&'static str],
     joins: Joins,
     preflight: Preflight,
+    sign_in: SignIn,
     argv: fn(&Path, &str, &Path) -> Vec<OsString>,
     pub(super) lead: Lead,
 }
@@ -100,6 +99,12 @@ pub(super) const CLAUDE: Host = Host {
     preflight: |binary, state, root, _, env, _| {
         hooked(state, root, env)?;
         Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()).map(Program::new))
+    },
+    sign_in: SignIn {
+        ask: &["auth", "status", "--json"],
+        says: "\"loggedIn\": false",
+        with: "auth login",
+        browser: false,
     },
     argv: |program, uuid, settings| {
         vec![
@@ -127,15 +132,22 @@ const HOSTS: &[Host] = &[
             let Some(path) = tmux::resolve_program(binary, env.tmux.path.as_deref()) else {
                 return Ok(None);
             };
-            let codex_home = codex_hooks::preflight(
+            let codex_home = codex_app::preflight(
                 &path,
                 env.home.as_deref(),
                 root,
                 state,
                 workspace,
-                Instant::now() + env.tmux.call_timeout(),
+                Instant::now() + env.tmux.call_timeout().max(CODEX_ANSWERS),
+                env.look,
             )?;
             Ok(Some(Program { path, codex_home }))
+        },
+        sign_in: SignIn {
+            ask: &["login", "status"],
+            says: "Not logged in",
+            with: "login",
+            browser: true,
         },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
         lead: Lead {
@@ -151,12 +163,18 @@ const HOSTS: &[Host] = &[
         session_prefix: "antigravity.",
         verified_versions: &["1.5.25"],
         joins: Joins::AtFirstPrompt { flag: Some("-i") },
-        preflight: |binary, state, root, workspace, env, notices| {
+        preflight: |binary, state, root, workspace, env, _| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
             if program.is_some() {
-                agy_hooks(state, root, workspace, env.home.as_deref(), notices)?;
+                agy_hooks(state, root, workspace, env.home.as_deref())?;
             }
             Ok(program.map(Program::new))
+        },
+        sign_in: SignIn {
+            ask: &["models"],
+            says: "Please sign in",
+            with: "",
+            browser: false,
         },
         argv: |program, _, _| vec![program.into()],
         lead: Lead {
@@ -179,21 +197,11 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
         })
 }
 
-pub(super) fn offered(path: Option<&std::ffi::OsStr>) -> Vec<&'static str> {
-    HOSTS
-        .iter()
-        .filter(|host| get(host.id).is_ok())
-        .chain((tmux::resolve_program(GROK.binary, path).is_some()).then_some(&GROK))
-        .map(|host| host.id)
-        .collect()
-}
-
 fn agy_hooks(
     state: &Path,
     root: &Path,
     workspace: &str,
     home: Option<&Path>,
-    notices: &mut Vec<String>,
 ) -> Result<(), crate::Error> {
     use crate::install::{self, Vendor};
 
@@ -211,55 +219,52 @@ fn agy_hooks(
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
         })
     };
-    if !install::switched_off(vendor, &settings)
+    let project = format!(
+        "langspan hooks install antigravity --workspace {} --root {} --state-dir {} --apply",
+        install::quote(workspace),
+        install::quote(&root.to_string_lossy()),
+        install::quote(&state.to_string_lossy())
+    );
+    let switched_off = install::switched_off(vendor, &settings);
+    if !switched_off
+        && vendor.installed_table(&settings) == install::ANTIGRAVITY_PROJECT_GROUP
         && install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty()
     {
-        let table = vendor.installed_table(&settings);
+        let table = install::ANTIGRAVITY_PROJECT_GROUP;
         let home = crate::install::user_install::detect::UserHome::new(home.map(Path::to_owned))?;
         let global = home.files(vendor).hooks;
-        let Some(user) = install::read(&global)? else {
-            return Ok(());
-        };
-        let project = format!(
-            "langspan hooks install antigravity --workspace {} --root {} --state-dir {} --apply",
-            install::quote(workspace),
-            install::quote(&root.to_string_lossy()),
-            install::quote(&state.to_string_lossy())
-        );
-        if user.get(table).is_some() {
-            let rename = if table == install::ANTIGRAVITY_PROJECT_GROUP {
-                format!(
-                    "Rename the user-level `{table}` group in {}. ",
+        if install::read(&global)?.is_some_and(|user| user.get(table).is_some()) {
+            return Err(Requirement {
+                why: format!(
+                    "Antigravity's user-level `{table}` hook group shadows the project group in {}. Rename the user-level `{table}` group in {}. Run `{project}`.",
+                    file.display(),
                     global.display()
-                )
-            } else {
-                String::new()
-            };
-            return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()).into());
-        }
-        let older = install::agy::older_destinations(&user, state, root, &settings)
-            .map_err(|(group, event)| format!("Cannot verify the user-level Antigravity hook in {}, group `{group}`, event `{event}`. Reinstall the user hooks with a build that supports `langspan-project`, or remove the entry.", global.display()))?;
-        for (group, dest) in older {
-            let remedy = format!(
-                "With a build that supports `langspan-project`, run `langspan install --hosts antigravity --state-dir {} --apply` and `{project}`.",
-                install::quote(&dest.to_string_lossy())
-            );
-            if install::same_directory(&dest, state) {
-                return Err(format!("Cannot start an Antigravity member. The older user-level `{group}` group sends duplicate events to this coordinator ({}). A single v0.53.0 install needs an upgrade. {remedy}", state.display()).into());
+                ),
+                fix: Fix::Person,
             }
-            notices.push(format!("The older user-level `{group}` group also sends this member's events to the coordinator at {} until a release carries this fix. {remedy}", dest.display()));
+            .into());
         }
         return Ok(());
     }
-    Err(format!(
+    let why = format!(
         "Install and enable LangSpan's Antigravity hooks for this workspace and coordinator in {}.",
         file.display()
-    )
-    .into())
+    );
+    let requirement = match switched_off {
+        true => Requirement {
+            why,
+            fix: Fix::Person,
+        },
+        false => Requirement {
+            why,
+            fix: Fix::Run(project),
+        },
+    };
+    Err(requirement.into())
 }
 
-fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
+fn probe_version(program: &Path) -> Option<String> {
     use crate::process::{
         bounded::{self, BoundedOutput},
         group::GroupCommand,
@@ -274,7 +279,7 @@ fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>)
         status,
         stdout,
         stderr,
-    } = bounded::probe_cancellable(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT, cancel).ok()?
+    } = bounded::probe(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT).ok()?
     else {
         return None;
     };
@@ -320,26 +325,30 @@ fn is_version(word: &str) -> bool {
 }
 
 impl Host {
-    pub(super) fn notices(
-        &self,
-        program: Option<&Path>,
-        cancel: Option<&std::sync::atomic::AtomicBool>,
-        home: Option<&Path>,
-    ) -> Vec<String> {
-        let mut notices: Vec<_> = self.version_notice(program, cancel).into_iter().collect();
+    /// What the tool says of its own sign-in, where it has one to say.
+    pub(super) fn signed_out(&self, root: &Path, env: &Env) -> Option<Requirement> {
+        let program = tmux::resolve_program(self.binary, env.tmux.path.as_deref())?;
+        let home = env.home.as_deref();
+        if self.id == CODEX_HOST {
+            let files = UserHome::new(home.map(Path::to_owned)).ok()?;
+            if codex::other_provider(&files.files(Vendor::Codex).mcp) {
+                return None;
+            }
+        }
+        self.sign_in.missing(self.id, &program, home, root)
+    }
+
+    pub(super) fn notices(&self, program: Option<&Path>, home: Option<&Path>) -> Vec<String> {
+        let mut notices: Vec<_> = self.version_notice(program).into_iter().collect();
         if self.id == CODEX_HOST {
             notices.extend(super::codex_sandbox::notice(home));
         }
         notices
     }
 
-    fn version_notice(
-        &self,
-        program: Option<&Path>,
-        cancel: Option<&std::sync::atomic::AtomicBool>,
-    ) -> Option<String> {
+    fn version_notice(&self, program: Option<&Path>) -> Option<String> {
         let name = crate::hosts::display_name(self.id);
-        match program.and_then(|path| probe_version(path, cancel)) {
+        match program.and_then(probe_version) {
             Some(version) if self.verified_versions.contains(&version.as_str()) => None,
             Some(version) => Some(format!("not verified with {name} {version}")),
             None => Some(format!("could not read the {name} version")),
@@ -672,22 +681,6 @@ mod tests {
         assert_eq!(pane_argv(grok), ["program"]);
         assert_eq!(role_argv(grok, true), ["program"]);
         assert!(grok.lead.notice.starts_with("LangSpan can't remove"));
-    }
-
-    #[test]
-    fn the_start_dialog_offers_grok_only_when_it_is_on_path() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("ls-grok-path-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(offered(Some(dir.as_os_str())), langspan_core::SWARM_HOSTS);
-        let grok = dir.join("grok");
-        std::fs::write(&grok, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&grok, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut expected = langspan_core::SWARM_HOSTS.to_vec();
-        expected.push("grok");
-        assert_eq!(offered(Some(dir.as_os_str())), expected);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

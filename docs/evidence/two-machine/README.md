@@ -236,7 +236,7 @@ Smaller observations:
   fixed test prompt. This is not the team-level outcome in the mission.
 - **A change of approach because of another machine's facts.** Finding 6: a
   warning, no different edit. The product-proof property that the
-  [mixed-host run](../mixed-hosts/README.md) showed within one checkout was
+  [mixed-host run](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/mixed-hosts/README.md) showed within one checkout was
   not shown across machines.
 - **A stale-source refusal across machines.** None is designed: nothing is
   held or refused across machines (ADR 0006, "Authority"). No session tried

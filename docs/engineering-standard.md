@@ -124,7 +124,7 @@ Safety is not liveness, retry grace is not lease extension, graceful degradation
 
 ## Product experience standards
 
-- **TUI-first.** Extend the existing terminal flow before adding an interface.
+- **Host-first.** Extend the CLI and the hosts' own status lines before adding an interface.
 - **Keyboard-first.** Finish the task, back, cancel and recovery by keyboard.
 - **Attention-first.** A blocked write or failing gate comes before routine activity.
 - **Causal storytelling.** Show what happened, why, how it resolved and what to do next.
@@ -139,20 +139,20 @@ Review the rendered behavior, not the code.
 | --- | --- | --- |
 | Codified taste | Turn a judgment into a decision and its reason. | Convention: taste needs a person. |
 | Frequency-based motion | The more often an action happens, the less it animates. | Convention: no tool counts use. |
-| Instant keyboard response | Escape and other keys act on the next frame, during any effect. | `src/cli/swarm_control/tests.rs`, `tests/live_terminal.rs`. |
+| Instant keyboard response | Escape and other keys act on the next frame, during any effect. | Convention: LangSpan has no screen of its own; prompts read one answer. |
 | Perceptual responsiveness | Enter and exit on `cubic-bezier(0.23, 1, 0.32, 1)`; never ease-in. | Convention: inspect a recording's first frames. |
 | Duration discipline | Keep motion short; a rare moment may take longer with a reason. | Convention: record each duration's reason. |
 | Spatial continuity | Motion goes from origin to destination. | Convention: compare in a recording. |
 | Object permanence | Existing things appear near their real size. | Convention: inspect the first frame. |
 | Immediate press feedback | Acknowledge input when it happens. | Convention: measure input to first change. |
-| Motion accessibility | `LANGSPAN_NO_ANIMATION` keeps every effect still and every task completes. | `tests/setup/guide.rs`. |
+| Motion accessibility | Every task completes with motion off. The CLI has no motion. | `tests/redteam_cli.rs`. |
 | Targeted transitions | Animate only the property that carries meaning. | Convention: no lint covers it. |
 | Contextual exceptions | A deviation from a default states its reason. | Convention: compare rendered alternatives. |
 | Design vocabulary | Name the technique: pop-in, stagger, morph. | Convention: a design names the effect. |
 | Comparative prototyping | Compare materially different alternatives live. | Convention: record the decision. |
 | Representative performance | Measure on slow terminals and phones too. | Convention: no rendering performance test. |
 | Mobile interaction integrity | Hover only where it exists; never disable zoom. | Convention: the website's own repository checks it. |
-| Adversarial UI testing | Feed empty, huge, Unicode, 100-agent, resize and disconnected cases. | `src/cli/swarm_control/tests.rs`, `tests/tui_matrix.rs`, `tests/tui_fuzz.rs`. |
+| Adversarial UI testing | Feed empty, huge, Unicode, hostile and disconnected cases. | `src/cli/swarm_view/tests.rs`, `tests/redteam_cli.rs`. |
 | Independent design review | Someone who didn't build it performs the task. | Convention: record what they saw. |
 | Human creative judgment | Agents produce alternatives; a person decides taste. | Convention: record the decision. |
 | Before, after and why | A design finding states all three. | Convention: a finding lacking one goes back. |

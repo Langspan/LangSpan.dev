@@ -2,16 +2,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 const GENERATED: &[&str] = &[
-    "README.md",
-    "docs/claims.json",
     "docs/feature-map.json",
     "docs/feature-map.md",
-    "docs/tables/readme-result.txt",
     "docs/usage/mcp.md",
     "docs/adr/0037-protocol-capabilities.md",
     "crates/langspan-core/src/protocol.rs",
-    "docs/evidence/k1-private-decision/results.md",
-    "docs/evidence/k1-shared-checkout-n10/results.md",
     "docs/tables/mcp-tools",
     "docs/tables/capabilities",
 ];
@@ -22,7 +17,11 @@ const MODEL_READMES: &[&str] = &[
     "docs/evidence/models/conflicting-edits/README.md",
     "docs/evidence/models/concurrent-landing-and-promotion/README.md",
 ];
-const TOOL_COUNT_EXTRA: &[&str] = &["src/cli/run/option_table.rs", "docs/reference/cli.md"];
+const TOOL_COUNT_EXTRA: &[&str] = &[
+    "README.md",
+    "src/cli/run/option_table.rs",
+    "docs/reference/cli.md",
+];
 
 fn required(reader: &str) -> Option<Vec<&'static str>> {
     let list: Vec<&'static str> = match reader {
@@ -42,28 +41,11 @@ fn required(reader: &str) -> Option<Vec<&'static str>> {
             "docs/protocol/schema",
         ],
         "langspan::formal_model_sources" => MODEL_READMES.to_vec(),
-        "langspan::claims" => vec![
-            "README.md",
-            "docs/claims.json",
-            "docs/evidence/k1-private-decision/README.md",
-            "docs/evidence/k1-shared-checkout-n10/README.md",
-        ],
-        "langspan::engineering_knowledge" => vec![
-            "tools/gate-checks/src/cmd/tier1.rs",
-            "benchmarks/skills/cases.json",
-            "benchmarks/skills/test_run.py",
-            "benchmarks/skills/run.py",
-            "benchmarks/skills/summary.py",
-            "benchmarks/skills/outcomes",
-            "benchmarks/skills/outcomes/test_fixtures.py",
-            "benchmarks/skills/outcomes/fixtures.py",
-            "benchmarks/skills/outcomes/executor.py",
-        ],
+        "langspan::claims" => vec!["README.md"],
+        "langspan::engineering_knowledge" => vec!["tools/gate-checks/src/cmd/tier1.rs"],
         "langspan::readme_and_agent_docs" => vec![
             "README.md",
-            "docs/assets/recordings/demo.sh",
             "docs/assets/recordings/launchctl.sh",
-            "docs/assets/recordings/stand-in.sh",
             "docs/install.md",
             "docs/usage/set-up-in-one-command.md",
         ],
@@ -110,7 +92,7 @@ fn members(reader: &str) -> &'static [&'static str] {
             r"[.]agents/skills/[^/]+/SKILL[.]md",
             r"[.]claude/skills/[^/]+",
         ],
-        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md", r"src/tui([.]rs|/.+[.]rs)"],
+        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md"],
         "langspan::versions_in_docs" => &[r"docs/(security/threat-model|usage)(/[^/]+[.]md)?"],
         _ => &[],
     }

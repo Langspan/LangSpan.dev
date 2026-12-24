@@ -103,7 +103,6 @@ gen-docs`).
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) |
 | `wake` | the `wake_enable`, `wake_disable`, `observe_wake`, `wake_attach` and `wake_answer` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_answered`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
-| `worked_examples` | the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48) |
 
 <!-- end generated -->
 

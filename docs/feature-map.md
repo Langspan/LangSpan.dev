@@ -31,11 +31,11 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 12 | 12 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
-| [Live workspace](#live-workspace) | 4 | 4 | 0 | 0 |
+| [Live workspace](#live-workspace) | 3 | 3 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
-| [Product value](#product-value) | 7 | 5 | 0 | 2 |
+| [Product value](#product-value) | 6 | 5 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
@@ -80,10 +80,10 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (prints how to open TUI onboarding), `langspan setup repository`, bare `langspan` (TUI onboarding)
+- **Where you meet it:** `langspan setup`, `langspan setup repository`, bare `langspan` (shows the plan before setup)
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
-- **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`, `tests/swarm_launch/tui.rs`
+- **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** h=$(mktemp -d /tmp/ls.XXXX); mkdir $h/.claude; langspan --state-dir $h/s setup --home $h --hosts claude-code </dev/null prints the plan and writes nothing (no terminal, no --yes)
 
 ### Connect an agent harness
@@ -94,7 +94,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
 - **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
-- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/antigravity.rs`, `tests/removed_hosts.rs`
+- **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/antigravity.rs`, `tests/cursor_events.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
 
 ### Guidance block for hosts without hooks
@@ -116,7 +116,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan status --json`
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
 - **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
-- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/tui.rs`
+- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'
 
 ### Watch persisted events
@@ -186,7 +186,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** the agent's context at session start and at each prompt, `langspan brief SESSION` (a peek that delivers nothing), `langspan intent set SESSION PATH...`
 - **Code:** `src/briefing.rs`, `src/briefing`, `crates/langspan-core/src/briefing.rs`, `src/hook/prompt.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/briefing.rs`, `tests/briefing_delta.rs`, `tests/code_briefing.rs`, `tests/typed_intents.rs`, `tests/swarm_launch/tui.rs`
+- **Tests:** `tests/briefing.rs`, `tests/briefing_delta.rs`, `tests/code_briefing.rs`, `tests/typed_intents.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** with two sessions in one workspace, langspan brief SESSION names the other session's files
 
 ### Held edits and refusals
@@ -238,7 +238,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
 
 - **Status:** released
-- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages status|show|retract`, `langspan ack SESSION MESSAGE`, `m` on a swarm member in the Live terminal
+- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages status|show|retract`, `langspan ack SESSION MESSAGE`, `langspan swarm message TEXT [--to NAME]`
 - **Code:** `crates/langspan-core/src/messages.rs`, `crates/langspan-core/src/messages`, `src/hook/message_output.rs`
 - **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/recap-notes-and-messages.md](usage/recap-notes-and-messages.md)
 - **Tests:** `tests/messages.rs`, `tests/sender.rs`
@@ -299,28 +299,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/graph.rs`, `tests/graph_golden.rs`, `tests/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
 
-### Typed refactors
-
-`typed-refactors`: Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.
-
-- **Status:** released
-- **Where you meet it:** `langspan refactor rename|add-parameter|move|recipe`, MCP `langspan_refactor`
-- **Code:** `src/refactor.rs`, `src/refactor`, `src/cli/refactor.rs`
-- **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md), [docs/common-tasks.md#rename-a-function-and-its-calls](common-tasks.md#rename-a-function-and-its-calls)
-- **Tests:** `tests/refactor.rs`
-- **Verify:** langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing
-
-### Worked examples
-
-`worked-examples`: Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.
-
-- **Status:** released
-- **Where you meet it:** `langspan example list WORKSPACE`, `langspan example retire WORKSPACE ID`, a later session's briefing
-- **Code:** `crates/langspan-core/src/examples.rs`, `src/hook/example_offer.rs`
-- **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/protocol.rs`
-- **Verify:** langspan example list WORKSPACE
-
 ### Desktop notices
 
 `desktop-notices`: A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.
@@ -341,10 +319,10 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `/swarm <goal>` in `langspan` starts the connected agents, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, `langspan swarm start --headless --lead SESSION`, `langspan swarm join --session SESSION --request-id ID`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
-- **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_control/swarm.rs`, `crates/langspan-core/src/swarm.rs`, `crates/langspan-core/src/swarm/headless.rs`
+- **Where you meet it:** `langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`, `langspan swarm start --headless --lead SESSION`, `langspan swarm join --session SESSION --request-id ID`, `langspan swarm attach [SWARM]` (goes to the waiting agent), Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm end [SWARM]`, `langspan swarm view [SWARM] [--follow]`
+- **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_view.rs`, `crates/langspan-core/src/swarm.rs`, `crates/langspan-core/src/swarm/headless.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/start-a-swarm.md#headless-swarms](usage/start-a-swarm.md#headless-swarms), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `crates/langspan-core/tests/swarms/headless.rs`, `tests/cli_transcript/headless_swarm.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`, `tests/swarm_launch/tui.rs`
+- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `crates/langspan-core/tests/swarms/headless.rs`, `tests/cli_transcript/headless_swarm.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_view/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
 ### Task ledger
@@ -396,25 +374,14 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Workspace
 
-`workspace`: An inline front door for this checkout: events print to scrollback, one agents row, a prompt box with slash commands and a status line, with onboarding when nothing is set up.
+`workspace`: A short plain-text status of this checkout: agents working, who waits for you, running swarms and the tools connected. Before setup it shows what setup would do and changes nothing.
 
 - **Status:** released
-- **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, type / for commands
-- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/tui/slash.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
+- **Where you meet it:** `langspan`, Claude Code's and Grok Build's status bar
+- **Code:** `src/cli/setup/overview.rs`, `src/person/status_line.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `tests/live_terminal.rs`, `tests/tui_matrix.rs`, `tests/swarm_launch/tui.rs`
-- **Verify:** LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'
-
-### Web dashboard
-
-`web-dashboard`: The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.
-
-- **Status:** released
-- **Where you meet it:** `langspan dashboard`
-- **Code:** `src/cli/run.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
-- **Tests:** `tests/cli.rs`, `tests/status_line.rs`, `tests/mcp.rs`
-- **Verify:** langspan dashboard prints a pointer to langspan and rejects --listen
+- **Tests:** `tests/setup/guide.rs`, `tests/redteam_cli.rs`
+- **Verify:** cargo nextest run -p langspan --test setup -E 'test(bare_langspan)'
 
 ### Status and workspaces
 
@@ -472,19 +439,8 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
 - **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`
+- **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
-
-### Review handoff
-
-`review`: Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.
-
-- **Status:** released
-- **Where you meet it:** `langspan review`, `langspan review handoff --summary TEXT`, `langspan review resolve ID`
-- **Code:** `src/cli/review.rs`, `src/cli/review`
-- **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/review.rs`
-- **Verify:** langspan review prints the comparison; it writes nothing
 
 ### Combined check
 
@@ -588,13 +544,6 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 - **Docs:** [docs/usage/person-touches-per-merged-change.md](usage/person-touches-per-merged-change.md)
 - **Tests:** `tests/report_touches.rs`
 - **Verify:** langspan report touches --from FILE --person LOGIN
-
-### With and without LangSpan comparison
-
-`stale-comparison`: Run the STALE comparison of the same tasks with and without LangSpan and publish every attempt.
-
-- **Status:** proposed ([#967](https://github.com/Langspan/LangSpan.dev/issues/967))
-- **Docs:** [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
 
 ### Prompt-cache effect of briefings
 

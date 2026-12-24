@@ -45,7 +45,6 @@ tests/network_git.rs	1
 tests/notify.rs	6
 tests/operations.rs	2
 tests/outline_reads.rs	3
-tests/refactor.rs	1
 tests/refusal_outcomes.rs	1
 tests/refused_roots.rs	1
 tests/regions.rs	1

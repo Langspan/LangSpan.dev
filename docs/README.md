@@ -90,7 +90,7 @@ take over an ended session's work.
 
 | Question | Guide |
 | --- | --- |
-| What are my agents doing right now? | [The terminal](usage/the-live-dashboard.md) |
+| What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
 | What happened today? | [The day so far](usage/the-day-so-far.md) |
 | Which edits were refused this month? | [Refusals this month](usage/refusals-this-month.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
@@ -132,13 +132,9 @@ take over an ended session's work.
 
 ## Evidence and decisions
 
-- [Coordination benchmark](../benchmarks/coordination/README.md): the harness
-  and how to run it. Each run's results are in `docs/evidence/`, such as the
-  [K1 private-decision run](evidence/k1-private-decision/README.md) and the
-  [K1 shared-checkout run](evidence/k1-shared-checkout/README.md).
-- [Evidence](evidence/): one folder per recorded run, with what it shows and
-  what it doesn't. A real host run is labeled as one; a run with hand-written
-  hook events says so.
+- [Evidence](evidence/): one folder per recorded run that a decision record
+  cites, with what it shows and what it doesn't. A real host
+  run is labeled as one; a run with hand-written hook events says so.
 - [Decision records](adr/README.md): each architecture decision, its context
   and its consequences, starting with
   [ADR 0001](adr/0001-local-coordination.md).

@@ -1,0 +1,59 @@
+//! `swarm view --wait` brings a member's wait to where the person is.
+use super::*;
+
+#[test]
+fn a_member_that_never_joins_reaches_the_person_and_is_told_once() {
+    if !require_tmux() {
+        return;
+    }
+    let mut f = Fixture::unstarted("state");
+    let ahead = f.base.join("clock-ahead");
+    f.start_daemon_in(
+        Path::new(env!("CARGO_BIN_EXE_langspan")),
+        &[("LANGSPAN_TEST_CLOCK_AHEAD", &ahead)],
+    );
+    f.install_hooks();
+    fs::write(f.base.join("session-start.cmd"), ":").unwrap();
+    let run = f.start(&[], &f.env()).unwrap();
+    let watch = |line: &str| {
+        let mut command = Process::new("/bin/sh");
+        support::in_home(&mut command, &f.home())
+            .current_dir(f.root())
+            .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["-c", line])
+            .stdout(Stdio::piped());
+        support::Owned::spawn(&mut command)
+    };
+    let program = langspan::install::quote(env!("CARGO_BIN_EXE_langspan"));
+    let state = langspan::install::quote(f.state().to_str().unwrap());
+    let view = format!("exec {program} swarm view --state-dir {state}");
+
+    let now = said(watch(&view));
+    assert!(now.contains("Not joined yet: claude-1."), "{now}");
+    assert!(!now.contains("No agent is waiting"), "{now}");
+
+    let waiting = watch(&format!("{view} --wait"));
+    fs::write(&ahead, "21000").unwrap();
+    let told = said(waiting);
+    assert!(told.contains("claude-1 hasn't joined"), "{told}");
+    assert!(told.contains("Go to claude-1: "), "{told}");
+    let (_, again) = told.split_once("Keep watching: ").expect(&told);
+    assert!(again.contains("--seen"), "{told}");
+
+    let mut again = watch(&format!("exec {}", again.trim()));
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(again.child().try_wait().unwrap().is_none(), "told twice");
+    swarm::stop_with(&f.state(), &f.workspace(), &f.env()).unwrap();
+    let over = said(again);
+    assert!(over.contains("stopped or is gone"), "{over}");
+    assert!(!run.members.is_empty());
+}
+
+fn said(mut child: support::Owned) -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    let mut out = child.child().stdout.take().unwrap();
+    out.read_to_string(&mut text).unwrap();
+    text
+}

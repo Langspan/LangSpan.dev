@@ -90,11 +90,8 @@ case $stage in
         set -- "$@" --target-dir-remap "$extract_to/target"
       fi
     fi
-    skip=
-    if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
     cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
-    # shellcheck disable=SC2086 # $skip is one flag or none
-    plan=$(bash "$policy_scripts/gate-checks.sh" ci-shards assign $skip --shard "$LANGSPAN_TEST_SHARD" \
+    plan=$(bash "$policy_scripts/gate-checks.sh" ci-shards assign --shard "$LANGSPAN_TEST_SHARD" \
       "$nextest_dir/all-tests.json")
     expected=$(printf '%s\n' "$plan" | sed -n 1p)
     filter=$(printf '%s\n' "$plan" | sed -n 2p)

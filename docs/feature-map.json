@@ -47,11 +47,11 @@
           "name": "Setup",
           "status": "released",
           "summary": "Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.",
-          "where": ["`langspan setup`", "`langspan setup --interactive` (prints how to open TUI onboarding)", "`langspan setup repository`", "bare `langspan` (TUI onboarding)"],
+          "where": ["`langspan setup`", "`langspan setup repository`", "bare `langspan` (shows the plan before setup)"],
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],
-          "tests": ["tests/setup.rs", "tests/setup/guide.rs", "tests/swarm_launch/tui.rs"],
+          "tests": ["tests/setup.rs", "tests/setup/guide.rs", "tests/swarm_launch/steps.rs"],
           "verify": "h=$(mktemp -d /tmp/ls.XXXX); mkdir $h/.claude; langspan --state-dir $h/s setup --home $h --hosts claude-code </dev/null prints the plan and writes nothing (no terminal, no --yes)"
         },
         {
@@ -63,7 +63,7 @@
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
-          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/removed_hosts.rs"],
+          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/cursor_events.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
@@ -87,7 +87,7 @@
           "commands": ["status"],
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
-          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/tui.rs"],
+          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/steps.rs"],
           "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
         },
         {
@@ -165,7 +165,7 @@
           "commands": ["brief", "intent"],
           "modules": ["src/briefing.rs", "src/briefing", "crates/langspan-core/src/briefing.rs", "src/hook/prompt.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/briefing.rs", "tests/briefing_delta.rs", "tests/code_briefing.rs", "tests/typed_intents.rs", "tests/swarm_launch/tui.rs"],
+          "tests": ["tests/briefing.rs", "tests/briefing_delta.rs", "tests/code_briefing.rs", "tests/typed_intents.rs", "tests/swarm_launch/steps.rs"],
           "verify": "with two sessions in one workspace, langspan brief SESSION names the other session's files"
         },
         {
@@ -221,7 +221,7 @@
           "name": "Messages and handoffs",
           "status": "released",
           "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.",
-          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`m` on a swarm member in the Live terminal"],
+          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
           "commands": ["message", "handoff", "ack", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
           "docs": ["docs/concepts/message-delivery.md", "docs/usage/recap-notes-and-messages.md"],
@@ -289,30 +289,6 @@
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
         },
         {
-          "id": "typed-refactors",
-          "name": "Typed refactors",
-          "status": "released",
-          "summary": "Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.",
-          "where": ["`langspan refactor rename|add-parameter|move|recipe`", "MCP `langspan_refactor`"],
-          "commands": ["refactor"],
-          "modules": ["src/refactor.rs", "src/refactor", "src/cli/refactor.rs"],
-          "docs": ["docs/usage/look-up-symbols-and-affected-files.md", "docs/common-tasks.md#rename-a-function-and-its-calls"],
-          "tests": ["tests/refactor.rs"],
-          "verify": "langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing"
-        },
-        {
-          "id": "worked-examples",
-          "name": "Worked examples",
-          "status": "released",
-          "summary": "Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.",
-          "where": ["`langspan example list WORKSPACE`", "`langspan example retire WORKSPACE ID`", "a later session's briefing"],
-          "commands": ["example"],
-          "modules": ["crates/langspan-core/src/examples.rs", "src/hook/example_offer.rs"],
-          "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/protocol.rs"],
-          "verify": "langspan example list WORKSPACE"
-        },
-        {
           "id": "desktop-notices",
           "name": "Desktop notices",
           "status": "released",
@@ -336,11 +312,11 @@
           "status": "released",
           "issue": 1146,
           "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
-          "where": ["`/swarm <goal>` in `langspan` starts the connected agents", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
+          "where": ["`langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "`langspan swarm attach [SWARM]` (goes to the waiting agent)", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm end [SWARM]`", "`langspan swarm view [SWARM] [--follow]`"],
           "commands": ["swarm"],
-          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_control/swarm.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
+          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
           "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_control/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/tui.rs"],
+          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {
@@ -417,26 +393,13 @@
           "id": "workspace",
           "name": "Workspace",
           "status": "released",
-          "summary": "An inline front door for this checkout: events print to scrollback, one agents row, a prompt box with slash commands and a status line, with onboarding when nothing is set up.",
-          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "type / for commands"],
-          "commands": ["live"],
-          "slash_commands": ["/why", "/swarm", "/status", "/stop", "/connect", "/doctor", "/quit"],
-          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/tui/slash.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
+          "summary": "A short plain-text status of this checkout: agents working, who waits for you, running swarms and the tools connected. Before setup it shows what setup would do and changes nothing.",
+          "where": ["`langspan`", "Claude Code's and Grok Build's status bar"],
+          "commands": [],
+          "modules": ["src/cli/setup/overview.rs", "src/person/status_line.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
-          "tests": ["tests/live_terminal.rs", "tests/tui_matrix.rs", "tests/swarm_launch/tui.rs"],
-          "verify": "LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'"
-        },
-        {
-          "id": "web-dashboard",
-          "name": "Web dashboard",
-          "status": "released",
-          "summary": "The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.",
-          "where": ["`langspan dashboard`"],
-          "commands": ["dashboard"],
-          "modules": ["src/cli/run.rs"],
-          "docs": ["docs/usage/the-live-dashboard.md"],
-          "tests": ["tests/cli.rs", "tests/status_line.rs", "tests/mcp.rs"],
-          "verify": "langspan dashboard prints a pointer to langspan and rejects --listen"
+          "tests": ["tests/setup/guide.rs", "tests/redteam_cli.rs"],
+          "verify": "cargo nextest run -p langspan --test setup -E 'test(bare_langspan)'"
         },
         {
           "id": "status",
@@ -503,18 +466,6 @@
           "docs": ["docs/usage/checks-and-landing.md"],
           "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs"],
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
-        },
-        {
-          "id": "review",
-          "name": "Review handoff",
-          "status": "released",
-          "summary": "Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.",
-          "where": ["`langspan review`", "`langspan review handoff --summary TEXT`", "`langspan review resolve ID`"],
-          "commands": ["review"],
-          "modules": ["src/cli/review.rs", "src/cli/review"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/review.rs"],
-          "verify": "langspan review prints the comparison; it writes nothing"
         },
         {
           "id": "combined-check",
@@ -629,19 +580,6 @@
           "docs": ["docs/usage/person-touches-per-merged-change.md"],
           "tests": ["tests/report_touches.rs"],
           "verify": "langspan report touches --from FILE --person LOGIN"
-        },
-        {
-          "id": "stale-comparison",
-          "name": "With and without LangSpan comparison",
-          "status": "proposed",
-          "issue": 967,
-          "summary": "Run the STALE comparison of the same tasks with and without LangSpan and publish every attempt.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["benchmarks/coordination/README.md"],
-          "tests": [],
-          "verify": ""
         },
         {
           "id": "cache-hit-rate",

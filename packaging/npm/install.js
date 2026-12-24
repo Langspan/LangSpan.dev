@@ -133,7 +133,7 @@ if (require.main === module) {
     (done) => {
       console.log(done);
       if (process.env.npm_config_global === 'true') {
-        console.log('To connect your coding agents, run: langspan');
+        console.log('To connect your coding agents, run: langspan setup');
       }
     },
     (error) => {

@@ -200,6 +200,40 @@ fn a_reader_part_way_through_a_compaction_reads_what_it_leaves() {
     assert!(part_way.len() > 200 && part_way.len() < before.len());
 }
 
+#[test]
+fn the_newest_events_kept_are_those_in_the_log() {
+    for limit in [5, 150, 10_000] {
+        let log = Log::new("newest");
+        let path = log.path("store");
+        log.fill("store");
+        let mut store = log.open("store");
+        let same = |store: &Store| {
+            let (events, _, _) = Store::newest_events(&store.connection, limit).unwrap();
+            let mut newest = store.newest.borrow_mut();
+            assert_eq!(newest.read(&store.connection, limit).unwrap(), events);
+        };
+        same(&store);
+        for id in 0..9 {
+            let command = Command::WorkspaceRegister {
+                workspace_id: format!("late-{id}"),
+                root: format!("/late-{id}"),
+            };
+            store
+                .execute(&format!("late-{id}"), &command, &command, 90_000)
+                .unwrap();
+            same(&store);
+        }
+        begin(&mut store, &path);
+        same(&store);
+        while store.compaction_step().unwrap().is_none() {
+            same(&store);
+        }
+        same(&store);
+        store.compact(1, true).unwrap();
+        same(&store);
+    }
+}
+
 /// A plan worked out before another compaction ran describes a log that is
 /// no longer there.
 #[test]

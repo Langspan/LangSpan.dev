@@ -95,7 +95,7 @@ and a handoff plan. This repository carries it as follows:
 - The playbooks are the skills in `.agents/skills/`, one per playbook, plus
   `test-integrity` for the verification principles.
 - The tool index is in each skill's tools and method.
-- The competency evaluations are the [skill benchmark](../../benchmarks/skills/README.md).
+- The competency evaluations were the [skill benchmark, since removed](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/benchmarks/skills/README.md).
 
 ## Where the IDs come from
 
@@ -259,4 +259,3 @@ The [domain intake](domain-intake.md) ties these sources to observable LangSpan 
 | [Rust API Guidelines](https://github.com/rust-lang/api-guidelines) | Rust project, MIT or Apache-2.0. Naming, type safety and future-proofing chapters. | Reference when a new type or conversion changes a public boundary. |
 | [Tokio shutdown](https://tokio.rs/tokio/topics/shutdown) | Tokio project website, MIT. The guide separates shutdown signal, propagation and waiting. | Reference. Inspect the locked task API before relying on cancellation. |
 | [RustSec advisory database](https://github.com/rustsec/advisory-db/blob/main/LICENSE.txt) | RustSec database under CC0 with explicitly attributed CC-BY-4.0 GHSA entries. | Reference through the existing audit and deny checks. |
-| [Ratatui raw mode](https://ratatui.rs/concepts/backends/raw-mode/) | Ratatui project's MIT-licensed website. Consult the backend's version-specific API for actual cleanup. | Reference for terminal ownership with a real disconnect or interrupted setup. |

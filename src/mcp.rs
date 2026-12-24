@@ -402,7 +402,7 @@ impl ServerHandler for McpAdapter {
             .enable_resources()
             .enable_resources_subscribe();
         let mut capabilities = match self.list {
-            ToolList::All | ToolList::Wcp => tools.build(),
+            ToolList::All | ToolList::Nothing | ToolList::Wcp => tools.build(),
             ToolList::Hooked { .. } => tools.enable_tool_list_changed().build(),
         };
         channel::declare(&mut capabilities, self.accept_push);
@@ -857,6 +857,7 @@ mod tests {
         ] {
             assert!(ToolList::parse(tools, host).is_err(), "{tools:?} {host:?}");
         }
+        assert!(!ToolList::Nothing.lists(super::HIDDEN_WHEN_HOOKED[0], false));
         for name in super::HIDDEN_WHEN_HOOKED {
             assert!(super::TOOL_NAMES.contains(name), "{name}");
         }
@@ -951,7 +952,6 @@ mod tests {
             "langspan_message_status",
             "langspan_collisions",
             "langspan_flaky_tests",
-            "langspan_examples",
             "langspan_recall",
             "langspan_history",
             "langspan_today",

@@ -22,9 +22,6 @@ pub struct QueueView {
     pub waiting: Vec<langspan_core::QueuedLanding>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_failures: Vec<String>,
-    /// Filled in only for the person who asks with `land-queue`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub held: Vec<super::Held>,
 }
 
 /// One attempt at landing `target` while the push turn is held: the

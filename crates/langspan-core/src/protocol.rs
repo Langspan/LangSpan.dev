@@ -76,7 +76,6 @@ pub const CAPABILITIES: &[&str] = &[
     "versioned_keys",
     "wake",
     "withheld_events",
-    "worked_examples",
 ];
 
 const _: () = assert!(CAPABILITIES.len() <= 128, "Capabilities is a 128-bit set");

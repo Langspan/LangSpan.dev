@@ -382,7 +382,7 @@ Inspect a registered session's briefing from the terminal:
 | `langspan brief` in a terminal | Always the full view. | No; it does not suppress Bob's next hook briefing. |
 | MCP `langspan_brief` | The full view. | Yes. |
 
-The terminal view still requires a request ID in the current CLI. Use a fresh
+`langspan brief` still requires a request ID in the current CLI. Use a fresh
 ID for a new observation, or retry the identical ID and arguments if the
 outcome is unknown.
 
@@ -567,7 +567,7 @@ tool hooks' briefings.
 
 The watcher's mechanism is from Claude Code's documentation, and the tests run
 the real hook binary against a real coordinator. One live Claude Code 2.1.332
-run is [retained](../evidence/between-steps/README.md): an interactive session
+run is [retained](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/between-steps/README.md): an interactive session
 idle for 35 s was told a changed export and quoted it.
 
 To check it by hand:

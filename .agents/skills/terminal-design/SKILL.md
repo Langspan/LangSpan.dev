@@ -1,13 +1,13 @@
 ---
 name: terminal-design
-description: Design, polish or review LangSpan's terminal interface, setup guide and CLI output so they are clear, instant and honest. Use when asked to make the TUI feel exceptional or premium, improve Live, the run view, the home screen, setup or onboarding screens, add motion or a mascot, fix focus or keyboard behavior, or review a terminal screen.
+description: Design, polish or review LangSpan's CLI output, setup and status line so they are clear, instant and honest. Use when asked to make the terminal output feel exceptional or premium, improve the bare command, the swarm view, setup or onboarding, or the status line, or review what a command prints.
 ---
 
 # Terminal design
 
-The terminal interface is a professional instrument. Keys act instantly,
-what needs attention comes first, and every effect reports a real change of
-state.
+LangSpan has no screen of its own. Its commands and the hosts' status lines
+are a professional instrument: they answer at once and what needs attention
+comes first.
 
 ## Load
 
@@ -21,8 +21,7 @@ frequency model and test matrix.
 
 - Keep the shared data and operation model: the interface reads what the CLI
   and MCP read and never computes its own truth.
-- Never block input for an effect. `LANGSPAN_NO_ANIMATION` keeps everything
-  still.
+- Never add a screen or an effect a command must wait for.
 - Never invent progress, and keep "now" apart from "recent".
 
 ## Method
@@ -34,35 +33,30 @@ frequency model and test matrix.
    such as a blocked edit or a failing gate.
 3. **Order by attention:** what needs action, then what is running, then
    history. Each item says what happened, why, and what to do next.
-4. **Check the keys:** every action works from the keyboard, Escape closes at
-   once, focus is predictable, selection survives refresh, and the shell is
-   restored on exit and on error.
-5. **Give motion a job.** Name the state change each effect reports. Keys and
-   navigation never animate. A rare moment, such as finishing setup, may.
-   Draw each frame from the state and elapsed time alone, as Ember's `pose`
-   does, so a test can render any frame and the still one.
+4. **Check the questions:** each has a clear default and a flag that answers
+   it, and without a terminal the command changes nothing.
+5. **Check the pipe:** the same text reads well piped, with `NO_COLOR` and on
+   a dumb terminal.
 6. **Break it with worst-case data** from the matrix: zero, one and 100
-   agents, a 90-character name, wide characters, a narrow terminal, a resize
-   during refresh, monochrome and a disconnected coordinator. Change the
+   agents, a 90-character name, wide characters, control characters, a narrow
+   terminal, monochrome and a disconnected coordinator. Change the
    data, not the component.
 7. **Compare alternatives** when the choice is a matter of judgment, and let
    the owner decide.
 8. **Review the rendered result** with someone who didn't build it, doing the
-   task without coaching, Escape included.
+   task without coaching.
 
 ## Tools
 
 - `tmux new-session -d`, `tmux send-keys` and `tmux capture-pane -p` to drive
   and capture the real binary at a chosen size.
-- `LANGSPAN_NO_ANIMATION=1` for the still version.
-- `src/cli/live/tests.rs` and `tests/live_terminal.rs` for automated checks.
-- `ps -o %cpu` on the running process for idle CPU.
+- `src/cli/swarm_view/tests.rs`, `tests/setup/guide.rs` and
+  `tests/redteam_cli.rs` for automated checks.
 - The [feature map](../../../docs/feature-map.md).
 
 ## Examples
 
-- Bad: a shimmer on every row, or a 200 ms slide when Escape closes the
-  inspector.
+- Bad: a second screen for what one status line already says.
 - Bad: a header that counts "0 active" beside sessions from an hour ago.
 
 ## Evidence and acceptance
@@ -72,9 +66,8 @@ frequency model and test matrix.
   for a fixed time.
 - Watch a recording before attaching it. One that stops before the intended
   frame proves nothing.
-- The worst-case matrix exercised, in `src/cli/live/tests.rs` where it can be
-  automated.
-- Idle CPU, measured.
+- The worst-case matrix exercised, in `src/cli/swarm_view/tests.rs` where it
+  can be automated.
 
 ## Continue, stop or escalate
 

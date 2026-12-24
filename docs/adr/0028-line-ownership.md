@@ -317,7 +317,7 @@ were taken at their smallest:
   1,000–1,300 and 60.3 / 66.3 at 4,000–4,300 to 3.2 / 3.6, 4.0 / 4.6 and
   6.8 / 10.7 ms. The remaining cost grew with the written file's own entries
   (about 86 per file at the end of that run). The exact measured revisions
-  are unrecorded. [Launch and journal study inventory](../evidence/benchmark-inventory.md).
+  are unrecorded.
 
 Tests:
 

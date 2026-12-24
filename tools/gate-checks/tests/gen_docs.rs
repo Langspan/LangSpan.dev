@@ -10,9 +10,6 @@ const FIX: &str = "bash scripts/gate-checks.sh gen-docs";
 const ISSUES: &str = "https://github.com/Langspan/LangSpan.dev/issues";
 const PROTOCOL_PATH: &str = "crates/langspan-core/src/protocol.rs";
 const CAPABILITY_DOC: &str = "docs/adr/0037-protocol-capabilities.md";
-const README: &str = "README.md";
-const RESULT: &str = "docs/tables/readme-result.txt";
-const CLAIMS: &str = "docs/claims.json";
 const FEATURE_MAP: &str = "docs/feature-map.json";
 const FEATURE_PAGE: &str = "docs/feature-map.md";
 
@@ -21,24 +18,6 @@ const PROTOCOL: &str = "pub const CAPABILITIES: &[&str] = &[
     \"recap_since\",
 ];
 ";
-
-const RECORD: &str = "# Results
-
-## Conditions
-
-Text.
-
-| Family | N | Arm | Trials | Combined build passed | Tokens, total |
-|---|---|---|---|---|---|
-| pd | 2 | langspan | 5 | 5 of 5 (0.566 to 1.000) | 10 / 20 |
-| pd | 2 | clones | 5 | 0 of 5 (0.000 to 0.434) | 20 |
-| pd | 5 | langspan | 5 | 5 of 5 (0.566 to 1.000) | 80 |
-| pd | 5 | clones | 5 | 0 of 5 (0.000 to 0.434) | 40 |
-
-## Next
-";
-
-const CLAIMS_JSON: &str = r#"[{"id": "k1", "evidence": "docs/k1/results.md", "reproduce": "matrix.py report", "family": "pd", "values": {"passed": {"passed": "langspan", "n": [2, 5]}, "ratio": {"ratio": "langspan", "over": "clones", "column": "Tokens, total", "n": [2, 5]}, "trials": {"trials": "all"}}}]"#;
 
 const FEATURES: &str = r#"{"areas": [{"name": "Verified delivery", "summary": "Land only what passed.", "features": [{"id": "landing", "name": "Landing", "status": "released", "summary": "Push only a checked tree.", "where": ["`langspan land`"], "modules": ["src/checks/landing.rs"], "docs": ["docs/usage/checks-and-landing.md#landing", "README.md"], "tests": ["tests/landing.rs"], "verify": "langspan land --help"}, {"id": "limits", "name": "Run limits", "status": "proposed", "issue": 1153, "summary": "Choose how far a run goes."}]}]}"#;
 
@@ -83,16 +62,6 @@ impl Workspace {
             &format!("# MCP\n\nBefore.\n\n{marked}\nAfter.\n"),
         );
         ws.write(CAPABILITY_DOC, &format!("# ADR\n\n{marked}\nAfter.\n"));
-        ws.write("docs/k1/results.md", RECORD);
-        ws.write(CLAIMS, CLAIMS_JSON);
-        ws.write(
-            RESULT,
-            "[headline]\nPassed {passed}.\n\n[measured]\nPassed {passed}, at {ratio} times the tokens, in {trials} trials.\n\n[faq]\n{ratio} times.\n",
-        );
-        let readme = ["headline", "measured", "faq"]
-            .map(|name| format!("{BEGIN}: {name} -->\nstale\n{END}"))
-            .join("\n\nBetween regions.\n\n");
-        ws.write(README, &format!("# LangSpan\n\n{readme}\nAfter.\n"));
         ws.write(FEATURE_MAP, FEATURES);
         ws.write(FEATURE_PAGE, &format!("# Feature map\n\n{marked}\n"));
         ws
@@ -274,95 +243,6 @@ fn a_page_without_markers_fails() {
         format!(
             "gen-docs: docs/usage/mcp.md: needs one line starting '{BEGIN}' and, after it, one '{END}'\n"
         )
-    );
-}
-
-const SENTENCE: &str = "Passed 5 of 5, at 1.50 to 2.00 times the tokens, in 20 trials.";
-
-#[test]
-fn fills_the_readme_from_the_record() {
-    let ws = Workspace::new("fills");
-    let (code, report) = ws.run(&[]);
-    assert_eq!(code, 0, "{report}");
-    let expected = [
-        format!("{BEGIN}: headline -->\n\nPassed 5 of 5.\n\n{END}"),
-        format!("{BEGIN}: measured -->\n\n{SENTENCE}\n\n{END}"),
-        format!("{BEGIN}: faq -->\n\n1.50 to 2.00 times.\n\n{END}"),
-    ]
-    .join("\n\nBetween regions.\n\n");
-    assert_eq!(
-        ws.read(README),
-        format!("# LangSpan\n\n{expected}\nAfter.\n")
-    );
-}
-
-#[test]
-fn a_changed_record_changes_the_sentence() {
-    let ws = Workspace::new("changed-record");
-    ws.run(&[]);
-    ws.write("docs/k1/results.md", &RECORD.replace("| 80 |", "| 60 |"));
-    assert_eq!(ws.run(&["--check"]).0, 1);
-    ws.run(&[]);
-    assert!(
-        ws.read(README).contains("at 1.50 times the tokens"),
-        "{}",
-        ws.read(README)
-    );
-}
-
-#[test]
-fn a_figure_edited_by_hand_fails_the_check() {
-    let ws = Workspace::new("by-hand");
-    ws.run(&[]);
-    ws.write(README, &ws.read(README).replace("5 of 5", "4 of 5"));
-    let (code, report) = ws.run(&["--check"]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains(README), "{report}");
-}
-
-#[test]
-fn one_figure_for_differing_pass_counts_fails_naming_the_claim() {
-    let ws = Workspace::new("differing");
-    ws.write(
-        "docs/k1/results.md",
-        &RECORD.replace("| 5 | langspan | 5 | 5 of 5", "| 5 | langspan | 5 | 4 of 5"),
-    );
-    let (code, report) = ws.run(&["--check"]);
-    assert_eq!(code, 2, "{report}");
-    assert!(
-        report.contains(
-            "k1: langspan passed 4 of 5 and 5 of 5 across N = [2, 5]; one figure can't state both, so give passed one N"
-        ),
-        "{report}"
-    );
-}
-
-#[test]
-fn a_name_no_claim_defines_fails() {
-    let ws = Workspace::new("no-claim");
-    ws.write(RESULT, &ws.read(RESULT).replace("{passed}", "{pased}"));
-    let (code, report) = ws.run(&["--check"]);
-    assert_eq!(code, 2, "{report}");
-    assert!(
-        report.contains(&format!(
-            "{RESULT}: {{pased}} is no value in {CLAIMS}; add a claim that recomputes it"
-        )),
-        "{report}"
-    );
-}
-
-#[test]
-fn a_row_the_record_lacks_fails_naming_the_claim() {
-    let ws = Workspace::new("lacks-row");
-    ws.write(
-        "docs/k1/results.md",
-        &RECORD.replace("| pd | 2 | clones", "| pd | 3 | clones"),
-    );
-    let (code, report) = ws.run(&["--check"]);
-    assert_eq!(code, 2, "{report}");
-    assert!(
-        report.contains("k1: docs/k1/results.md has no ('pd', 2, 'clones')"),
-        "{report}"
     );
 }
 

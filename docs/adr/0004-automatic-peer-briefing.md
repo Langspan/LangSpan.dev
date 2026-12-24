@@ -124,9 +124,8 @@ a completed tool call has not been observed on the host.
 **Changes only (added 26 November 2026, issue #222).** The fingerprint above
 made a briefing all or nothing: any change, including a peer re-editing a file
 it had already edited or two peers swapping places in the order, delivered the
-whole briefing again, every turn and after every tool call. In the third K1
-pilot the `langspan` arm used 1,911k cache tokens against 516k for
-`awareness_only`, mostly from the skill and these repeats. Now a briefing at a
+whole briefing again, every turn and after every tool call. These
+repeats and the skill were most of the extra cache tokens. Now a briefing at a
 prompt or mid-turn carries only what changed since the session was last told,
 and the full view goes only to a session start (a new, resumed or compacted
 context) and to an explicit request (`langspan brief SESSION` or the MCP tool
@@ -229,11 +228,8 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   `place-told-briefing-response-v10.json`); it comes only in a briefing of
   changes only, which the `briefing_memory` capability already gates, so an
   older coordinator's briefing reads as untold and says the place in full.
-  In the benchmark's dry runs (one run per family, N = 5, seed 7) this and
-  the shorter pointer cut the context added per trial from 22,961 to 14,964
-  bytes in `push_contention`, 37,927 to 24,737 in `discovered_change` and
-  25,000 to 19,314 in `rename_vs_new_caller`, with every trial's combined
-  tests passing and no refusals before or after.
+  This and the shorter pointer cut the context added per trial. The evidence
+  was removed on 23 December 2026 and is in the Git history.
 - *A worktree named from the reader's (added 28 November 2026, issue #674).*
   Where the hook names a peer's worktree, in a peer line or an in-flight
   line, it gives the path from the reader's own worktree root when that is
@@ -260,7 +256,7 @@ once per hook run and phase. The session's activity keeps the turns, the bytes,
 and the largest turn (its own context and the mid-turn notes after it).
 `langspan status` prints them per session with an estimate in tokens at 4
 bytes per token (`BYTES_PER_TOKEN`), an estimate only; `status --json` has the
-counts. The benchmark's run record reports them per task and per trial. The
+counts. The
 budget is 256 bytes, about 64 tokens, per turn on average for a typical
 session (`CONTEXT_BUDGET_BYTES_PER_TURN`), held by
 `a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_it`:

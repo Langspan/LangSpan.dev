@@ -87,7 +87,6 @@ export const CAPABILITIES = [
   "versioned_keys",
   "wake",
   "withheld_events",
-  "worked_examples",
 ] as const;
 
 /**
