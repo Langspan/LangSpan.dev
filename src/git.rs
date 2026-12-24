@@ -172,7 +172,6 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
 }
 
 pub(crate) struct Settings {
-    /// See [`filter_overrides`].
     pub(crate) no_filters: Vec<String>,
     /// Git may then take a file it left out as there once it is, and says
     /// nothing of it in the index.

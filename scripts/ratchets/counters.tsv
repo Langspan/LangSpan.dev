@@ -30,10 +30,10 @@ pub	langspan	511
 pub	langspan-core	499
 pub	langspan-graph	28
 sleep	langspan	2
-slice	langspan	77
+slice	langspan	76
 slice	langspan-core	1
 slice	langspan-graph	6
-string-error	langspan	89
+string-error	langspan	88
 string-error	langspan-graph	3
 suppression	langspan	13
 suppression	langspan-core	31
