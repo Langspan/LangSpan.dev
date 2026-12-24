@@ -990,7 +990,10 @@ fn show_grok_import(home: &UserHome) {
 
 /// Whether a coordinator accepts connections, started here if none did.
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
-    let _ = crate::hook_workspace::START.set(start_coordinator);
+    let _ = crate::ipc::client::START.set(|state_dir, until| {
+        before_the_next_start();
+        start_coordinator(state_dir, until)
+    });
     let outcome = start_for(None, state_dir, until);
     if let Some(line) = outcome.log_line(state_dir) {
         crate::text::log_line::log_json(&line);
@@ -998,7 +1001,16 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     outcome.is_ready()
 }
 
+fn before_the_next_start() {
+    let next = std::time::Instant::now() + std::time::Duration::from_millis(10);
+    crate::process::bounded::wait_for_deadline(next);
+}
+
 pub fn start_for_a_command(state_dir: &std::path::Path) {
+    let _ = crate::ipc::client::START.set(|state_dir, until| {
+        before_the_next_start();
+        start_for(None, state_dir, until).is_ready()
+    });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     start_for(None, state_dir, until);
 }
