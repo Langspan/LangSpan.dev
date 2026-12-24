@@ -532,6 +532,62 @@ fn a_branch_that_names_another_ref_moves_with_it() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
+/// However many branches there are, a scan opens none it knows: the scan goes
+/// on when the commit of one can no longer be opened.
+#[test]
+fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
+    let repo = Repo::new("known-trees");
+    repo.git(&["branch", "side"]);
+    repo.commit("two");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    let known = repo.remembering(&mut memo);
+    let side = known.branches.iter().find(|branch| branch.name == "side");
+    let (folder, file) = side.unwrap().commit.split_at(2);
+    let commit = repo.root.join(".git/objects").join(folder).join(file);
+    fs::rename(&commit, repo.base.join("commit")).unwrap();
+    assert_eq!(
+        repo.try_remembering(&mut memo).map_err(String::from),
+        Ok(known)
+    );
+    assert!(
+        scan(&repo.root, far()).is_err(),
+        "a new scan did not miss it"
+    );
+}
+
+/// Wherever Git keeps its refs: a file each, one file, or tables.
+#[test]
+fn a_branch_made_moved_or_deleted_is_seen_in_every_store_of_refs() {
+    let repo = Repo::new("stores");
+    repo.commit("two");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    let mut last = repo.remembering(&mut memo);
+    let nothing: &[&str] = &["for-each-ref"];
+    let pack: &[&str] = &["pack-refs", "--all"];
+    let tables: &[&str] = &["refs", "migrate", "--ref-format=reftable"];
+    for (store, after) in [(nothing, nothing), (pack, pack), (tables, nothing)] {
+        repo.git(store);
+        let changes: [&[&str]; 4] = [
+            &["branch", "team/one/a", "main"],
+            &["branch", "team/one/b", "main"],
+            &["branch", "-f", "team/one/a", "main~1"],
+            &["branch", "-D", "team/one/b"],
+        ];
+        for change in changes {
+            repo.git(change);
+            repo.git(after);
+            let now = repo.remembering(&mut memo);
+            assert_eq!(now, repo.fresh(), "{store:?} {change:?}");
+            assert_ne!(now.branches, last.branches, "{store:?} {change:?}");
+            last = now;
+        }
+        repo.git(&["branch", "-D", "team/one/a"]);
+        last = repo.remembering(&mut memo);
+    }
+}
+
 /// Git compares times in whole seconds and says nothing of a link made in the
 /// second of the copy. `SETTLE` is longer, so such a file is still doubted.
 #[test]

@@ -563,15 +563,46 @@ struct Listing {
     status: status::Status,
 }
 
-fn branches(root: &Path, deadline: Instant) -> Result<Vec<BranchRecord>, crate::git::GitError> {
+/// The local branches. Git tells what each points to from its refs alone; only
+/// a commit that `known` has not is opened for its tree.
+fn branches(
+    root: &Path,
+    known: &[BranchRecord],
+    deadline: Instant,
+) -> Result<Vec<BranchRecord>, crate::git::GitError> {
     let arguments = [
         "for-each-ref",
         "--sort=refname",
-        "--format=%(refname)%00%(objectname)%00%(tree)%00",
+        "--format=%(refname)%00%(objectname)%00",
         "refs/heads/",
     ];
     let listed = crate::git::output(root, &raw(&arguments), deadline, usize::MAX)?;
-    Ok(parse_branches(&listed)?)
+    let mut branches = parse_branches(&listed)?;
+    let known = known
+        .iter()
+        .map(|old| (old.commit.clone(), old.tree.clone()));
+    let mut trees: BTreeMap<String, String> = known.collect();
+    let commits = branches.iter().map(|branch| &branch.commit);
+    let new: BTreeSet<_> = commits
+        .filter(|new| !trees.contains_key(*new))
+        .cloned()
+        .collect();
+    if !new.is_empty() {
+        let arguments = raw(&["cat-file", "--batch-check=%(objectname)"]);
+        let asked = new
+            .iter()
+            .map(|commit| format!("{commit}^{{tree}}\n"))
+            .collect();
+        let (_, told) =
+            crate::git::run_with_input(root, &arguments, &[], asked, deadline, usize::MAX)?;
+        let told = String::from_utf8_lossy(&told);
+        trees.extend(new.into_iter().zip(told.lines().map(str::to_owned)));
+    }
+    for branch in &mut branches {
+        branch.tree = trees.get(&branch.commit).cloned().unwrap_or_default();
+        validate_object(&branch.tree)?;
+    }
+    Ok(branches)
 }
 
 fn head_tree(
@@ -752,7 +783,7 @@ fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
         .filter(|record| !record.is_empty())
     {
         let fields: Vec<_> = record.split(|byte| *byte == 0).collect();
-        if fields.len() != 4 || !fields[3].is_empty() {
+        if fields.len() != 3 || !fields[2].is_empty() {
             return Err("Git branch enumeration is malformed".into());
         }
         let text =
@@ -761,16 +792,14 @@ fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
             .strip_prefix("refs/heads/")
             .ok_or("Git returned a non-local branch")?;
         let commit = text(fields[1])?;
-        let tree = text(fields[2])?;
         validate_object(commit)?;
-        validate_object(tree)?;
         if name.is_empty() {
             return Err("Git branch name is empty".into());
         }
         branches.push(BranchRecord {
             name: name.into(),
             commit: commit.into(),
-            tree: tree.into(),
+            tree: String::new(),
         });
     }
     Ok(branches)
