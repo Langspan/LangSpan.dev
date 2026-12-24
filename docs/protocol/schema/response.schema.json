@@ -85,6 +85,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {"const": "conflict"},
+        "semantic_status": {"enum": ["cold", "warm"]},
         "holders": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/holder"}, "minItems": 1}
       }
     },

@@ -490,7 +490,6 @@ pub struct ToldNotice {
 
 /// A session an interface notice was told to, and how (issue #489).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct NoticeRecipient {
     pub notice_id: String,
     pub session_id: String,
