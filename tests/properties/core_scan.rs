@@ -153,7 +153,7 @@ fn prompted(
         activity: Activity::new(),
         check_runs,
         write_counts: auto_check::WriteCounts::default(),
-        retention_days: None,
+        retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let mut owner = Owner::start(parts, &clock);
 

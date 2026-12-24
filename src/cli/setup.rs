@@ -3,6 +3,7 @@
 mod brand;
 mod grok_flag;
 mod overview;
+mod own_folders;
 mod repository;
 pub use overview::overview;
 pub use repository::setup_repository;
@@ -534,7 +535,7 @@ pub fn user_install(
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover =
-        user_install::Leftover::check(&home.home, &state_dir, purge, install, hosts.is_none())?;
+        own_folders::leftover(&home.home, &state_dir, purge, (install, hosts.is_none()))?;
     let with_skill = options.remove("--skill").is_some();
     if with_skill && !install {
         return Err(
@@ -1392,6 +1393,7 @@ fn push_hook(
     } else {
         let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
         removed.extend(hook::remove_push_files(program.1, apply)?);
+        removed.extend(own_folders::folders_not_allowed(home, program.1, apply)?);
         removed
     };
     for change in &changes {

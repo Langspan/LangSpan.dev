@@ -1,0 +1,28 @@
+exit 0
+@@@@ stdout
+https://github.com/o/r/issues/7
+Commented on #7.
+@@@@ argv
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--limit] [20] [--json] [number,title]
+gh [issue] [view] [7] [--repo] [o/r] [--json] [body,labels,comments]
+gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
+gh [issue] [comment] [7] [--repo] [o/r] [--body-file] [-]
+@@@@ body
+The macOS checks ended with cancelled on main at [`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003).
+
+Run: https://github.com/o/r/actions/runs/200
+
+### Failing jobs
+
+- Linux tests 2: failure https://github.com/o/r/actions/runs/200/job/2
+- Linux: failure https://github.com/o/r/actions/runs/200/job/3
+
+### Failed tests
+
+- `cli_golden every_option_against_every_command`
+
+### What came in
+
+https://github.com/o/r/commits/c0ffee0000000000000000000000000000000003
+
+Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When macOS is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.

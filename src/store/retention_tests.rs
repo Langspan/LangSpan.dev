@@ -99,6 +99,22 @@ fn begin(store: &mut Store, path: &Path) -> CompactionReport {
     report
 }
 
+fn at_once(store: &mut Store) -> CompactionReport {
+    let basis = store.compaction_basis(7).unwrap();
+    let Ok(plan) = basis.plan(&store.connection).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    let created = (store.wall_ms)();
+    let transaction = store.connection.transaction().unwrap();
+    plan.write(&transaction, created).unwrap();
+    plan.delete_events(&transaction, 0, plan.target).unwrap();
+    let removed = format!("DELETE FROM receipts WHERE {RECEIPTS_REMOVED}");
+    let before = [plan.receipts_before, plan.cutoff];
+    transaction.execute(&removed, before).unwrap();
+    transaction.commit().unwrap();
+    plan.report
+}
+
 fn finish(store: &mut Store) -> (usize, CompactionReport) {
     for slices in 1..10_000 {
         if let Some(report) = store.compaction_step().unwrap() {
@@ -109,16 +125,14 @@ fn finish(store: &mut Store) -> (usize, CompactionReport) {
 }
 
 #[test]
-fn a_compaction_in_slices_leaves_what_one_at_once_leaves() {
+fn a_compaction_in_slices_leaves_what_one_transaction_leaves() {
     let log = Log::new("equal");
     log.fill("sliced");
     std::fs::copy(log.path("sliced"), log.path("whole")).unwrap();
     let copied = "SELECT CAST(max(seq) AS TEXT) FROM events";
     let copied: i64 = rows(&log.path("whole"), copied)[0].parse().unwrap();
     let (mut sliced, mut whole) = (log.open("sliced"), log.open("whole"));
-    let Outcome::Compaction { report } = whole.compact(7, true).unwrap() else {
-        panic!("the compaction was refused")
-    };
+    let report = at_once(&mut whole);
     assert!(report.events > 2 * SLICE_EVENTS as u64, "{report:?}");
     begin(&mut sliced, &log.path("sliced"));
     let (slices, in_slices) = finish(&mut sliced);
@@ -216,6 +230,56 @@ fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
 }
 
+#[test]
+fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
+    let log = Log::new("day-old");
+    let mut store = log.open("store");
+    let mut run = |id: &str, command: Command| {
+        let done = store.execute(id, &command, &command, 1000).unwrap();
+        assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+    };
+    let register = |id: &str| Command::WorkspaceRegister {
+        workspace_id: id.into(),
+        root: format!("/{id}"),
+    };
+    run("old", register("w"));
+    run("old-again", register("w"));
+    let message = serde_json::json!({
+        "op": "send_message", "workspace_id": "w", "from": null, "to": null, "text": "x", "paths": []
+    });
+    run("message", serde_json::from_value(message).unwrap());
+    log.wall.fetch_add(DAY_MS + 1, Ordering::Relaxed);
+    run("new", register("w-2"));
+    let receipts = |path: &Path| rows(path, "SELECT request_id FROM receipts ORDER BY rowid");
+    let path = log.path("store");
+    assert_eq!(receipts(&path), ["old", "old-again", "message", "new"]);
+    assert_eq!(begin(&mut store, &path).receipts, 2);
+    finish(&mut store);
+    assert_eq!(receipts(&path), ["message", "new"]);
+}
+
+#[test]
+fn a_compaction_by_hand_commits_slice_after_slice() {
+    let log = Log::new("by-hand");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let count = |table: &str| {
+        rows(
+            &path,
+            &format!("SELECT CAST(count(*) AS TEXT) FROM {table}"),
+        )
+    };
+    let (events, receipts) = (count("events"), count("receipts"));
+    let refuse = "CREATE TRIGGER refuse BEFORE DELETE ON receipts
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+    store.connection.execute_batch(refuse).unwrap();
+    assert!(store.compact(7, true).is_err());
+    assert_eq!(count("receipts"), receipts);
+    assert_ne!(count("events"), events);
+    assert!(super::super::chain::verify(&path).unwrap().ok);
+}
+
 /// A plan worked out before another compaction ran describes a log that is
 /// no longer there.
 #[test]
@@ -243,4 +307,85 @@ fn receipts_this_build_cannot_read_are_counted_beside_the_coordinator() {
     let damage = "UPDATE receipts SET outcome_json = '{broken' WHERE request_id LIKE 'w-3-%'";
     store.connection.execute(damage, []).unwrap();
     assert_eq!(unreadable_receipts(&log.path("store")).unwrap(), 40);
+}
+
+#[test]
+fn a_log_grown_during_a_long_read_is_cut_back_after_it() {
+    let log = Log::new("wal");
+    let path = log.path("store");
+    let store = log.open("store");
+    let size = || std::fs::metadata(log.path("store-wal")).unwrap().len() as i64;
+    let write = |sql: &str| store.connection.execute_batch(sql).unwrap();
+    let reader = read_only(&path).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM events;")
+        .unwrap();
+    write("CREATE TABLE filler(b); INSERT INTO filler VALUES (zeroblob(70000000));");
+    assert!(size() > super::super::LOG_BYTES, "{}", size());
+    drop(reader);
+    write("DELETE FROM filler;");
+    write("DROP TABLE filler;");
+    assert!(size() <= super::super::LOG_BYTES, "{}", size());
+}
+
+#[test]
+fn a_resume_inside_the_deleted_range_is_not_followed() {
+    let log = Log::new("resume");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let reader = super::super::EventReader::open(&path).unwrap();
+    let head = store.compaction_basis(7).unwrap().head.unsigned_abs();
+    assert_eq!(reader.kept().unwrap(), (1, head));
+    begin(&mut store, &path);
+    let followed = (store.compacted_seq + 1, head);
+    assert_eq!(reader.kept().unwrap(), followed, "before the first slice");
+    finish(&mut store);
+    let marker = rows(&path, "SELECT CAST(min(seq) AS TEXT) FROM events")[0].clone();
+    assert!(marker.parse::<u64>().unwrap() < followed.0);
+    assert_eq!(reader.kept().unwrap(), followed);
+}
+
+#[test]
+fn a_new_file_gives_its_free_pages_back_in_small_steps() {
+    let log = Log::new("give-back");
+    log.fill("store");
+    let mut store = log.open("store");
+    store.compact(7, true).unwrap();
+    let pages = |store: &Store, pragma: &str| -> i64 {
+        let read = store
+            .connection
+            .pragma_query_value(None, pragma, |row| row.get(0));
+        read.unwrap()
+    };
+    let mut before = pages(&store, "page_count");
+    let (first, mut steps) = (before, 0);
+    while store.give_space_back().unwrap() {
+        let now = pages(&store, "page_count");
+        assert!(
+            (1..=18).contains(&(before - now)),
+            "{before} to {now} pages"
+        );
+        (before, steps) = (now, steps + 1);
+    }
+    assert!(
+        steps > 3 && before < first * 2 / 3,
+        "{first} to {before} pages"
+    );
+    assert!(first - before > (steps - 1) * 16, "{steps} steps");
+    assert!(pages(&store, "freelist_count") * 5 <= before);
+    assert!(super::super::chain::verify(&log.path("store")).unwrap().ok);
+}
+
+#[test]
+fn an_older_file_keeps_its_size() {
+    let log = Log::new("older");
+    log.fill("store");
+    let old = Connection::open(log.path("store")).unwrap();
+    old.execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+        .unwrap();
+    drop(old);
+    let mut store = log.open("store");
+    store.compact(7, true).unwrap();
+    assert!(!store.give_space_back().unwrap());
 }

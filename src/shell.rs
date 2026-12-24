@@ -19,6 +19,7 @@ mod push_text;
 pub(crate) mod running;
 pub mod sender;
 mod snapshot;
+pub(crate) mod written;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};

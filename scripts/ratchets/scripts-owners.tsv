@@ -4,20 +4,18 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	25
+ceiling	24
 scripts/capture-codex.sh	hook	tests/hosts/capture_codex.rs
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
 scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh
 scripts/ci-changes.sh	checks	.github/workflows/check.yml
-scripts/ci-failed-tests.sh	checks	scripts/ci-shard-results.sh
 scripts/ci-fast-targets.sh	checks	scripts/check.sh
 scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
 scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
 scripts/demo-two-developers.sh	cli	scripts/check.sh
-scripts/fixed-sleeps.tsv	checks	tools/gate-checks/src/cmd/fixed_sleeps.rs
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
 scripts/gate-checks.sh	checks	scripts/land-gate.sh
 scripts/gate-tests.sh	checks	scripts/land-gate.sh
@@ -28,5 +26,6 @@ scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml
 scripts/land-gate.sh	checks	.langspan/land.json
 scripts/ratchets	checks	tests/ratchets.rs
+scripts/main-red.sh	checks	.github/workflows/check.yml
 scripts/test-foreign-home.sh	checks	scripts/check.sh
 scripts/verify-promotion.sh	checks	.langspan/promotion.json
