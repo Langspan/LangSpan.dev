@@ -25,7 +25,7 @@ Run the tests of these rows with
 | Bug | Fix | Property the bug violated | Status | Test, or why none |
 | --- | --- | --- | --- | --- |
 | #244 | b98727f6 | A wait that ends with an unreadable answer is one stale refusal. | Property test | `core_area::a_wait_that_ends_unreadable_is_one_stale_refusal`. Don't refuse a wait that ends unreadable. 128 cases. |
-| #775 | 68455d70 | A refused event or reservation leaves the state and its counters as they were. | Covered | Existing tests in `crates/langspan-core/tests/properties.rs`: `a_refused_event_leaves_the_state_unchanged` and `a_refused_reservation_leaves_the_counters_unchanged`. The first fails when a landing's line is created before its check; the second, which tries every small case, fails when a counter is. |
+| #775 | 68455d70 | A refused event or reservation leaves the state and its counters as they were. | Covered | Existing tests in `crates/langspan-core/tests/core/properties.rs`: `a_refused_event_leaves_the_state_unchanged` and `a_refused_reservation_leaves_the_counters_unchanged`. The first fails when a landing's line is created before its check; the second, which tries every small case, fails when a counter is. |
 | #829 | 9e4c4b79 | Coverage counts only the files a scan of this run found indexed. | Property test | `graph::core_properties::coverage_counts_only_files_a_scan_of_this_run_found_indexed`. Never report a scan as running. 24 cases. |
 | #845 | c7b08af9 | — | None | A benchmark's stand-in waited out its time limit. |
 | #944 | — | — | None | Closed as a duplicate of #883, which was closed as not planned. No fix landed. By reading only, a later prompt still replaces the summary that names a session's issue. |

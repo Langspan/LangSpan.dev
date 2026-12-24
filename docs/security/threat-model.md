@@ -476,7 +476,7 @@ file or network path is added.
 | Denial of service | A batch names at most 64 operations; a stop touches only its session's active leases. Both run inside the existing 1.5 s budget, and a failure prints nothing. A stop is not kept for resending, so a down coordinator leaves the admissions to their TTL, as before. |
 | Elevation of privilege | Stop hooks never print, so they cannot keep a host working or block it. `PostToolBatch` prints only a briefing in `additionalContext`, never a decision. A snapshot can only cause a later `stale_base` refusal, never an admission; it is not reported as a read, and the admission it follows still says its base was not compared. |
 
-Guarded by tests (`tests/turn_events.rs`, `crates/langspan-core/tests/host_stops.rs`):
+Guarded by tests (`tests/turn_events.rs`, `crates/langspan-core/tests/core/host_stops.rs`):
 only the stopping session's open tool admissions are released; a parent's
 stop leaves a running subagent's admissions open; free text is never kept as
 a failure; a stop prints nothing; an unknown session is not registered by a

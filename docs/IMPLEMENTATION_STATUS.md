@@ -647,7 +647,7 @@ one-hop mention between them, the `edges` that join units, the planned files
 a live admission or intent holds (`live`), and the index coverage. Without a
 complete scan the groups use shared files alone and `by_files_only` says so.
 Read-only. Mentions are found by name, not resolved. Tests:
-`crates/langspan-core/tests/plan_work.rs` (in process) and `tests/graph.rs`
+`crates/langspan-core/tests/core/plan_work.rs` (in process) and `tests/graph.rs`
 (real daemon and indexer). One run of two real Claude Code sessions, each
 holding one group's files at the same time, had no refused admission
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/plan-work/README.md)); they admitted files and did not
@@ -662,7 +662,7 @@ in a file the other session worked on, and the renamer is told of that peer;
 with no finished scan the briefing says prediction is unavailable. Informs
 only. A name match, not a resolved call; the command line takes one part. Tests:
 `tests/typed_intents.rs` (real daemon, index and Claude Code hook) and
-`crates/langspan-core/tests/typed_intents.rs` (in process). One run of two
+`crates/langspan-core/tests/core/typed_intents.rs` (in process). One run of two
 real Claude Code sessions, one declaring the rename, had the other quote the
 plan and answer with the new name
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/typed-intents/README.md)); no other host has run it.
@@ -679,7 +679,7 @@ shows it improving an outcome.
 | Recap | `recap WORKSPACE` and MCP `langspan_recap`: a bounded account from projected state, under 48 KiB | One workspace at a time. `status` is bounded the same way and pages full history with `status --all`. |
 | Notes | `remember` / `forget` and MCP tools; one line of at most 400 bytes about the workspace or up to 8 files; told to sessions working there; kept across restarts; 64 per workspace | Local only. Any local session can read and forget any note. |
 | Scan outcome | A failed scan is state (`scan_failed`), recorded once per distinct reason and cleared by a complete scan | The reason is the observer's own bounded message. |
-| Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |
+| Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/core/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |
 | Doctor | `doctor [--root DIR]` checks the coordinator, workspaces, scans, index coverage, publication and installed hooks; exit 1 if anything needs attention; `--json` | It cannot see whether Codex has approved its hooks. |
 
 Sixteen MCP tools. Tests: four pure-core cases and two end-to-end cases,

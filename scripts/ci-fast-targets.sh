@@ -2,10 +2,10 @@
 # The cargo targets a pull request's fast lane builds, one argument per line,
 # for scripts/check.sh to pass to nextest, which builds every target it is
 # given before filtering: without these it built every test binary to run 67
-# of 148. It prints `--lib`, `--bins`, a `--test` for each integration test of
+# of 148. It prints `--lib`, `--bins`, a `--test` for each test program of
 # langspan-core and langspan-graph, and one for each binary_id(langspan::NAME)
 # in the `ci-fast` filter (.config/nextest.toml). A `--test` name applies to
-# every package, so tests/briefing.rs is built, then left out by the filter.
+# every package, so those programs share no name with one in tests/.
 #
 # On a pull request (GITHUB_EVENT_NAME) whose HEAD^1..HEAD, the range
 # scripts/ci-changes.sh reads, touches the bare command or `langspan watch`, it

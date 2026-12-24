@@ -479,7 +479,7 @@ pub(crate) fn marked() -> bool {
 }
 
 fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
-    if let Ok(pid) = std::env::var("LANGSPAN_TEST_HOST_PID") {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -412,7 +412,7 @@ The rule is now:
 `PeerRelation::Parent` is removed from the briefing: the core no longer
 produces it. The briefing is a response, never stored, and hook and daemon
 are one binary, so no stored record or version changes. Tests:
-`crates/langspan-core/tests/briefing.rs`
+`crates/langspan-core/tests/core/briefing.rs`
 (`a_recorded_subagents_first_briefing_names_no_parent` replays the recorded
 coordinator log up to the subagent's first Read and failed before the change
 with the parent and its task line in the briefing;

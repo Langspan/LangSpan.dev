@@ -153,8 +153,13 @@ mod unix {
         crate::tmux::resolve_program("codex", crate::tmux::search_path().as_deref())
     }
 
+    /// How long Codex may take to answer about its hooks.
+    pub(super) fn codex_answers() -> Duration {
+        crate::text::test_setting::at_most("LANGSPAN_TEST_CODEX_ANSWER_MS", Duration::from_secs(10))
+    }
+
     fn deadline() -> Instant {
-        Instant::now() + Duration::from_secs(10)
+        Instant::now() + codex_answers()
     }
 
     fn approved(count: usize) -> String {
@@ -419,5 +424,13 @@ mod unix {
             println!("`{command}` did not finish ({status}).");
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn codex_has_ten_seconds_to_answer_about_its_hooks() {
+        assert_eq!(super::unix::codex_answers().as_secs(), 10);
     }
 }

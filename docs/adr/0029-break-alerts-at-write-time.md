@@ -414,8 +414,8 @@ count and an unquoted delimiter get none
 a diagnostic note and no delay beyond the budget; and when three notices'
 breaks do not all fit one alert, the ones left out are told at the next
 write with the same calls, and the ones shown are not repeated.
-`crates/langspan-graph/tests/calls.rs` covers call extraction and parameter
-counts for every indexed language, `crates/langspan-core/tests/call_breaks.rs`
+`crates/langspan-graph/tests/languages/calls.rs` covers call extraction and parameter
+counts for every indexed language, `crates/langspan-core/tests/core/call_breaks.rs`
 the fit rule and the bounds, and `src/regions/breaks.rs` placing replacements and
 hunks, refusing a replacement whose result would pass the parser's bound,
 and checking a multiline call when only its argument line is written.
@@ -430,11 +430,11 @@ a Go function moved to another file, not told as removed
 (`a_removed_name_still_defined_elsewhere_is_not_told`); and a TypeScript type
 change that keeps the count, not told
 (`a_signature_change_that_keeps_the_count_is_not_told_at_the_write`).
-`crates/langspan-graph/tests/renames.rs` covers rename detection in the four
+`crates/langspan-graph/tests/languages/renames.rs` covers rename detection in the four
 languages, a renamed method and arrow function, a changed body at the same
 lines as `same_signature`, a changed body over other lines, parameter or
 return type staying a removal and an addition, and ambiguous, undigested and
-type pairs never linked; `crates/langspan-core/tests/renames.rs`
+type pairs never linked; `crates/langspan-core/tests/core/renames.rs`
 the shape of a `renamed` change; `src/graph.rs` a rename through a real index
 pass and an index from before body digests; and `src/regions/breaks.rs` the rename and
 removal lines and their bounds.
@@ -443,7 +443,7 @@ repository: Alice renames `parse_config` in a linked worktree and saves, and
 Bob's `Write` in the main checkout that calls `parse_config` gets the alert
 naming the rename and the worktree, once
 (`a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name`).
-`crates/langspan-core/tests/elsewhere.rs` covers judging the change in its
+`crates/langspan-core/tests/core/elsewhere.rs` covers judging the change in its
 own worktree's index: no alert without that index or with a partial one,
 none for a session of another repository, and no worktree named for a
 session of the worktree that made it.

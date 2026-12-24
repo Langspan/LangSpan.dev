@@ -23,7 +23,7 @@ const PUSH_EVERY: Duration = Duration::from_secs(30);
 
 #[cfg(debug_assertions)]
 fn confirm_within() -> Duration {
-    std::env::var("LANGSPAN_TEST_PUSH_CONFIRM_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_PUSH_CONFIRM_MS")
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
         .filter(|ms| (1000..=30_000).contains(ms))

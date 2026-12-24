@@ -32,7 +32,7 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Inverted pyramid | Invest in the codebase and static checks before text or orchestration. | Convention: a change that adds a rule to a doc or skill names the stronger layer it considered and why it can't hold the rule. |
 | Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `tools/gate-checks`, run by `tests/ratchets.rs`, and `tools/gate-checks/src/cmd/fixed_sleeps.rs`. |
 | Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `tools/gate-checks/src/rules/restricted.rs`. |
-| Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/architecture.rs` and the module-dependency ratchet in `tools/gate-checks`. |
+| Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/core/architecture.rs` and the module-dependency ratchet in `tools/gate-checks`. |
 | Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `tools/gate-checks/src/cmd/fixed_sleeps.rs` and the sleep ratchet, `tools/gate-checks/src/rules/restricted.rs`. |
 | Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `tools/gate-checks/src/rules/comments.rs`, run by `tests/ratchets.rs`. |
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
@@ -61,7 +61,7 @@ Pursue one measurable objective through the simplest correct change, starting fr
 | Constraint preservation | Define correctness and security before optimizing. | `tests/protocol.rs` for wire contracts; reject gains that weaken a check. |
 | Architectural leverage | Remove work before speeding up the rest. | Compare end to end with `tests/hot_path_bench/bench.rs`. |
 | Historical regression mining | Turn past failures into a regression corpus. | Convention: no tool inventories past defects. |
-| Invariant discovery | Write down each assumption; prove it or find a counterexample. | `crates/langspan-core/tests/properties.rs` and `tests/parser_properties.rs`. |
+| Invariant discovery | Write down each assumption; prove it or find a counterexample. | `crates/langspan-core/tests/core/properties.rs` and `tests/parser_properties.rs`. |
 | Constructive research assumptions | Assume a large gain exists to drive a search; never report the assumption. | Convention: only an independent check settles it. |
 
 ### Lauren’s four engineering prompts
@@ -77,7 +77,7 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Principle | What to do and what the reviewer checks | Evidence to inspect |
 | --- | --- | --- |
 | Independent test oracle | Derive expectations from a source independent of the candidate. | Convention: a reviewer traces the expectation's source. |
-| Characterization testing | Capture behavior before refactoring; list known defects separately. | `crates/langspan-core/tests/replay.rs`. |
+| Characterization testing | Capture behavior before refactoring; list known defects separately. | `crates/langspan-core/tests/core/replay.rs`. |
 | Differential testing | Replay identical inputs against baseline and candidate; explain each difference. | `crates/langspan-core/tests/decision_golden.rs`. |
 | Property-based testing | Generate inputs for a stated invariant; keep the seed and minimized case. | `tests/parser_properties.rs`. |
 | Mutation testing | Inject a wrong decision and confirm the intended assertion fails. | Convention: a reviewer checks the mutant is meaningful. |
@@ -93,8 +93,8 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Principle | In this codebase | Check |
 | --- | --- | --- |
 | DRY | Each rule, formula and wire format has one owner. | Convention: no tool tells a second copy from look-alike code; `tests/cli_transcript.rs` catches drifting outputs. |
-| SOLID, adapted to Rust | A port is a trait or function argument; an adapter implements it. | `crates/langspan-core/tests/architecture.rs`. |
-| Separation of concerns | The pure core decides; adapters do I/O. | `crates/langspan-core/tests/architecture.rs` and `tools/gate-checks`. |
+| SOLID, adapted to Rust | A port is a trait or function argument; an adapter implements it. | `crates/langspan-core/tests/core/architecture.rs`. |
+| Separation of concerns | The pure core decides; adapters do I/O. | `crates/langspan-core/tests/core/architecture.rs` and `tools/gate-checks`. |
 | High cohesion, low coupling | Split by concern, not by line count. | `tools/gate-checks`. |
 | Information hiding | Private or `pub(crate)` unless another crate needs it. | `tools/gate-checks` and the `unreachable_pub` lint in `src/lib.rs`. |
 | Design by contract | Parse input into typed, size-bounded structures at the edge. | `tests/parser_properties.rs` and `tests/protocol.rs`. |

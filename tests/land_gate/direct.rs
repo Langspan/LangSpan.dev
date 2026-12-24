@@ -1,5 +1,8 @@
 use super::*;
+use langspan_core::MAX_LANDINGS;
 use serde_json::Value;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 
 fn direct(w: &World, id: &str, branch: &str, extra: &[&str]) -> Process {
     let args = [
@@ -45,18 +48,45 @@ fn branch_off_the_remote(w: &World, name: &str, file: &str) -> String {
     oid
 }
 
-fn recorded_landings(w: &World) -> Vec<String> {
+fn landings_newest_first(w: &World) -> Vec<Value> {
     let output = w.command(&["status", "--json"], &[]).output().unwrap();
     let status = reply(&output);
     assert!(status["outcome"]["state"].is_object(), "{status}");
     status["outcome"]["state"]["landings"]["app"]
         .as_array()
-        .map(|all| {
-            all.iter()
-                .map(|l| format!("{} {}", l["landing_id"], l["commit_oid"]))
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default()
+}
+
+fn recorded_landings(w: &World) -> Vec<String> {
+    landings_newest_first(w)
+        .iter()
+        .map(|l| format!("{} {}", l["landing_id"], l["commit_oid"]))
+        .collect()
+}
+
+/// Records landings of the newest one's commit, without landing anything,
+/// until the record holds `total`: a landing costs about a second, and these
+/// have no receipt to check.
+fn record_landings_up_to(w: &World, total: usize) {
+    let recorded = landings_newest_first(w);
+    let mut command = recorded[0].clone();
+    command.as_object_mut().unwrap().remove("landing_id");
+    command["op"] = "record_landing".into();
+    for n in recorded.len()..total {
+        let request = serde_json::json!({
+            "version": langspan_core::PROTOCOL_VERSION,
+            "request_id": format!("recorded-{n}"),
+            "command": command,
+        });
+        let mut stream = UnixStream::connect(w.base.join("state/daemon.sock")).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let answer: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(answer["outcome"]["type"], "landed", "{answer}");
+    }
+    assert_eq!(landings_newest_first(w).len(), total);
 }
 
 fn remote_subjects_newest_first(w: &World) -> String {
@@ -151,11 +181,15 @@ fn a_direct_landing_receipt_is_removed_once_its_landing_ages_out_of_the_record()
     lands(&w, "aged-0");
     let aged = receipt_dirs(&w);
     assert_eq!(aged.len(), 1, "{aged:?}");
-    for n in 1..=langspan_core::MAX_LANDINGS {
-        lands(&w, &format!("kept-{n}"));
-    }
+    lands(&w, "kept-1");
+    record_landings_up_to(&w, MAX_LANDINGS);
+    lands(&w, "kept-2");
+    assert!(
+        aged.is_subset(&receipt_dirs(&w)),
+        "kept while its landing is the oldest in the record"
+    );
     let recorded = recorded_landings(&w);
-    assert_eq!(recorded.len(), langspan_core::MAX_LANDINGS);
+    assert_eq!(recorded.len(), MAX_LANDINGS);
     assert!(
         recorded.iter().all(|l| !l.starts_with("\"aged-0\"")),
         "the first landing aged out of the record: {recorded:?}"
@@ -168,7 +202,7 @@ fn a_direct_landing_receipt_is_removed_once_its_landing_ages_out_of_the_record()
     );
     assert_eq!(
         left.len(),
-        langspan_core::MAX_LANDINGS + 1,
+        3,
         "every landing still in the record keeps its receipt: {left:?}"
     );
     refused_with_other_arguments(&w, "kept-1");
@@ -197,12 +231,13 @@ fn a_rejected_direct_push_keeps_its_receipt_until_the_newest_landing_then_ages_o
     let w = World::new();
     lands(&w, "newest");
     let rejected = rejected_by_the_remote(&w, "rejected");
-    for n in 1..=langspan_core::MAX_LANDINGS {
-        lands(&w, &format!("later-{n}"));
+    for later in ["later-1", "later-2"] {
+        lands(&w, later);
         assert!(
             rejected.is_subset(&receipt_dirs(&w)),
-            "kept while the newest landing at its settling is recorded, at later-{n}"
+            "kept while the newest landing at its settling is recorded, at {later}"
         );
+        record_landings_up_to(&w, MAX_LANDINGS);
     }
     let recorded = recorded_landings(&w);
     assert!(
@@ -222,14 +257,14 @@ fn a_rejected_direct_push_with_an_empty_record_keeps_its_receipt_until_the_recor
     let w = World::new();
     let rejected = rejected_by_the_remote(&w, "rejected");
     assert!(recorded_landings(&w).is_empty());
-    for n in 1..=langspan_core::MAX_LANDINGS {
-        lands(&w, &format!("later-{n}"));
+    for (later, recorded) in [("later-1", MAX_LANDINGS - 1), ("later-2", MAX_LANDINGS)] {
+        lands(&w, later);
         assert!(
             rejected.is_subset(&receipt_dirs(&w)),
-            "kept until the record fills, at later-{n}"
+            "kept until the record fills, at {later}"
         );
+        record_landings_up_to(&w, recorded);
     }
-    assert_eq!(recorded_landings(&w).len(), langspan_core::MAX_LANDINGS);
     lands(&w, "next");
     assert!(
         rejected.is_disjoint(&receipt_dirs(&w)),
@@ -260,10 +295,10 @@ fn an_unsettled_direct_landing_receipt_is_never_removed() {
         Duration::from_secs(15),
         || w.queue()["holder"].is_null(),
     );
-    for n in 1..=langspan_core::MAX_LANDINGS + 1 {
-        lands(&w, &format!("later-{n}"));
-    }
-    assert_eq!(recorded_landings(&w).len(), langspan_core::MAX_LANDINGS);
+    lands(&w, "later-1");
+    record_landings_up_to(&w, MAX_LANDINGS);
+    lands(&w, "later-2");
+    assert_eq!(recorded_landings(&w).len(), MAX_LANDINGS);
     let left = receipt_dirs(&w);
     assert!(pending.is_subset(&left), "{left:?}");
     let still = saved_receipts(&w);

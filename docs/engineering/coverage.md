@@ -32,13 +32,13 @@ it, for the reason its definition gives.
 | EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | test: `tests/hot_path_bench/bench.rs` |
 | EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering | test: `tests/protocol.rs` |
 | EXE-008 | [Historical regression mining](../engineering-standard.md#ambitious-goals-and-empirical-verification) | regression-elimination | review |
-| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` |
+| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/core/properties.rs`, `tests/parser_properties.rs` |
 | EXE-010 | [Constructive research assumptions](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | review |
 | EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, performance-engineering, regression-elimination | review |
 | EXE-012 | [Permanent defense](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | compounding, regression-elimination | review |
 | EXE-013 | [Codify verified lessons](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | compounding | review |
 | VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, defect-diagnosis, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, test-integrity | review |
-| VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/replay.rs` |
+| VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/core/replay.rs` |
 | VER-004 | [Differential testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/decision_golden.rs` |
 | VER-005 | [Property-based testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | test: `tests/parser_properties.rs` |
 | VER-006 | [Mutation testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination, test-integrity | review |
@@ -104,7 +104,7 @@ it, for the reason its definition gives.
 | ORG-001 | [Inverted pyramid](../engineering-standard.md#organic-engineering) | regression-elimination, software-architecture | review |
 | ORG-002 | [Codebase as the prompt](../engineering-standard.md#organic-engineering) | architectural-simplification, regression-elimination, software-architecture | test: `tests/ratchets.rs` |
 | ORG-003 | [Restricted APIs](../engineering-standard.md#organic-engineering) | software-architecture | test: `tests/ratchets.rs` |
-| ORG-004 | [Structural boundaries](../engineering-standard.md#organic-engineering) | software-architecture | test: `crates/langspan-core/tests/architecture.rs` |
+| ORG-004 | [Structural boundaries](../engineering-standard.md#organic-engineering) | software-architecture | test: `crates/langspan-core/tests/core/architecture.rs` |
 | ORG-005 | [Timers as a symptom](../engineering-standard.md#organic-engineering) | invariants-and-concurrency | review |
 | ORG-006 | [Code over comments](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination, software-architecture | test: `tests/ratchets.rs` |
 | ORG-007 | [Actionable diagnostics](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination | review |

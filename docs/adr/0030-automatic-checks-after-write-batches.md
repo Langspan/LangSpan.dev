@@ -227,7 +227,7 @@ proposed a `test_flipped` event per flip; a flip is derived from two
 `tests_recorded` events instead, so the log holds what was seen and the rule
 that reads it has one owner.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/flaky_tests.rs`; the
+**Evidence.** Core rules in `crates/langspan-core/tests/core/flaky_tests.rs`; the
 parsers' unit tests in `src/test_output.rs`; through the real daemon, hooks,
 Git and a `cargo test`-shaped program that fails on a schedule, in
 `tests/auto_checks.rs`: a failure that passes on its rerun records one flip;
@@ -319,7 +319,7 @@ published (the remote payload of ADR 0006 is unchanged). Classification is
 one comparison in the state owner when the record arrives; no hook and no
 extra run does any work for it.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/failure_classes.rs`
+**Evidence.** Core rules in `crates/langspan-core/tests/core/failure_classes.rs`
 (the baseline is from before the first write; a baseline that passed makes a
 failure new; no baseline or no names means no classes; writers between the
 two trees are named, each session never told of itself, and a write after the
@@ -408,7 +408,7 @@ the index had no complete scan (`index_incomplete`), so a passing fast check
 is not read as covering callers. A daemon stop loses ungraded changes, as it
 loses triggers waiting for their debounce.
 
-**Evidence.** Core rules in `crates/langspan-core/tests/wider_checks.rs`.
+**Evidence.** Core rules in `crates/langspan-core/tests/core/wider_checks.rs`.
 Through the real hook executable, a real daemon, real Git, the real indexer
 and a two-crate Rust workspace (`tests/wider_checks.rs`, with commands that
 log how they ran): a body-only change runs only the regular command; a
@@ -454,7 +454,7 @@ and gated by the `build_errors` capability ([ADR 0037](0037-protocol-capabilitie
 a client without it is answered without them, and a daemon without it is
 asked to record the check without them.
 
-**Evidence.** Core tests (`crates/langspan-core/tests/build_errors.rs`) tell
+**Evidence.** Core tests (`crates/langspan-core/tests/core/build_errors.rs`) tell
 the editor and the other writer apart, name an ended editor without telling
 it, refuse unbounded errors and errors on a pass, and keep the older notice
 shape; breaking the rule that tells the editor makes the first fail. The
@@ -523,7 +523,7 @@ tree; a check that writes a file itself is recorded inconclusive and not run
 again; a hook run made while a 30 s check runs returns at once, and turning the
 check off kills it; a command past its 1 s limit is killed with the child it
 started; a Codex `Stop` after a patch runs the check; a command with a secret
-shape is refused. Core rules are in `crates/langspan-core/tests/auto_checks.rs`.
+shape is refused. Core rules are in `crates/langspan-core/tests/core/auto_checks.rs`.
 
 Claude Code's `PostToolBatch` input is in the shape captured from Claude Code
 2.1.330; Codex's `Stop` in its documented shape only (ADR 0027). **Not

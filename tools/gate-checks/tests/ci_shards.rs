@@ -211,7 +211,7 @@ fn fallback_paths_always_select_the_full_suite() {
         "build.rs",
         "crates/langspan-core/Cargo.toml",
         "crates/langspan-core/src/lib.rs",
-        "crates/langspan-core/tests/briefing.rs",
+        "crates/langspan-core/tests/core/briefing.rs",
         "crates/langspan-graph/src/lib.rs",
         "crates/langspan-windows/src/lib.rs",
         "src/lib.rs",
@@ -346,20 +346,24 @@ fn an_integration_test_submodule_maps_to_its_parent_target() {
 fn a_graph_integration_test_maps_to_the_graph_package_and_ratchets() {
     let result = select(
         "pull_request",
-        &["crates/langspan-graph/tests/calls.rs"],
+        &["crates/langspan-graph/tests/languages/calls.rs"],
         Some(&repo_root()),
     );
     assert_eq!(result.mode, "selected", "{result:?}");
     assert!(
         result
             .targets
-            .contains(&"langspan-graph::calls".to_string())
+            .contains(&"langspan-graph::languages".to_string())
     );
     assert!(result.targets.contains(&"langspan::ratchets".to_string()));
-    assert!(result.filter.contains("binary_id(=langspan-graph::calls)"));
+    assert!(
+        result
+            .filter
+            .contains("binary_id(=langspan-graph::languages)")
+    );
     assert_eq!(
         result.targets.last().map(String::as_str),
-        Some("langspan-graph::calls")
+        Some("langspan-graph::languages")
     );
 }
 

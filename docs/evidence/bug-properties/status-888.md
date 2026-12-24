@@ -10,7 +10,7 @@ For this fixed family of ASCII inputs, prefixes containing up to 152 failed work
 
 One seeded proptest run covers 128 cases with 0–32 workspaces, 1–200 ASCII or Unicode characters and budgets between 1,024 and 16,383 bytes or 49,152 bytes. Along with the two concrete cases, all three tests failed on 6b05e507 and passed on 54a62dd2 and the status simplification. Reversing the original status.rs source patch on 54a62dd2 made all three fail again. The original source was restored and compared with Git afterwards. This is a safety property of a finite immutable status view. It makes no progress or fairness assumption and proves no universal byte bound for other state shapes.
 
-Run on the two revisions in independent worktrees and target directories. Copy the same crates/langspan-core/tests/scan_projection.rs into each. The seed fixes the generated cases.
+Run on the two revisions in independent worktrees and target directories. Copy the same crates/langspan-core/tests/core/scan_projection.rs into each. The seed fixes the generated cases.
 
 ```sh
 PROPTEST_RNG_SEED=888 cargo test --locked -p langspan-core --test scan_projection

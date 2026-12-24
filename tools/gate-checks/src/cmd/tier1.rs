@@ -207,8 +207,8 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
         .iter()
         .any(|p| p.starts_with("crates/langspan-core/src/") || *p == "src/protocol.rs");
     let nextest = ["cargo", "nextest", "run", "--locked", "-p"];
-    let wire = has("crates/langspan-core/tests/event_vectors.rs")
-        || has("crates/langspan-core/tests/tolerant_responses.rs");
+    let wire = has("crates/langspan-core/tests/core/event_vectors.rs")
+        || has("crates/langspan-core/tests/core/tolerant_responses.rs");
     if core_or_protocol
         || wire
         || paths
@@ -219,9 +219,9 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
         argv.extend(words(&[
             "langspan-core",
             "--test",
-            "event_vectors",
-            "--test",
-            "tolerant_responses",
+            "core",
+            "-E",
+            "test(/^(event_vectors|tolerant_responses)::/)",
         ]));
         steps.push((CARGO_CHECK_SECONDS, argv));
     }
@@ -438,7 +438,7 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
             }
         };
         if !status.success() {
-            if argv.iter().any(|arg| arg == "tolerant_responses") {
+            if argv.iter().any(|arg| arg.contains("tolerant_responses")) {
                 eprintln!(
                     "land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path."
                 );
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn a_library_crate_test_or_manifest_change_lints_the_whole_workspace() {
-        assert_workspace(&["crates/langspan-core/tests/event_vectors.rs"]);
+        assert_workspace(&["crates/langspan-core/tests/core/event_vectors.rs"]);
         assert_workspace(&["crates/langspan-core/Cargo.toml"]);
     }
 

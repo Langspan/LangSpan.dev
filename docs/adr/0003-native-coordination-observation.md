@@ -309,7 +309,7 @@ in `tests/repository_shapes.rs`, through the real hook executable,
 `stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not` in
 `tests/store_scan_integration.rs`, and
 `a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer` in
-`crates/langspan-core/tests/source_versions.rs`.
+`crates/langspan-core/tests/core/source_versions.rs`.
 
 Amended 25 November 2026 (issue #139). A session's own Git command is not
 news to it. The shell hooks (ADR 0011) read each command line for a Git
@@ -357,7 +357,7 @@ makes while the command runs is taken as the command's. Stale refusals (ADR
 0005) are unchanged. Tests:
 `a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others` in
 `tests/repository_shapes.rs`, with two sessions in one checkout and one
-merging through its shell tool, and `crates/langspan-core/tests/checkout_runs.rs`.
+merging through its shell tool, and `crates/langspan-core/tests/core/checkout_runs.rs`.
 
 #### Changes no hook reported, with a Codex session registered
 
@@ -399,7 +399,7 @@ reports the effect instead:
 The notice adds no trust boundary: its inputs are the daemon's own scan and
 existing session records. Paths in it are repository paths already validated
 by the scan, quoted and bounded like every briefing line. Tests:
-`crates/langspan-core/tests/uncoordinated.rs` (decision, once-per-session
+`crates/langspan-core/tests/core/uncoordinated.rs` (decision, once-per-session
 delivery, horizon, validation and wire vector),
 `a_real_change_no_session_reported_names_the_registered_codex_session` in
 `tests/store_scan_integration.rs` (a real Git checkout and SQLite store),

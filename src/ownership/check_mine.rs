@@ -162,7 +162,7 @@ fn materialize(
 }
 
 fn scratch_tree(name: &str) -> PathBuf {
-    match std::env::var_os("LANGSPAN_TEST_CHECK_MINE_TREE") {
+    match crate::text::test_setting::var_os("LANGSPAN_TEST_CHECK_MINE_TREE") {
         Some(path) if !path.is_empty() => PathBuf::from(path),
         _ => std::env::temp_dir().join(name),
     }

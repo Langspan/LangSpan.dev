@@ -229,7 +229,7 @@ fn deadline_from(override_ms: Option<&str>) -> Duration {
 #[cfg(debug_assertions)]
 fn deadline() -> Duration {
     deadline_from(
-        std::env::var("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
+        crate::text::test_setting::var("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
             .ok()
             .as_deref(),
     )
@@ -812,7 +812,7 @@ mod tests {
             assert_eq!(deadline_from(Some("1000")), Duration::from_millis(1000));
             assert_eq!(deadline_from(Some("5000")), Duration::from_millis(5000));
             assert_eq!(deadline_from(Some("60000")), Duration::from_millis(60_000));
-            if std::env::var_os("LANGSPAN_TEST_NOTIFY_DEADLINE_MS").is_none() {
+            if crate::text::test_setting::var_os("LANGSPAN_TEST_NOTIFY_DEADLINE_MS").is_none() {
                 assert_eq!(deadline(), Duration::from_millis(2000));
             }
         }

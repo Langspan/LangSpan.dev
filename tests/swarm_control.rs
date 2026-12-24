@@ -107,6 +107,7 @@ impl Fixture {
             home: Some(self.home()),
             look: false,
             signed_in: Vec::new(),
+            version_answers: Env::current().version_answers,
         }
     }
 

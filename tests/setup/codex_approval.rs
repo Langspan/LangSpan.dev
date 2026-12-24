@@ -68,9 +68,17 @@ done
     }
 
     fn setup(&self, args: &[&str]) -> (bool, String) {
+        self.setup_within(60_000, args)
+    }
+
+    /// `setup` with at most `ms` for Codex to answer; more than its own limit
+    /// changes nothing.
+    fn setup_within(&self, ms: u64, args: &[&str]) -> (bool, String) {
         let home = self.base.home().to_string_lossy().into_owned();
         let args = [&["setup", "--home", &home], args].concat();
-        let output = self.base.run(&args, Some(&self.bin));
+        let mut command = self.base.command(&args, Some(&self.bin));
+        command.env("LANGSPAN_TEST_CODEX_ANSWER_MS", ms.to_string());
+        let output = command.output().unwrap();
         (output.status.success(), text(&output))
     }
 
@@ -277,7 +285,7 @@ fn setup_has_nothing_to_ask_when_codex_waits_for_no_review() {
     }
     support::write_executable(codex.bin.join("codex"), "#!/bin/sh\nexec sleep 30\n");
     let started = Instant::now();
-    let (ok, shown) = codex.setup(&["--yes"]);
+    let (ok, shown) = codex.setup_within(1_000, &["--yes"]);
     assert!(started.elapsed() < Duration::from_secs(25));
     assert!(ok && shown.contains("Codex did not answer"), "{shown}");
     assert!(shown.contains("/hooks"), "{shown}");

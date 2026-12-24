@@ -87,8 +87,8 @@
           "commands": ["status"],
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
-          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/steps.rs"],
-          "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
+          "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/steps.rs"],
+          "verify": "cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'"
         },
         {
           "id": "watch-ndjson",
@@ -261,7 +261,7 @@
           "commands": ["reserve"],
           "modules": ["crates/langspan-core/src/reservations.rs"],
           "docs": ["docs/adr/0044-reserved-numbers.md"],
-          "tests": ["crates/langspan-core/tests/reservations.rs", "tests/cli_transcript.rs"],
+          "tests": ["crates/langspan-core/tests/core/reservations.rs", "tests/cli_transcript.rs"],
           "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
         },
         {
@@ -316,7 +316,7 @@
           "commands": ["swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
           "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["crates/langspan-core/tests/core/swarms/rebind.rs", "crates/langspan-core/tests/core/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {

@@ -14,7 +14,7 @@ The generated check runs 256 cases, up to sixteen ordered prompts and stops, bot
 PROPTEST_RNG_SEED=714 cargo test --locked -p langspan-core --test dashboard reply_age::
 ```
 
-For a historical replay, copy `crates/langspan-core/tests/dashboard/reply_age.rs` into the same path in each historical checkout, and append the following lines to that checkout's `crates/langspan-core/tests/dashboard.rs`. Give the parent and the child separate empty Cargo target directories. Run the same command in each.
+For a historical replay, copy `crates/langspan-core/tests/core/dashboard/reply_age.rs` into the same path in each historical checkout, and append the following lines to that checkout's `crates/langspan-core/tests/core/dashboard.rs`. Give the parent and the child separate empty Cargo target directories. Run the same command in each.
 
 ```rust
 #[path = "dashboard/reply_age.rs"]

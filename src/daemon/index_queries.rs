@@ -1241,7 +1241,7 @@ const STANDING_BUDGET: Duration = Duration::from_millis(250);
 /// queries before the hook's own budget. Release builds ignore the variable.
 #[cfg(debug_assertions)]
 fn standing_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
         .map_or(STANDING_BUDGET, |ms| Duration::from_millis(ms.min(10_000)))

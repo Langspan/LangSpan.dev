@@ -116,8 +116,8 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan status --json`
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
 - **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
-- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/steps.rs`
-- **Verify:** cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'
+- **Tests:** `crates/langspan-core/tests/core/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/steps.rs`
+- **Verify:** cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'
 
 ### Watch persisted events
 
@@ -274,7 +274,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** `langspan reserve SESSION KEY [AFTER]`, the claim line in other sessions' briefings
 - **Code:** `crates/langspan-core/src/reservations.rs`
 - **Docs:** [docs/adr/0044-reserved-numbers.md](adr/0044-reserved-numbers.md)
-- **Tests:** `crates/langspan-core/tests/reservations.rs`, `tests/cli_transcript.rs`
+- **Tests:** `crates/langspan-core/tests/core/reservations.rs`, `tests/cli_transcript.rs`
 - **Verify:** langspan reserve SESSION adr --request-id ID prints a number above every one given out
 
 ### Teammates on other machines
@@ -322,7 +322,7 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Where you meet it:** `langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`, `langspan swarm start --headless --lead SESSION`, `langspan swarm join --session SESSION --request-id ID`, `langspan swarm attach [SWARM]` (goes to the waiting agent), Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm end [SWARM]`, `langspan swarm view [SWARM] [--follow]`
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_view.rs`, `crates/langspan-core/src/swarm.rs`, `crates/langspan-core/src/swarm/headless.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/start-a-swarm.md#headless-swarms](usage/start-a-swarm.md#headless-swarms), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `crates/langspan-core/tests/swarms/headless.rs`, `tests/cli_transcript/headless_swarm.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_view/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`, `tests/swarm_launch/steps.rs`
+- **Tests:** `crates/langspan-core/tests/core/swarms/rebind.rs`, `crates/langspan-core/tests/core/swarms/headless.rs`, `tests/cli_transcript/headless_swarm.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_view/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
 ### Task ledger
