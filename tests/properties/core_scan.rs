@@ -95,7 +95,7 @@ fn register(store: &mut Store, scratch: &std::path::Path, workspaces: usize) {
                 },
             ),
         ] {
-            let done = store.execute(&id, &command, &command, 1).unwrap();
+            let done = store.execute(&id, &command, &command, now_ms()).unwrap();
             assert!(!matches!(done.outcome, Outcome::Error { .. }), "{id}");
         }
     }

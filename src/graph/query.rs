@@ -29,7 +29,7 @@ impl Index {
     pub(crate) fn dependents(
         &self,
         workspace_id: &str,
-        except: Option<&str>,
+        except: &str,
         names: &[&str],
     ) -> Result<Vec<String>, Failure> {
         if names.is_empty() {
@@ -38,7 +38,7 @@ impl Index {
         self.query_all(
             "SELECT DISTINCT path FROM mentioned
              WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
-               AND (?3 IS NULL OR path != ?3)
+               AND path != ?3
              ORDER BY path LIMIT ?4",
             params![
                 workspace_id,
@@ -152,7 +152,7 @@ impl Index {
             [workspace_id],
             |r| r.get(0),
         )?;
-        // `Index::open` clears the summaries, so none means no scan yet.
+        // `Index::open` and `unlook` clear the summary, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,
@@ -269,25 +269,22 @@ impl Index {
         )
     }
 
-    /// Definitions in `path`, in line order, at most `limit`.
     pub(crate) fn symbols_in(
         &self,
         workspace_id: &str,
         path: &str,
-        limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
         self.query_all(
             &format!(
                 "SELECT {SYMBOL} FROM files f CROSS JOIN symbols s INDEXED BY symbols_by_content
                  ON s.content = f.content
-                 WHERE workspace_id = ?1 AND path = ?2 ORDER BY line, place LIMIT ?3"
+                 WHERE workspace_id = ?1 AND path = ?2 ORDER BY line, place"
             ),
-            params![workspace_id, path, limit],
+            params![workspace_id, path],
             symbol_row,
         )
     }
 
-    /// Mentions of `name`.
     pub(crate) fn references(
         &self,
         workspace_id: &str,
@@ -427,7 +424,7 @@ mod tests {
     use super::Index;
 
     #[test]
-    fn dependents_accepts_none_or_some_excluded_path() {
+    fn dependents_leave_out_the_file_itself() {
         let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -442,11 +439,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            index.dependents("w", None, &["foo"]).unwrap(),
-            vec!["a.rs", "b.rs"]
-        );
-        assert_eq!(
-            index.dependents("w", Some("a.rs"), &["foo"]).unwrap(),
+            index.dependents("w", "a.rs", &["foo"]).unwrap(),
             vec!["b.rs"]
         );
         let _ = std::fs::remove_dir_all(&dir);

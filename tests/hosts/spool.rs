@@ -12,8 +12,7 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
+    process::{Command as Process, Stdio},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -21,7 +20,7 @@ const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    child: Option<support::Owned>,
 }
 
 #[derive(Debug)]
@@ -68,28 +67,12 @@ impl Fixture {
 
     fn start(&mut self) {
         assert!(self.child.is_none());
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while self.cli(&["status", "--json"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        self.child = Some(support::coordinator(&self.state()));
     }
 
     /// The daemon really stops: the process has exited and its socket is gone.
     fn stop(&mut self) {
-        let mut child = self.child.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
+        self.child.take().unwrap().stop();
         let _ = fs::remove_file(self.state().join("daemon.sock"));
     }
 
@@ -240,12 +223,10 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
+        if let Some(child) = self.child.take() {
             let _ = Process::new("kill")
                 .args(["-CONT", &child.id().to_string()])
                 .status();
-            let _ = child.kill();
-            let _ = child.wait();
         }
         let _ = fs::remove_dir_all(&self.base);
     }

@@ -53,6 +53,7 @@ fn notice(state: &mut State, id: &str, dependents: &[&str], now: u64) {
                 .of("save", "function", "signature_changed"),
             ],
             dependents: dependents.iter().map(|path| (*path).into()).collect(),
+            unwatched: false,
         },
         now,
     );

@@ -299,6 +299,8 @@ pub enum Command {
         path: String,
         changes: Vec<InterfaceChange>,
         dependents: Vec<String>,
+        #[serde(default, skip_serializing_if = "crate::shared::is_false")]
+        unwatched: bool,
     },
     /// Files of `workspace_id` that the index finds mention a name changed
     /// by the notice `notice_id` of `notice_workspace_id`, another worktree

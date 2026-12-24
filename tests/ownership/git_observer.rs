@@ -424,6 +424,9 @@ fn metadata_bounds_reject_the_whole_scan() {
     repo.write("one", b"12345678");
     repo.write("two", b"12345678");
     repo.commit();
+    git(&repo.root, &["checkout", "--quiet", "--detach"]);
+    repo.write("two", b"87654321");
+    repo.commit();
     let limits = Limits {
         max_git_output_bytes: 8,
         ..Limits::default()

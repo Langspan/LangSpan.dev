@@ -16,9 +16,9 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
-use write::{write_file, write_scan_blind};
+use write::{add_file_and_say_if_known, write_file, write_scan_blind};
 
-const SCHEMA: i64 = 11;
+const SCHEMA: i64 = 12;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub(crate) const MAX_RESULTS: u32 = 200;
@@ -35,10 +35,11 @@ pub struct Index {
     settled: HashMap<String, Settled>,
     /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
+    watched: std::collections::HashSet<String>,
 }
 
 type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
-type Scanned = HashMap<String, (String, Option<bool>)>;
+type Scanned = HashMap<String, (String, bool)>;
 
 struct Settled {
     root: PathBuf,
@@ -59,6 +60,7 @@ pub struct Notice {
     /// tells each occurrence apart, and stays the same for every delivery
     /// of one.
     pub pass: i64,
+    pub unwatched: bool,
     pub changes: Vec<InterfaceChange>,
     pub dependents: Vec<String>,
 }
@@ -138,17 +140,8 @@ impl Index {
             .collect();
         let moved = self.moves(workspace_id, &indexed, &removed, files)?;
         let mut notices = Vec::new();
-        let mut by_head: BTreeSet<String> = BTreeSet::new();
-        if scan.vs_head {
-            for path in files.keys().chain(removed.iter()) {
-                if scanned
-                    .get(path)
-                    .is_some_and(|(_, dirty)| *dirty == Some(false))
-                {
-                    by_head.insert(path.clone());
-                }
-            }
-        }
+        let as_head = |path: &&String| scanned.get(*path).is_some_and(|(_, dirty)| !dirty);
+        let by_head: BTreeSet<&String> = files.keys().chain(&removed).filter(as_head).collect();
         for path in &removed {
             let Some(baseline) = self.baseline(workspace_id, path)? else {
                 continue;
@@ -234,6 +227,10 @@ impl Index {
         })?;
         batch.commit()?;
         self.unfinished = tried > 0 && tried < untried;
+        let unwatched = !self.watched.contains(workspace_id);
+        if tried == untried && !scan.reads_on {
+            self.watched.insert(workspace_id.to_owned());
+        }
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
         self.checkpoint_after_batch();
         if settled {
@@ -247,7 +244,7 @@ impl Index {
             );
         }
         for notice in &mut notices {
-            notice.pass = pass;
+            (notice.pass, notice.unwatched) = (pass, unwatched);
         }
         Ok(notices)
     }
@@ -286,19 +283,23 @@ impl Index {
             }
         }
         for (path, digest) in &scan.files {
-            let dirty = scan.vs_head.then(|| scan.dirty.contains_key(path));
+            let dirty = scan.dirty.contains_key(path);
             if scanned
                 .get(path)
                 .is_some_and(|(version, was)| version == digest && *was == dirty)
             {
                 continue;
             }
-            transaction.execute(
-                "INSERT INTO files(workspace_id, path, scan_digest, dirty) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
-                    dirty = excluded.dirty",
-                params![workspace_id, path, digest, dirty],
-            )?;
+            if indexed.contains_key(path) {
+                transaction
+                    .prepare_cached(
+                        "UPDATE files SET scan_digest = ?3, dirty = ?4
+                         WHERE workspace_id = ?1 AND path = ?2",
+                    )?
+                    .execute(params![workspace_id, path, digest, dirty])?;
+            } else if add_file_and_say_if_known(&transaction, workspace_id, path, digest, dirty)? {
+                indexed.insert(path.clone(), (Some(digest.clone()), None));
+            }
         }
         write_scan_blind(&transaction, workspace_id, &scan.blind)?;
         transaction.commit()?;
@@ -365,6 +366,7 @@ mod review_regressions {
             );
         }
         let scan = ScanView {
+            dirty: digests.keys().map(|path| (path.clone(), None)).collect(),
             files: digests,
             ..ScanView::default()
         };
@@ -603,6 +605,39 @@ mod review_regressions {
         let far = Instant::now() + Duration::from_secs(10);
         index.update("w", &dir.0, 0, &scan, far).unwrap();
         assert_eq!(blind(&index, &dir.0), 0);
+    }
+
+    #[test]
+    fn a_new_folder_is_indexed_from_what_others_hold_without_its_files_being_read() {
+        let (dir, mut index) = setup("known");
+        let half = ("src/half.rs", "fn half( {{{\n");
+        pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], half]);
+        index.set_files_per_pass(1);
+        let digest =
+            |body: &str| crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let files =
+            [CHAIN[0], CHAIN[1], CHAIN[2], half].map(|(path, body)| (path.into(), digest(body)));
+        let scan = ScanView {
+            files: BTreeMap::from(files),
+            ..ScanView::default()
+        };
+        let nowhere = dir.0.join("nowhere");
+        let far = Instant::now() + Duration::from_secs(30);
+        let notices = index.update("new", &nowhere, 0, &scan, far).unwrap();
+        assert_eq!(notices, []);
+        assert_eq!(index.references("new", "beta", 10).unwrap().len(), 1);
+        assert_eq!(index.symbol("new", "gamma", 10).unwrap().len(), 1);
+        let rows = |workspace: &str| -> Vec<(String, String, bool, i64, Option<i64>)> {
+            index
+                .query_all(
+                    "SELECT path, digest, partial, content, baseline FROM files
+                     WHERE workspace_id = ?1 ORDER BY path",
+                    [workspace],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .unwrap()
+        };
+        assert_eq!(rows("new"), rows("w"));
     }
 
     #[test]

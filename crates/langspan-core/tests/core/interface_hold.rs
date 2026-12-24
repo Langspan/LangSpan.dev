@@ -62,6 +62,7 @@ fn change(
                 .of(name, "function", "signature_changed"),
             ],
             dependents,
+            unwatched: false,
         },
         now,
     );
@@ -261,6 +262,7 @@ fn a_change_told_in_flight_holds_no_write() {
                 .of("save", "function", "signature_changed"),
             ],
             dependents: Vec::new(),
+            unwatched: false,
         },
         20,
     );
