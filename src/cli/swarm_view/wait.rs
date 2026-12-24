@@ -141,12 +141,9 @@ fn go_there(
         &format!("langspan swarm attach {id} --member {member}"),
     )?;
     let mut lines = vec![format!("Go to {member}: {attach}")];
-    #[cfg(unix)]
     if let Some(open) = crate::swarm::requirements::window(&attach, root) {
         lines.push(format!("Or open it in a new window: {open}"));
     }
-    #[cfg(not(unix))]
-    let _ = root;
     Ok(lines)
 }
 
@@ -208,7 +205,7 @@ pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crat
     let mut looked: Option<Instant> = None;
     let mut before = BTreeSet::new();
     loop {
-        let next = Instant::now() + super::REFRESH;
+        let next = Instant::now() + super::refresh_every();
         match super::dashboard(state) {
             Ok(dashboard) => {
                 answered = Instant::now();

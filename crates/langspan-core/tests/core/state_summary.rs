@@ -44,8 +44,7 @@ proptest! {
                 _ if matches!(wait,1|2)=>2,
                 _ if queued=>1,
                 AgentState::Editing|AgentState::Active=>0,
-                AgentState::Idle=>4,
-                other=>panic!("unexpected local state {other:?}")
+                AgentState::Idle=>4
             }]+=1;
         }
         let s=state_summary(&state,None,0,&Default::default(),5000);

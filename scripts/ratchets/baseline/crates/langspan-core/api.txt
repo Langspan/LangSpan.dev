@@ -41,13 +41,11 @@ CallSite
 Callers
 Capabilities
 ChangeKind
-ChangeRow
 ChangedPath
 CheckNotice
 CheckRecord
 CheckReport
 CheckResult
-CheckRow
 CheckView
 CheckoutChange
 CheckoutNotice
@@ -66,8 +64,6 @@ ContextUse
 CoreError
 DASHBOARD_AGENTS
 DASHBOARD_ITEMS
-DASHBOARD_PATHS
-DASHBOARD_TEXT
 DECISION_LINES
 DECISION_LINE_BYTES
 DECISION_PATHS
@@ -84,7 +80,6 @@ DenialRow
 Denials
 Dependent
 DiskObservation
-EditRow
 ErrorCode
 Event
 Example
@@ -101,7 +96,6 @@ FlakyTest
 GitTroubleKind
 GitVerb
 GraphCoverage
-HERMES_HOST
 HISTORY_EVENTS
 HISTORY_LIMIT
 HISTORY_MOVES
@@ -137,7 +131,6 @@ KnownVersion
 LINE_HORIZON_MS
 Landing
 LandingAttempt
-LandingRow
 LanguageCount
 LastCheck
 LastTests
@@ -191,7 +184,6 @@ MAX_LANDING_ATTEMPTS
 MAX_LEARNED_CHECKS
 MAX_LEARNED_TESTS
 MAX_LEFT
-MAX_LOOKING
 MAX_MAP_AREAS
 MAX_MAP_DEPTH
 MAX_MAP_EDGES
@@ -211,7 +203,6 @@ MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
 MAX_REFUSALS
-MAX_REFUSED
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -221,7 +212,6 @@ MAX_REPORT_DEPENDENT_PATHS
 MAX_RESERVATION_KEYS
 MAX_RETENTION_DAYS
 MAX_REWRITTEN
-MAX_STANDING_QUESTIONS
 MAX_SUBSCRIPTION_DEPTH
 MAX_SWARM
 MAX_SYMBOL_CALLS
@@ -257,7 +247,6 @@ MIN_RETENTION_DAYS
 MapArea
 MapEdge
 Message
-MessageRow
 MessageState
 MessageStatus
 NOTE_BYTES
@@ -267,8 +256,6 @@ NameContext
 NameRef
 Note
 NoteAnchor
-NoteRow
-NoticeRow
 NoticeVia
 OWN_TERMINAL
 Observation
@@ -277,12 +264,10 @@ Outcome
 OutlineEntry
 OutlinedRead
 OverlapKind
-OverlapRow
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PUBLICATION_BYTES
 PartKind
 PartialFile
 PathFacts
@@ -305,8 +290,6 @@ PresencePath
 PresenceSetting
 ProcessIdentity
 PromptTargets
-Publication
-PublishRow
 PushReason
 QUALIFIER_BYTES
 QueuedLanding
@@ -324,9 +307,6 @@ RECENT_NOTICE_CHANGES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
 REFUSAL_RETENTION_MS
-REMOTE_HORIZON_MS
-REMOTE_MESSAGE_MS
-REMOTE_WORK
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
@@ -334,9 +314,7 @@ Rebased
 Recall
 RecalledNote
 Recap
-RecapSession
 RecentChanges
-RecentFile
 RecentInterfaceChange
 RecentPath
 RecentRefusal
@@ -347,15 +325,9 @@ RecordedDecision
 RecordedEvent
 RecordedKey
 RefusalKind
-Refusals
-RefusedRow
 Region
 RemoteLink
-RemoteMessage
-RemoteMessageView
 RemotePeer
-RemotePeerWork
-RemoteWork
 Rename
 Request
 Reservation
@@ -374,9 +346,7 @@ SWARM_HOSTS
 SYMBOL_BYTES
 ScanCoverage
 ScanFailure
-ScanRow
 ScanSummary
-SentPublication
 SentRecord
 Session
 SessionActivity
@@ -467,7 +437,6 @@ WorkspaceEnding
 WorkspaceGit
 WorkspaceId
 WorkspaceKept
-WorkspaceRow
 WorkspaceSummary
 WorktreeFile
 WriteCheck
@@ -499,7 +468,6 @@ is_qualifier
 live_lease
 live_sessions
 message_status
-messages_bytes
 owed_messages
 owner_grant_effect
 plan_work
@@ -529,8 +497,6 @@ validate_request_id
 validate_standing_decision
 validate_tags
 was_outlined
-wcp
-wcp_discovery
 write_check
 write_check_noticed
 write_check_request

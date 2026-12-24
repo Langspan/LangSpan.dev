@@ -6,36 +6,9 @@ people who work on LangSpan itself are at the end.
 
 LangSpan lets several coding agents work in one checkout of a repository at the
 same time. Its hooks brief each agent about the others' work and refuse an
-edit that overlaps another session's. A lead agent can start a swarm of
+edit that overlaps another session's. A lead agent can work with a swarm of
 agents in `tmux` panes, and LangSpan checks their combined work before it
 lands.
-
-## Find your page
-
-The docs follow four kinds of page. Pick the kind that matches what you need
-now.
-
-```mermaid
-flowchart LR
-    New["New to LangSpan"] -->|"five minutes"| QS["Quickstart"]
-    QS -->|"connect your host"| Hosts["Host pages"]
-    Hosts -->|"do one task"| HowTo["Common tasks"]
-    HowTo -->|"look up an option"| Ref["Reference"]
-    New -->|"understand first"| Concepts["Concepts"]
-    Concepts -->|"try it"| QS
-    HowTo -->|"something failed"| Fix["Troubleshooting"]
-```
-
-*Figure 1. The usual route through the docs: try LangSpan, connect your agent
-host, then go to a task or the reference.*
-
-| You want to | Kind of page | Start with |
-| --- | --- | --- |
-| See LangSpan work on your machine | Tutorial | [Quickstart](quickstart.md) |
-| Do one task, step by step | How-to guide | [How-to guides](#how-to-guides) |
-| Look up a command, option or tool | Reference | [Reference](#reference) |
-| Understand how a part works and why | Concept | [Concepts](#concepts) |
-| Check a claim | Evidence | [Evidence and decisions](#evidence-and-decisions) |
 
 ## Tutorial
 
@@ -68,7 +41,7 @@ Each guide does one task and starts from its goal.
 ### Work with several agents
 
 [Common tasks](common-tasks.md) gives the short steps for the everyday ones:
-start and stop a swarm, commit, land, message, look up and rename a name, and
+start and stop a swarm, commit, land, message, look up a name, and
 take over an ended session's work.
 
 | Goal | Guide |
@@ -77,10 +50,7 @@ take over an ended session's work.
 | Land commits behind a check, and keep one pull request | [Checks and landing](usage/checks-and-landing.md) |
 | Make a held edit wait instead of being refused | [Coordination policies](usage/coordination-policies.md) |
 | Tell another session something, or read what it was told | [Notes and messages](usage/notes-and-messages.md) |
-| Share work with teammates on other machines | [Share context through a Git remote](usage/share-context-through-a-git-remote.md) |
 | Find where a name is defined and what uses it | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
-| Rename or move a definition with its calls | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
-| Get a desktop notice when an edit is refused | [Desktop notices](usage/desktop-notices.md) |
 | Try the coordination loop from the command line | [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md) |
 | Fix a `doctor` problem, a setup error or a refusal | [Troubleshooting](troubleshooting.md) |
 | Recover after a failed or repeated command | [Retries and recovery](usage/retries-and-recovery.md) |
@@ -91,7 +61,6 @@ take over an ended session's work.
 | --- | --- |
 | What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
-| Which work reached a merge first? | [Deliver value first](usage/value-first-delivery.md) |
 
 ## Reference
 
@@ -105,7 +74,6 @@ take over an ended session's work.
 | [Automatic peer briefings](usage/automatic-peer-briefings.md) | What a briefing contains and when a hook sends one |
 | [Source versions](usage/source-versions.md) | How a write is checked against the version the agent read |
 | [Coordination protocol](protocol/README.md) | The wire format a client or another coordinator implements, with [embedding](protocol/embedding.md) |
-| [Workspace Coordination Protocol](wcp.md) | The WCP v0.1 primitives, invariants and bindings, with LangSpan conformance by item |
 | [Changelog](../CHANGELOG.md) | What changed in each release |
 
 ## Concepts
@@ -117,7 +85,6 @@ take over an ended session's work.
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
 | [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, the gate and the push turn |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session |
-| [The Value view](concepts/value-view.md) | What the dashboard shows about delivered work, and its sources |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
 | [Security model](security/threat-model.md) | Trust boundaries and threats |
 | [Architecture](architecture.md) | Components, protocol versions and the module map |
@@ -141,7 +108,6 @@ use it.
 | [Mission](mission.md) | The product hypothesis and how success is measured |
 | [Positioning](positioning.md) | The public message and its claim boundaries |
 | [Engineering practice](engineering.md) and [the engineering standard](engineering-standard.md) | Commands, design rules and the check behind each |
-| [Product factory](factory/README.md) | Refine a raw idea, prepare GitHub work and trace releases to supported claims |
 | [Agent runs and pull requests](agent-runs.md) | The owner's rules for starting agents and opening pull requests |
 | [Development process](development-process.md) | Labels, review, integration, releases and metrics |
 | [Writing style](writing-style.md) | How to write docs, messages and commits |
@@ -151,21 +117,9 @@ use it.
 | [Dependencies](dependencies.md) | Each dependency and why it is used |
 | [Test budget](testing/test-budget.md) | What the test suite may cost |
 | [Lessons](lessons.md) | Corrections from the owner, kept so they don't repeat |
-| [Plans](plans/) | Working plans for changes in progress |
 | [Brand assets](assets/brand/README.md) | Logos and colors |
 
 ## How these docs are organized
 
-Each page is one kind: a tutorial, a how-to guide, reference or a concept. A
-page never mixes kinds.
-
-- A **tutorial** teaches by doing and ends with a check that it worked.
-- A **how-to guide** does one task in numbered steps, and links to reference
-  for the options.
-- **Reference** lists every command, option, tool, output and error in tables.
-- A **concept** page explains one part: a short explanation, then a diagram,
-  then the detail.
-
-Every page opens with who it is for and what it covers. Every example is the
-output of a real run of `langspan`; a page says when an example was written by
-hand. To change a page, follow [the writing style](writing-style.md).
+Each page is a tutorial, a how-to guide, reference or a concept, and opens with
+who it is for and what it covers. To change a page, follow [the writing style](writing-style.md).

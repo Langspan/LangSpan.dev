@@ -98,7 +98,7 @@ pub struct ScanSummary {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScanCoverage {
-    /// Left out because the file-count, byte or time bound was reached.
+    /// Not read yet: a scan reads for a bounded time, and the next goes on.
     /// Files Git reports as changed are versioned before any clean file.
     pub omitted: u64,
     /// Over the per-file bound: listed, not versioned.
@@ -212,7 +212,7 @@ pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
-pub const HERMES_HOST: &str = "hermes";
+pub(crate) const GROK_HOST: &str = "grok";
 /// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 

@@ -42,14 +42,12 @@ pub(super) struct ScanResult {
 
 /// What the last scan of each checkout read. A checkout not scanned for
 /// `MEMO_FOR` was removed or retired.
-#[cfg(unix)]
 struct Memos {
     kept: std::collections::HashMap<PathBuf, Kept>,
     aside: PathBuf,
     asked: Arc<Asked>,
 }
 
-#[cfg(unix)]
 struct Kept {
     used: Instant,
     memo: observer::memo::Memo,
@@ -57,20 +55,16 @@ struct Kept {
     glance: Option<u64>,
 }
 
-#[cfg(unix)]
 const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
 /// How often Git is asked about a checkout for what no glance shows, such as a
 /// setting, or later: all of them share half a percent of a core for it.
-#[cfg(unix)]
 const ASK_EVERY: Duration = Duration::from_secs(60);
 
 /// The untracked files Git last named in each checkout. It is asked beside the
 /// scans, which never wait for it, and look closer where they know others.
-#[cfg(unix)]
 #[derive(Default)]
 struct Asked(Mutex<BTreeMap<PathBuf, Option<BTreeSet<String>>>>);
 
-#[cfg(unix)]
 impl Asked {
     fn all(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Option<BTreeSet<String>>>> {
         self.0
@@ -106,14 +100,11 @@ impl Asked {
     }
 }
 const PATIENCE: Duration = Duration::from_secs(4);
-#[cfg(unix)]
 const MOST_PATIENCE: Duration = Duration::from_secs(32);
 /// The longest one scan reads files: the next goes on, and another checkout
 /// need not wait for all of a large one.
-#[cfg(unix)]
 const SLICE: Duration = Duration::from_millis(500);
 
-#[cfg(unix)]
 impl Memos {
     fn new(state: &std::path::Path) -> Self {
         Self {
@@ -143,7 +134,6 @@ impl Memos {
     }
 }
 
-#[cfg(unix)]
 impl Kept {
     fn new(memo: observer::memo::Memo) -> Self {
         Self {
@@ -173,24 +163,6 @@ impl Kept {
             _ => PATIENCE,
         };
         Ok(scanned?)
-    }
-}
-
-#[cfg(not(unix))]
-struct Memos;
-
-#[cfg(not(unix))]
-impl Memos {
-    fn new(_state: &std::path::Path) -> Self {
-        Self
-    }
-
-    fn start_asking(&self) -> std::io::Result<mpsc::Sender<()>> {
-        Ok(mpsc::channel().0)
-    }
-
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
-        Ok(Arc::new(observer::scan(root, Instant::now() + PATIENCE)?))
     }
 }
 
@@ -226,6 +198,6 @@ fn run(mut memos: Memos, jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSende
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "scan_worker_tests.rs"]
 mod tests;

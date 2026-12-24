@@ -3,11 +3,11 @@ pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
+#[cfg(unix)]
+pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;
-#[cfg(unix)]
 pub(crate) mod own_checkout;
-pub(crate) mod ref_lock;
 pub mod remote;
 pub(crate) mod sha1;
 use std::{
@@ -89,7 +89,6 @@ const IDENTITY: [&str; 4] = [
 ];
 
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
-    #[cfg(unix)]
     if let Some(identity) = own_checkout::identity(cwd, deadline) {
         return Ok(identity);
     }
@@ -98,7 +97,6 @@ pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
 }
 
 pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
-    #[cfg(unix)]
     if let Some(identity) = own_checkout::identity(cwd, deadline) {
         return Ok(Some(identity));
     }
@@ -276,6 +274,7 @@ pub fn run_with_errors(
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
     input: String,
     deadline: Instant,
     limit: usize,
@@ -289,7 +288,7 @@ pub(crate) fn run_with_input(
     run_fed(
         cwd,
         args,
-        &[],
+        env,
         reader.into(),
         (deadline, limit),
         Locks::None,
@@ -360,7 +359,7 @@ pub(crate) fn run_hook(
     crate::process::bounded::run_to_stderr(
         Command::new("git")
             .arg("-C")
-            .arg(plain(root.as_os_str()))
+            .arg(root)
             .args(["hook", "run", "--ignore-missing", name, "--"])
             .args(args)
             .envs(env.iter().copied()),
@@ -618,7 +617,6 @@ fn crlf_committed(
     let mut options = fs::OpenOptions::new();
     options.read(true);
     // `standing` saw a regular file; do not follow a link swapped in since.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NOFOLLOW.bits() as i32,
@@ -653,28 +651,25 @@ fn crlf_committed(
     }
 }
 
-/// A path as Git takes it. On Windows `fs::canonicalize` returns the
-/// verbatim form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which Git for
-/// Windows rewrites to `//?/C:/…` and can't create files under, so a
-/// verbatim drive or UNC path loses its prefix here. Other verbatim forms
-/// have no plain spelling and pass unchanged, as does every path elsewhere.
-pub(crate) fn plain(path: &std::ffi::OsStr) -> std::borrow::Cow<'_, std::ffi::OsStr> {
-    match path.to_str().filter(|_| cfg!(windows)).and_then(unverbatim) {
-        Some(text) => std::borrow::Cow::Owned(text.into()),
-        None => std::borrow::Cow::Borrowed(path),
-    }
-}
-
-fn unverbatim(path: &str) -> Option<String> {
-    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-        return Some(format!(r"\\{share}"));
-    }
-    let rest = path.strip_prefix(r"\\?\")?;
-    (rest.get(1..3) == Some(r":\")).then(|| rest.to_owned())
-}
-
 /// Exit status, standard output and standard error of one Git process.
 pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
+
+/// Git settings every combination uses, whatever the owner's configuration:
+/// the result, and so the evidence for it, does not depend on them. Renames
+/// are followed, bounded: inexact renames are looked for among at most 1000
+/// files on each side (exact renames are always found). Conflicts are
+/// marked in the plain two-sided style that
+/// `checks::integrate::hunks` reads.
+pub(crate) const MERGE_SETTINGS: [&str; 8] = [
+    "-c",
+    "merge.renames=true",
+    "-c",
+    "merge.conflictStyle=merge",
+    "-c",
+    "merge.renameLimit=1000",
+    "-c",
+    "diff.renameLimit=1000",
+];
 
 /// One Git process. Standard error keeps only its last 8 KiB, so a chatty
 /// command cannot fill the pipe or memory; the end is where Git says why it
@@ -693,7 +688,6 @@ fn run(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Locks {
     None,
-    #[cfg(unix)]
     Optional,
 }
 
@@ -725,12 +719,12 @@ fn run_fed(
     command
         .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")
-        .arg(plain(cwd.as_os_str()))
+        .arg(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
         .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
-        .envs(env.iter().map(|(key, value)| (key, plain(value))));
+        .envs(env.iter().copied());
     match bounded::run_with_input(
         &mut command,
         input,
@@ -782,25 +776,7 @@ pub(crate) fn records(
 #[path = "../tests/support/git.rs"]
 pub mod test_support;
 
-#[cfg(test)]
-mod plain_tests {
-    use super::unverbatim;
-
-    #[test]
-    fn a_verbatim_drive_or_share_path_loses_its_prefix_and_others_pass() {
-        assert_eq!(unverbatim(r"\\?\C:\a\b").as_deref(), Some(r"C:\a\b"));
-        assert_eq!(
-            unverbatim(r"\\?\UNC\srv\share\a").as_deref(),
-            Some(r"\\srv\share\a")
-        );
-        assert_eq!(unverbatim(r"\\?\GLOBALROOT\Device\X"), None);
-        assert_eq!(unverbatim(r"\\?\Volume{1}\a"), None);
-        assert_eq!(unverbatim(r"C:\a"), None);
-        assert_eq!(unverbatim("/tmp/a"), None);
-    }
-}
-
-/// Process tests on every platform: what they check is how a real Git child's
+/// Process tests: what they check is how a real Git child's
 /// pipes and deadline are handled, which only the operating system shows.
 #[cfg(test)]
 mod run_tests {
@@ -845,7 +821,7 @@ mod run_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::standing;
     use langspan_core::Standing;

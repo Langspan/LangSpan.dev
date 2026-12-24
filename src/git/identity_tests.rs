@@ -89,10 +89,7 @@ fn asked(cwd: &Path) -> Option<Identity> {
 
 /// Whether the answer needs no Git process.
 fn without_git(cwd: &Path) -> bool {
-    #[cfg(unix)]
     let found = super::own_checkout::identity(cwd, Instant::now() + Duration::from_secs(20));
-    #[cfg(windows)]
-    let found: Option<Identity> = None;
     found.is_some()
 }
 
@@ -247,7 +244,6 @@ fn a_repository_git_cannot_read_gets_no_answer() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
     let scratch = Scratch::new("links");

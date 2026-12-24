@@ -49,6 +49,14 @@ impl Timing {
         Instant::now()
     }
 
+    pub(super) fn wait(&self, wait: Duration) -> Duration {
+        #[cfg(debug_assertions)]
+        if self.fixture.is_some() {
+            return wait.min(Duration::from_millis(20));
+        }
+        wait
+    }
+
     pub(super) fn batch_seen(&self) {
         #[cfg(debug_assertions)]
         if let Some((_, _, batches)) = &self.fixture {

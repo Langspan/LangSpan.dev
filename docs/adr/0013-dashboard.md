@@ -1,6 +1,7 @@
 # ADR 0013: A loopback dashboard
 
-**Status:** The HTTP transport described here was retired in December 2026. The terminal still uses the coordinator’s read-only snapshot. `langspan dashboard` prints a pointer to the terminal, and setup no longer launches a browser.
+**Status:** Superseded, 23 December 2026: LangSpan has no screen of its own. The rest is history.
+The HTTP transport described here was retired in December 2026. The terminal still uses the coordinator’s read-only snapshot. `langspan dashboard` prints a pointer to the terminal, and setup no longer launches a browser.
 
 ## Context
 
@@ -121,7 +122,7 @@ Langspan/langspan.github.io#41): the site passes its recorded fixture, and
 the dashboard passes the model of `/api/state` and `/api/events`. The model,
 `src/dashboard/dashboard-live.js`, is pure functions with no DOM, clock or network,
 tested under `node --test`, and returns the hero's data shape without its
-playback fields (`fixtures/live-view-model.json` pins it):
+playback fields (a fixture pinned it):
 
 - one lane per local session with a timed step, titled by its branch (else
   its workspace, numbered when several share one) with its harness beneath,
@@ -153,7 +154,7 @@ is the hero's (`assets/product-first.js` and `.css` at the PR's merged head)
 with its closure's timing and layout passed in. Its pure part (layout, frame
 state, camera, a held write's framing, a wire's route) is tested under
 `node --test` with the hero's QA checks as geometry, on the hero's recording
-(`fixtures/live-view-hero.json`, an equal copy of its TIMING) and on live
+(an equal copy of its TIMING) and on live
 work, at 1440 and 390 px: no wire crosses a card, a lane's consecutive cards
 are chained, a held wire draws with both ends in view or from an "earlier"
 card or a source chip, card text stays at least 10 px (12 px on a phone)
@@ -263,7 +264,6 @@ the real page. Capture live data, partial history, an unavailable coordinator an
 recovery. Compare the capture with the states a user can reach. The terminal has
 its own actions and feature entries. Revisit when a transition has no
 corresponding state or the page claims a read the events cannot show.
-[Web dashboard](../feature-map.md#web-dashboard)
 
 ## Consequences
 

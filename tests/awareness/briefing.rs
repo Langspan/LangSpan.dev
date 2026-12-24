@@ -273,6 +273,26 @@ fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes
     assert!(!context.contains("TOKEN"), "only the first line is shared");
 }
 
+/// Issue #944: the host submits a prompt of its own when a background task ends.
+#[test]
+fn a_background_tasks_notification_leaves_the_sessions_task_as_it_was() {
+    let mut f = Fixture::new();
+    f.start();
+    f.prompt("claude-code", BOB, "Fix the upload retry", &[]);
+    let ended =
+        "<task-notification>\n<task-id>b1</task-id>\nTask: run the suite\n</task-notification>";
+    assert_ne!(f.prompt("claude-code", BOB, ended, &[]).coverage, "unknown");
+    let state = f.state();
+    let bob = &state.activity()[&format!("claude-code.{BOB}")];
+    assert_eq!(bob.summary.as_deref(), Some("Fix the upload retry"));
+    let start = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
+    let context = start.context.unwrap();
+    assert!(
+        context.contains(r#"task: "Fix the upload retry""#),
+        "{context}"
+    );
+}
+
 #[test]
 fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_work() {
     let mut f = Fixture::new();
@@ -1392,6 +1412,42 @@ fn a_session_starting_late_on_each_host_is_told_what_changed_recently() {
     claude_tool(&f, "PreToolUse", "Write", CAROL, "carol-1", input.clone());
     let post = claude_tool(&f, "PostToolUse", "Write", CAROL, "carol-1", input);
     assert!(!post.stdout.contains(RECENT), "{}", post.stdout);
+}
+
+#[test]
+fn the_git_processes_of_a_start_do_not_grow_with_the_files_changed_recently() {
+    let started = |count: usize| {
+        let mut f = Fixture::new();
+        f.start();
+        let paths: Vec<String> = (0..count).map(|n| format!("n{n}.txt")).collect();
+        for path in &paths {
+            fs::write(f.root().join(path), "before\n").unwrap();
+        }
+        git(&f.root(), &["add", "."]);
+        git(&f.root(), &["commit", "-qm", "files"]);
+        for path in &paths {
+            claude_writes(&f, ALICE, path, path, "alice\n");
+        }
+        for path in &paths[1..] {
+            fs::write(f.root().join(path), "before\n").unwrap();
+        }
+        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root());
+        f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
+        let trace = f.base.join("trace");
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(f.state_dir())
+            .args(["brief", &format!("claude-code.{CAROL}"), "--recent"])
+            .args(["--json", "--request-id", "look"])
+            .env("GIT_TRACE2_EVENT", &trace)
+            .output()
+            .unwrap();
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(left_paths(&reply), ["n0.txt"], "{reply}");
+        let trace = fs::read_to_string(trace).unwrap();
+        trace.matches("\"event\":\"start\"").count()
+    };
+    assert_eq!(started(2), started(7));
 }
 
 #[test]

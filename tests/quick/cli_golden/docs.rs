@@ -52,7 +52,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code",
     "docs/usage/connect-a-native-agent.md#one-project",
     "docs/usage/coordination-policies.md",
-    "docs/usage/desktop-notices.md",
     "docs/usage/look-up-symbols-and-affected-files.md",
     "docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks",
     "docs/usage/mcp.md",
@@ -63,7 +62,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/notes-and-messages.md#standing-decisions",
     "docs/usage/retries-and-recovery.md",
     "docs/usage/set-up-in-one-command.md",
-    "docs/usage/share-context-through-a-git-remote.md",
     "docs/usage/start-the-coordinator.md",
     "docs/usage/the-live-dashboard.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
@@ -82,26 +80,7 @@ const STUBS: &[(&str, &[&str])] = &[
     ),
     ("docs/usage/install-a-release.md", &["Install a release"]),
 ];
-const NOT_YET_CLEAN: &[(&str, &str)] = &[
-    ("docs/concepts/land-and-promote.md", "banned"),
-    ("docs/concepts/message-delivery.md", "banned"),
-    ("docs/hosts/antigravity.md", "banned"),
-    ("docs/hosts/claude-code.md", "banned"),
-    ("docs/reference/what-leaves-your-machine.md", "banned"),
-    ("docs/usage/automatic-peer-briefings.md", "banned"),
-    ("docs/usage/checks-and-landing.md", "banned"),
-    ("docs/usage/connect-a-native-agent.md", "banned"),
-    ("docs/usage/look-up-symbols-and-affected-files.md", "banned"),
-    ("docs/usage/mcp.md", "banned"),
-    ("docs/usage/notes-and-messages.md", "banned"),
-    ("docs/usage/share-context-through-a-git-remote.md", "banned"),
-    ("docs/usage/start-a-swarm.md", "banned"),
-    ("docs/usage/start-the-coordinator.md", "banned"),
-    (
-        "docs/usage/try-the-coordination-loop-with-the-cli.md",
-        "banned",
-    ),
-];
+const NOT_YET_CLEAN: &[(&str, &str)] = &[];
 
 const DENY: &[&str] = &[
     "setup",
@@ -115,7 +94,6 @@ const DENY: &[&str] = &[
     "swarm",
     "task",
     "ship",
-    "notify",
     "remote",
     "catch-up",
     "land",
@@ -551,7 +529,6 @@ fn denied(words: &[String]) -> bool {
         })
 }
 
-#[cfg(unix)]
 const ENVIRONMENT_FAILURE_PREFIXES: &[&str] = &[
     "coordination unavailable: ",
     "no session is running this command through its shell tool in the state directory ",
@@ -563,7 +540,6 @@ const ENVIRONMENT_FAILURE_PREFIXES: &[&str] = &[
     "no Claude Code transcripts at ",
 ];
 
-#[cfg(unix)]
 fn parse_refusal(stderr: &str) -> Option<String> {
     for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
         let json = serde_json::from_str::<serde_json::Value>(line).ok();
@@ -586,7 +562,6 @@ fn parse_refusal(stderr: &str) -> Option<String> {
     None
 }
 
-#[cfg(unix)]
 fn output_refusal(output: &std::process::Output) -> Option<String> {
     if output.status.success() {
         return None;
@@ -1139,7 +1114,6 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/install.md",
         "docs/quickstart.md",
         "docs/common-tasks.md",
-        "docs/wcp.md",
         "SECURITY.md",
     ]
     .into_iter()
@@ -1161,59 +1135,50 @@ fn page_set(root: &Path) -> BTreeSet<String> {
 }
 
 struct Runner {
-    #[cfg(unix)]
     scratch: Scratch,
-    #[cfg(unix)]
     env: Vec<(&'static str, std::ffi::OsString)>,
-    #[cfg(unix)]
     results: std::collections::BTreeMap<Vec<String>, Option<String>>,
 }
 
 impl Runner {
     fn new(_name: &str) -> Self {
-        #[cfg(unix)]
-        {
-            let scratch = Scratch::new(_name);
-            let dir = &scratch.0;
-            option_table::prepare("status", dir);
-            let bin = dir.join("bin");
-            fs::create_dir(&bin).unwrap();
-            for name in ["gh", "npm"] {
-                super::support::write_prewarmed_executable(
-                    bin.join(name),
-                    format!(
-                        "#!/bin/sh\necho \"$0 $*\" >> '{}/stub-calls.log'\nexit 1\n",
-                        dir.display()
-                    ),
-                );
-            }
-            let mut path = bin.into_os_string();
-            path.push(":");
-            path.push(super::support::path_without_agents());
-            let ceiling = dir
-                .parent()
-                .unwrap()
-                .canonicalize()
-                .unwrap()
-                .into_os_string();
-            Self {
-                scratch,
-                results: Default::default(),
-                env: vec![
-                    ("PATH", path),
-                    ("GIT_CEILING_DIRECTORIES", ceiling),
-                    ("GIT_CONFIG_NOSYSTEM", "1".into()),
-                    ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
-                    ("GIT_ALLOW_PROTOCOL", "file".into()),
-                    ("GIT_TERMINAL_PROMPT", "0".into()),
-                ],
-            }
+        let scratch = Scratch::new(_name);
+        let dir = &scratch.0;
+        option_table::prepare("status", dir);
+        let bin = dir.join("bin");
+        fs::create_dir(&bin).unwrap();
+        for name in ["gh", "npm"] {
+            super::support::write_prewarmed_executable(
+                bin.join(name),
+                format!(
+                    "#!/bin/sh\necho \"$0 $*\" >> '{}/stub-calls.log'\nexit 1\n",
+                    dir.display()
+                ),
+            );
         }
-        #[cfg(not(unix))]
-        Self {}
+        let mut path = bin.into_os_string();
+        path.push(":");
+        path.push(super::support::path_without_agents());
+        let ceiling = dir
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .into_os_string();
+        Self {
+            scratch,
+            results: Default::default(),
+            env: vec![
+                ("PATH", path),
+                ("GIT_CEILING_DIRECTORIES", ceiling),
+                ("GIT_CONFIG_NOSYSTEM", "1".into()),
+                ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+                ("GIT_ALLOW_PROTOCOL", "file".into()),
+                ("GIT_TERMINAL_PROMPT", "0".into()),
+            ],
+        }
     }
 
-    #[cfg(unix)]
     fn refusal(&mut self, words: &[String]) -> Option<String> {
         let dir = &self.scratch.0;
         let fill = |word: &str| {
@@ -1275,7 +1240,6 @@ impl Runner {
                         if let Some(reason) = static_check(&form) {
                             report(reason);
                         }
-                        #[cfg(unix)]
                         if !denied(&form.words)
                             && let Some(reason) = self.refusal(&form.words)
                         {
@@ -1289,7 +1253,6 @@ impl Runner {
     }
 }
 
-#[cfg(unix)]
 fn stub_calls(scratch: &Scratch) -> Vec<String> {
     match fs::read_to_string(scratch.0.join("stub-calls.log")) {
         Ok(log) => log.lines().map(String::from).collect(),
@@ -1328,7 +1291,6 @@ fn command_group(name: &str, includes: impl Fn(&str) -> bool) {
         |p, c| pages.contains(p) && c == Check::Command,
         NOT_YET_CLEAN,
     );
-    #[cfg(unix)]
     let errors = errors
         .into_iter()
         .chain(
@@ -1446,7 +1408,6 @@ fn docs_gemini_retirement_context() {
 fn docs_brief_requires_a_request_id() {
     let brief = form(&["brief", "s1"]);
     assert!(!denied(&brief.words));
-    #[cfg(unix)]
     {
         let refusal = Runner::new("brief-doc").refusal(&brief.words);
         assert!(
@@ -1462,23 +1423,19 @@ fn docs_brief_requires_a_request_id() {
 
 #[test]
 fn docs_status_doctor_and_commit_have_no_parse_findings() {
-    #[cfg(unix)]
     let mut runner = Runner::new("valid-doc");
     for words in [&["status", "--json"][..], &["doctor"]] {
         let command = form(words);
         assert_eq!(static_check(&command), None);
         assert!(!denied(&command.words));
-        #[cfg(unix)]
         assert_eq!(runner.refusal(&command.words), None);
     }
     let commit = form(&["commit", "--mine", "-m", "msg"]);
     assert_eq!(static_check(&commit), None);
     assert!(!denied(&commit.words));
-    #[cfg(unix)]
     assert_eq!(runner.refusal(&commit.words), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_an_option_valid_only_elsewhere_is_drift() {
     let mut runner = Runner::new("misplaced-option");
@@ -1494,7 +1451,6 @@ fn docs_an_option_valid_only_elsewhere_is_drift() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_misplaced_home_is_a_command_finding() {
     let findings = Runner::new("misplaced-home")
@@ -1508,7 +1464,6 @@ fn docs_misplaced_home_is_a_command_finding() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_commit_with_a_flag_it_does_not_take_is_drift() {
     let findings = Runner::new("commit-doc").commands(
@@ -1524,7 +1479,6 @@ fn docs_commit_with_a_flag_it_does_not_take_is_drift() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_parse_errors_and_runtime_errors_are_distinct() {
     for (message, rejected) in [
@@ -1553,7 +1507,6 @@ fn docs_parse_errors_and_runtime_errors_are_distinct() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_unsuccessful_exits_require_a_known_explanation() {
     use std::os::unix::process::ExitStatusExt;
@@ -1930,7 +1883,6 @@ fn docs_readme_taglines_must_match() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn docs_stub_gh_records_a_call() {
     let runner = Runner::new("stub-gh");

@@ -34,11 +34,11 @@ Replace `PROJECT` with a registered workspace, `upload` with the name to look
 up, and `src/api.rs` with the file to inspect:
 
 ```sh
-./target/release/langspan graph symbol PROJECT upload --limit 50 --json
-./target/release/langspan graph symbol PROJECT upload --detail --json
-./target/release/langspan graph impact PROJECT src/api.rs --depth 2 --json
-./target/release/langspan graph references PROJECT upload --limit 50 --json
-./target/release/langspan graph impact PROJECT src/api.rs --limit 50 --json
+langspan graph symbol PROJECT upload --limit 50 --json
+langspan graph symbol PROJECT upload --detail --json
+langspan graph impact PROJECT src/api.rs --depth 2 --json
+langspan graph references PROJECT upload --limit 50 --json
+langspan graph impact PROJECT src/api.rs --limit 50 --json
 ```
 
 | Query | Answers |
@@ -65,7 +65,7 @@ code is affected.
 | File size parsed | files over 1 MiB are not parsed |
 | Syntax errors | can leave partial results |
 | Other languages | outside the index |
-| Observer's file limit | 4,096 files; a larger repository may not produce the complete scan needed for indexing |
+| First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
 
 ### Find the files the index could not read
 
@@ -73,7 +73,7 @@ When `coverage.blind_in_scope` is above zero, that many supported files could
 not be read in full, so an empty or short answer is weak. Ask which ones:
 
 ```sh
-./target/release/langspan graph blind-spots PROJECT --limit 50 --json
+langspan graph blind-spots PROJECT --limit 50 --json
 ```
 
 ```text
@@ -206,7 +206,7 @@ returns the shortest chains of calls from a function, method or type named
 outside 1 to 6 is refused with that range.
 
 ```sh
-./target/release/langspan graph path PROJECT handle_upload save --max-hops 4 --json
+langspan graph path PROJECT handle_upload save --max-hops 4 --json
 ```
 
 ```mermaid
@@ -262,7 +262,7 @@ that no chain exists.
 `langspan_map`):
 
 ```sh
-./target/release/langspan graph map PROJECT --depth 1 --json
+langspan graph map PROJECT --depth 1 --json
 ```
 
 ```text
@@ -301,9 +301,9 @@ start a new state directory or a second machine with an index another one
 already built, export it and import it there. Both are CLI-only:
 
 ```sh
-./target/release/langspan graph export PROJECT --out /path/to/index.jsonl
-./target/release/langspan graph import PROJECT --in /path/to/index.jsonl
-./target/release/langspan graph import PROJECT --in /path/to/index.jsonl --apply
+langspan graph export PROJECT --out /path/to/index.jsonl
+langspan graph import PROJECT --in /path/to/index.jsonl
+langspan graph import PROJECT --in /path/to/index.jsonl --apply
 ```
 
 ```text
@@ -395,8 +395,8 @@ past from there, before an agent changes it again. A rename appears in the
 history of both the old name and the new one.
 
 ```sh
-./target/release/langspan graph history PROJECT save --json
-./target/release/langspan graph history PROJECT save --path src/store.rs --limit 5
+langspan graph history PROJECT save --json
+langspan graph history PROJECT save --path src/store.rs --limit 5
 ```
 
 ```text
@@ -453,7 +453,7 @@ To find a renamed definition by its old name, add `--renamed` to `graph
 symbol` (MCP: `langspan_symbol` with `renamed: true`):
 
 ```sh
-./target/release/langspan graph symbol PROJECT fetch_user --renamed --json
+langspan graph symbol PROJECT fetch_user --renamed --json
 ```
 
 ```text
@@ -539,14 +539,13 @@ List what other worktrees have in flight that any file of a workspace
 mentions:
 
 ```sh
-./target/release/langspan graph inflight PROJECT --json
+langspan graph inflight PROJECT --json
 ```
 
 Each item has `path`, `worktree`, `session` (the session that last reported
 editing the file, if any), `name`, `kind`, `signature` and `mentioned_in`, at
 most 200 items in all and no more than fit one 64 KiB response; `truncated`
-says some were left out. Other machines are not covered: a teammate's
-publication carries paths only ([ADR 0006](../adr/0006-remote-awareness-through-git-refs.md)).
+says some were left out.
 
 ## Alerts when a write breaks a call
 
@@ -674,7 +673,7 @@ without them (an MCP client only) can ask before it writes what other sessions
 just did to the files and functions it is about to change:
 
 ```sh
-./target/release/langspan check-write SESSION src/net.rs --symbol upload --json
+langspan check-write SESSION src/net.rs --symbol upload --json
 ```
 
 ```mermaid
@@ -735,7 +734,7 @@ Run a lookup against a name you know is defined and read `coverage` in the
 answer:
 
 ```sh
-./target/release/langspan graph symbol PROJECT upload --json
+langspan graph symbol PROJECT upload --json
 ```
 
 The answer lists the definition with its file and line, and `coverage` shows

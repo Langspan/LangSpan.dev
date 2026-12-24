@@ -167,14 +167,13 @@ fn a_test_file_past_an_own_helper_ceiling_fails_naming_every_such_file() {
 }
 
 #[test]
-fn two_python_fixtures_are_exempt_and_the_retired_row_may_go() {
+fn the_python_corpus_file_is_exempt_and_the_retired_row_may_go() {
     let tree = Tree::new(
         "py-exempt",
         "python_files\t1\nfrozen_benchmark_python_files\t2\n",
     );
     tree.write(TABLE, "python_files\t1\n");
     tree.write("scripts/old.py", "\n");
-    tree.write("tests/fixtures/conformance/sessions_coordinator.py", "\n");
     tree.write("fuzz/corpus/graph_python/sample.py", "\n");
     let at_ceiling = tree.ratchets(&["--check"]);
     assert_eq!(at_ceiling.status.code(), Some(0), "{at_ceiling:?}");

@@ -16,8 +16,6 @@ mod adopt;
 mod anchored_notes;
 #[path = "coordinator/cli_coverage.rs"]
 mod cli_coverage;
-#[path = "coordinator/conformance_suite.rs"]
-mod conformance_suite;
 #[path = "coordinator/coordination_policy.rs"]
 mod coordination_policy;
 #[path = "coordinator/coordinator_lifetime.rs"]
@@ -42,8 +40,6 @@ mod hot_path_bench;
 mod messages;
 #[path = "coordinator/no_network.rs"]
 mod no_network;
-#[path = "coordinator/notify.rs"]
-mod notify;
 #[path = "coordinator/operations.rs"]
 mod operations;
 #[path = "coordinator/owner_grants.rs"]
@@ -70,10 +66,6 @@ mod subscriptions;
 mod transport_conformance;
 #[path = "coordinator/typed_intents.rs"]
 mod typed_intents;
-#[path = "coordinator/wcp_conformance.rs"]
-mod wcp_conformance;
-#[path = "coordinator/wcp_jsonrpc.rs"]
-mod wcp_jsonrpc;
 #[path = "coordinator/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 

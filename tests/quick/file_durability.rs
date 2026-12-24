@@ -7,7 +7,7 @@
 //! Scope: these tests check in-process replacement behavior and error cleanup
 //! on the host filesystem. They do not inject power-loss faults, verify
 //! hardware write-cache flushing beyond OS `File::sync_all`, or establish
-//! parent-directory durability on Windows or Unix filesystems that reject
+//! parent-directory durability on filesystems that reject
 //! directory `fsync`.
 
 use langspan::shell::{self, Record};
@@ -63,6 +63,16 @@ fn present(digest_char: char) -> FileState {
         digest: std::iter::repeat_n(digest_char, 64).collect(),
         kind: FileKind::Regular,
     }
+}
+
+fn edit_started(
+    state: &Path,
+    operation_id: &str,
+    session_id: &str,
+    root: &Path,
+    before: BTreeMap<String, Option<FileState>>,
+) -> Result<(), langspan::Error> {
+    shell::prepare_edit(state, operation_id, session_id, root, before)?.publish()
 }
 
 fn sample_record(session_id: &str, workspace: &Path, started_ms: u64, command: &str) -> Record {
@@ -225,8 +235,8 @@ fn concurrent_shell_records_and_edit_marks_never_collide_and_leave_no_temp_files
                         .expect("concurrent shell::computed must never collide");
 
                     let before = BTreeMap::from([("src/lib.rs".to_owned(), Some(present('a')))]);
-                    shell::edit_started(&state, "shared-edit", &session, &work, before)
-                        .expect("concurrent edit_started must never collide");
+                    edit_started(&state, "shared-edit", &session, &work, before)
+                        .expect("concurrent edit marks must never collide");
                 }
             }));
         }
@@ -353,7 +363,7 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     symlink(&target_edits, shell_dir.join("edits")).unwrap();
     let before = BTreeMap::from([("a.txt".to_owned(), Some(present('1')))]);
     assert!(
-        shell::edit_started(
+        edit_started(
             &scratch.state,
             "op-parent",
             "alice",
@@ -370,9 +380,7 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     fs::set_permissions(&edits_dir, fs::Permissions::from_mode(0o700)).unwrap();
     let mark_link = edits_dir.join("op-link.json");
     symlink(&outside, &mark_link).unwrap();
-    assert!(
-        shell::edit_started(&scratch.state, "op-link", "alice", &scratch.work, before).is_err()
-    );
+    assert!(edit_started(&scratch.state, "op-link", "alice", &scratch.work, before).is_err());
     assert_eq!(fs::read(&outside).unwrap(), b"untouched");
     assert!(
         fs::symlink_metadata(&mark_link)
@@ -435,7 +443,7 @@ fn shell_state_writes_refuse_directory_targets_and_leave_no_temp_files() {
     let mark_sentinel = mark_dir.join("keep");
     fs::write(&mark_sentinel, b"stay").unwrap();
     let before = BTreeMap::from([("a.txt".to_owned(), Some(present('1')))]);
-    assert!(shell::edit_started(&scratch.state, "op-dir", "alice", &scratch.work, before).is_err());
+    assert!(edit_started(&scratch.state, "op-dir", "alice", &scratch.work, before).is_err());
     assert!(mark_dir.is_dir());
     assert_eq!(fs::read(&mark_sentinel).unwrap(), b"stay");
     assert_no_tmp_files(&edits_dir);

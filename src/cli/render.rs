@@ -6,7 +6,7 @@ mod intents;
 mod landing;
 mod messages;
 mod recall;
-mod remote;
+mod retention;
 mod state;
 mod task;
 mod workspaces;
@@ -24,7 +24,7 @@ pub use landing::{
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
 use recall::{print_history, print_recall};
-use remote::{print_compaction, print_remote_sent};
+use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
@@ -370,58 +370,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::RemoteLink { link } => println!(
-            "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; messages {}; last publication {}.",
-            link.workspace_id,
-            link.remote,
-            link.name,
-            link.participant,
-            crate::git::remote::peer_ref(link),
-            if link.publish_as_branch {
-                ", a branch everyone in the repository can see"
-            } else {
-                ""
-            },
-            if link.share_task {
-                "shared"
-            } else {
-                "not shared"
-            },
-            if link.share_messages {
-                "sent with --remote on are shared, readable by everyone who can fetch the repository"
-            } else {
-                "not shared"
-            },
-            link.sequence
-        ),
-        Outcome::RemoteDisabled { workspace_id } => println!(
-            "Workspace {workspace_id} no longer publishes. The daemon removes its ref from the remote on its next pass; `langspan doctor` shows whether the remote has let it."
-        ),
-        Outcome::RemoteOutbox {
-            publication,
-            changed,
-            ..
-        } => {
-            println!(
-                "{} This is everything that leaves the machine for this workspace:",
-                if *changed {
-                    "Not yet published."
-                } else {
-                    "Matches the last publication."
-                }
-            );
-            println!("{}", serde_json::to_string_pretty(publication)?);
-        }
-        Outcome::RemoteSent {
-            sent,
-            more,
-            since_ms,
-        } => print_remote_sent(sent, more, since_ms),
         Outcome::Compaction { report } => print_compaction(report),
-        Outcome::RemoteObserved {
-            participant,
-            accepted,
-        } => println!("Publication from {participant}: accepted {accepted}."),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }

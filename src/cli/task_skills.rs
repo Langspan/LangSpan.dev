@@ -41,16 +41,26 @@ pub const SKILLS: [TaskSkill; 4] = [
         body: include_str!("task_skills/shared-commit.md"),
     },
     TaskSkill {
-        name: "langspan-wcp",
-        description: "Coordinate a shared workspace through the WCP profile of the LangSpan MCP server.",
-        body: include_str!("task_skills/wcp.md"),
+        name: "langspan-start",
+        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm or a team of agents.",
+        body: include_str!("task_skills/start.md"),
     },
 ];
 
+/// The folder in the home directory whose `skills` Codex, Grok Build and
+/// Antigravity read.
+pub(crate) const SHARED: &str = ".agents";
+
 const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
 
-/// The whole file this version writes.
-pub fn render(skill: &TaskSkill) -> String {
+/// The whole file this version writes. It calls `program` by its path: an
+/// older `langspan` can be first on `PATH`.
+pub fn render(skill: &TaskSkill, program: &Path) -> String {
+    let program = crate::hosts::vendor::quote(&program.to_string_lossy());
+    template(skill).replace("`langspan ", &format!("`{program} "))
+}
+
+fn template(skill: &TaskSkill) -> String {
     format!(
         "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->\n\n{}",
         skill.name, skill.description, skill.body
@@ -90,20 +100,24 @@ impl Plan {
 
     /// Write or remove the file, unless it changed since it was planned.
     /// Returns false when it already matched.
-    pub(crate) fn apply(&self, skill: &TaskSkill) -> Result<bool, crate::Error> {
+    pub(crate) fn apply(&self) -> Result<bool, crate::Error> {
         let path = &self.path;
-        if self.planned.is_some() {
+        if let Some(text) = &self.planned {
             let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
                 let existing = install::parse_text(path, now)?;
                 refuse_foreign(path, existing.as_deref())?;
-                Ok(render(skill).into_bytes())
+                Ok(text.clone().into_bytes())
             };
             return install::write_planned(path, self.original.as_deref(), &replan);
         }
         if self.original.is_none() {
             return Ok(false);
         }
-        if crate::fs::settings_file::read_bytes(path)? != self.original {
+        let now = crate::fs::settings_file::read_bytes(path)?;
+        if now.is_none() {
+            return Ok(false);
+        }
+        if now != self.original {
             return Err(format!(
                 "{} changed while LangSpan was removing it; nothing was removed. Run this again",
                 path.display()
@@ -111,7 +125,8 @@ impl Plan {
             .into());
         }
         fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
-        for folder in path.ancestors().skip(1).take(2) {
+        let shared = path.ancestors().any(|dir| dir.ends_with(SHARED));
+        for folder in path.ancestors().skip(1).take(2 + usize::from(shared)) {
             if fs::remove_dir(folder).is_err() {
                 break;
             }
@@ -134,22 +149,25 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
 /// Plan `skill` at `path`. Every refusal is raised here, before anything is
 /// written. Installing over a file LangSpan did not write, or through a
 /// symlink, is refused; removing leaves such a file as it is.
-fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, crate::Error> {
+fn plan_file(
+    skill: &TaskSkill,
+    path: PathBuf,
+    program: Option<&Path>,
+) -> Result<Plan, crate::Error> {
     let untouched = |path| Plan {
         path,
         original: None,
         planned: None,
     };
-    if !install && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+    if program.is_none() && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Ok(untouched(path));
     }
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = install::parse_text(&path, original.as_deref())?;
-    let planned = match (refuse_foreign(&path, existing.as_deref()), install) {
-        (Err(error), true) => return Err(error),
-        (Err(_), false) => return Ok(untouched(path)),
-        (Ok(()), true) => Some(render(skill)),
-        (Ok(()), false) => None,
+    let planned = match (refuse_foreign(&path, existing.as_deref()), program) {
+        (Err(error), Some(_)) => return Err(error),
+        (Err(_), None) => return Ok(untouched(path)),
+        (Ok(()), program) => program.map(|program| render(skill, program)),
     };
     Ok(Plan {
         path,
@@ -158,16 +176,30 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     })
 }
 
-/// Every task skill's plan under Claude Code's configuration directory `dir`.
-pub(crate) fn plan_all(
-    dir: &Path,
-    install: bool,
-) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
+/// A skill earlier versions installed: every install takes its file away.
+const RETIRED: TaskSkill = TaskSkill {
+    name: "langspan-wcp",
+    description: "",
+    body: "",
+};
+
+/// The plan that takes the retired skill's file from Claude Code's
+/// configuration directory `dir`, when LangSpan's is there.
+pub(crate) fn plan_retired(dir: &Path) -> Result<Option<Plan>, crate::Error> {
+    let path = dir.join("skills").join(RETIRED.name).join("SKILL.md");
+    let plan = plan_file(&RETIRED, path, None)?;
+    Ok((!plan.unchanged()).then_some(plan))
+}
+
+/// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
+/// written to call `program`, or removed without one.
+pub(crate) fn plan_all(dir: &Path, program: Option<&Path>) -> Result<Vec<Plan>, crate::Error> {
     SKILLS
         .iter()
+        .filter(|skill| !dir.ends_with(SHARED) || skill.name == "langspan-start")
         .map(|skill| {
             let path = dir.join("skills").join(skill.name).join("SKILL.md");
-            Ok((skill, plan_file(skill, path, install)?))
+            plan_file(skill, path, program)
         })
         .collect()
 }
@@ -221,7 +253,7 @@ mod tests {
     #[test]
     fn each_skill_is_small_and_labels_outside_text_as_data() {
         for skill in &SKILLS {
-            let text = render(skill);
+            let text = render(skill, Path::new("/home/someone/.local/bin/langspan"));
             assert!(
                 fits_size_limit(text.len()),
                 "{}: {} bytes",
@@ -239,6 +271,21 @@ mod tests {
                 skill.name
             );
             assert!(!skill.description.contains(['"', '\\']), "{}", skill.name);
+        }
+    }
+
+    #[test]
+    fn the_start_skill_speaks_to_no_single_tool() {
+        let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();
+        for word in [
+            "$ARGUMENTS",
+            "AskUserQuestion",
+            "run_in_background",
+            "Bash",
+            "--lead claude-code",
+            "Claude Code",
+        ] {
+            assert!(!start.body.contains(word), "{word:?}");
         }
     }
 

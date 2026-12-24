@@ -1,8 +1,6 @@
 //! Bounded, read-only observations of physical Git workspaces.
 
-#[cfg(unix)]
 pub(crate) mod memo;
-#[cfg(unix)]
 mod status;
 
 use crate::git::oid::Oid;
@@ -137,15 +135,9 @@ pub fn same_root(a: &Path, b: &Path) -> bool {
     let (Ok(meta_a), Ok(meta_b)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
         return false;
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta_a.is_dir() && meta_a.dev() == meta_b.dev() && meta_a.ino() == meta_b.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        meta_a.is_dir() && meta_b.is_dir()
-    }
+
+    use std::os::unix::fs::MetadataExt;
+    meta_a.is_dir() && meta_a.dev() == meta_b.dev() && meta_a.ino() == meta_b.ino()
 }
 
 /// Whether the object database of the checkout at `root` holds the commit
@@ -177,20 +169,10 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    #[cfg(not(unix))]
-    {
-        let _ = (root, limits);
-        check_deadline(deadline)?;
-        Err("Git observer requires Unix".into())
-    }
-    #[cfg(unix)]
-    {
-        let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true)?;
-        Ok(std::sync::Arc::unwrap_or_clone(snapshot))
-    }
+    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true)?;
+    Ok(std::sync::Arc::unwrap_or_clone(snapshot))
 }
 
-#[cfg(unix)]
 struct Candidates {
     paths: Vec<String>,
     folders: BTreeSet<String>,
@@ -198,7 +180,6 @@ struct Candidates {
     unobserved: BTreeSet<String>,
 }
 
-#[cfg(unix)]
 impl Listing {
     fn candidates(&self) -> Candidates {
         let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
@@ -330,7 +311,6 @@ impl Listing {
     }
 }
 
-#[cfg(unix)]
 fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     use rustix::fs::{Mode, OFlags};
     Ok(rustix::fs::open(
@@ -343,7 +323,6 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
 
 /// So often a scan begins anew when `HEAD`, a branch or the index moved while it
 /// ran, so that a merge is seen whole. Then what was read counts.
-#[cfg(unix)]
 const LOOKS: u32 = 3;
 
 /// `scan_with_limits`, reading only what changed since the scan that last
@@ -351,7 +330,6 @@ const LOOKS: u32 = 3;
 /// without a memo gives; until then it names what is still unread. What a
 /// scan that fails has learnt is kept for the next. Unless `ask`, the files are
 /// those Git listed last.
-#[cfg(unix)]
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
@@ -375,7 +353,6 @@ pub(crate) fn scan_with_memo(
 }
 
 /// The files in `root` that Git neither tracks nor ignores.
-#[cfg(unix)]
 pub(crate) fn untracked(
     root: &Path,
     deadline: Instant,
@@ -384,7 +361,6 @@ pub(crate) fn untracked(
     Ok(status::ask(&place, &place.index, deadline)?.untracked)
 }
 
-#[cfg(unix)]
 pub(crate) fn regular_content(
     root: &Path,
     path: &str,
@@ -404,15 +380,6 @@ pub(crate) fn regular_content(
         }
         _ => None,
     }
-}
-#[cfg(not(unix))]
-pub(crate) fn regular_content(
-    _root: &Path,
-    _path: &str,
-    _max: usize,
-    _deadline: Instant,
-) -> Option<(String, Vec<u8>)> {
-    None
 }
 
 pub(crate) fn worktree_changes(
@@ -556,7 +523,6 @@ fn git_output(root: &Path, args: &[&str], within: (Instant, Limits)) -> Result<V
         .map_err(String::from)
 }
 
-#[cfg(unix)]
 struct Listing {
     head_tree: Option<String>,
     branches: Vec<BranchRecord>,
@@ -594,7 +560,8 @@ fn branches(
             .iter()
             .map(|commit| format!("{commit}^{{tree}}\n"))
             .collect();
-        let (_, told) = crate::git::run_with_input(root, &arguments, asked, deadline, usize::MAX)?;
+        let (_, told) =
+            crate::git::run_with_input(root, &arguments, &[], asked, deadline, usize::MAX)?;
         let told = String::from_utf8_lossy(&told);
         trees.extend(new.into_iter().zip(told.lines().map(str::to_owned)));
     }
@@ -803,7 +770,6 @@ fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
     Ok(branches)
 }
 
-#[cfg(unix)]
 enum Content {
     Missing,
     TooLarge,
@@ -811,7 +777,6 @@ enum Content {
     Read(ReadFile),
 }
 
-#[cfg(unix)]
 struct ReadFile {
     digest: [u8; 32],
     kind: FileKind,
@@ -840,7 +805,6 @@ pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     }
 }
 
-#[cfg(unix)]
 fn observe_file(
     root_fd: &rustix::fd::OwnedFd,
     path: &str,
@@ -985,7 +949,6 @@ fn observe_file(
 
 /// `st_dev` is `u64` on Linux and `i32` on macOS; std's `MetadataExt::dev`
 /// widens it the same way on both.
-#[cfg(unix)]
 #[allow(clippy::unnecessary_cast)]
 fn stat_device(stat: &rustix::fs::Stat) -> u64 {
     stat.st_dev as u64

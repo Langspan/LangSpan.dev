@@ -40,12 +40,11 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod refused;
-mod remote;
 mod removed;
 mod rename_holds;
 mod replying;
 mod reservations;
+mod retention;
 mod route;
 mod sessions;
 mod shared;
@@ -58,8 +57,6 @@ mod subscription;
 mod swarm;
 mod typed_parts;
 mod validate;
-pub mod wcp;
-pub use wcp::wcp_discovery;
 mod workspaces;
 mod write_check;
 pub use admission::*;
@@ -79,10 +76,8 @@ pub use collisions::{
 };
 pub use command::Command;
 pub use dashboard::{
-    AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
-    LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
-    WorkspaceRow, dashboard_denials,
+    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
+    DenialRecord, DenialRow, Denials, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -133,12 +128,11 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
-pub use remote::*;
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
+pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
@@ -364,57 +358,6 @@ fn decide_checked(
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
         Command::Recap { workspace_id } => removed::decide_recap(state, workspace_id),
-        Command::RemoteEnable {
-            workspace_id,
-            remote,
-            participant,
-            name,
-            share_task,
-            publish_as_branch,
-            share_messages,
-        } => remote::decide_remote_enable(
-            state,
-            workspace_id,
-            remote,
-            participant,
-            name,
-            share_task,
-            publish_as_branch,
-            share_messages,
-        ),
-        Command::RemoteDisable { workspace_id } => {
-            remote::decide_remote_disable(state, workspace_id)
-        }
-        Command::RemoteOutbox { workspace_id } => {
-            remote::decide_remote_outbox(state, workspace_id, now_ms)
-        }
-        Command::RemotePublished {
-            workspace_id,
-            sequence,
-            signature,
-            payload,
-            published_at_ms,
-            as_branch,
-        } => remote::decide_remote_published(
-            state,
-            workspace_id,
-            sequence,
-            signature,
-            payload,
-            published_at_ms,
-            as_branch,
-        ),
-        Command::ObserveRemote {
-            workspace_id,
-            publication,
-        } => remote::decide_observe_remote(state, workspace_id, publication, now_ms),
-        Command::RemoteWithdrawn { workspace_id } => {
-            remote::decide_remote_withdrawn(state, workspace_id)
-        }
-        Command::ForgetRemote {
-            workspace_id,
-            participant,
-        } => remote::decide_forget_remote(state, workspace_id, participant),
         Command::RecordCheck {
             workspace_id,
             name,
@@ -875,7 +818,6 @@ fn decide_checked(
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
-        | Command::RemoteSent { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
@@ -931,9 +873,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
-        Event::MessageSent { message, at_ms, .. } => {
-            messages::apply_message_sent(state, message, *at_ms)?
-        }
+        Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
         Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
             messages::apply_message_output(state, event)?
         }
@@ -946,37 +886,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
             message_id,
         } => messages::apply_retraction_delivered(state, session_id, message_id)?,
-        Event::RemoteEnabled { link } => remote::apply_remote_enabled(state, link)?,
-        Event::RemoteDisabled { workspace_id } => {
-            remote::apply_remote_disabled(state, workspace_id)?
-        }
-        Event::RemotePublished {
-            workspace_id,
-            sequence,
-            signature,
-            ..
-        } => remote::apply_remote_published(state, workspace_id, sequence, signature)?,
-        Event::RemoteObserved { peer } => remote::apply_remote_observed(state, peer)?,
-        Event::RemoteWithdrawn { workspace_id } => {
-            remote::apply_remote_withdrawn(state, workspace_id)?
-        }
-        Event::RemoteMessageDelivered {
-            workspace_id,
-            participant,
-            message_id,
-            session_id,
-            ..
-        } => remote::apply_remote_message_delivered(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            participant,
-            message_id,
-            &SessionId::from(session_id.as_str()),
-        )?,
-        Event::RemoteForgotten {
-            workspace_id,
-            participant,
-        } => remote::apply_remote_forgotten(state, workspace_id, participant)?,
+        Event::RemoteEnabled { .. }
+        | Event::RemoteDisabled { .. }
+        | Event::RemotePublished { .. }
+        | Event::RemoteObserved { .. }
+        | Event::RemoteForgotten { .. }
+        | Event::RemoteWithdrawn { .. }
+        | Event::RemoteMessageDelivered { .. } => {}
         Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
         Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
         Event::AutoCheckDisabled { workspace_id } => {

@@ -17,7 +17,10 @@ pub(super) fn findings(root: &Path) -> Vec<(bool, String)> {
     report(root, &Machine::observe(), Instant::now() + GIT_BUDGET)
 }
 
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+pub(super) fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<Option<R>> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = items.len().clamp(1, MAX_WORKERS);
     let done: Vec<(usize, R)> = std::thread::scope(|scope| {
@@ -739,11 +742,11 @@ mod tests {
         assert_eq!(
             heavy_build_text(
                 &Err(Unavailable(
-                    "LangSpan does not list processes on windows".into()
+                    "LangSpan does not list processes on freebsd".into()
                 )),
                 8
             ),
-            "Heavy builds on this machine: unavailable, LangSpan does not list processes on windows; the budget is about one per three cores, 2 for 8 cores."
+            "Heavy builds on this machine: unavailable, LangSpan does not list processes on freebsd; the budget is about one per three cores, 2 for 8 cores."
         );
     }
 

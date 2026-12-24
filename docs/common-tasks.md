@@ -4,7 +4,7 @@
 everyday task.
 **Covers:** starting and stopping a swarm, committing your own lines,
 landing, messaging another session, seeing what others are doing, looking up
-a name, renaming it, and taking over an ended session's work.
+a name, and taking over an ended session's work.
 **Before you start:** finish the [quickstart](quickstart.md). Commands that
 take `WORKSPACE` need the workspace ID that `langspan status` prints.
 
@@ -19,7 +19,7 @@ task:
 langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test"
 ```
 
-Each pane runs `claude-code`, `codex` or `antigravity`, up to four in all.
+Each pane runs `claude-code`, `codex`, `antigravity` or `grok`, up to four in all.
 The lead splits the work into tasks,
 and `langspan swarm view` counts them. To list them, run
 `langspan task list --session SESSION` with a member's session ID, which

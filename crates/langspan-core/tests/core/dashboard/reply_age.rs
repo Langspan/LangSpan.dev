@@ -1,4 +1,6 @@
-use super::{AgentState, Command, Event, State, apply, edited, ready, register, row_of, run, view};
+use super::{
+    AgentState, Command, Event, State, active, apply, edited, ready, register, row_of, run, view,
+};
 use proptest::prelude::*;
 
 const SESSIONS: [&str; 2] = ["claude-code.alice-1234567890", "codex.bob-0987654321"];
@@ -22,7 +24,7 @@ fn prompt(state: &mut State, session: &str, time: u64) {
 fn a_prompt_still_counts_one_millisecond_after_the_ordinary_idle_limit() {
     let mut state = ready();
     prompt(&mut state, SESSIONS[0], 1_000);
-    assert_eq!(view(&state, 1_000 + HALF_HOUR + 1).active_agents, 1);
+    assert_eq!(active(&view(&state, 1_000 + HALF_HOUR + 1)), 1);
 }
 
 #[test]
@@ -31,13 +33,13 @@ fn a_reattached_session_cannot_resume_a_reply_from_an_earlier_run() {
     let session = SESSIONS[0];
     prompt(&mut state, session, 1_000);
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
-    assert_eq!(view(&state, 0).active_agents, 0);
+    assert_eq!(active(&view(&state, 0)), 0);
     register(&mut state, session, "work");
     edited(&mut state, session, "src/app.rs", 10);
-    assert_eq!(view(&state, 10 + HALF_HOUR).active_agents, 1);
-    assert_eq!(view(&state, 10 + HALF_HOUR + 1).active_agents, 0);
+    assert_eq!(active(&view(&state, 10 + HALF_HOUR)), 1);
+    assert_eq!(active(&view(&state, 10 + HALF_HOUR + 1)), 0);
     prompt(&mut state, session, 20 + HALF_HOUR);
-    assert_eq!(view(&state, 21 + 2 * HALF_HOUR).active_agents, 1);
+    assert_eq!(active(&view(&state, 21 + 2 * HALF_HOUR)), 1);
 }
 
 proptest! {
@@ -68,16 +70,14 @@ proptest! {
         }
         for age in [HALF_HOUR, HALF_HOUR + 1, TWO_HOURS, TWO_HOURS + 1, sample_age] {
             let dashboard = view(&state, last_step + age);
-            let mut active = 0;
+            let mut expected_active = 0;
             for (actor, session) in SESSIONS.iter().enumerate() {
                 let horizon = if replying[actor] { TWO_HOURS } else { HALF_HOUR };
                 let expected = if age <= horizon { AgentState::Active } else { AgentState::Idle };
-                let rows = row_of(&dashboard, &format!("local:{session}"));
-                prop_assert_eq!(rows.len(), 1);
-                prop_assert_eq!(rows[0].state, expected);
-                active += u32::from(expected == AgentState::Active);
+                prop_assert_eq!(row_of(&dashboard, session).state, expected);
+                expected_active += usize::from(expected == AgentState::Active);
             }
-            prop_assert_eq!(dashboard.active_agents, active);
+            prop_assert_eq!(active(&dashboard), expected_active);
         }
     }
 }

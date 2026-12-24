@@ -410,7 +410,7 @@ fn a_workspace_refusal_is_an_answer_from_the_coordinator() {
 }
 
 #[test]
-fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
+fn it_tells_a_stopped_coordinator_from_a_busy_one_within_its_deadline() {
     let base = base("line-down");
     let work = base.join("work");
     fs::create_dir(&work).unwrap();
@@ -436,15 +436,24 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
     let socket = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let lock = support::held_daemon_lock(&state);
     let before = listing(&state);
+    let busy = "◆ langspan  starting or busy · wait a moment";
     let (output, took) = status_line(&state, &["--deadline-ms", "200"], Some(&input));
-    assert_eq!(
-        text(&output),
-        "◆ langspan  paused · run langspan to restart"
-    );
+    assert_eq!(text(&output), busy, "it accepts and does not answer");
     assert!(took < Duration::from_secs(2), "{took:?}");
     assert_eq!(listing(&state), before);
+    let (output, _) = status_line(&state, &["--json"], Some(&input));
+    let answer: Value = serde_json::from_str(&text(&output)).unwrap();
+    assert_eq!(answer["coordinator"], "busy");
     drop(listener);
+    fs::remove_file(&socket).unwrap();
+    assert_eq!(text(&status_line(&state, &[], Some(&input)).0), busy);
+    drop(lock);
+    assert_eq!(
+        text(&status_line(&state, &[], Some(&input)).0),
+        "◆ langspan  paused · run langspan to restart"
+    );
     for wrong in ["50", "6000"] {
         let (output, _) = status_line(&state, &["--deadline-ms", wrong], Some(&input));
         assert_ne!(output.status.code(), Some(0));

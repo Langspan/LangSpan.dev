@@ -4,7 +4,8 @@
 task in a shared checkout.
 **Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
-Antigravity and Grok Build can also start as a lead or member. Native swarm acceptance is pending.
+Antigravity and Grok Build can also start as a lead or member; neither has a
+recorded live swarm run.
 
 A **swarm** is the group of agents you start together on one task. You pick one
 **lead** and up to three other agents (4 members at most). LangSpan opens each
@@ -15,8 +16,7 @@ hand stay coordinated as before.
 
 ## Requirements
 
-- **Platform:** macOS, Linux or WSL. Native Windows refuses to start a swarm
-  ([ADR 0055](../adr/0055-windows.md)).
+- **Platform:** macOS, Linux or WSL.
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
 - **Agents:** Install each host you choose and its LangSpan hooks for the
@@ -42,8 +42,8 @@ terminal it offers to put right what is missing, one question for each tool,
 or to start without that tool. For Codex hooks that wait for your approval it
 shows each hook first. Without a terminal it lists what is missing with the
 command for each, and starts nothing. `langspan swarm check` prints the same
-list as JSON. In Claude Code, `/langspan:start GOAL` reads it and does all of
-this for you ([the plugin](../install.md#use-the-claude-code-plugin)).
+list as JSON. Setup writes the skill `langspan-start` for every tool: say
+"start a swarm on" and your goal where you are, and it does all of this for you.
 
 ## Start from your checkout
 
@@ -54,37 +54,26 @@ in its pane.
 ```sh
 langspan swarm start --lead claude-code --with claude-code --goal "Fix the failing parser tests"
 langspan swarm start --lead codex --with claude-code,codex
-# Trunk only (unreleased), pending native acceptance as of 6 December 2026
 langspan swarm start --lead antigravity --with claude-code
-# Unreleased, no live Grok swarm run yet as of 13 December 2026
 langspan swarm start --lead claude-code --with grok
 ```
 
 ### Grok Build members
 
-LangSpan records
-Grok sessions as Claude Code ([ADR 0066](../adr/0066-grok-build-native-hooks.md),
-issue #1201), so the roster and control pane show a Grok member as a Claude
-Code session named `grok-N`. Each Grok pane starts `grok` with no arguments
+The roster and control pane show a Grok member as a `grok` session named
+`grok-N` ([ADR 0066](../adr/0066-grok-build-native-hooks.md)). Each Grok pane starts `grok` with no arguments
 at the checkout, with `GROK_HOME` set to the Grok home the launcher checked.
 Grok picks its own session ID, so its first session-start hook joins the
 member named in its pane in the same way as a rejoin. The native Grok hook
 does not step aside for a project-level Claude Code hook, because Grok skips
 LangSpan's imported Claude hooks.
 
-What is verified: unit tests cover the launch command, the pane's
-`GROK_HOME`, the hook-file check (every event Grok supports must reach this
-coordinator, with the tool matcher this version writes). A test runs the real native hook command in a checkout with a
-project Claude hook and a recorded pane, and the member joins and gets its
-brief. Known gap: messages sent to a Grok member's reserved session ID are
-not routed, and the lead gets no "joined as" notice when the member binds its
-own session ID. Reserved-ID routing covers Antigravity sessions only, and Grok
-sessions are recorded as Claude Code. Address a Grok member by the session ID
-the roster shows once it joins. Not yet verified: a live Grok swarm run, that
-Grok passes the pane's `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and
-`TMUX_PANE` variables to its hooks, and the brief reaching Grok's first turn.
-Waiting flags for Grok panes are also unverified: Claude Code's extra waiting
-hooks come from `--settings`, which `grok` does not take.
+Known gap: messages sent to a Grok member's reserved session ID are not
+routed, and the lead gets no "joined as" notice when the member binds its own
+session ID. Address a Grok member by the session ID the roster shows once it
+joins. Not verified: a live Grok swarm run, that Grok passes the pane's
+variables to its hooks, the brief reaching Grok's first turn, and waiting
+flags for Grok panes.
 
 The launcher uses the workspace of the offered hosts' project hooks
 that run in this checkout. In a linked worktree, the inherited hook resolves
@@ -122,8 +111,7 @@ When you start without a goal, the lead has the following delegation settings.
   `--disallowedTools` list that includes `Agent`, `Task`, `Edit`, `Write` and
   `NotebookEdit`. Its built-in tools are limited to Bash, Glob, Grep and Read.
   The shell stays for `langspan` commands. Your Claude Code permissions decide
-  any other command it runs. The mechanism is verified in Claude Code's print
-  mode only, and its effect on MCP tools is unverified.
+  any other command it runs. Whether this also limits MCP tools is not verified.
 - **Codex, Antigravity and Grok Build:** LangSpan can't remove the lead's edit and shell
   tools. The start says so and names the refusal below, the only enforcement
   for these leads.
@@ -173,8 +161,8 @@ a reply, so an Antigravity agent counts as idle after two minutes without a
 sign of it, unless a tool call is open. Ten silent minutes of an open call, or
 of any other agent, are told as such: it may have stopped, or run one long
 command. The
-Claude Code plugin runs `--wait` in the background and tells you in the
-conversation. `langspan swarm attach` focuses that agent's pane;
+start skill runs `--wait` in the background where the tool can, and tells you
+in the conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
 key move between panes. To write to a member, run
@@ -199,8 +187,6 @@ mark a `verified` task `done` or reopen a task. See the
 [task commands](../reference/cli.md#swarms-and-their-tasks) for each transition.
 
 ## Add a member
-
-This command is in development and is unavailable in version 0.52.0.
 
 From the joined lead's pane, use the lead's session ID from its brief to
 request a Claude Code member. Use a new request ID for each member. To retry
@@ -251,7 +237,7 @@ ends that swarm with reason `server_gone`. If inspection fails, retry after
 tmux responds. An older swarm without a recorded location can be reached
 through its original tmux session.
 
-## End a run for review (unreleased)
+## End a run for review
 
 From the joined lead's pane, run `langspan swarm end --session LEAD --request-id ID`.
 Add `--summary TEXT` to leave a labeled note of up to 400 bytes in the run view.
@@ -274,7 +260,7 @@ langspan swarm stop
 
 It asks first; `--yes` skips the question. Without a terminal it stops at once.
 
-To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
+To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM`.
 LangSpan refuses a member pane or a caller identified as an agent session.
 If the control pane is opening a pane at that moment, Stop waits up to five seconds for it to finish.
 If it is still busy then, Stop changes nothing and names the role and process ID of the process holding the pane lock, and how long it has held it.
@@ -323,7 +309,5 @@ langspan swarm end --session codex.lead --summary "Parser checked" --request-id 
 ## Related documents
 
 - [ADR 0063: Start a swarm of agents from LangSpan](../adr/0063-start-a-crew-from-langspan.md)
-- [Plan: ADR 0063 slice 2](../plans/0063-slice-2-swarm-start.md)
 - [Threat model: Starting a swarm](../security/threat-model.md#starting-a-swarm)
 - [Keyboard recordings and pane output from Claude Code](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/swarm-claude-code/README.md)
-- [Roadmap issue #1146](https://github.com/Langspan/LangSpan.dev/issues/1146)

@@ -10,9 +10,8 @@ export LANGSPAN_AUTOSTART=off
 PIDS=()
 cleanup() {
   for pid in "${PIDS[@]:-}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
-  # A Git push a coordinator started can outlive it for a moment and still
-  # be writing into the hub; give it a few seconds before the last attempt
-  # reports a real failure.
+  # A Git process a coordinator started can outlive it for a moment; give it a
+  # few seconds before the last attempt reports a real failure.
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     rm -rf "$BASE" 2>/dev/null && return 0
     sleep 0.25
@@ -27,13 +26,11 @@ fail() { printf '   FAILED: %s\n' "$*" >&2; exit 1; }
 expect() {
   case "$3" in *"$2"*) ok "$1" ;; *) printf '%s\n' "$3" >&2; fail "$1 (wanted: $2)" ;; esac
 }
-refute() { case "$3" in *"$2"*) printf '%s\n' "$3" >&2; fail "$1 (unwanted: $2)" ;; *) ok "$1" ;; esac; }
 
 g() { git -c user.name=Demo -c user.email=demo@example.invalid "$@"; }
 cli() { local who=$1; shift; "$LANGSPAN" --state-dir "$BASE/$who-state" "$@"; }
 start() {
   mkdir -p "$BASE/$1-state"; chmod 700 "$BASE/$1-state"
-  printf '{"remote_pass_ms":300}' > "$BASE/$1-state/config.json"; chmod 600 "$BASE/$1-state/config.json"
   "$LANGSPAN" daemon --state-dir "$BASE/$1-state" 2>>"$BASE/$1.log" &
   eval "PID_$1=$!"; PIDS+=("$!")
   for _ in $(seq 100); do cli "$1" status >/dev/null 2>&1 && return; sleep 0.1; done
@@ -79,14 +76,6 @@ until_seen() {
   for _ in $(seq 300); do out=$("$@" 2>&1 || true); case "$out" in *"$needle"*) ok "$what"; return;; esac; sleep 0.2; done
   printf '%s\n' "$out" >&2; fail "$what (never saw: $needle)"
 }
-peer_ref() { printf 'refs/langspan/peers/%s' "$(cat "$BASE/$1-state/participant")"; }
-hub_publication() { g -C "$BASE/hub.git" rev-parse -q --verify "$(peer_ref "$1")" || true; }
-has_read() {
-  local published; published=$(hub_publication "$2")
-  [ -n "$published" ] && [ "$published" = "$(g -C "$BASE/$1" rev-parse -q --verify \
-    "refs/langspan/remote/origin/$(cat "$BASE/$2-state/participant")" || true)" ] && echo read
-}
-published_after() { [ "$(hub_publication "$1")" != "$2" ] && echo published; }
 
 step "Setup: one repository, a shared remote, two developers with their own coordinators"
 g init -q --bare --initial-branch=main "$BASE/hub.git"
@@ -99,7 +88,7 @@ g clone -q "$BASE/hub.git" "$BASE/alice" 2>/dev/null
 g clone -q "$BASE/hub.git" "$BASE/bob"
 for who in alice bob; do ( cd "$BASE/$who" && g config user.name "$who" && g config user.email "$who@example.invalid" ); done
 start alice; start bob
-ok "alice and bob each run a coordinator; nothing is shared yet"
+ok "alice and bob each run a coordinator of their own"
 
 step "1. Automatic discovery and awareness in one checkout (Claude Code and Codex)"
 hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit 'Add retry to upload')" >/dev/null
@@ -156,39 +145,14 @@ codex_edit alice codex-1 x4 src/upload.rs 'pub fn upload(path: &str, retries: u3
 notice() { hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit "prompt $RANDOM")"; }
 until_seen "Claude Code is told of the interface change at its next prompt" 'Interface change in \"src/upload.rs\"' notice
 
-step "6. Two machines: each developer's agent learns of the other's work"
+step "6. Work in another clone is never held"
 ( cd "$BASE/alice" && g add -A && g commit -q -m "alice: retries" )
-owner_grants() { printf '{"remote_pass_ms":300,"owner_grants":%s}' "$2" > "$BASE/$1-state/config.json"; }
-out=$(cli alice remote enable app --name Alice --share-task on --request-id en-a 2>&1 || true)
-expect "turning publication on is refused without the owner's setting" 'owner_grant_off' "$out"
-expect "and the refusal names the setting" 'owner_grants' "$out"
-owner_grants alice true
-cli alice remote enable app --name Alice --share-task on --request-id en-a >/dev/null
-owner_grants alice false
-ok "the owner allowed it in config.json, ran it again and turned the setting off"
 hook bob codex "$(lifecycle bob codex-9 UserPromptSubmit 'Rewrite the changelog')" >/dev/null
 ( cd "$BASE/bob" && g checkout -q -b bob/changelog )
 codex_edit bob codex-9 y1 CHANGELOG.md 'changes, rewritten by bob
 '
-owner_grants bob true
-cli bob remote enable app --name Bob --request-id en-b >/dev/null
-owner_grants bob false
-until_seen "bob's coordinator has read alice's current publication" read has_read bob alice
-until_seen "alice's coordinator has read bob's" read has_read alice bob
-ok "a teammate appears once their publication rises while you watch: a first read may be days old"
-hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit 'prompt: keep the retries while bob watches')" >/dev/null
-codex_edit bob codex-9 y1b RELEASING.md 'release notes, by bob
-'
-until_seen "bob's coordinator receives alice's publication" 'Teammate "Alice"' cli bob status
-until_seen "alice's coordinator receives bob's" 'Teammate "Bob"' cli alice status
-out=$(hook bob codex "$(lifecycle bob codex-9 SessionStart)")
-expect "bob's Codex session is told about alice's Claude Code session" 's claude-code session claude-1 on another machine' "$out"
-expect "under the name she chose" 'Alice' "$out"
-expect "with her task line, which she chose to share" 'prompt' "$out"
-out=$(cli bob remote outbox app)
-refute "bob's own task line does not leave his machine" 'Rewrite the changelog' "$out"
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y2 src/upload.rs)")
-expect "work in another clone is never held: bob may edit a file alice edited" admitted "${r%%$'\t'*}"
+expect "bob may edit a file alice edited" admitted "${r%%$'\t'*}"
 
 step "7. Combined validation against exact revisions, then landing"
 ( cd "$BASE/alice" && g checkout -q -b alice/retries && g push -q origin alice/retries && g checkout -q main )
@@ -218,7 +182,6 @@ g -C "$BASE/hub.git" show main:src/upload.rs | grep -q retries || fail "alice's 
 ok "main on the shared remote holds both changes"
 
 step "8. A coordinator restarts"
-before=$(hub_publication bob)
 kill "$PID_bob"; wait "$PID_bob" 2>/dev/null || true
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y3 NOTES.md)")
 expect "with no coordinator the hook gives no decision and the host proceeds" unavailable "${r%%$'\t'*}"
@@ -228,26 +191,10 @@ out=$(cli bob doctor || true)
 expect "after restart, earlier sessions are reported as not coordinated until they act" 'from before it restarted' "$out"
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y4 NOTES.md)")
 expect "bob's session is coordinated again as soon as it acts" admitted "${r%%$'\t'*}"
-until_seen "bob's restarted coordinator publishes, after reading alice's unchanged publication" published published_after bob "$before"
-refute "which it does not show as current" 'Teammate "Alice"' "$(cli bob status)"
-hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit 'prompt: carry on while bob restarts')" >/dev/null
-until_seen "and bob's coordinator hears alice again once her publication rises" 'Teammate "Alice"' cli bob status
 
-step "9. The network goes away and comes back"
-mv "$BASE/hub.git" "$BASE/hub-away.git"
-r=$(hook alice codex "$(codex_event alice codex-1 PreToolUse x5 OUTAGE.md)")
-expect "local coordination continues while the remote is unreachable" admitted "${r%%$'\t'*}"
-printf 'notes, during the outage\n' > "$BASE/alice/OUTAGE.md"
-hook alice codex "$(codex_event alice codex-1 PostToolUse x5 OUTAGE.md)" >/dev/null
-sleep 1
-mv "$BASE/hub-away.git" "$BASE/hub.git"
-until_seen "publication resumes by itself once it is back" 'OUTAGE.md' cli bob status --json
-
-step "10. A session that ended, and one that went quiet"
+step "9. A session that ended"
 hook alice claude-code "$(lifecycle alice claude-1 SessionEnd)" >/dev/null
 out=$(hook alice codex "$(lifecycle alice codex-1 SessionStart)")
 expect "an ended session's recent edits are still reported, labelled ended" 'session ended' "$out"
-cli alice remote disable app --request-id dis-a >/dev/null
-until_seen "alice stops publishing and bob stops seeing her" 'ok' sh -c "\"$LANGSPAN\" --state-dir \"$BASE/bob-state\" status | grep -q 'Teammate \"Alice\"' || echo ok"
 
 printf '\nAll steps passed.\n'

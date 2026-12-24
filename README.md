@@ -6,54 +6,29 @@
 
 **Put several coding agents on one feature. Get one working change.**
 
-[![Latest release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![npm](https://img.shields.io/npm/v/langspan?style=flat-square&labelColor=151513&color=3F3E44)](https://www.npmjs.com/package/langspan) [![Checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![License: Apache-2.0](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](LICENSE) [![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](docs/install.md) [![Discussions](https://img.shields.io/badge/discussions-ask%20a%20question-3F3E44?style=flat-square&labelColor=151513)](https://github.com/Langspan/LangSpan.dev/discussions)
+[![Latest release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![npm](https://img.shields.io/npm/v/langspan?style=flat-square&labelColor=151513&color=3F3E44)](https://www.npmjs.com/package/langspan) [![Checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![License: Apache-2.0](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](LICENSE)
 
-Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build. LangSpan settles them while Claude Code, Codex, Grok Build and Antigravity are still editing the same checkout.
+LangSpan tells coding agents what the others in the same repository are changing, and holds an edit that would overwrite another agent's work. It checks each finished piece on the newest version of the branch before it lands.
 
-<img alt="Claude Code's status bar shows LangSpan and how many sessions are working" src="docs/assets/recordings/claude-code-statusline.gif" width="640">
-
-*Two Claude Code sessions edit one file at once. LangSpan holds one write until the other finishes, and both edits land.*
-
-<a id="get-started"></a>
-<a id="verify-the-binary"></a>
-<a id="verify-a-download"></a>
-<a id="build-from-source"></a>
-<a id="connect-a-native-agent"></a>
-<a id="one-project"></a>
+Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build. LangSpan settles them while Claude Code, Codex, Grok Build and Antigravity are still editing.
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-No agents installed yet? Run `langspan demo` to watch a held edit play out.
+It runs on macOS and Linux. The script checks the download, installs one program in `~/.local/bin` and shows what it would connect. Nothing changes until you answer yes. [Homebrew, npm, installing by hand and installing without questions](docs/install.md). `langspan uninstall --purge --apply` removes all of it.
 
-[Homebrew, npm and other installs](docs/install.md) · macOS and Linux
+<img alt="Claude Code's status bar shows LangSpan and how many sessions are working" src="docs/assets/recordings/claude-code-statusline.gif" width="640">
 
-## Without LangSpan
+## The first minute
 
-- Two agents edit the same file. One overwrites the other, and neither notices.
-- One agent changes a function's signature while another keeps writing calls to the old one. Each branch passes; the merge fails.
-- You copy updates between agent windows by hand, or run one agent at a time.
+1. Run `langspan demo`. It needs no agent: two example sessions edit one file, and you see the second one refused with the reason.
+2. Open two agent sessions in one checkout and give them work. Each is told what the other is changing.
+3. If both edit the same function, the second edit is refused. The agent is told who holds the function and what to reread.
+4. When an agent changes a function's signature, the agents working on files that use it are told, with the lines to fix.
+5. `langspan commit --mine` commits one agent's lines and leaves the others' alone. `langspan land` runs your check on the result and pushes only if it passes, never with force.
 
-<a id="coordinate-changes-through-landing"></a>
-<a id="how-it-works"></a>
-
-## With LangSpan
-
-- The second agent is told to wait or reread before it writes.
-- Every agent that calls the function is told the signature changed before it writes the old call.
-- Agents tell each other what they're doing, so you don't relay it.
-- Nothing lands until your check passes on the combined code.
-
-## Highlights
-
-- **Holds conflicting writes.** An edit to a file another agent is editing waits or is refused, with the reason and what to reread. [How](docs/concepts/how-langspan-works.md)
-- **Catches breaking changes.** Agents hear when a peer renames, removes or changes the signature of a function they use, in 12 languages. [Limits](docs/concepts/limits.md)
-- **Commits only your own lines.** `langspan commit --mine` commits one agent's lines in a checkout others share.
-- **Lands only what passed.** `langspan land` pushes only when your check passes on the exact combined tree. Never a force push. [Checks and landing](docs/usage/checks-and-landing.md)
-- **Says who waits, and on whom.** `langspan` names each recent refusal: the agent, the file and who was editing it.
-- **Uses the agents you have.** Claude Code, Codex, Grok Build and Antigravity, together in one repo.
-- **Runs on your machine.** One Rust binary, local SQLite, no account. Apache-2.0. [What leaves your machine](docs/reference/what-leaves-your-machine.md)
+The [quickstart](docs/quickstart.md) goes through this step by step.
 
 ## Pick how you work
 
@@ -61,22 +36,19 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 
 | You want | Use |
 | --- | --- |
-| A short status: who's working, who's waiting, what needs you | `langspan` |
-| LangSpan inside Claude Code, in its status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
+| Who works, who waits and what needs you | `langspan` |
+| The same in Claude Code's status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
-
-`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.
 
 ## Start a swarm
 
 A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
 
-1. Run `langspan setup`, read its plan and answer yes. It connects the tools it finds.
-2. In your checkout, run `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`. It needs `tmux`.
-3. Answer each agent in its pane. `langspan swarm attach` returns to them later, at the agent waiting for you.
-4. When it's done, ask the lead to run `langspan commit --mine` in each agent and then `langspan land`.
+1. If the install didn't, run `langspan setup`, read its plan and answer yes. It connects the tools it finds.
+2. In your checkout, run `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`. It needs `tmux` 3.2 or later.
+3. Answer each agent in its pane. `langspan swarm attach` returns to the agent waiting for you.
 
-[Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding agents and recovery.
+[Start a swarm](docs/usage/start-a-swarm.md) covers adding agents and recovery.
 
 <a id="supported-agents"></a>
 
@@ -86,44 +58,36 @@ A swarm is a lead agent plus up to three others on one task. The lead plans and 
 | --- | --- | --- |
 | [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Lead or member |
 | [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Lead or member |
-| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | Lead or member, when `grok` is on `PATH` |
+| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | Lead or member |
 | [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Lead or member |
-
-## How it compares
-
-| Approach | Examples | What happens to conflicts |
-| --- | --- | --- |
-| A worktree or container per agent | claude-squad, Crystal, vibe-kanban, container-use | Hidden until the merge. Each branch passes; the combined build can fail. |
-| One vendor's subagents | Claude Code subagents, Codex tasks | Coordinated inside one tool. Agents from other tools aren't included. |
-| Merge queue and CI | GitHub merge queue | Caught after the work is done. |
-| LangSpan | | Settled while agents edit, across tools, and checked again before landing. |
-
-LangSpan works alongside these. You can keep worktrees ([when to](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead)), your orchestrator and your CI.
 
 <a id="limits"></a>
 
+## Limits
+
+- LangSpan sees edits that go through an agent's hooks. It doesn't hold your editor, or a program an agent starts that writes files by itself.
+- Matches between a function and the files that use it are by name, not by type.
+- It works on one computer. Agents on two computers don't see each other.
+- It is not a security boundary: an agent that wants to get around it can.
+- It costs tokens, because agents read what the others did.
+- It is before 1.0, and commands still change. The [changelog](CHANGELOG.md) lists what did.
+
+[Limits in detail](docs/concepts/limits.md)
+
 ## FAQ
 
-**Does it cost more tokens?** Yes. You pay for agents reading what their peers did.
+**Do I still need worktrees?** No. One shared checkout is the default. Worktrees [still work](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
-**What if an agent writes around the hooks?** That write isn't coordinated. LangSpan covers edits that go through each agent's hooks. [Limits](docs/concepts/limits.md)
-
-**Do I still need worktrees?** No. One shared checkout is the default. Worktrees still work if you prefer them.
-
-**Does my code leave my machine?** Not through LangSpan. Sharing a work summary with teammates through your Git remote is opt-in and never includes source. Your agent's provider has its own data handling.
+**Does my code leave my machine?** Not through LangSpan. It has no account and no telemetry; `langspan land` pushes to your own Git remote. [What leaves your machine](docs/reference/what-leaves-your-machine.md)
 
 **Is it an orchestrator?** No. Your lead agent plans and delegates. LangSpan keeps the agents from breaking each other's work.
 
-## Status
-
-LangSpan is pre-1.0 and changes quickly. Releases follow the [changelog](CHANGELOG.md). It runs on macOS and Linux and needs `tmux` 3.2 or later for swarms.
-
 ## Documentation
 
-[Quickstart](docs/quickstart.md) · [How it works](docs/concepts/how-langspan-works.md) · [Commands](docs/reference/cli.md) · [MCP tools](docs/usage/mcp.md) · [WCP protocol](docs/wcp.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](docs/security/threat-model.md)
+[Quickstart](docs/quickstart.md) · [How it works](docs/concepts/how-langspan-works.md) · [Commands](docs/reference/cli.md) · [MCP tools](docs/usage/mcp.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](docs/security/threat-model.md) · [All pages](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
-## Contributing
+## Credits
 
-[![Rust (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&color=3F3E44&logo=rust)](https://github.com/Langspan/LangSpan.dev/blob/main/rust-toolchain.toml) [![MCP SDK (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.rmcp.version&label=MCP%20SDK&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml) [![rusqlite (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.rusqlite.version&label=rusqlite&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml) [![Tree-sitter (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2Fcrates%2Flangspan-graph%2FCargo.toml&query=%24.dependencies%5B%22tree-sitter%22%5D&label=Tree-sitter&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/crates/langspan-graph/Cargo.toml) [![Tokio (pinned on main)](https://img.shields.io/badge/dynamic/toml?style=flat-square&labelColor=151513&url=https%3A%2F%2Fraw.githubusercontent.com%2FLangspan%2FLangSpan.dev%2Fmain%2FCargo.toml&query=%24.dependencies.tokio.version&label=Tokio&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/Cargo.toml)
+The landing design uses ideas from Anthropic's post on [Scion](https://www.anthropic.com/research/redesigning-source-control), from Meta's [Mononoke and Sapling](https://github.com/facebook/sapling), and from [CarterT27/scion](https://github.com/CarterT27/scion). No code was copied.
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE)

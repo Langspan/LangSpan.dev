@@ -42,22 +42,13 @@ pub(crate) fn resolve_workspace(
 }
 
 pub(crate) fn resolve_swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
     let cwd = std::env::current_dir()?;
     resolve_swarm_workspace_at(state, &cwd)
 }
 
 pub(crate) fn resolve_swarm_workspace_at(state: &Path, cwd: &Path) -> Result<Config, crate::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
     let cwd = cwd.canonicalize()?;
-    #[cfg(unix)]
     let budget = crate::tmux::TmuxEnv::current().call_timeout();
-    #[cfg(not(unix))]
-    let budget = std::time::Duration::from_secs(3);
     let deadline = Instant::now() + budget;
     let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
         Some(crate::git::identity(&cwd, deadline)?)

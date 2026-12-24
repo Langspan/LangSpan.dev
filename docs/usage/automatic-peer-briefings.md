@@ -84,9 +84,8 @@ what repeats.
 Relevant peers share the same checkout or a Git repository identified by the
 observer. Linked worktrees can share briefings while keeping separate physical
 admission domains. Another worktree's file is reported as a logical overlap,
-not a file held in the current checkout. Separate clones and machines can
-exchange published activity through the opt-in remote setup
-([share context through a Git remote](share-context-through-a-git-remote.md)).
+not a file held in the current checkout. Separate clones do not see each
+other's work.
 
 | Limit | Value |
 | --- | --- |
@@ -147,7 +146,7 @@ prompts begin with the same lines. The line chosen keeps the same redaction and
 To leave prompt text out, install with `--prompt-summary off`:
 
 ```sh
-./target/release/langspan hooks install claude-code \
+langspan hooks install claude-code \
   --workspace demo --root /path/to/checkout --prompt-summary off
 ```
 
@@ -232,7 +231,7 @@ sequenceDiagram
 *Figure 2. Alice's rename plan reaches Bob because the index finds the
 renamed name in a file Bob's intent names.*
 
-In this run of langspan 0.16.0, `bob`'s intent names `src/cli.rs`, which
+In this run, `bob`'s intent names `src/cli.rs`, which
 calls `upload`:
 
 ```text
@@ -258,7 +257,7 @@ names defined become the session's prompt targets.
 | What is kept | Paths only, never the prompt's words: at most 12 names and 3 definitions each. |
 | Lifetime | Replaced at the session's next prompt that finds a definition; ignored after 30 minutes or once the session ends. |
 | Not recorded | With `--prompt-summary off` or `--code-briefing off`, or while the source index has no complete scan. A name defined or mentioned in more than 3 files, such as a word of a shared prompt template, gives no target. |
-| Effect | A target never holds a write, never counts as an admission and is never published through the remote setup. |
+| Effect | A target never holds a write, never counts as an admission. |
 | Where to see it | `langspan status --json` shows each session's `prompt_targets` under its activity. |
 
 When another session's targets share a file with your targets, admissions,
@@ -329,7 +328,7 @@ is news at a session start or prompt, never mid-turn after a tool call. Paths
 ageing out, or read again, are not news.
 
 Presence never holds, refuses or delays a read, search or shell call, and it
-is not published through the remote setup.
+stays on this machine.
 
 | Output | Field |
 | --- | --- |
@@ -344,7 +343,7 @@ is not published through the remote setup.
 | `--presence-minutes N` | How old a peer's presence that session is shown: 1 to 30, default 10. |
 
 When the coordinator is down, nothing is recorded and the host's call is
-unchanged.
+unchanged; the session is told once that its edits are not coordinated.
 
 ## What changed recently, at session start
 
@@ -374,7 +373,7 @@ Details are in
 Inspect a registered session's briefing from the terminal:
 
 ```sh
-./target/release/langspan brief bob --max-peers 8 --request-id bob-brief-1
+langspan brief bob --max-peers 8 --request-id bob-brief-1
 ```
 
 | Surface | View | Marks it delivered |

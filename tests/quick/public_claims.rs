@@ -276,7 +276,6 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
 
 const HEADLESS_SENTENCES: &[&str] = &[
     "`langspan status --json` adds `summary` counts.",
-    "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
     "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
     "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
 ];
@@ -337,32 +336,4 @@ fn readme_opens_with_the_four_part_story() {
     for pair in STORY_SENTENCES.windows(2) {
         assert!(opening.find(pair[0]).unwrap() < opening.find(pair[1]).unwrap());
     }
-    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
-    assert!(
-        protocol.contains("(../spec/wcp/v0.1/spec.md)"),
-        "docs/wcp.md does not point at spec/wcp/v0.1"
-    );
-}
-
-#[test]
-fn readme_wcp_link_names_the_protocol() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
-    assert!(
-        protocol.contains("# Workspace coordination protocol (WCP)"),
-        "docs/wcp.md does not name the protocol"
-    );
-    assert!(
-        protocol.contains("**WCP (Workspace Coordination Protocol)**"),
-        "docs/wcp.md does not define WCP"
-    );
-    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
-    let docs = readme
-        .split_once("## Documentation\n")
-        .unwrap()
-        .1
-        .split_once("\n## ")
-        .unwrap()
-        .0;
-    assert!(docs.contains("[WCP protocol](docs/wcp.md)"));
 }

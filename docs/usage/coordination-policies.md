@@ -16,7 +16,7 @@ prints the table in effect, `--json` prints it as rows, and the MCP tool
 
 | Case | Policy | Configurable |
 | --- | --- | --- |
-| `advisory`: briefings, peer notices, interface notices, break alerts, remote awareness | Advisory: informs, never holds a write | No |
+| `advisory`: briefings, peer notices, interface notices, break alerts | Advisory: informs, never holds a write | No |
 | `conflict`: another session holds the file or an overlapping region | `refuse` (default) or `wait` | Yes, and the wait's bound |
 | `stale_base`: the file changed after this session last read it | Refuse | No |
 | `unread_lines`: the edit would change lines another live session wrote, unread | Refuse | No |
@@ -25,9 +25,8 @@ prints the table in effect, `--json` prints it as rows, and the MCP tool
 
 ## The rename hold
 
-One more pause is not in the table yet: a rename held once
-([issue #213](https://github.com/Langspan/LangSpan.dev/issues/213),
-[ADR 0042](../adr/0042-semantic-layer.md)). It is not configurable.
+One more pause is not in the table: a rename held once
+([ADR 0042](../adr/0042-semantic-layer.md)). It is not configurable.
 
 ```mermaid
 flowchart LR
@@ -170,4 +169,3 @@ and, for `wait`, its bound.
 ## Next steps
 
 - [Retries and recovery](retries-and-recovery.md)
-- [Desktop notices](desktop-notices.md)

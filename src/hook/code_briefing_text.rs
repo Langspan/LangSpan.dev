@@ -4,6 +4,13 @@ use langspan_core::{
     InterfaceChange, NameContext, PeerWork, SymbolRef, TestFailure,
 };
 
+fn compose_context(
+    peers: Option<&Briefing>,
+    code: Option<(&[NameContext], &GraphCoverage)>,
+) -> Option<String> {
+    compose_context_within(peers, code, BRIEFING_LIMIT, None)
+}
+
 #[test]
 fn identifiers_are_code_shaped_tokens_with_common_words_skipped() {
     assert_eq!(
@@ -334,7 +341,7 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             paths: vec![format!("src/{}.rs", "p".repeat(120))],
             acknowledged: Vec::new(),
             retracted: false,
-            remote: false,
+            remote: Default::default(),
             sender_source: None,
         })
         .collect();

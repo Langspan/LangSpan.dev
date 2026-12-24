@@ -206,12 +206,12 @@ also keeps a session current where no process is bound (row J12).
 
 One background worker reads Git metadata and file contents outside the state
 owner. Every checkout has its turn. After a turn the worker rests fifty times
-what the scan took and at most two seconds, or ten times what it took where that
-is longer. Once no scan has found anything and no session has asked for one for
-two minutes, it rests two hundred times as long, at most 30 s, so that looking
-at idle repositories takes about half a percent of one core. One that is not read whole yet goes on out of
-its turn, at half of a core at most, for as long as each scan leaves less
-unread. A checkout an agent works in never takes two scans while another's turn
+what the scan took, divided by the number of checkouts up to five, and at most
+two seconds, or five times what it took where that is longer. Once no scan has
+found anything and no session has asked for one for two minutes, it rests fifty
+times as long, at most 30 s, so that looking at idle repositories takes about
+two percent of one core. One that is not read whole yet goes on out of its turn,
+at half of a core at most, for as long as each scan leaves less unread. A checkout an agent works in never takes two scans while another's turn
 is due. No global freshness guarantee is implied: an edit made
 outside any hook in a checkout at rest is seen by its next turn.
 
@@ -234,7 +234,10 @@ and asks `git status` which files differ from the index.
   files it knows, of the index, `HEAD`, the packed refs and the folders of the
   branches. When none moved, Git's last listing stands and no Git process
   starts, also after a file was edited. A setting, or a file in a folder that
-  held only ignored ones, does not show there: Git is asked once a minute anyway.
+  held only ignored ones, does not show there. For those a second thread asks
+  Git for the untracked files alone, one checkout at a time, each about once a
+  minute or later, with half a percent of a core for all of them. No scan waits
+  for it; where it names other files than those known, the next scan asks Git.
 - When Git is asked, it answers from a copy of the index made for that scan,
   `<state>/scanned-index`, so that all it says is about the same index. The
   user's index is only read.
@@ -245,7 +248,7 @@ and asks `git status` which files differ from the index.
 - When `HEAD`, a branch or the index moved during a scan, it begins anew, so that
   a merge is seen whole. The third time what was read is published, and the next
   scan asks again.
-- Every half hour everything is asked and, as time allows, read again, for what
+- Every half hour, after that thread asked, everything is asked and, as time allows, read again, for what
   no stamp shows.
 
 Git's listings may have any length. A scan reads files for half a second, or

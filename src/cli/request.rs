@@ -2,7 +2,6 @@
 //! included: the request each builds, its reply printed, and the exit code.
 
 use crate::flags::{absolute_option, number, plan_units};
-use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
@@ -179,7 +178,6 @@ pub(crate) fn request(
         no_unused_options(&options)?;
         return langspan::cli::wait_for_assignment(&state_dir, session, json);
     }
-    let mut enable_root: Option<String> = None;
     let mut request = if let ["request", body] = words.as_slice() {
         no_unused_options(&options)?;
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
@@ -187,11 +185,6 @@ pub(crate) fn request(
         }
         serde_json::from_str::<Request>(body)?
     } else {
-        enable_root = if words.starts_with(&["remote", "enable"]) {
-            options.remove("--root")
-        } else {
-            None
-        };
         let command = match words.as_slice() {
             ["task", rest @ ..] => task::command(rest, &mut options)?,
             ["workspace", "add", id, root] => Command::WorkspaceRegister {
@@ -246,22 +239,6 @@ pub(crate) fn request(
             ["admit", session, paths @ ..] if !paths.is_empty() => {
                 admit(session, paths, &mut options)?
             }
-            ["claim", paths @ ..] if !paths.is_empty() => {
-                if options.remove("--shared").is_some() {
-                    let message =
-                        "shared claims are not supported yet: LangSpan leases are exclusive";
-                    if json {
-                        println!("{}", serde_json::json!({"message":message}));
-                    } else {
-                        println!("{message}");
-                    }
-                    return Ok(2);
-                }
-                let session = options
-                    .remove("--session")
-                    .ok_or("claim requires --session ID")?;
-                admit(&session, paths, &mut options)?
-            }
             ["complete", session, lease] => Command::Complete {
                 session_id: (*session).into(),
                 lease_id: (*lease).into(),
@@ -280,39 +257,6 @@ pub(crate) fn request(
                 confirm: false,
                 confirm_messages: false,
                 confirm_inflight: false,
-                remote_messages: true,
-            },
-            ["remote", "enable", workspace] => Command::RemoteEnable {
-                workspace_id: (*workspace).into(),
-                remote: options
-                    .remove("--remote")
-                    .unwrap_or_else(|| "origin".into()),
-                participant: langspan::git::remote::participant_id(&state_dir)?,
-                name: options
-                    .remove("--name")
-                    .ok_or("--name NAME is required: it is what teammates will see")?,
-                share_task: match options.remove("--share-task").as_deref() {
-                    None | Some("off") => false,
-                    Some("on") => true,
-                    Some(_) => return Err("--share-task must be on or off".into()),
-                },
-                publish_as_branch: options.remove("--publish-as-branch").is_some(),
-                share_messages: match options.remove("--share-messages").as_deref() {
-                    None | Some("off") => false,
-                    Some("on") => true,
-                    Some(_) => return Err("--share-messages must be on or off".into()),
-                },
-            },
-            ["remote", "disable", workspace] => Command::RemoteDisable {
-                workspace_id: (*workspace).into(),
-            },
-            ["remote", "outbox", workspace] => Command::RemoteOutbox {
-                workspace_id: (*workspace).into(),
-            },
-            ["remote", "sent", workspace] => Command::RemoteSent {
-                workspace_id: (*workspace).into(),
-                limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                    .map_err(|_| "--limit is too large")?,
             },
             [
                 "graph",
@@ -533,8 +477,6 @@ pub(crate) fn request(
                 | Command::StatusRecords { .. }
                 | Command::Events { .. }
                 | Command::Changes { .. }
-                | Command::RemoteOutbox { .. }
-                | Command::RemoteSent { .. }
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
@@ -564,22 +506,6 @@ pub(crate) fn request(
     };
     let here = std::env::current_dir()?;
     sign(&state_dir, Some(&here), &mut request)?;
-    if let (Command::RemoteEnable { workspace_id, .. }, Some(root)) =
-        (&request.command, enable_root.as_ref())
-    {
-        let root = std::fs::canonicalize(root)
-            .map_err(|e| format!("cannot resolve --root: {e}"))?
-            .to_string_lossy()
-            .into_owned();
-        ask(
-            &state_dir,
-            langspan::hook::workspace_request_id(workspace_id, &root),
-            Command::WorkspaceRegister {
-                workspace_id: workspace_id.clone(),
-                root,
-            },
-        )?;
-    }
     let mut response = call(&state_dir, &request)?;
     if words.first() != Some(&"request") {
         response =
@@ -699,11 +625,6 @@ fn message_command(
         to_symbol: options
             .remove("--to-symbol")
             .map(langspan_core::ToSymbol::named),
-        remote: match options.remove("--remote").as_deref() {
-            None | Some("off") => false,
-            Some("on") => true,
-            Some(_) => return Err("--remote must be on or off".into()),
-        },
         now: options.remove("--now").is_some(),
     })
 }

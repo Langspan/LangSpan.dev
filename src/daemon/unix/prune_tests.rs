@@ -63,7 +63,6 @@ struct Harness {
     scan_results: mpsc::SyncSender<ScanResult>,
     transfer_sender: mpsc::SyncSender<Transfer>,
     _checks: mpsc::Receiver<auto_check::Message>,
-    _notices: mpsc::Receiver<notify::Notice>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -90,7 +89,6 @@ impl Harness {
             assert!(!matches!(exec.outcome, Outcome::Error { .. }), "{id}");
             dirs.insert((*id).to_owned(), ws_dir);
         }
-        store.tap(notify::relevant);
         let generation = store.state().generation();
         let graph_path = directory.join("graph.sqlite3");
         let (index, _ready) = open_index(&graph_path);
@@ -100,7 +98,6 @@ impl Harness {
         let (transfer_sender, transfer_rx) = mpsc::sync_channel(1);
         let (check_sender, checks) = mpsc::sync_channel(256);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
-        let (notice_sender, notices) = mpsc::sync_channel(notify::QUEUE);
         let worker_tx = owner_tx.clone();
         let worker = std::thread::spawn(move || {
             index_worker(index_rx, transfer_rx, worker_tx, index, generation);
@@ -121,7 +118,6 @@ impl Harness {
             scan_sender,
             scan_results: scan_results_rx,
             index_sender,
-            notice_sender,
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor_path).unwrap(),
             idle_limit: None,
@@ -132,8 +128,6 @@ impl Harness {
             check_runs,
             write_counts: auto_check::WriteCounts::default(),
             retention_days: None,
-            handoff_after: Duration::from_secs(60),
-            link_epochs: Default::default(),
         };
         let owner = Owner::start(parts, &clock);
         (
@@ -147,7 +141,6 @@ impl Harness {
                 scan_results,
                 transfer_sender,
                 _checks: checks,
-                _notices: notices,
                 worker: Some(worker),
             },
             dirs,

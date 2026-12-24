@@ -151,19 +151,6 @@
         "workspace_id": "app"
       }
     },
-    "remote_links": {
-      "app": {
-        "enabled": true,
-        "name": "Bob",
-        "participant": "97dfd262672542ef0ce75ab0f065169b",
-        "remote": "origin",
-        "sequence": 4,
-        "share_task": false,
-        "signature": "ca92b560a0d6c452",
-        "withdrawn": false,
-        "workspace_id": "app"
-      }
-    },
     "sessions": {
       "codex.codex-9": {
         "generation": 2,

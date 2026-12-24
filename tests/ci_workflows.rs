@@ -397,15 +397,10 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 8] = [
+    const EXCEPTIONS: [(&str, &[&str], &str); 7] = [
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
-        (
-            "windows.yml",
-            &["issues"],
-            "Only the job that reports a Windows break on main writes issues. It checks out nothing and runs no repository code.",
-        ),
         (
             "codeql.yml",
             &["security-events"],
@@ -776,7 +771,6 @@ fn a_commit_is_green_only_with_every_platforms_own_run_on_main() {
     }
     for (red, branch, event, missing) in [
         ("check.yml", "main", "schedule", "Rust checks"),
-        ("windows.yml", "main", "schedule", "Windows"),
         ("", "feature/x", "workflow_dispatch", "macOS"),
         ("", "trunk", "workflow_dispatch", "macOS"),
         ("", "main", "push", "macOS"),
@@ -788,7 +782,6 @@ fn a_commit_is_green_only_with_every_platforms_own_run_on_main() {
     }
     for fail in [
         "workflows/check.yml",
-        "workflows/windows.yml",
         "artifacts?name=macos-postmerge-",
         "actions/runs/42",
     ] {
@@ -848,8 +841,7 @@ fn release_publishes_latest_only_when_the_tagged_commit_is_green_on_every_platfo
         .unwrap_or_else(|| panic!("platforms-green has no poll loop: {green}"));
     for part in [
         "green=$(bash scripts/green-sha.sh \"$sha\")",
-        "for workflow in check.yml windows.yml; do",
-        "runs?event=push&branch=main&head_sha=$sha&per_page=1",
+        "workflows/check.yml/runs?event=push&branch=main&head_sha=$sha&per_page=1",
         "select(.status == \"completed\" and .conclusion == \"cancelled\")",
         "gh run rerun \"$cancelled\"",
         "actions/artifacts?name=macos-postmerge-$sha",
@@ -1086,26 +1078,6 @@ fn no_workflow_runs_for_trunk() {
                 .lines()
                 .any(|line| line.trim_start().starts_with("branches:") && line.contains("trunk")),
             "{name} triggers on trunk"
-        );
-    }
-}
-
-/// Windows is signal only: it must not join the
-/// merge queue or the main ruleset, so a release pull request never waits on it.
-#[test]
-fn windows_never_gates_merge_or_promote() {
-    let text = workflow("windows.yml");
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("windows.yml has no top-level `on:` block");
-    assert_eq!(on, "  push:\n    branches: [main]\n  workflow_dispatch:");
-    let desired = read(".github/desired-settings.json");
-    for context in ["Windows", "langspan-windows on Windows"] {
-        assert!(
-            !desired.contains(&format!("\"context\": \"{context}\"")),
-            "desired-settings.json must not require {context}"
         );
     }
 }
@@ -1436,7 +1408,7 @@ fn a_pull_request_still_decides_from_head_parent() {
 fn a_diff_touching_task_skills_selects_the_setup_binary() {
     for path in [
         "src/cli/task_skills.rs",
-        "src/cli/task_skills/wcp.md",
+        "src/cli/task_skills/land.md",
         "src/skill.md",
         "src/cli/skill.rs",
         "src/cli/setup/plan.rs",
@@ -5152,6 +5124,8 @@ fn leftovers(dir: &Path) -> (bool, String) {
     sweep(dir, "leftovers")
 }
 
+const NO_REST: &str = "sleep() { :; }\n";
+
 fn start_waiting_on_stdin_naming_target_coordinator(
     dir: &Path,
     script: &str,
@@ -5193,7 +5167,7 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
         "the fixture's orphan {} exited before the sweep, so the sweep proves nothing",
         pid.trim()
     );
-    let (ok, stderr) = leftovers(&dir);
+    let (ok, stderr) = sweep(&dir, &format!("{NO_REST}leftovers"));
     drop(orphan_input_held_open);
     assert!(!ok, "an orphaned leftover passed: {stderr}");
     assert!(stderr.contains(pid.trim()), "{stderr}");
@@ -5203,12 +5177,14 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
 
     let (ok, stderr) = sweep(
         &dir,
-        "sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
+        &format!(
+            "{NO_REST}sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
 kid=$!
 leftovers; status=$?
 kill $kid
 echo \"kid $kid\" >&2
-exit $status",
+exit $status"
+        ),
     );
     assert!(
         !ok,
@@ -5476,12 +5452,7 @@ fn the_settings_drift_audit_names_each_changed_setting() {
     assert_eq!(stdout.lines().count(), 2, "{stdout}");
 }
 
-const WORKSPACE_PACKAGES: [&str; 4] = [
-    "langspan",
-    "langspan-core",
-    "langspan-graph",
-    "langspan-windows",
-];
+const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
 
 /// The version of each workspace package that `lock` pins, from its
 /// `[[package]]` tables, sorted by name.
@@ -5603,6 +5574,44 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
         );
     }
     assert!(job(&publish, "publish").contains("id-token: write"));
+}
+
+/// GHSA-r4rr-x8p7-qv2x: earlier versions could leak a token to later steps.
+#[test]
+fn the_codeql_action_is_at_least_the_version_that_fixes_its_token_leak() {
+    let mut uses = 0;
+    for name in ["codeql.yml", "scorecard.yml"] {
+        for line in workflow(name).lines() {
+            let Some((_, pin)) = line.split_once("uses: github/codeql-action/") else {
+                continue;
+            };
+            uses += 1;
+            let (action, version) = pin.split_once(" # v").expect(line);
+            let commit = action.split_once('@').expect(line).1;
+            assert!(
+                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{name}: {line}"
+            );
+            let version: Vec<u32> = version.split('.').map(|n| n.parse().unwrap()).collect();
+            assert!(version >= vec![4, 39, 7], "{name}: {line}");
+        }
+    }
+    assert_eq!(uses, 3);
+}
+
+#[test]
+fn no_workflow_starts_on_every_comment_in_the_repository() {
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.trim_start().starts_with("issue_comment")),
+            "{} starts a run for each comment",
+            path.display()
+        );
+    }
 }
 
 #[test]
@@ -5966,71 +5975,6 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
         assert!(red.contains(part), "main-red lacks {part}: {red}");
     }
     assert!(red.contains("persist-credentials: false"));
-
-    let windows = workflow("windows.yml");
-    assert!(windows.contains("\n  push:\n    branches: [main]\n"));
-    let windows_code: String = windows
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(!windows_code.contains("trunk-red"));
-    let red = job(&windows, "main-red");
-    assert!(red.contains("needs.crate.result != 'success' && github.ref == "));
-    assert!(red.contains("TITLE: \"main-red: Windows checks failing on main\"\n"));
-    assert!(!red.contains("--label"), "a Windows break stops no landing");
-    assert!(red.contains("gh issue create"));
-    assert!(
-        !red.contains("actions/checkout"),
-        "the job that writes issues runs no repository code"
-    );
-    let crate_job = job(&windows, "crate");
-    assert!(
-        crate_job.contains("\n    permissions:\n      contents: read\n    steps:\n"),
-        "{crate_job}"
-    );
-    assert!(!crate_job.contains(": write"), "{crate_job}");
-    assert_eq!(windows_code.matches(": write").count(), 1, "{windows_code}");
-}
-
-#[test]
-fn a_windows_break_is_reported_on_our_issue_and_never_on_another_with_the_phrase() {
-    let dir = temp_dir("windows-red");
-    let gh = r#"#!/bin/sh
-echo "$*" >> "$CALLS"
-case "$1 $2" in "issue list") for filter; do :; done; echo "$ISSUES" | jq -r "$filter" ;; esac
-"#;
-    support::write_prewarmed_executable(dir.join("gh"), gh);
-    let ours = "main-red: Windows checks failing on main";
-    let theirs = format!(r#"{{"number":7,"title":"Re: {ours}"}}"#);
-    let own = format!(r#"{{"number":9,"title":"{ours}"}}"#);
-    for (issues, wanted) in [
-        (format!("[{theirs},{own}]"), "issue comment 9 --body"),
-        (
-            format!("[{theirs}]"),
-            "issue create --title main-red: Windows",
-        ),
-    ] {
-        let calls = dir.join("calls");
-        let _ = fs::remove_file(&calls);
-        let out = Command::new("bash")
-            .args(["-c", &step_script("windows.yml", "  main-red:\n")])
-            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
-            .env("CALLS", &calls)
-            .env("ISSUES", &issues)
-            .env("TITLE", ours)
-            .env("BODY", "broken")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let calls = fs::read_to_string(&calls).unwrap();
-        assert!(calls.lines().last().unwrap().starts_with(wanted), "{calls}");
-        assert!(
-            calls.starts_with("issue list --app github-actions --state open "),
-            "{calls}"
-        );
-    }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

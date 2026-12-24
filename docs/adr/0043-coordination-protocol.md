@@ -1,6 +1,7 @@
 # ADR 0043: The LangSpan coordination protocol, version 1
 
-**Status:** Accepted direction. On 28 November 2026 the owner decided that
+**Status:** Superseded in part, 24 December 2026: the conformance suite, WCP and the WebSocket were removed. The wire protocol is described in [docs/protocol](../protocol/README.md).
+Accepted direction. On 28 November 2026 the owner decided that
 LangSpan aims to be the standard protocol for coordinating coding agents
 ([epic #626](https://github.com/Langspan/LangSpan.dev/issues/626)). The design
 details in this record are open for review. Written 28 November 2026 for
@@ -18,8 +19,20 @@ include the envelope, scenario vectors, conformance command, opt-in loopback
 WebSocket, chain verification and event replay. Each remaining migration needs
 evidence of its own. Revisit when a conforming client and coordinator disagree on
 a vector or a new transport changes the trust boundary.
-[Protocol and conformance](../feature-map.md#protocol-and-conformance)
+[Protocol and conformance](../feature-map.md#protocol)
 [Event log](../feature-map.md#event-log)
+
+**Amended 24 December 2026, conformance.** `langspan conformance` and its
+Python coordinator are removed; `tests/protocol_conformance.rs` still replays
+every vector against the reference.
+
+**Amended 23 December 2026, transport.** The opt-in loopback WebSocket is
+removed: the socket is the only transport, and LangSpan opens no TCP listener.
+It was for a browser client, off by default, and both of its clients (the
+dashboard page and the live view) are gone. With it went its listener, its
+framing and handshake, `langspan websocket token|revoke`, the client tokens and
+their file. A `config.json` that still has `websocket` loads, and `doctor` names
+the key. What this record says of the WebSocket below is history.
 
 **Amended 23 December 2026.** Versioned keys (`versioned_keys`) and the conflict
 table (`composition_table`), which decided only their stale writes, are withdrawn.

@@ -387,60 +387,6 @@ fn a_landing_holding_its_push_turn_refuses_removal() {
 }
 
 #[test]
-fn remote_sharing_refuses_removal_until_disabled_and_withdrawn() {
-    let mut state = ready();
-    run(
-        &mut state,
-        "remote",
-        Command::RemoteEnable {
-            workspace_id: "work".into(),
-            remote: "origin".into(),
-            participant: "0123456789abcdef0123456789abcdef".into(),
-            name: "Alice".into(),
-            share_task: false,
-            publish_as_branch: false,
-            share_messages: false,
-        },
-        10,
-    );
-    for (id, command) in [("r", remove(true)), ("m", move_to("/work/app", false))] {
-        let outcome = run(&mut state, id, command, 11);
-        let (code, message) = error_code(&outcome);
-        assert_eq!(code, "remote_sharing_on");
-        assert!(
-            message.contains("langspan remote disable work"),
-            "{message}"
-        );
-    }
-    run(
-        &mut state,
-        "off",
-        Command::RemoteDisable {
-            workspace_id: "work".into(),
-        },
-        12,
-    );
-    for (id, command) in [("r2", remove(true)), ("m2", move_to("/work/app", false))] {
-        let outcome = run(&mut state, id, command, 13);
-        let (code, message) = error_code(&outcome);
-        assert_eq!(code, "remote_sharing_on", "{id}");
-        assert!(message.contains("not yet removed"), "{message}");
-    }
-    run(
-        &mut state,
-        "gone",
-        Command::RemoteWithdrawn {
-            workspace_id: "work".into(),
-        },
-        14,
-    );
-    assert!(matches!(
-        run(&mut state, "r3", remove(true), 15),
-        Outcome::WorkspaceRemoval { applied: true, .. }
-    ));
-}
-
-#[test]
 fn a_removed_workspace_forgets_what_its_tests_taught() {
     let mut state = ready();
     let writes = state.writes().get("work").copied().unwrap_or(0);

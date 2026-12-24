@@ -1,11 +1,8 @@
-//! Messages read back from the event log: the outbound audit, a sent
-//! message, and who was given it.
+//! Messages read back from the event log: a sent message, and who was given it.
 
 use super::sql::{RETRACTED_AFTER, SENT_MESSAGE};
-use super::{Store, StoreResult, retention};
-use langspan_core::{
-    Command, Decision, Delivery, Event, Message, Outcome, Recipient, SentPublication,
-};
+use super::{Store, StoreResult};
+use langspan_core::{Command, Decision, Delivery, Event, Message, Outcome, Recipient};
 use rusqlite::{OptionalExtension, params};
 
 impl Store {
@@ -131,68 +128,6 @@ impl Store {
             confirmed: confirmed as u32,
         };
         Ok(Decision { events, outcome })
-    }
-
-    /// The outbound audit: what left for a workspace, newest first, read
-    /// from the `remote_published` events. Each payload is at most 16 KiB,
-    /// which JSON escaping can at most double, so one record always fits a
-    /// frame; the answer stops before 48 KiB and says whether it did.
-    pub(super) fn sent(&self, workspace_id: &str, limit: u32) -> StoreResult<Outcome> {
-        if !self.state.remote_links().contains_key(workspace_id) {
-            return Ok(Outcome::Error {
-                code: "remote_not_enabled".into(),
-                message: "this workspace has never published; nothing has left the machine for it"
-                    .into(),
-            });
-        }
-        if !(1..=100).contains(&limit) {
-            return Ok(Outcome::Error {
-                code: "invalid_limit".into(),
-                message: "limit must be between 1 and 100".into(),
-            });
-        }
-        let mut statement = self.connection.prepare(
-            r#"SELECT seq, event_json FROM events
-             WHERE event_json LIKE '{"type":"remote_published",%'
-               AND json_valid(event_json)
-               AND json_extract(event_json, '$.workspace_id') = ?1
-             ORDER BY seq DESC LIMIT ?2"#,
-        )?;
-        let mut rows = statement.query(params![workspace_id, i64::from(limit)])?;
-        let mut sent = Vec::new();
-        let mut bytes = 0;
-        let mut more = false;
-        while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let json: String = row.get(1)?;
-            let Event::RemotePublished {
-                sequence,
-                payload,
-                published_at_ms,
-                ..
-            } = serde_json::from_str(&json)?
-            else {
-                return Err("a remote_published row holds another event".into());
-            };
-            let record = SentPublication {
-                seq: u64::try_from(seq)?,
-                sequence,
-                published_at_ms,
-                payload,
-            };
-            let size = serde_json::to_vec(&record)?.len() + 16;
-            if bytes + size > 48 * 1024 {
-                more = true;
-                break;
-            }
-            bytes += size;
-            sent.push(record);
-        }
-        Ok(Outcome::RemoteSent {
-            sent,
-            more,
-            since_ms: retention::since_ms(&self.connection)?,
-        })
     }
 
     /// One message as it was sent, read from its `message_sent` event, so

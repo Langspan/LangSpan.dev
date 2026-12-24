@@ -23,14 +23,13 @@ pub(crate) fn decide_send(
         paths,
         to_paths,
         to_symbol,
-        remote,
         sender_source,
         now,
     } = command
     else {
         return Err(error("invalid_request", "expected send_message"));
     };
-    check(*now, to.as_ref(), *remote)?;
+    check(*now, to.as_ref())?;
     messages::decide_send_message(
         state,
         workspace_id,
@@ -38,7 +37,6 @@ pub(crate) fn decide_send(
         to,
         text,
         (paths, to_paths, to_symbol),
-        *remote,
         request_id,
         now_ms,
     )
@@ -100,11 +98,11 @@ pub enum PushReason {
 }
 
 /// A message sent with `now` goes to one named session on this machine.
-pub(crate) fn check(now: bool, to: Option<&String>, remote: bool) -> Result<(), CoreError> {
-    if now && (to.is_none() || remote) {
+pub(crate) fn check(now: bool, to: Option<&String>) -> Result<(), CoreError> {
+    if now && to.is_none() {
         return Err(error(
             "invalid_message",
-            "A message pushed at once goes to one session on this machine; name it with --to, and leave out --remote",
+            "A message pushed at once goes to one session on this machine; name it with --to",
         ));
     }
     Ok(())

@@ -1,4 +1,4 @@
-use crate::{ClockAnchor, CoreError, LeaseStatus, LivenessStatus, State, error, remote};
+use crate::{ClockAnchor, CoreError, LeaseStatus, LivenessStatus, State, error};
 
 pub(super) fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Result<(), CoreError> {
     if anchor.generation != state.generation {
@@ -13,7 +13,6 @@ pub(super) fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Res
         }
     }
     state.clock_anchor = Some(*anchor);
-    remote::apply_clock_anchored(state, anchor);
     Ok(())
 }
 
@@ -39,7 +38,7 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
         }
     }
     state.generation = generation;
-    remote::apply_booted(state);
+    state.clock_anchor = None;
     state.unsettled.clear();
     state.permission_holds.clear();
     for lease in state.leases.values_mut() {
@@ -60,7 +59,6 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
             version.at_ms = 0;
         }
     }
-    state.remote_peers.clear();
     state.turns.clear();
     state.turn_queues.clear();
     Ok(())

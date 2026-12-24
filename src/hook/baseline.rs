@@ -32,7 +32,7 @@ fn record(state_dir: &Path, root: &Path, ids: (&str, &str), deadline: Instant) {
 }
 
 #[derive(Default)]
-pub(super) struct Recording(Option<std::thread::JoinHandle<()>>);
+pub(super) struct Recording(pub(super) Option<std::thread::JoinHandle<()>>);
 
 impl Drop for Recording {
     fn drop(&mut self) {

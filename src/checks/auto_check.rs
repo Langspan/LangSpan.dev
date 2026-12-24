@@ -420,7 +420,7 @@ pub fn worker(
             .map_or(Duration::from_secs(1), |due| {
                 due.saturating_duration_since(timing.now())
             });
-        match messages.recv_timeout(wait) {
+        match messages.recv_timeout(timing.wait(wait)) {
             Ok(Message::Wrote {
                 check,
                 of,

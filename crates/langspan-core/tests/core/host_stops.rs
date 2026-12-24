@@ -352,7 +352,6 @@ fn brief(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages: false,
             left: Vec::new(),
             inflight: Vec::new(),
             inflight_partial: false,

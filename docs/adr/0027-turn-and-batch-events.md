@@ -193,8 +193,10 @@ host shows what those events carry.
 
 - An admission left open by a refused or abandoned call ends when the reply
   does, instead of up to 30 seconds later. A turn the owner interrupts sends
-  no Claude Code `Stop` (documented), so its admissions still wait for the
-  TTL. Codex's `Interrupt` event is not registered.
+  no Claude Code `Stop` (documented). Since 24 December 2026 its `Interrupt`
+  event, which also comes when the owner's rejection of a call ends the turn,
+  is handled as a stop. Codex's `Interrupt` event is not registered, so those
+  admissions still wait for the TTL.
 - A stop is not retried when the coordinator is unreachable: it is not kept in
   the observation spool ([ADR 0014](0014-observation-spool.md)), and the TTL
   ends the admissions instead.

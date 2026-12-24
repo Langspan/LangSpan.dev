@@ -5,9 +5,10 @@ message and wants to know what to do.
 **Covers:** each `langspan doctor` problem, each setup error, and each refusal
 an agent sees, with its cause and fix.
 **Before you start:** run `langspan doctor`. Each line starts with `ok` or
-`FIX`, and a `FIX` line names the command that fixes it.
+`FIX`, and a `FIX` line names the command that fixes it. The workspace of the
+current folder comes first; `langspan doctor --all` checks every other one too.
 
-Each quoted message is the output of a real run of a development build of 0.16.2, with
+Each quoted message is the output of a real run, with
 the home directory shown as `~` and the state directory's path shortened. A
 message cut short ends with `…`.
 
@@ -37,11 +38,12 @@ state directories, or a host that doesn't run the hooks.*
 ### The coordinator isn't reachable
 
 ```text
-FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir <dir>`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
+FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no
-decision, and the host's own permission rules apply.
+decision, and the host's own permission rules apply. Each agent session is told
+once that its edits are not coordinated, and once when they are again.
 
 **Fix:** run `langspan setup` to install the coordinator as a login service.
 To run it once in the foreground instead, run `langspan daemon`. A hook also
@@ -79,7 +81,7 @@ never reaches LangSpan and is not counted.
 ### The hooks don't name the tools this version handles
 
 ```text
-FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
+FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
 ```
 
 **Cause:** an earlier version wrote the hooks, and this version handles more
@@ -138,12 +140,11 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 ### A state file was written by a newer build
 
 ```text
-~/.local/state/langspan/websocket-clients.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/websocket-clients.json aside
+~/.local/state/langspan/swarm/ID/launch.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/swarm/ID/launch.json aside
 ```
 
 **Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing, review, swarm, WebSocket client or
-hook state.
+know into a state file: landing, swarm or hook state.
 
 **Fix:** start the newer build again, or move only the named file aside. The
 other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
@@ -164,7 +165,6 @@ a newer LangSpan wrote".
 A file you edit by hand keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
 repository file LangSpan reads from Git, such as `.langspan/land.json`,
-`.langspan/promotion.json` or
 `.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.
@@ -182,7 +182,6 @@ LangSpan`; export it again with this build.
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `No supported coding agent found in ~. Start your agent once, then run this again, or use --hosts with claude-code, codex or antigravity. For Grok Build alone, use --hosts '' --grok yes.` | LangSpan found no host data directory, supported executable or application for automatic setup. | Start your agent host once, close it, and run `langspan setup` again. |
-| `~/.claude.json does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.` | Claude Code hasn't created its user file. | Start Claude Code once, close it, and run setup again. The hooks are already installed. |
 | `Codex runs a new or changed hook only after you review and trust it with /hooks.` | Codex doesn't run a hook you haven't trusted. | Run `langspan setup`, which shows the hooks and asks, or review them in Codex with `/hooks`. |
 
 ## Refusals an agent sees
@@ -216,8 +215,8 @@ LangSpan coordination conflict. Choose other work or retry this edit later. Coor
 owner_grant_off: "this command changes the policy every session's admission meets, which needs the owner's own action: set \"owner_grants\": true in ~/.local/state/langspan/config.json, run the command again, then set it back to false"
 ```
 
-**Cause:** the command changes what every session meets, or sends data off the
-machine, such as `policy set` or `remote enable`. An agent mustn't do that by
+**Cause:** the command changes what every session meets, or deletes
+records, such as `policy set` or `compact`. An agent mustn't do that by
 itself.
 
 **Fix:** if you mean it, run the command at your own terminal. `langspan` asks
@@ -234,7 +233,7 @@ lists them.
 | --- | --- | --- |
 | `land` prints the end of the gate's output and exits 1 | The repository's gate failed on the combined result. Nothing was pushed. | Fix the failure and land again. The full output is in `STATE_DIR/land-gate-WORKSPACE.log`. |
 | `land` exits 2 and prints hunks | Your commits conflict with the integration branch. | Edit the files so your change fits the branch, commit with `commit --mine`, and land again. |
-| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. See [promotion was removed](usage/checks-and-landing.md#promotion-was-removed). |
+| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. |
 | `land` exits 7 | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
 
 ## Still stuck

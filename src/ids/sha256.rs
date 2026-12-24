@@ -6,11 +6,24 @@ pub(crate) fn digest(message: &[u8]) -> [u8; 32] {
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .flat_map(|byte| [byte >> 4, byte & 15])
-        .filter_map(|digit| char::from_digit(u32::from(digit), 16))
-        .collect()
+    let mut text = String::with_capacity(bytes.len() * 2);
+    push_hex(bytes, &mut text);
+    text
+}
+
+fn push_hex(bytes: &[u8], text: &mut String) {
+    for byte in bytes {
+        for digit in [byte >> 4, byte & 15] {
+            text.extend(char::from_digit(u32::from(digit), 16));
+        }
+    }
+}
+
+pub(crate) fn write_hex_of(parts: [&[u8]; 2], text: &mut String) {
+    let mut hash = Sha256::new();
+    parts.iter().for_each(|part| hash.update(part));
+    text.clear();
+    push_hex(&hash.finalize(), text);
 }
 
 #[cfg(test)]

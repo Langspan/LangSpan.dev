@@ -18,8 +18,6 @@ mod clients_of_0_70_0;
 mod slow_reads;
 #[path = "daemon/waiting.rs"]
 mod waiting;
-#[path = "daemon/wcp.rs"]
-mod wcp;
 
 struct Fixture {
     root: PathBuf,

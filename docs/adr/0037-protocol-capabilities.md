@@ -67,8 +67,6 @@ gen-docs`).
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
-| `refused_roots` | the dashboard's `refused_roots` (issue #714) |
-| `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) |
@@ -80,7 +78,7 @@ gen-docs`).
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) |
 | `state_summary` | the `state_summary` command and outcome, reporting current session buckets and counts since the requested wall time |
-| `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) |
+| `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection ([ADR 0043](0043-coordination-protocol.md#transport), issue #628) |
 | `swarm_add` | the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views name in `left` the workers that left a run of more than four members ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
 | `swarm_end` | end a swarm for review, look it up by ID, and show ended runs and pending notice counts in the dashboard |
 | `swarm_headless` | `swarm_headless` starts or joins a pane-free swarm, recording `headless_member_joined` and the optional roster field `headless` |

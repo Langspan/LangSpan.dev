@@ -311,7 +311,8 @@ first-write count and the write runs as derived fields outside the status
 reply. A check notice gains `class` on each failure, `more_failures`,
 `baseline_check_id`, `fixed` and `writers`. One record can now be reported
 in several `check_reported` events, one per group of sessions told the same;
-a desktop notification is still raised once per record. The parsed results
+a desktop notification was still raised once per record (notices were removed on
+24 December 2026). The parsed results
 already carried with `record_check` gain `more_failed`. All are optional with
 serde defaults: earlier stores open in this build, and a store written by it
 does not open in an earlier one. The protocol stays at version 3. Nothing is
