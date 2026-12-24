@@ -9,8 +9,8 @@ use crate::{
         line_writer::{Answer, LineWriter, Piece},
     },
     ownership::own_folder::{
-        ENDED, FOLLOWED, GIVEN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log, outside_git,
-        retention_days,
+        ENDED, FOLLOWED, GIVEN, HOOK, HOOK_IS_SET_IN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log,
+        outside_git, retention_days,
     },
 };
 use std::{
@@ -24,7 +24,6 @@ use std::{
 pub(super) const BASE: &str = "refs/worktree/langspan/base";
 const BACK: &str = "refs/worktree/langspan/back/";
 pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
-const HOOK: &str = "hook.langspan-line";
 pub(super) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const BUSY: [&str; 5] = [
     "rebase-merge",
@@ -56,6 +55,8 @@ pub(super) fn set_hook(state_dir: &Path, root: &Path, own: &Path) -> Result<(), 
     } else {
         fs::write(old_git, "")?;
     }
+    let top = root.to_str().ok_or("the path is not UTF-8")?;
+    fs::write(own.join(HOOK_IS_SET_IN), top)?;
     let command_before_event = [("command", &*command), ("event", "post-commit")];
     for (key, value) in command_before_event {
         let key = format!("{HOOK}.{key}");

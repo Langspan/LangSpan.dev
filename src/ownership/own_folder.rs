@@ -22,6 +22,8 @@ pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
 pub(crate) const PLAN: &str = "langspan-move";
 pub(crate) const NO_HOOK_IN_OLD_GIT: &str = "no-hook-in-old-git";
+pub(crate) const HOOK: &str = "hook.langspan-line";
+pub(crate) const HOOK_IS_SET_IN: &str = "hook-is-set-in";
 pub(crate) const FOLLOWED: &str = "langspan-followed";
 
 fn short(text: &str) -> String {

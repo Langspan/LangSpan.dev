@@ -259,6 +259,18 @@ fn a_hook_of_the_persons_own_stays_and_runs_beside_ours() {
         world.lands("both pieces to land", "b.txt");
         assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
         assert_eq!(fs::read(&hook).unwrap(), before);
+        let settings = world.person().join(".git/config");
+        let entry = || {
+            fs::read_to_string(&settings)
+                .unwrap()
+                .contains("langspan-line")
+        };
+        assert!(entry());
+        let (off, text) = world.line(&world.person(), &["off"]);
+        assert!(off, "{text}");
+        let (gone, text) = world.uninstall(false);
+        assert!(gone && !entry(), "{text}");
+        assert_eq!(fs::read(&hook).unwrap(), before);
         let ran = fs::read_to_string(world.base.join("ran")).unwrap();
         assert_eq!(ran.lines().count(), 2, "{ran}");
     }
