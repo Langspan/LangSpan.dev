@@ -237,7 +237,7 @@ fn a_session_is_sent_to_a_folder_of_its_own_and_the_folder_goes_with_it() {
     let done = one.commits(&mine, "shared.txt");
     assert!(done.contains("is on the line."), "{done}");
     two.write(&person.join("shared.txt"), "one\nthe person asked\nthree\n")
-        .unwrap();
+        .unwrap_err();
 
     fs::write(theirs.join("unfinished.txt"), "x\n").unwrap();
     for agent in [&one, &two] {
@@ -388,7 +388,9 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     assert_eq!(world.on_main().len(), 4);
     let mut told = String::new();
     support::wait_for("the author to hear", LIMIT, || {
-        told += &two.next_call(&theirs);
+        told += &two
+            .tool(&person, "Bash", &json!({"command": "ls"}), || ())
+            .unwrap();
         let heard = told.contains("bad.txt").then_some(());
         heard.ok_or_else(|| world.lander_said())
     });
@@ -502,36 +504,102 @@ fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
     assert!(on || text.contains("line follow"), "{text}");
 }
 
+impl Agent<'_> {
+    fn runs(&self, command: &str) -> Result<String, String> {
+        let input = json!({"command": command});
+        self.tool(&self.world.person(), "Bash", &input, || ())
+    }
+}
+
 #[test]
-fn a_shell_command_that_may_write_is_sent_away_and_one_that_looks_is_not() {
+fn nothing_an_agent_writes_reaches_the_persons_checkout() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
     let person = world.person();
-    let run = |agent: &Agent, command: &str| {
-        let input = json!({"command": command});
-        agent.tool(&person, "Bash", &input, || ())
-    };
-    let looks = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
-    for command in [
-        "ls -la && git status --short && cat check.sh 2>/dev/null",
-        "ls -R .langspan; ls .git/hooks | grep -v sample",
-        "git log --oneline -5 main; sed -n 1,5p shared.txt; echo \"exit=$?\"",
-        "find . -name '*.txt' | head -3 && git -C . diff 2>&1 | wc -l",
-    ] {
-        assert!(run(&looks, command).is_ok(), "{command}");
-    }
-    let elsewhere = world.base.join("elsewhere.txt");
-    looks.write(&elsewhere, "x\n").unwrap();
-    let writes = [
-        "printf 'x\\n' > new.txt && git add new.txt && git commit -m \"new\"",
-        "python3 - <<'EOF'\nopen('new.txt', 'w').write('x')\nEOF",
-        "sed -i '' s/one/two/ *.txt",
-        "find . -name '*.txt' -delete",
+    fs::write(person.join("unsaved.txt"), "the person's own\n").unwrap();
+    let before = held(&person);
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let folder = agent.sent_away();
+    let (here, own) = (person.display(), folder.display());
+    let all = "git add -A && git commit -m all";
+    let known = [
+        all.to_owned(),
+        all.to_owned(),
+        all.to_owned(),
+        format!("cd {own} && ls; cd {here} && {all}"),
+        format!("git -C {here} stash"),
+        "printf 'x\n' > new.txt && make".to_owned(),
+        "sed -i '' s/one/two/ *.txt; rm -f shared.txt | cat".to_owned(),
+        "find . -name '*.txt' -delete".to_owned(),
+        "bash -lc 'git checkout -b other'".to_owned(),
+        "cp /etc/hosts . && patch -p1 < x.diff".to_owned(),
     ];
-    for (nth, command) in writes.into_iter().enumerate() {
-        let session = format!("0b0b0b0b-2222-4222-8222-00000000000{nth}");
-        let refusal = run(&world.agent(&session), command).unwrap_err();
-        assert!(refusal.contains("It is ready: "), "{command}: {refusal}");
+    for command in &known {
+        let refusal = agent.runs(command).expect_err(command);
+        assert!(refusal.contains(&own.to_string()), "{command}: {refusal}");
+        assert!(refusal.len() <= 256, "{}: {refusal}", refusal.len());
     }
+    agent.write(&person.join("mine.txt"), "x\n").unwrap_err();
+    let elsewhere = world.base.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let away = elsewhere.display();
+    for command in [
+        "cat unsaved.txt && git status --short 2>/dev/null | head -3 && git diff 2>&1".to_owned(),
+        "git fetch; git log --oneline -5 main; git branch -a; git remote -v; echo \"$?\""
+            .to_owned(),
+        "for f in *.txt; do wc -l \"$f\"; done; git stash list; sed -n 1,5p shared.txt".to_owned(),
+        format!("echo x > {away}/x.txt; rm {away}/x.txt; cd {away} && touch y && git init -q ."),
+        format!("git -C {own} add -A && git -C {own} commit -m mine"),
+        format!("cd {own} && make test > log.txt"),
+    ] {
+        agent.runs(&command).expect(&command);
+    }
+    agent.write(&elsewhere.join("z.txt"), "x\n").unwrap();
+    assert_eq!(held(&person), before);
+}
+
+#[test]
+fn a_command_nobody_can_judge_is_sent_away_once() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    agent.runs("ls && cat shared.txt").unwrap();
+    let refusal = agent.runs("make test").unwrap_err();
+    agent.sent_away_in(&refusal);
+    agent.runs("make test").unwrap();
+    agent.runs("git commit -am x").unwrap_err();
+}
+
+#[test]
+fn a_folder_that_cannot_be_made_stops_nobody() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let folders = world.base.join("state/folders");
+    fs::remove_dir_all(&folders).unwrap();
+    fs::write(&folders, "").unwrap();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let mine = world.person().join("mine.txt");
+    let refusal = agent.write(&mine, "x\n").unwrap_err();
+    assert!(refusal.contains("cannot be made"), "{refusal}");
+    assert!(refusal.len() <= 256, "{refusal}");
+    agent.write(&mine, "x\n").unwrap();
+    agent.runs("git add mine.txt && git commit -m x").unwrap();
+}
+
+#[test]
+fn only_the_person_switches_the_line() {
+    let world = World::new();
+    world.on();
+    for form in ["off", "on"] {
+        let mut asks = world.command(support::langspan_executable(), &world.person());
+        asks.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+        let (switched, text) = said(asks.args(["line", form]));
+        assert!(!switched && text.contains("Only the owner can"), "{text}");
+    }
+    let _daemon = world.coordinator();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    agent.sent_away();
 }

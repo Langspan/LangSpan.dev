@@ -46,6 +46,7 @@ pub(crate) fn lines(state_dir: &Path) -> impl Iterator<Item = (PathBuf, PathBuf)
 pub(crate) enum Own {
     Ready(PathBuf),
     Soon(PathBuf),
+    Never(String),
 }
 
 fn git_dir(folder: &Path) -> Option<PathBuf> {
@@ -77,6 +78,19 @@ pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
     Some((folder.canonicalize().ok()?, session))
 }
 
+pub(crate) fn touched(state_dir: &Path, command: &str, cwd: &Path) -> Option<(PathBuf, bool)> {
+    let found = crate::shell::written::written(command, cwd);
+    let inside = |root: &Path, place: &PathBuf| {
+        let there = place.ancestors().find_map(|one| one.canonicalize().ok());
+        there.is_some_and(|there| there.starts_with(root))
+    };
+    lines(state_dir).find_map(|(_, root)| {
+        let known = found.known.iter().any(|place| inside(&root, place));
+        let any = known || found.unknown.iter().any(|place| inside(&root, place));
+        any.then_some((root, known))
+    })
+}
+
 fn is_ready(folder: &Path) -> bool {
     git_dir(folder).is_some_and(|git| git.join(GIVEN).exists())
 }
@@ -98,6 +112,7 @@ pub(crate) fn folder_for(
     state_dir: &Path,
     root: &Path,
     (session, caller, call): (&str, &str, &str),
+    known: bool,
     until: Instant,
 ) -> Option<Own> {
     let own = switched_on(state_dir, root)?;
@@ -106,26 +121,34 @@ pub(crate) fn folder_for(
     let name = format!("{tool}-{}", short(session));
     let folder = folders_of(&state_dir, root, &own).join(&name);
     let told_in = own.join(format!("{name}.told"));
-    let ready = is_ready(&folder);
-    let told = fs::read_to_string(&told_in).unwrap_or_default();
-    let mut told = told.lines().filter_map(|line| line.split_once(' '));
-    if ready && told.any(|(one, earlier)| one == caller && earlier != call) {
-        return None;
-    }
-    if !ready {
-        let _ = fs::remove_file(&told_in);
-        let made = make(&state_dir, root, &folder, session, until);
-        match made {
-            Ok(true) => {}
+    let earlier = fs::read_to_string(&told_in).unwrap_or_default();
+    let told = |mark: &str| {
+        let mut told = earlier.lines().filter_map(|line| line.split_once(' '));
+        told.any(|(one, earlier)| one.strip_prefix(mark) == Some(caller) && earlier != call)
+    };
+    let tell = |mark: &str| {
+        let told = fs::File::options().create(true).append(true).open(&told_in);
+        writeln!(told.ok()?, "{mark}{caller} {call}").ok()
+    };
+    if is_ready(&folder) {
+        if !known && told("") {
+            return None;
+        }
+    } else {
+        match make(&state_dir, root, &folder, session, until) {
+            Ok(true) => drop(fs::remove_file(&told_in)),
             Ok(false) => return Some(Own::Soon(folder)),
             Err(why) => {
                 warn("folder_not_made", root, &why);
-                return None;
+                if told("!") {
+                    return None;
+                }
+                tell("!")?;
+                return Some(Own::Never(why.to_string()));
             }
         }
     }
-    let told = fs::File::options().create(true).append(true).open(told_in);
-    writeln!(told.ok()?, "{caller} {call}").ok()?;
+    tell("")?;
     Some(Own::Ready(folder))
 }
 

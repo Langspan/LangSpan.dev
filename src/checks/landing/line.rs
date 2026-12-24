@@ -224,7 +224,7 @@ impl Place {
             Some((workspace, format!("{tool}.{there}")))
         });
         let here = (crate::ids::user_workspace_id(&self.root), session);
-        let mut answers = Vec::new();
+        let (mut heard, mut answers) = (false, Vec::new());
         for (workspace, to) in there.into_iter().chain([here]) {
             let (fields, to) = ([id, kind, &to], (&*workspace, &*to));
             let notice = crate::shell::sender::notice(("line", &fields), to, text.clone(), vec![]);
@@ -232,10 +232,11 @@ impl Place {
                 Ok(crate::ipc::client::call(&self.state_dir, &notice).ok())
             });
             let answer = answer.ok().flatten().map(|answer| answer.outcome);
-            if matches!(answer, Some(langspan_core::Outcome::MessageSent { .. })) {
-                return;
-            }
+            heard |= matches!(answer, Some(langspan_core::Outcome::MessageSent { .. }));
             answers.push((to.1.to_owned(), answer));
+        }
+        if heard {
+            return;
         }
         crate::text::log_line::log_json(&serde_json::json!({
             "level": "warn", "event": "author_not_told", "piece": id,
@@ -257,6 +258,11 @@ pub fn line(
     form: &[&str],
     say: &mut dyn FnMut(String),
 ) -> Result<u8, Error> {
+    if let ["on" | "off"] = form
+        && (crate::process::marker() || crate::process::started_by_agent() != Some(false))
+    {
+        return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
+    }
     match form {
         ["on"] => say(on(state_dir, cwd)?),
         ["off"] => say(off(state_dir, cwd)?),
