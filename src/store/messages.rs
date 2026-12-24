@@ -3,14 +3,10 @@
 use super::sql::{GIVEN, SENT_MESSAGE, SENT_WHERE};
 use super::{Store, StoreResult};
 use langspan_core::{
-    AckRecord, AdoptReason, Command, Decision, Delivery, Event, Message, Outcome, Recipient,
-    SentRecord, owed_messages,
+    AdoptReason, Command, Decision, Delivery, Event, Message, Outcome, Recipient, SentRecord,
+    owed_messages,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-
-/// Acknowledgements of one message read at most. A session acknowledges a
-/// message once.
-const ACK_ROWS: i64 = 4096;
 
 pub(super) fn find_sent<T>(
     connection: &Connection,
@@ -167,10 +163,7 @@ impl Store {
             let id = &message.message_id;
             let theirs = match &message.to {
                 Recipient::Session { session_id } => session_id == session,
-                Recipient::NextSession { .. } => {
-                    let takers = self.acknowledgements(seq, workspace, id)?;
-                    takers.iter().any(|taker| &taker.session_id == session)
-                }
+                Recipient::NextSession { .. } => self.taken_by(seq, workspace, id, session)?,
                 Recipient::Everyone {} | Recipient::Paths { .. } => false,
             };
             Ok(theirs.then_some(message.message_id))
@@ -266,45 +259,15 @@ impl Store {
         Ok(Some((seq, sent)))
     }
 
-    fn acknowledgements(
+    fn taken_by(
         &self,
         after: i64,
         workspace_id: &str,
         message_id: &str,
-    ) -> StoreResult<Vec<AckRecord>> {
+        session: &str,
+    ) -> StoreResult<bool> {
         let mut statement = self.connection.prepare_cached(GIVEN)?;
-        let mut rows = statement.query(params![after, workspace_id, message_id, ACK_ROWS + 1])?;
-        let mut acks = Vec::new();
-        while let Some(row) = rows.next()? {
-            acks.push(match serde_json::from_str(&row.get::<_, String>(0)?)? {
-                Event::MessagesRead {
-                    session_id,
-                    via,
-                    at_ms,
-                    generation,
-                    ..
-                } => AckRecord {
-                    session_id,
-                    via: Some(via),
-                    at_ms: Some(at_ms),
-                    generation: Some(generation),
-                },
-                Event::MessageAcknowledged {
-                    session_id,
-                    via,
-                    at_ms,
-                    generation,
-                    ..
-                } => AckRecord {
-                    session_id,
-                    via,
-                    at_ms,
-                    generation,
-                },
-                _ => return Err("a row of messages given holds another event".into()),
-            });
-        }
-        Ok(acks)
+        Ok(statement.exists(params![after, workspace_id, message_id, session])?)
     }
 
     /// `Some(N)` once events before sequence N have been deleted (by

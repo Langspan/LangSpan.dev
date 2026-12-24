@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::oneshot;
 
 pub(super) struct ManualClock {
     base: Instant,
@@ -78,7 +78,7 @@ impl Harness {
             fs::create_dir_all(ws_dir.join("src")).unwrap();
             fs::write(ws_dir.join("src/lib.rs"), body).unwrap();
             let register = Command::WorkspaceRegister {
-                workspace_id: (*id).into(),
+                workspace_id: id.replace('/', "-"),
                 root: ws_dir.display().to_string(),
             };
             let exec = store
@@ -90,7 +90,7 @@ impl Harness {
         let generation = store.state().generation();
         let graph_path = directory.join("graph.sqlite3");
         let (index, _ready) = open_index(&graph_path);
-        let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
+        let (owner_tx, owner_rx) = mpsc::channel::<Job>();
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
@@ -99,9 +99,7 @@ impl Harness {
             index_worker(index_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
-        let max_clients = 8;
         let parts = Parts {
-            hub: Hub::start(&directory, &store).unwrap(),
             liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
             workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
             store,
@@ -114,9 +112,7 @@ impl Harness {
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor_path).unwrap(),
             idle_limit: None,
-            slots: Arc::new(Semaphore::new(max_clients)),
-            held: Arc::new(Semaphore::new(MAX_HELD)),
-            max_clients,
+            clients: Default::default(),
             activity: Activity::new(),
             retention_days: langspan_core::MIN_RETENTION_DAYS,
         };
@@ -216,7 +212,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.owner.take();
-        self.owner_rx = mpsc::sync_channel(1).1;
+        self.owner_rx = mpsc::channel().1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -673,4 +669,88 @@ fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes()
         "{stirring} turns while one checkout changes"
     );
     assert!((15..=21).contains(&quiet), "{quiet} turns in quiet");
+}
+
+fn in_runtime(test: impl FnOnce()) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    test();
+}
+
+#[test]
+fn an_agents_own_folder_takes_its_workspace_along_unless_it_runs_or_left_notes() {
+    in_runtime(|| {
+        let body = "pub fn one() {}\n";
+        let ids = ["theirs", "folders/app/a", "folders/app/b", "folders/app/c"];
+        let (mut h, dirs) = Harness::new("own", &ids.map(|id| (id, body)));
+        let session = |id: &str, workspace: &str| Command::SessionRegister {
+            session_id: id.into(),
+            workspace_id: workspace.into(),
+            parent: None,
+            headless: false,
+        };
+        h.request("agent-b", session("agent-b", "folders-app-b"));
+        let note = Command::Remember {
+            workspace_id: "folders-app-b".into(),
+            author: Some("agent-b".into()),
+            text: "the port is 4000".into(),
+            paths: Vec::new(),
+            symbol: None,
+            tags: Vec::new(),
+        };
+        let noted = h.request("note", note);
+        assert!(!matches!(noted, Outcome::Error { .. }), "{noted:?}");
+        h.request("agent-c", session("agent-c", "folders-app-c"));
+        let alive = Command::ObserveSessionLiveness {
+            session_id: "agent-c".into(),
+            process: ProcessIdentity {
+                pid: 7,
+                start_token: "t".into(),
+            },
+            status: LivenessStatus::Alive,
+        };
+        let seen = h.request("alive", alive);
+        assert!(!matches!(seen, Outcome::Error { .. }), "{seen:?}");
+        for dir in dirs.values() {
+            fs::remove_dir_all(dir).unwrap();
+        }
+        fs::remove_dir_all(h.root.join("folders")).unwrap();
+        h.clock.advance(WATCH_EVERY.as_millis() as u64 + 10);
+        h.step(None);
+        let state = h.owner.as_ref().unwrap().parts.store.state();
+        let left: Vec<&str> = state.workspaces().keys().map(|id| id.as_str()).collect();
+        assert_eq!(left, ["folders-app-b", "folders-app-c", "theirs"]);
+    });
+}
+
+#[test]
+fn folders_that_are_gone_do_not_make_the_others_be_scanned_more() {
+    in_runtime(|| {
+        let ids = ["here", "g1", "g2", "g3", "g4", "g5"];
+        let body = "pub fn one() {}\n";
+        let (mut h, dirs) = Harness::new("rest", &ids.map(|id| (id, body)));
+        for id in &ids[1..] {
+            fs::remove_dir_all(&dirs[*id]).unwrap();
+        }
+        h.step(None);
+        assert_eq!(h.scan_jobs.try_iter().count(), 1);
+        let of = Registration {
+            workspace_id: "here".into(),
+            root: dirs["here"].clone(),
+            revision: 0,
+        };
+        h.deliver_scan(of, snapshot_of(&dirs["here"], body));
+        h.clock.advance(500);
+        h.step(None);
+        assert_eq!(
+            h.scan_jobs.try_iter().count(),
+            0,
+            "20 ms of work, 980 ms of rest"
+        );
+        h.clock.advance(600);
+        h.step(None);
+        assert_eq!(h.scan_jobs.try_iter().count(), 1);
+    });
 }

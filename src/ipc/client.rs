@@ -201,7 +201,21 @@ mod ipc {
                 next("start", "")
             ))
         })?;
-        let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+        let (endpoint, stream) = loop {
+            let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+            match stream {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::WouldBlock
+                    ) && matches!(super::running(state_dir), Ok(true)) =>
+                {
+                    let again = Instant::now() + Duration::from_millis(5);
+                    crate::time::pause::wait_for_deadline(again.min(deadline));
+                }
+                stream => break (endpoint, stream),
+            }
+        };
         let stream = stream.map_err(|error| {
             let message = format!(
                 "coordination unavailable at {endpoint}: {error}; {}",
@@ -455,51 +469,6 @@ mod ipc {
         }
 
         #[test]
-        fn a_status_too_large_for_a_frame_is_read_from_its_records() {
-            use langspan_core::{Command, ErrorCode, Outcome, StatusRecord, Workspace};
-            let workspace = Workspace {
-                workspace_id: "app".into(),
-                root: "/w".into(),
-                verified_overlaps: Vec::new(),
-            };
-            let mut asked = Vec::new();
-            let (state, summary) = crate::ipc::client::status_with(
-                |command| {
-                    asked.push(format!("{command:?}"));
-                    Ok(match command {
-                        Command::Status => Outcome::Error {
-                            code: ErrorCode::ResponseTooLarge.as_str().into(),
-                            message: "response exceeds 64 KiB".into(),
-                        },
-                        _ => Outcome::StatusRecords {
-                            records: vec![StatusRecord::Workspace {
-                                key: "app".into(),
-                                workspace: workspace.clone(),
-                            }],
-                            next: None,
-                        },
-                    })
-                },
-                &["workspaces"],
-            )
-            .unwrap();
-            assert_eq!(state.workspaces().get("app"), Some(&workspace));
-            assert!(summary.omitted.is_empty());
-            assert_eq!(asked.len(), 2, "{asked:?}");
-            let refused = crate::ipc::client::status_with(
-                |_| {
-                    Ok(Outcome::Error {
-                        code: "busy".into(),
-                        message: "later".into(),
-                    })
-                },
-                &[],
-            )
-            .unwrap_err();
-            assert_eq!(refused.to_string(), "busy: later");
-        }
-
-        #[test]
         fn a_refused_status_page_is_told_from_an_unreadable_one() {
             use langspan_core::{Outcome, StatusRecord};
             let refused = crate::ipc::client::read_all(|_| {
@@ -671,10 +640,16 @@ const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
 /// changes while its parts are read is read again from its start. `ask`
 /// answers one command; the daemon's own threads and clients share this.
 pub fn read_all(
+    ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
+) -> Result<langspan_core::State, ClientError> {
+    read_onto(langspan_core::State::default(), ask)
+}
+
+fn read_onto(
+    mut state: langspan_core::State,
     mut ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
 ) -> Result<langspan_core::State, ClientError> {
     use langspan_core::{Command, Outcome, StatusRecord};
-    let mut state = langspan_core::State::default();
     let mut part = String::new();
     let mut after = None;
     for _ in 0..MAX_STATUS_PAGES {
@@ -740,26 +715,113 @@ pub fn read_all(
     )))
 }
 
-/// One read-only request to the coordinator at `state_dir`, as `ask` gives
-/// it to `read_all` and `status_with`. The generation it was answered in is
-/// kept in `generation`.
-fn read(
+/// Asks the coordinator at `state_dir` one read-only question after another,
+/// all of them before `deadline`.
+pub(crate) fn asking(
     state_dir: &std::path::Path,
-    generation: &mut u64,
-    command: langspan_core::Command,
-) -> Result<langspan_core::Outcome, ClientError> {
-    let response = call(state_dir, &crate::protocol::Request::new("read", command))?;
-    *generation = response.generation;
-    Ok(response.outcome)
+    deadline: std::time::Instant,
+) -> impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError> {
+    move |command| {
+        let request = crate::protocol::Request::new("read", command);
+        Ok(call_until(state_dir, &request, deadline)?.outcome)
+    }
 }
 
 /// Every record of the state, as `read_all` reads it from the coordinator
 /// at `state_dir`. The generation is the one the last page was answered in.
+/// It costs as much as the whole history: only tests ask for it.
 pub fn full_state(state_dir: &std::path::Path) -> Result<langspan_core::State, ClientError> {
     let mut generation = 0;
-    let mut state = read_all(|command| read(state_dir, &mut generation, command))?;
+    let mut state = read_all(|command| {
+        let response = call(state_dir, &crate::protocol::Request::new("read", command))?;
+        generation = response.generation;
+        Ok(response.outcome)
+    })?;
     state.set_generation(generation);
     Ok(state)
+}
+
+/// Adds to `state` all records of `kinds`, named in page order, and reads no
+/// others but those that share a page with them.
+pub fn read_kinds(
+    state: langspan_core::State,
+    kinds: &[&str],
+    mut ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
+) -> Result<langspan_core::State, ClientError> {
+    use langspan_core::{Command, Outcome};
+    let start = |kind: &String| format!("{kind}0+0+0:");
+    let mut kinds = kinds.iter().map(|kind| format!("{kind}:"));
+    let mut kind = kinds.next();
+    let mut first = kind.as_ref().map(start);
+    read_onto(state, |mut command| {
+        if let Command::StatusRecords { after, .. } = &mut command
+            && first.is_some()
+        {
+            *after = first.take();
+        }
+        let mut outcome = ask(command)?;
+        if let Outcome::StatusRecords { next, .. } = &mut outcome
+            && let (Some(at), Some(this)) = (&*next, &kind)
+            && !at.starts_with(this)
+        {
+            kind = kinds.next();
+            *next = kind.as_ref().map(start);
+        }
+        Ok(outcome)
+    })
+}
+
+/// The records of `kinds`, named in page order, of `names`. Each question
+/// starts at the next record no page has covered yet, so what is read
+/// follows the names asked about, not the length of the history.
+pub fn records_of(
+    kinds: &[&str],
+    names: &std::collections::BTreeSet<&str>,
+    mut ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
+) -> Result<langspan_core::State, ClientError> {
+    use langspan_core::{Command, Outcome, State, StatusRecord};
+    let of_kind = |kind| names.iter().map(move |name| (kind, *name));
+    let mut left: std::collections::VecDeque<(&str, &str)> =
+        kinds.iter().copied().flat_map(of_kind).collect();
+    if left.is_empty() {
+        return Ok(State::default());
+    }
+    let mut inside_a_record = false;
+    read_all(|resumed| {
+        let command = match left.front() {
+            Some((kind, name)) if !inside_a_record => Command::StatusRecords {
+                after: Some(format!("{kind}:0+0+0:{name}")),
+                page_bytes: None,
+            },
+            _ => resumed,
+        };
+        let mut outcome = ask(command)?;
+        if let Outcome::StatusRecords { records, next } = &mut outcome {
+            inside_a_record =
+                matches!(records.last(), Some(StatusRecord::Part { last: false, .. }));
+            if !inside_a_record {
+                drop_covered(&mut left, next.as_deref());
+                if left.is_empty() {
+                    *next = None;
+                }
+            }
+        }
+        Ok(outcome)
+    })
+}
+
+/// Drop from `left` the record just asked for and those up to `next`, where
+/// the page ended.
+fn drop_covered(left: &mut std::collections::VecDeque<(&str, &str)>, next: Option<&str>) {
+    let asked = left.pop_front().map(|(kind, _)| kind);
+    let Some((kind, position)) = next.and_then(|next| next.split_once(':')) else {
+        return left.clear();
+    };
+    let key = position.split_once(':').map_or("", |(_, key)| key);
+    while (left.front()).is_some_and(|(k, name)| Some(*k) == asked && (*k != kind || *name <= key))
+    {
+        left.pop_front();
+    }
 }
 
 /// The process of each session, of every workspace, read without the rest of the state.
@@ -767,64 +829,7 @@ pub(crate) fn session_processes(
     state_dir: &std::path::Path,
     deadline: std::time::Instant,
 ) -> Result<Vec<langspan_core::SessionLiveness>, ClientError> {
-    use langspan_core::{Command, Outcome};
-    const FROM: &str = "session_liveness:";
-    let mut first = Some(format!("{FROM}0+0+0:"));
-    let state = read_all(|resumed| {
-        let command = first
-            .take()
-            .map_or(resumed, |after| Command::StatusRecords {
-                after: Some(after),
-                page_bytes: None,
-            });
-        let request = crate::protocol::Request::new("read", command);
-        let mut outcome = call_until(state_dir, &request, deadline)?.outcome;
-        if let Outcome::StatusRecords { next, .. } = &mut outcome {
-            next.take_if(|next| !next.starts_with(FROM));
-        }
-        Ok(outcome)
-    })?;
+    let ask = asking(state_dir, deadline);
+    let state = read_kinds(Default::default(), &["session_liveness"], ask)?;
     Ok(state.session_liveness().values().cloned().collect())
-}
-
-/// The bounded status view, with each part named in `needed` complete: if
-/// the view left one out to fit a frame, it is read back from every record
-/// (`read_all`). A caller that decides from one of these parts (a retry's
-/// earlier landing, a workspace's scan) names it here rather than trusting
-/// a view that may have left it out. Names are those of
-/// `StatusSummary::omitted`. A coordinator whose view does not fit a frame
-/// even so refuses it as too large; then every record is read instead.
-pub fn status_with(
-    mut ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
-    needed: &[&str],
-) -> Result<(langspan_core::State, langspan_core::StatusSummary), ClientError> {
-    use langspan_core::{Command, ErrorCode, Outcome};
-    let (mut view, mut summary) = match ask(Command::Status)? {
-        Outcome::Status { state, summary } => (state, summary.unwrap_or_default()),
-        Outcome::Error { code, .. } if code == ErrorCode::ResponseTooLarge.as_str() => {
-            return Ok((read_all(&mut ask)?, Default::default()));
-        }
-        Outcome::Error { code, message } => {
-            return Err(ClientError::Refused(format!("{code}: {message}")));
-        }
-        other => return Err(corrupt(format!("unexpected reply to status: {other:?}"))),
-    };
-    if summary
-        .omitted
-        .iter()
-        .any(|name| needed.contains(&name.as_str()))
-    {
-        let full = read_all(&mut ask)?;
-        langspan_core::restore_status(&mut view, &mut summary, &full, needed);
-    }
-    Ok((view, summary))
-}
-
-/// `status_with` from the coordinator at `state_dir`.
-pub fn status_from(
-    state_dir: &std::path::Path,
-    needed: &[&str],
-) -> Result<(langspan_core::State, langspan_core::StatusSummary), ClientError> {
-    let mut generation = 0;
-    status_with(|command| read(state_dir, &mut generation, command), needed)
 }

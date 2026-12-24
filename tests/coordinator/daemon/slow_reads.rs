@@ -68,7 +68,7 @@ PATH=${PATH#*:} exec git "$@"
 }
 
 #[test]
-fn doctor_names_the_state_owner_when_a_write_cannot_drain() {
+fn doctor_does_not_ask_for_a_restart_when_a_write_cannot_drain() {
     let mut f = Fixture::new();
     request_timeout(&f, 200);
     f.start();
@@ -97,7 +97,8 @@ fn doctor_names_the_state_owner_when_a_write_cannot_drain() {
         result
     });
     let findings = String::from_utf8(doctor.stdout).unwrap();
-    assert!(findings.contains("state owner"), "{findings}");
+    assert!(findings.contains("the queue has drained"), "{findings}");
+    assert!(!findings.contains("restart it"), "{findings}");
 }
 
 #[test]

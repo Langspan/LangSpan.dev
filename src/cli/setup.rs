@@ -617,11 +617,10 @@ fn user_install(
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
                 if vendor == Vendor::ClaudeCode {
-                    let settings =
-                        user_install::plan_claude_settings(existing, registration, status_line);
-                    let (mut planned, note) = settings?;
-                    user_install::own_folders::plan(&mut planned, folders)?;
-                    return Ok((planned, note));
+                    let mut planned =
+                        user_install::plan_claude_settings(existing, registration, status_line)?;
+                    user_install::own_folders::plan(&mut planned.0, folders)?;
+                    return Ok(planned);
                 }
                 Ok((hooks::plan_user_for(vendor, existing, registration)?, None))
             };
@@ -1086,10 +1085,12 @@ fn plan_and_apply(
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
-    if by_a_person {
+    if by_a_person && without.is_empty() {
         own_folder::agree(&state_dir)?;
+    } else if by_a_person && !agreed {
+        println!("Landing stays off until setup reaches every tool.");
     }
-    if let Some(question) = &question {
+    if let Some(question) = question.as_ref().filter(|_| without.is_empty()) {
         super::landing_yes::agreed_in_setup(question);
     }
     let approved = codex.settle(digest.as_deref())?;

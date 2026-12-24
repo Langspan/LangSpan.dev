@@ -150,7 +150,7 @@ fn every_response_object_ignores_a_field_it_does_not_know_unless_stored() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(accepted.len() > 250, "{} places accepted", accepted.len());
+    assert!(accepted.len() > 220, "{} places accepted", accepted.len());
     let strict: BTreeSet<String> = STRICT.iter().map(|place| place.to_string()).collect();
     let newly: Vec<_> = rejected.difference(&strict).collect();
     assert!(
@@ -181,6 +181,6 @@ fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(events.len() > 100, "{} event places", events.len());
+    assert!(events.len() > 90, "{} event places", events.len());
     assert!(accepted.is_empty(), "events accepted: {accepted:#?}");
 }

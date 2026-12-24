@@ -653,20 +653,25 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
     if writers.is_empty() {
         return Ok(Vec::new());
     }
-    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
-        format!("could not tell the sessions editing these files: coordinator: {e}")
-    })?;
-    let workspace_id = state
-        .workspaces()
-        .values()
-        .find(|w| fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
-        .map(|w| w.workspace_id.clone())
-        .ok_or_else(|| {
-            format!(
-                "could not tell the sessions editing these files: {} is not a registered workspace",
-                root.display()
-            )
-        })?;
+    let none = |why: &str| format!("could not tell the sessions editing these files: {why}");
+    let ask = || crate::ipc::client::asking(state_dir, deadline);
+    let here = langspan_core::Command::StatusLine {
+        root: root.to_string_lossy().into_owned(),
+        from_ms: u64::MAX,
+    };
+    let here = ask()(here).map_err(|e| none(&format!("coordinator: {e}")))?;
+    let deepest = match here {
+        langspan_core::Outcome::StatusLine { line } => line.workspace_id,
+        _ => None,
+    };
+    let names = deepest.iter().map(String::as_str).collect();
+    let state = crate::ipc::client::records_of(&["workspace"], &names, ask())
+        .map_err(|e| none(&format!("coordinator: {e}")))?;
+    let workspace_id = deepest
+        .filter(|id| {
+            (state.workspaces().get(id.as_str())).is_some_and(|w| Path::new(&w.root) == root)
+        })
+        .ok_or_else(|| none(&format!("{} is not a registered workspace", root.display())))?;
     let (mut told, mut refused) = (Vec::new(), Vec::new());
     for (session, paths) in writers {
         let paths: Vec<String> = paths

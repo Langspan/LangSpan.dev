@@ -189,6 +189,7 @@ fn a_setup_that_cannot_allow_the_folders_agrees_to_nothing() {
     fs::write(world.base.join(".claude/settings.json"), wrong).unwrap();
     let text = world.setup(false, &["--yes"]);
     assert!(text.contains("is not a list"), "{text}");
+    assert!(text.contains("Landing stays off"), "{text}");
     assert_eq!(world.settings(), wrong);
     assert!(!world.base.join("state/landing-agreed").exists());
 }

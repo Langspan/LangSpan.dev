@@ -18,13 +18,12 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 10 with the additions below (ADR 0043,
-"Versioning"). The reference coordinator has them all:
+Protocol 1 is wire version 10 with the addition below (ADR 0043,
+"Versioning"). The reference coordinator has it:
 
 | Addition | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscribe` | Built | [Subscriptions](#subscriptions): its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
-| `chained` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
+| `chained` | Built, on event pages | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
@@ -56,9 +55,8 @@ The transport is a Unix domain stream socket.
   of mode `0700`, both owned by the user it runs as.
 - The coordinator MUST refuse a connection whose peer runs as another user.
 - The coordinator MUST NOT listen on a network address.
-- A socket connection carries exactly one request and one response, unless
-  its request is [`subscribe`](#subscriptions). The client writes one
-  request frame. The coordinator writes one response frame and closes the
+- A socket connection carries exactly one request and one response. The
+  client writes one request frame. The coordinator writes one response frame and closes the
   connection.
 
 A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
@@ -83,7 +81,7 @@ A request frame is an object with these fields
 | `version` | integer, REQUIRED | The wire version the client speaks: 10. |
 | `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
 | `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
-| `chained` | boolean, OPTIONAL | Give each event of a page or a stream its [link in the chain](#the-chain). |
+| `chained` | boolean, OPTIONAL | Give each event of a page its [link in the chain](#the-chain). |
 
 The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
@@ -415,68 +413,6 @@ again with a fresh request ID renews it from the new decision time.
 Expiry emits no event. Omitting the TTL sets a session-lifetime intent and
 omits the deadline from both the reply and the event.
 
-## Subscriptions
-
-Schema: [`schema/subscription.schema.json`](schema/subscription.schema.json). A
-`subscribe` request has the fields of a request, and OPTIONAL `intents`. Its
-command:
-
-| Field | Meaning |
-| --- | --- |
-| `workspace_id`, `session_id` | The workspace whose changes it watches, and the subscribing session, whose own changes are not sent. |
-| `keys` | 1 to 64 patterns, each a `key` (a [key](#shared-values)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
-| `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
-
-A connection whose first request is `subscribe` is held: it then carries further requests, `subscribe`
-among them, until the client closes it. A coordinator allows at most 64
-subscriptions on one connection and MAY bound its held connections; the
-reference holds at most 64, apart from the connections that carry one
-request each. A refused `subscribe` is answered with an `error` response
-(`invalid_subscription`, `subscriptions_full`, or the code of an invalid
-key) and leaves the connection open.
-
-The coordinator writes these frames:
-
-- **`subscribed`**: `request_id`, `version`, `after_seq` (where the stream
-  starts).
-- **`event`**: `subscriptions` (the request IDs it matched), `seq`,
-  `digest` (its link in the event log's chain) and `event`, and with
-  `chained` [`prev_digest` and `stored`](#the-chain). One frame per
-  committed event that a subscription on the connection watches: an
-  admission (`lease_granted`, by its symbols, or its files when it holds
-  lines or a whole file) or a file seen changed on disk
-  (`disk_observed`). A subscription whose request sets
-  `intents` also gets an `intent_set` frame, and an `intent_ended`
-  frame, for the intent of another session when its paths include a file
-  the subscription watches (a file key, or a symbol key of that file) (ADR
-  0047, issue #717). The feed reports planned work and decides nothing;
-  without it a subscriber gets no intent frame.
-- **`resync`**: `last_seq` and `reason` (`queue_full`, or `too_large` for
-  an event that does not fit one frame). Every matching event up to
-  `last_seq` was sent. The coordinator closes the connection after it; the
-  client reads the rest with `events` after `last_seq`, then subscribes
-  again.
-
-The rules:
-
-- A coordinator MUST write an `event` frame only after its event is stored,
-  in `seq` order, and MUST NOT let a slow subscriber delay a decision.
-- Delivery is at least once. A client that resubscribes with `after_seq`
-  receives every matching event after it, or is refused: a coordinator MUST
-  NOT start a stream after an `after_seq` it cannot follow without a gap. A
-  client refused for being too far behind reads `events` after its `seq`
-  first; one whose events are no longer kept reads the state again and
-  subscribes without `after_seq`. A client MUST ignore a `seq` it already
-  has.
-- A connection's queue holds at most 256 frames. When it fills, the
-  coordinator writes a `resync` and closes the connection. When a write
-  misses its I/O timeout, the coordinator closes the connection without
-  another frame, since part of one may have been written. A client that
-  loses its connection, for that reason or any other, subscribes again
-  with `after_seq` set to the last `seq` it read.
-- An open subscription is not liveness: it neither extends nor releases a
-  lease.
-
 ## The chain
 
 The log is a hash
@@ -486,8 +422,8 @@ event's stored JSON. The first event chains from 64 zeros. An event after
 a run that a compaction deleted chains from the digest of the run's last
 event, which the coordinator keeps.
 
-For a request with `chained`, each entry of an `events` page and
-each subscription `event` frame carries, beside `seq` and `event`:
+For a request with `chained`, each entry of an `events` page carries, beside
+`seq` and `event`:
 
 | Field | Meaning |
 | --- | --- |
@@ -503,13 +439,10 @@ on a page.
 A client checks two things:
 
 - **That an event belongs at its place.** It recomputes `digest` from
-  `prev_digest` and `stored`. This holds for every event it is sent,
-  whatever its filter.
+  `prev_digest` and `stored`.
 - **That nothing between two events is missing or changed.** It checks
   that each event's `prev_digest` is the `digest` of the one before it.
-  This holds only across a range with no event left out. A subscription
-  filters by key, so for this check the client reads `events` with `chained`,
-  which leaves out nothing. A jump in `seq` whose
+  A jump in `seq` whose
   `prev_digest` is not the previous event's `digest` is where a compaction
   deleted events.
 
@@ -578,8 +511,6 @@ keyword outside it.
   frame and each outcome.
 - [`schema/event.schema.json`](schema/event.schema.json): a log entry and
   each event.
-- [`schema/subscription.schema.json`](schema/subscription.schema.json): the
-  `subscribe` request and the frames that follow it.
 - [`schema/common.schema.json`](schema/common.schema.json): the shared
   values.
 - [`schema/vector.schema.json`](schema/vector.schema.json): a scenario

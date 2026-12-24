@@ -1,6 +1,5 @@
 ANCHOR_CANDIDATES
 ANTIGRAVITY_HOST
-AckRecord
 AdoptReason
 Adoption
 AnchorIndex
@@ -66,7 +65,6 @@ IntentOverlaps
 InterfaceChange
 InterfaceImpact
 InterfaceNotice
-KeyPattern
 KnownVersion
 LINE_HORIZON_MS
 Lease
@@ -80,7 +78,6 @@ MAX_BATCH_OPERATIONS
 MAX_CALL_BREAKS
 MAX_CALL_SITES
 MAX_CHECKOUT_COMMAND_BYTES
-MAX_CHECKOUT_RUNS
 MAX_CHECKOUT_RUN_MS
 MAX_CHECKS
 MAX_CHECK_COMMAND_BYTES
@@ -91,7 +88,6 @@ MAX_HOSTS
 MAX_INFLIGHT_TOLD
 MAX_INTENT_OVERLAPS
 MAX_INTENT_SUMMARY_BYTES
-MAX_KEYS
 MAX_KEY_DEPTH
 MAX_LEFT
 MAX_NOTES
@@ -99,7 +95,6 @@ MAX_PROMPT_LINES
 MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
-MAX_REFUSALS
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -196,7 +191,6 @@ StatusPosition
 StatusRecord
 StatusResume
 StatusSummary
-Subscription
 SymbolRef
 TAG_BYTES
 ToldNotice
@@ -207,7 +201,6 @@ UNCOORDINATED_LINE_LIMIT
 UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
-UnitKey
 UnsettledRefusal
 WaitResult
 Workspace
@@ -246,7 +239,6 @@ rank_inputs
 recall_notes
 remember_lookups
 rename_evidence_words
-restore_status
 reversals
 session_seen_due
 shrink_status

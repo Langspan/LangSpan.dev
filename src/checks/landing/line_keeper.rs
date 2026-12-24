@@ -4,7 +4,7 @@ use crate::ownership::own_folder::{CALLED, ENDED, lines, made_for, warn};
 use crate::process::group::GroupCommand;
 use langspan_core::{LivenessStatus, State};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::{Child, Stdio},
@@ -92,13 +92,17 @@ impl Keeper {
         is_landing
     }
 
-    pub(crate) fn clear(&mut self, state: impl FnOnce() -> Option<State>) {
+    pub(crate) fn clear(&mut self, state: impl FnOnce(&BTreeSet<&str>) -> Option<State>) {
         if Instant::now() < self.clear_at {
             return;
         }
         self.clear_at = Instant::now() + clear_every();
         let folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
-        let Some(state) = (!folders.is_empty()).then(state).flatten() else {
+        let sessions = folders
+            .iter()
+            .map(|((_, _, session), _)| &**session)
+            .collect();
+        let Some(state) = (!folders.is_empty()).then(|| state(&sessions)).flatten() else {
             return;
         };
         for ((git, folder, session), own) in folders {

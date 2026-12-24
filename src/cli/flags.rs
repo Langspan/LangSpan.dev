@@ -295,7 +295,6 @@ mod option_tests {
                 "--adopt",
             ),
             (&["check", "run", "w", "--name", "n", "--mine"], "--mine"),
-            (&["setup", "repository", "--hosts", "codex"], "--hosts"),
             (&["line", "off", "--root", "/other"], "--root"),
             (
                 &["check", "run", "w", "--name", "n", "--request-id", "r"],

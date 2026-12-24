@@ -2,7 +2,7 @@
 
 **For:** owners who tune a coordinator, and anyone who wants to know a limit.
 **Covers:** `config.json` and its ranges, message and request limits, the
-commands that need an owner grant, subscriptions, retention and compaction, and
+commands that need an owner grant, retention and compaction, and
 checking and replaying the event log.
 **Before you start:** a state directory
 ([start the coordinator](start-the-coordinator.md)); most settings are read
@@ -13,7 +13,7 @@ when the coordinator starts.
 Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
-{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,
+{"io_timeout_ms":2000,"request_timeout_ms":4000,
  "host_check_ms":3600000}
 ```
 
@@ -31,7 +31,6 @@ read again at use. A value out of range stops the start.*
 | --- | --- | --- |
 | `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
 | `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
-| `max_clients` | 1–128 | Client count. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
@@ -132,21 +131,6 @@ isn't what grants the command: writing the state directory is
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
 | Never refused | Every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
-
-## Subscriptions
-
-A client that holds a connection can subscribe to keys and be pushed each peer
-change as it is committed, instead of asking at each hook
-([the spec](../protocol/README.md#subscriptions)). A socket connection whose
-first request is `subscribe` stays open.
-
-| Limit | Value |
-| --- | --- |
-| Subscription connections | At most 64, apart from the hooks' request slots. |
-| Subscriptions per connection | At most 64. |
-| Queue | 256 frames; a client that falls behind is sent one `resync` frame and closed, and reads the rest with `events --after`. |
-| Idle client | A client that stops reading for the I/O timeout is closed. |
-| Reconnect | A client that names the last event it has and is at most 4,096 events behind is sent the events it missed; further behind, it reads `events --after` first. |
 
 ## Retention
 

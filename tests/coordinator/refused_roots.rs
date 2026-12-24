@@ -50,8 +50,8 @@ fn read_file(state_dir: &Path, root: &Path, call: &str) -> String {
 /// Waits until the coordinator has recorded the workspace's repository.
 fn scanned(state_dir: &Path, workspace_id: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !langspan::ipc::client::status_from(state_dir, &["workspace_git"])
-        .is_ok_and(|(state, _)| state.workspace_git().contains_key(workspace_id))
+    while !langspan::ipc::client::full_state(state_dir)
+        .is_ok_and(|state| state.workspace_git().contains_key(workspace_id))
     {
         assert!(
             std::time::Instant::now() < deadline,
@@ -89,7 +89,7 @@ fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
 
     let stderr = read_file(&state_dir, &new, "toolu_2");
     assert!(!stderr.contains("workspace_conflict"), "{stderr}");
-    let (state, _) = langspan::ipc::client::status_from(&state_dir, &["workspaces"]).unwrap();
+    let state = langspan::ipc::client::full_state(&state_dir).unwrap();
     assert_eq!(
         Path::new(&state.workspaces()["shared"].root),
         new.as_path(),

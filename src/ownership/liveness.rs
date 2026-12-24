@@ -2,10 +2,10 @@
 //! coordinator by name: every session asked about is answered for, however
 //! many others are live.
 
-use crate::ipc::client::{ClientError, call_until, read_all};
-use langspan_core::{Command, LivenessStatus, Outcome, State, StatusRecord};
+use crate::ipc::client::{asking, records_of};
+use langspan_core::{LivenessStatus, State};
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     iter::successors,
     path::Path,
     time::Instant,
@@ -62,11 +62,8 @@ pub(crate) fn live_in<'a>(
     deadline: Instant,
 ) -> Result<Live, crate::Error> {
     let names: BTreeSet<&str> = asked.into_iter().flat_map(lineage).collect();
-    let state = records_of(&names, |command| {
-        let request = crate::protocol::Request::new("read", command);
-        Ok(call_until(state_dir, &request, deadline)?.outcome)
-    })
-    .map_err(|error| format!("coordinator: {error}"))?;
+    let state = records_of(&KINDS, &names, asking(state_dir, deadline))
+        .map_err(|error| format!("coordinator: {error}"))?;
     Ok(judged(&names, &state, workspace_id))
 }
 
@@ -81,61 +78,13 @@ fn judged(names: &BTreeSet<&str>, state: &State, workspace_id: &str) -> Live {
     Live(names.iter().map(|n| ((*n).into(), live(n))).collect())
 }
 
-/// The records of `names` that tell whether they are live. Each question
-/// starts at the next record no page has covered yet, so what is read
-/// follows the sessions asked about, not the length of the history.
-fn records_of(
-    names: &BTreeSet<&str>,
-    mut ask: impl FnMut(Command) -> Result<Outcome, ClientError>,
-) -> Result<State, ClientError> {
-    let of_kind = |kind| names.iter().map(move |name| (kind, *name));
-    let mut left: VecDeque<(&str, &str)> = KINDS.into_iter().flat_map(of_kind).collect();
-    if left.is_empty() {
-        return Ok(State::default());
-    }
-    let mut inside_a_record = false;
-    read_all(|resumed| {
-        let command = match left.front() {
-            Some((kind, name)) if !inside_a_record => Command::StatusRecords {
-                after: Some(format!("{kind}:0+0+0:{name}")),
-                page_bytes: None,
-            },
-            _ => resumed,
-        };
-        let mut outcome = ask(command)?;
-        if let Outcome::StatusRecords { records, next } = &mut outcome {
-            inside_a_record =
-                matches!(records.last(), Some(StatusRecord::Part { last: false, .. }));
-            if !inside_a_record {
-                drop_covered(&mut left, next.as_deref());
-                if left.is_empty() {
-                    *next = None;
-                }
-            }
-        }
-        Ok(outcome)
-    })
-}
-
-/// Drop from `left` the record just asked for and those up to `next`, where
-/// the page ended.
-fn drop_covered(left: &mut VecDeque<(&str, &str)>, next: Option<&str>) {
-    let asked = left.pop_front().map(|(kind, _)| kind);
-    let Some((kind, position)) = next.and_then(|next| next.split_once(':')) else {
-        return left.clear();
-    };
-    let key = position.split_once(':').map_or("", |(_, key)| key);
-    while (left.front()).is_some_and(|(k, name)| Some(*k) == asked && (*k != kind || *name <= key))
-    {
-        left.pop_front();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ipc::client::ClientError;
     use langspan_core::{
-        ProcessIdentity, Session, SessionActivity, SessionLiveness, status_records,
+        Command, Outcome, ProcessIdentity, Session, SessionActivity, SessionLiveness, StatusRecord,
+        status_records,
     };
 
     const HERE: &str = "work";
@@ -210,7 +159,7 @@ mod tests {
     fn live_of(state: &State, asked: &[String], size: usize) -> (Live, usize) {
         let names: BTreeSet<&str> = asked.iter().flat_map(|name| lineage(name)).collect();
         let mut questions = 0;
-        let read = records_of(&names, |command| {
+        let read = records_of(&KINDS, &names, |command| {
             questions += 1;
             let Command::StatusRecords { after, .. } = command else {
                 panic!("{command:?}");
@@ -286,7 +235,7 @@ mod tests {
         add(&mut state, live, HERE, false, false);
         add(&mut state, exited, HERE, true, false);
         let names = BTreeSet::from([ended, live, exited]);
-        let read = records_of(&names, |command| {
+        let read = records_of(&KINDS, &names, |command| {
             let Command::StatusRecords { after, .. } = command else {
                 panic!("{command:?}");
             };
@@ -326,7 +275,7 @@ mod tests {
         for failing in 1..=3 {
             for refused in [false, true] {
                 let mut questions = 0;
-                let read = records_of(&BTreeSet::from(["claude-code.a"]), |_| {
+                let read = records_of(&KINDS, &BTreeSet::from(["claude-code.a"]), |_| {
                     questions += 1;
                     match (questions == failing, refused) {
                         (false, _) => Ok(empty()),

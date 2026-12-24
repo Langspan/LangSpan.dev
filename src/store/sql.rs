@@ -64,7 +64,7 @@ pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
                SELECT 1 FROM json_each(event_json, '$.messages') WHERE value = ?3)
            ELSE json_extract(event_json, '$.workspace_id') = ?2
                AND json_extract(event_json, '$.message_id') = ?3 END
-     ORDER BY seq LIMIT ?4"#;
+       AND json_extract(event_json, '$.session_id') = ?4"#;
 
 pub(super) const SENT_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_sent ON events(seq) WHERE ",

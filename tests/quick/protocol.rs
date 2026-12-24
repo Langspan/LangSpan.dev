@@ -615,7 +615,7 @@ fn the_client_ignores_response_fields_it_does_not_know() {
         assert_eq!(response, known, "{name}");
         read += 1;
     }
-    assert!(read > 90, "{read} response vectors");
+    assert!(read > 80, "{read} response vectors");
 
     let mut briefing: Value =
         serde_json::from_slice(include_bytes!("../../fixtures/briefing-outcome-v10.json")).unwrap();

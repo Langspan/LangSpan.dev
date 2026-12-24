@@ -756,7 +756,7 @@ fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
         );
     }
     assert!(text.contains("langspan workspace list"), "{text}");
-    let (whole, _) = client::status_from(&f.state_dir(), &["workspaces"]).unwrap();
+    let whole = client::full_state(&f.state_dir()).unwrap();
     assert_eq!(whole.workspaces().len(), 401);
 }
 

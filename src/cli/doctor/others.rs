@@ -24,16 +24,7 @@ fn here(root: Option<&Path>) -> Option<PathBuf> {
     here.and_then(std::fs::canonicalize).ok()
 }
 
-pub(super) fn findings(
-    state: &State,
-    shown: &[&Workspace],
-    root: Option<&Path>,
-) -> impl Iterator<Item = (bool, String)> {
-    let renamed = perhaps_renamed(state, shown, root);
-    renamed.into_iter().chain(finding(state, shown))
-}
-
-fn perhaps_renamed(
+pub(super) fn perhaps_renamed(
     state: &State,
     shown: &[&Workspace],
     root: Option<&Path>,
@@ -76,20 +67,6 @@ fn perhaps_renamed(
         format!(
             "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to}`.",
             folder.display()
-        ),
-    ))
-}
-
-fn finding(state: &State, shown: &[&Workspace]) -> Option<(bool, String)> {
-    let others = state
-        .workspaces()
-        .values()
-        .filter(|one| !shown.iter().any(|own| own.workspace_id == one.workspace_id));
-    let gone = others.filter(|one| !Path::new(&one.root).is_dir()).count();
-    (gone > 0).then(|| (
-        true,
-        format!(
-            "The folder of {gone} other workspace(s) was not found (deleted, moved, or on a disk that is not connected): `langspan workspace move ID NEW_ROOT` keeps a moved one with its notes, `langspan workspace remove ID` shows what removing one ends, and `langspan workspace list` names them."
         ),
     ))
 }

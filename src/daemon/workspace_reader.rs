@@ -198,14 +198,14 @@ pub(super) struct Completed {
     inputs: Inputs,
 }
 
-pub(super) struct Reader(mpsc::SyncSender<(unix::Job, Arc<State>, Read)>);
+pub(super) struct Reader(mpsc::Sender<(unix::Job, Arc<State>, Read)>);
 
 impl Reader {
     pub(super) fn start(
         directory: PathBuf,
-        owner: mpsc::SyncSender<unix::Job>,
+        owner: mpsc::Sender<unix::Job>,
     ) -> std::io::Result<Self> {
-        let (sender, jobs) = mpsc::sync_channel::<(unix::Job, Arc<State>, Read)>(4);
+        let (sender, jobs) = mpsc::channel::<(unix::Job, Arc<State>, Read)>();
         std::thread::Builder::new()
             .name("langspan-workspace-reader".into())
             .spawn(move || {
@@ -229,13 +229,13 @@ impl Reader {
                     if graph.is_none() && matches!(read, Read::Renames) {
                         graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
                     }
+                    if job.reply.is_closed() {
+                        continue;
+                    }
                     let inputs = read.perform(&state, graph.as_ref(), &job.request);
                     job.completed = Some(Completed { state, inputs });
-                    if let Err(
-                        mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job),
-                    ) = owner.try_send(job)
-                    {
-                        refuse(job, "state owner request queue unavailable");
+                    if let Err(mpsc::SendError(job)) = owner.send(job) {
+                        refuse(job, "the coordinator is stopping");
                     }
                 }
             })?;
@@ -266,24 +266,18 @@ impl Reader {
         let Some(read) = read else {
             return Some((job, Inputs::None));
         };
-        match self.0.try_send((job, store.state_snapshot(), read)) {
-            Err(mpsc::TrySendError::Full((job, ..))) => refuse(job, "workspace reader busy"),
-            Err(mpsc::TrySendError::Disconnected((job, ..))) => {
-                refuse(job, "workspace reader unavailable")
-            }
-            Ok(()) => (),
+        let sent = self.0.send((job, store.state_snapshot(), read));
+        if let Err(mpsc::SendError((job, ..))) = sent {
+            refuse(job, "workspace reader unavailable");
         }
         None
     }
 }
 
 fn refuse(job: unix::Job, message: &str) {
-    let _ = job.reply.send(unix::error(
-        job.request.request_id,
-        0,
-        ErrorCode::CoordinationUnavailable,
-        format!("{message}; retry the identical request ID"),
-    ));
+    let question = unix::is_question(&job.request.command);
+    let id = job.request.request_id;
+    let _ = job.reply.send(unix::too_busy(id, question, message));
 }
 
 #[cfg(test)]

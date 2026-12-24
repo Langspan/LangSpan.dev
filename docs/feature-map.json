@@ -350,7 +350,7 @@
           "summary": "Send a raw request envelope; the scenario vectors say what the coordinator answers.",
           "where": ["`langspan request JSON`"],
           "commands": ["request"],
-          "modules": ["src/protocol.rs", "src/protocol", "src/cli/request.rs"],
+          "modules": ["src/protocol.rs", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
           "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "docs/protocol/vectors"],
           "verify": "cargo nextest run --locked --test protocol_conformance"

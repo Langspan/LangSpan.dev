@@ -98,7 +98,7 @@ pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
         sent.lines()
             .any(|line| line.split(' ').any(|one| one == piece))
     })?;
-    Some((folder.canonicalize().ok()?, session))
+    Some((folder.canonicalize().unwrap_or(folder), session))
 }
 
 #[derive(Clone, Copy, PartialEq)]

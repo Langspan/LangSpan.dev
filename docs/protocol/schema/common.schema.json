@@ -187,36 +187,6 @@
         "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1}
       }
     },
-    "symbol_names": {
-      "type": "array",
-      "items": {"type": "string", "minLength": 1, "maxLength": 128},
-      "minItems": 1,
-      "maxItems": 8
-    },
-    "unit_key": {
-      "description": "A key a subscription watches: a whole file, or a symbol by its name and the names enclosing it, outermost first.",
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["type", "path"],
-          "additionalProperties": false,
-          "properties": {
-            "type": {"const": "file"},
-            "path": {"$ref": "#/$defs/path"}
-          }
-        },
-        {
-          "type": "object",
-          "required": ["type", "path", "symbol"],
-          "additionalProperties": false,
-          "properties": {
-            "type": {"const": "symbol"},
-            "path": {"$ref": "#/$defs/path"},
-            "symbol": {"$ref": "#/$defs/symbol_names"}
-          }
-        }
-      ]
-    },
     "holder": {
       "type": "object",
       "required": ["lease_id", "session_id", "paths"],
