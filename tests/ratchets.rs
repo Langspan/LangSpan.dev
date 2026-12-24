@@ -240,7 +240,7 @@ impl Builder {
         fs::create_dir_all(dir.join("fake")).unwrap();
         support::write_prewarmed_executable(
             dir.join("fake/cargo"),
-            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
+            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nif [ -n \"${FAKE_CARGO_EDITS:-}\" ]; then cp \"$FAKE_CARGO_EDITS\" was; echo >> \"$FAKE_CARGO_EDITS\"; ${FAKE_CARGO_UNDOES:-:} was \"$FAKE_CARGO_EDITS\"; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
         );
         let main = tool.join("src/main.rs");
         let source = fs::read_to_string(&main).unwrap();
@@ -351,14 +351,13 @@ fn usage(binary: &Path) -> String {
 }
 
 #[cfg(unix)]
-fn held_lock(builder: &Builder, marker: &str) -> std::path::PathBuf {
+fn held_lock(builder: &Builder, marker: &str) -> fs::File {
     builder.variant(marker);
     // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let dir = builder.built(600, true).parent().unwrap().to_path_buf();
     fs::remove_file(dir.join("gate-checks")).unwrap();
-    let lock = dir.join("build.lock");
-    fs::create_dir(&lock).unwrap();
-    fs::write(lock.join("pid"), std::process::id().to_string()).unwrap();
+    let lock = fs::File::open(dir).unwrap();
+    lock.lock().unwrap();
     lock
 }
 
@@ -550,6 +549,9 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
     assert_no_cargo(&builder);
     let key = entries(&builder.cache());
     assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
+    // INVARIANT: never reached: the killed build holds no lock and this one's fake cargo exits at once
+    let binary = builder.built(600, true);
+    assert_eq!(entries(binary.parent().unwrap()), ["gate-checks"]);
 }
 
 #[cfg(unix)]
@@ -568,7 +570,7 @@ fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
         waiting.try_wait().unwrap().is_none(),
         "the build did not wait for the lock"
     );
-    fs::remove_dir_all(&lock).unwrap();
+    drop(lock);
     let output = waiting.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let binary = String::from_utf8_lossy(&output.stdout);
@@ -588,6 +590,25 @@ fn gate_checks_build_holds_only_its_own_key() {
     // INVARIANT: never reached: the build runs a fake cargo that exits at once
     assert_eq!(builder.built(600, true), ready);
     assert!(ready.is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
+    let builder = Builder::new();
+    builder.variant("edited");
+    for undo in [":", "mv"] {
+        // INVARIANT: never reached: the build runs a fake cargo that exits at once
+        let mut build = builder.command(600, true);
+        build.env("FAKE_CARGO_EDITS", &builder.main);
+        let output = build.env("FAKE_CARGO_UNDOES", undo).output().unwrap();
+        assert!(!output.status.success(), "{undo}: {output:?}");
+        let told = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(told.contains("changed while it was built; run it again"));
+        for key in entries(&builder.cache()) {
+            assert_eq!(entries(&builder.cache().join(&key)), [""; 0], "{undo}");
+        }
+    }
 }
 
 #[test]
