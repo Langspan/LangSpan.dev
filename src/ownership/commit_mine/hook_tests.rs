@@ -146,14 +146,10 @@ fn hook_timeout_message_names_the_real_deadline() {
                 Duration::from_millis(200),
             )
             .unwrap_err();
-        for part in [
-            "the pre-commit hook did not finish within 200 ms and was stopped",
-            "LANGSPAN_COMMIT_GATE is `declared`",
-            "commit again",
-        ] {
-            assert!(error.contains(part), "{error}");
-        }
-        assert_eq!(error.contains(".langspan/land.json"), !gated, "{error}");
+        assert_eq!(
+            error,
+            "the pre-commit hook did not finish within 200 ms and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again"
+        );
     }
     fs::remove_dir_all(dir).unwrap();
 }

@@ -728,16 +728,10 @@ impl Hooks {
             Some(status) => Err(format!(
                 "the {name} hook ended without an exit code ({status})"
             )),
-            None => {
-                let first = match gated {
-                    true => "",
-                    false => "declare the gate in .langspan/land.json, ",
-                };
-                Err(format!(
-                    "the {name} hook did not finish within {} and was stopped. Leave its slow checks to the landing gate: {first}skip them in the hook when LANGSPAN_COMMIT_GATE is `declared`, then commit again",
-                    format_timeout(timeout)
-                ))
-            }
+            None => Err(format!(
+                "the {name} hook did not finish within {} and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again",
+                format_timeout(timeout)
+            )),
         }
     }
 
