@@ -8,8 +8,6 @@ mod support;
 mod antigravity;
 #[path = "hosts/capture_codex.rs"]
 mod capture_codex;
-#[path = "hosts/capture_swarm_host.rs"]
-mod capture_swarm_host;
 #[path = "hosts/codex.rs"]
 mod codex;
 #[path = "hosts/formatter_notice.rs"]
@@ -42,12 +40,6 @@ mod status_line;
 mod turn_events;
 #[path = "hosts/user_install.rs"]
 mod user_install;
-
-#[test]
-#[ignore = "runs as the fake agy for the permission capture"]
-fn stand_in() {
-    support::stand_in::serve(|_, args| capture_swarm_host::agy(&args));
-}
 
 /// Process 1, which belongs to the superuser, as LangSpan identifies it.
 fn the_first_process() -> langspan_core::ProcessIdentity {

@@ -55,7 +55,7 @@ and a check that shows it working.
 
 ## [Status in the terminal](usage/the-live-dashboard.md)
 
-## [Start a swarm](usage/start-a-swarm.md)
+## [Start a team](usage/start-a-team.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 

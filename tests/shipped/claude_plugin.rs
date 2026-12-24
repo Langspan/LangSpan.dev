@@ -49,17 +49,10 @@ fn the_plugin_holds_only_a_skill_that_leads_to_the_one_setup_writes() {
 }
 
 #[test]
-fn the_start_skill_pre_approves_only_commands_that_read() {
+fn the_start_skill_pre_approves_nothing() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(PLUGIN);
     let skill = std::fs::read_to_string(path.join("skills/start/SKILL.md")).unwrap();
-    let allowed: Vec<_> = skill
-        .lines()
-        .filter_map(|line| line.strip_prefix("allowed-tools: "))
-        .collect();
-    assert_eq!(
-        allowed,
-        ["Bash(langspan swarm check *), Bash(langspan swarm view *)"]
-    );
+    assert!(!skill.contains("allowed-tools"), "{skill}");
 }
 
 #[test]

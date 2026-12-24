@@ -37,7 +37,7 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `tools/gate-checks/src/rules/comments.rs`, run by `tests/ratchets.rs`. |
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |
-| Runtime verification | Run the change with the tools a person debugs with. | `tests/swarm/tmux.rs`. |
+| Runtime verification | Run the change with the tools a person debugs with. | `tests/critical_flows/session.rs`. |
 | Feature map | One user-facing name per feature, shared by requests, tests and reviews. | `tests/tool_count_in_docs.rs` checks [the map](feature-map.md) against the commands and views. |
 | Executable knowledge | Turn a repeated verification procedure into a tested tool. | `tools/gate-checks/src/cmd/knowledge_check.rs`, run by `tests/engineering_knowledge.rs`. |
 | Formal models for key flows | Model admission, leases and landing in TLA+; each model has a configuration that must fail. | Convention: no model runs in CI; see `docs/evidence/hot-path/model/HookReceipts.tla`. |
@@ -152,7 +152,7 @@ Review the rendered behavior, not the code.
 | Comparative prototyping | Compare materially different alternatives live. | Convention: record the decision. |
 | Representative performance | Measure on slow terminals and phones too. | Convention: no rendering performance test. |
 | Mobile interaction integrity | Hover only where it exists; never disable zoom. | Convention: the website's own repository checks it. |
-| Adversarial UI testing | Feed empty, huge, Unicode, hostile and disconnected cases. | `src/cli/swarm_view/tests.rs`, `tests/coordinator/redteam_cli.rs`. |
+| Adversarial UI testing | Feed empty, huge, Unicode, hostile and disconnected cases. | `tests/coordinator/redteam_cli.rs`. |
 | Independent design review | Someone who didn't build it performs the task. | Convention: record what they saw. |
 | Human creative judgment | Agents produce alternatives; a person decides taste. | Convention: record the decision. |
 | Before, after and why | A design finding states all three. | Convention: a finding lacking one goes back. |
@@ -167,7 +167,7 @@ On the website (owner, 4 December 2026, [SRC-001](engineering/sources.md#registr
 | Useful parallelism | Size the crew to ready, independent tasks. | Convention: no tool counts ready work. |
 | Critical path | Clear a shared blocker before fanning out. | Convention: record the blocker. |
 | Role separation | One lead dispatches; workers take bounded pieces. | Convention: a person checks `.claude/agents/lead.md`'s tools when they change. |
-| Externalized shared state | Ownership and progress live in the coordinator, linked by IDs. | `tests/swarm/swarm_control.rs`. |
+| Externalized shared state | Ownership and progress live in the coordinator, linked by IDs. | `crates/langspan-core/tests/core.rs`. |
 | Contention-aware coordination | Short, expiring claims; accept results only from the current claim. | `tests/land/landing.rs`. |
 | Isolation and integration | Always verify the combined tree. | `tests/land/landing.rs`. |
 | Partitioned diagnosis | Narrow a failure against a trusted reference, then check the whole. | Convention: record the reference. |

@@ -33,8 +33,6 @@ pub mod graph;
 
 pub mod shell;
 
-pub mod tmux;
-
 pub mod install;
 
 pub mod ownership;
@@ -47,8 +45,6 @@ pub mod person;
 
 pub mod hook;
 mod hook_workspace;
-
-pub mod swarm;
 
 pub mod daemon;
 

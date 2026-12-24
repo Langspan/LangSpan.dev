@@ -5,7 +5,6 @@ pub(crate) mod bounded;
 pub(crate) mod demo_daemon;
 pub(crate) mod exit_signals;
 pub(crate) mod group;
-pub(crate) mod terminal;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]
 pub(crate) mod terminal_scratch;
@@ -444,8 +443,7 @@ pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
 pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
 pub(crate) fn marker() -> bool {
-    let mut names = MARKERS.iter().chain(&["LANGSPAN_SWARM_MEMBER"]);
-    names.any(|name| std::env::var_os(name).is_some())
+    MARKERS.iter().any(|name| std::env::var_os(name).is_some())
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
