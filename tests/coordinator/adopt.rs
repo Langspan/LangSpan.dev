@@ -1225,6 +1225,36 @@ fn declare_gate(f: &Fixture) {
     .unwrap();
     git(&work, &["add", "."]);
     git(&work, &["commit", "-q", "-m", "gate"]);
+    let place = support::line_place(&f.state(), &work);
+    git(&work, &["remote", "add", "origin", "../hub"]);
+    support::person_agreed(&place, "../hub", "trunk", json!(["sh", "gate.sh"]));
+}
+
+#[test]
+fn a_shared_commit_does_not_run_a_check_the_person_never_agreed_to() {
+    let f = Fixture::new();
+    declare_gate(&f);
+    let agreed = support::line_place(&f.state(), &f.work()).join("agreed");
+    let hook = f.work().join(".git/hooks/pre-commit");
+    support::write_executable(&hook, "#!/bin/sh\ntest -z \"$LANGSPAN_COMMIT_GATE\"\n");
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    git(&f.work(), &["remote", "set-url", "origin", "../other"]);
+    f.edit(ALICE, "alice-1", "shared.txt", "line 3\n", "broken\n");
+    let commit = "commit --shared -m 'Mine' shared.txt";
+    let shared = f.langspan(ALICE, "alice-2", commit);
+    let shown = said(&shared);
+    assert!(shared.status.success(), "{shown}");
+    assert!(shown.contains("the person has not agreed to it"), "{shown}");
+    assert!(shown.contains("without a remote"), "{shown}");
+
+    git(&f.work(), &["remote", "set-url", "origin", "../hub"]);
+    let ends_the_yes = format!("#!/bin/sh\nrm '{}'\n", agreed.display());
+    support::write_executable(&hook, &ends_the_yes);
+    f.edit(ALICE, "alice-3", "shared.txt", "broken\n", "mended\n");
+    let before = head(&f);
+    let shared = f.langspan(ALICE, "alice-4", commit);
+    assert!(!shared.status.success(), "{}", said(&shared));
+    assert_eq!(head(&f), before);
 }
 
 fn head(f: &Fixture) -> String {
@@ -1243,7 +1273,7 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     fs::write(
         f.work().join("gate.sh"),
         format!(
-            "echo \"gate checkout=$LANGSPAN_GATE_CHECKOUT\" >> '{}'\n{}",
+            "echo \"gate ran\" >> '{}'\n{}",
             seen.display(),
             fs::read_to_string(f.work().join("gate.sh")).unwrap()
         ),
@@ -1251,7 +1281,7 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     .unwrap();
     git(
         &f.work(),
-        &["commit", "-q", "-am", "gate notes its checkout"],
+        &["commit", "-q", "-am", "gate notes that it ran"],
     );
     let hook = f.work().join(".git/hooks/pre-commit");
     fs::write(
@@ -1300,11 +1330,10 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
     assert!(committed.contains("line 3, by Alice") && committed.contains("line 18, by Bob"));
     assert_eq!(f.status(), "", "the shared index and tree match the commit");
-    let top = fs::canonicalize(f.work()).unwrap();
     assert_eq!(
         fs::read_to_string(&seen).unwrap(),
-        format!("hook gate=declared\ngate checkout={}\n", top.display()),
-        "the hook is told a gate follows; the gate where the checkout is"
+        "hook gate=declared\ngate ran\n",
+        "the hook is told a gate follows"
     );
     assert!(
         report["notices"]

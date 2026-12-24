@@ -151,3 +151,27 @@ pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
     }
     socket.as_os_str().len()
 }
+
+pub fn line_place(state: &std::path::Path, root: &std::path::Path) -> std::path::PathBuf {
+    let common = std::fs::canonicalize(root.join(".git")).unwrap();
+    let mut id = Vec::new();
+    for field in ["langspan-hook-id", "v1", "line", common.to_str().unwrap()] {
+        id.extend_from_slice(&(field.len() as u64).to_be_bytes());
+        id.extend_from_slice(field.as_bytes());
+    }
+    let file = root.join(".git/line-id");
+    std::fs::write(&file, id).unwrap();
+    let mut sum = std::process::Command::new("shasum");
+    let sum = sum.args(["-a", "256"]).arg(&file).output().unwrap();
+    let id = String::from_utf8(sum.stdout).unwrap()[..32].to_owned();
+    state.join("line").join(format!("lsh1-line-{id}"))
+}
+
+pub fn person_agreed(place: &std::path::Path, address: &str, onto: &str, gate: serde_json::Value) {
+    let mut folders = std::fs::DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(folders.recursive(true), 0o700);
+    folders.create(place).unwrap();
+    let yes =
+        serde_json::json!({"remote": "origin", "addresses": [address], "onto": onto, "gate": gate});
+    std::fs::write(place.join("agreed"), yes.to_string()).unwrap();
+}

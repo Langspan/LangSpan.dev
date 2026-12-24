@@ -15,8 +15,11 @@ proptest! {
     fn every_session_of_this_run_is_counted_once(cases in prop::collection::vec((0u8..6,any::<bool>()), 1..12)) {
         let mut data = serde_json::to_value(State::default()).unwrap();
         data["generation"] = json!(2);
-        let mut queue = Vec::new();
-        let mut buckets = [0; 4];
+        data["workspaces"]["w"] = json!({"workspace_id":"w","root":"/repos/w"});
+        data["sessions"]["holder"] = json!({"session_id":"holder","workspace_id":"w","generation":2});
+        data["activity"]["holder"] = json!({"session_id":"holder","generation":2,"last_ms":5000});
+        data["leases"]["holder"] = json!({"session_id":"holder","workspace_id":"w","lease_id":"holder","paths":["held"],"generation":2,"expires_at_ms":9999,"status":"active"});
+        let mut buckets = [1, 0, 0, 0];
         for (i,&(kind,queued)) in cases.iter().enumerate() {
             let id = format!("s{i}");
             data["sessions"][&id] = json!({"session_id":id,"workspace_id":"w","generation":if kind==0 {1} else {2}});
@@ -29,9 +32,6 @@ proptest! {
             if kind==4 {
                 data["leases"][&id] = json!({"session_id":id,"workspace_id":"w","lease_id":id,"paths":[id],"generation":2,"expires_at_ms":9999,"status":"active"});
             }
-            if queued {
-                queue.push(json!({"session_id":id,"workspace_id":"w","onto":"main","ticket":id,"generation":2,"joined_ms":0,"deadline_ms":9999,"seen_until_ms":9999}));
-            }
             buckets[match kind {
                 0 => continue,
                 2 | 3 => 2,
@@ -40,8 +40,11 @@ proptest! {
                 _ => 0,
             }] += 1;
         }
-        data["turn_queues"]["target"]=json!(queue);
-        let state:State=serde_json::from_value(data).unwrap();
+        let mut state:State=serde_json::from_value(data).unwrap();
+        for i in (0..cases.len()).filter(|i| cases[*i].1) {
+            let refused = json!({"type":"write_refused","session_id":format!("s{i}"),"workspace_id":"w","kind":"conflict","paths":["held"],"at_ms":4000,"generation":2});
+            apply(&mut state, &serde_json::from_value(refused).unwrap()).unwrap();
+        }
         let s=state_summary(&state,None,0,5000);
         prop_assert_eq!([s.active,s.waiting,s.settled,s.snoozed], buckets);
         prop_assert_eq!(s.total,s.active+s.waiting);

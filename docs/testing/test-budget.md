@@ -97,7 +97,8 @@ after.
 coordinator, the CLI or the hook it checks:
 
 - The two `status_history` tests make the bounded view leave out
-  `landings` and `workspace_git` with sessions written to the store, in place of 800 sessions registered over the socket.
+  `workspace_git` with sessions written to the store, in place of 800
+  sessions registered over the socket.
 - `binary_versions` reads the real copied binary once, then replaces it
   with a small file holding another version's marker.
 - `retention`'s daemon test keeps 100 days of 10 steps, not 150 of 40.

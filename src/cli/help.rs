@@ -19,13 +19,6 @@ Usage: langspan --help
                                  about them on their own: --yes does not cover them.
                                  --trust-codex-hooks approves exactly the set shown
                                  under that name; if the hooks differ, none
-  setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--release-branch] [--yes]
-                                 Show this checkout's landing policy, or the one it
-                                 would write. Asks once; without a terminal it needs
-                                 --yes, which also registers the workspace. Landing on
-                                 the remote's default branch is asked about on its own;
-                                 with --yes it needs --release-branch
   daemon                         Run the local coordinator in the foreground
   mcp                            Serve MCP over stdin/stdout using the coordinator
   workspace add ID ROOT [--request-id ID]
@@ -37,15 +30,14 @@ Usage: langspan --help
   workspace move ID NEW_ROOT [--switch] [--request-id ID]
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
-                                 the same repository. Notes, messages, checks,
-                                 landings and settings are kept. Prints the project
+                                 the same repository. Notes, messages, checks
+                                 and settings are kept. Prints the project
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
                                  workspace out of status and briefings; its
                                  events stay. Refused while a session holds an
-                                 admission there or a landing holds or waits for
-                                 its push turn
+                                 admission there
   session start ID WORKSPACE [--headless] [--request-id ID]
                                  Register or reattach a logical session; --headless
                                  marks it as run without a person
@@ -78,17 +70,18 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
-  line on [unsigned]             In the main checkout: agents work in folders of their
-                                 own, and each commit they make is checked and lands by
-                                 itself. unsigned: when your signing key would ask you.
-                                 Only from your own terminal, as is off
-  line off                       End that
+  line on [unsigned] [--yes]     Turn landing on again in this repository after line
+                                 off, and ask for your yes to its check and its push.
+                                 unsigned: when your signing key would ask you. Only
+                                 from your own terminal, as is off
+  line off [everywhere]          Turn landing off in this repository, or on the whole
+                                 machine until line on everywhere
   line folder PATH [SESSION]     Make a folder that lands by itself
   line follow                    Bring this folder up to the newest state
   line back COMMIT               Have a commit that did not land in this folder again
   line land [waiting|watch]      Check and push what waits: once, until nothing
                                  waits, or until stopped
-  catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
                                  remote's BRANCH (default: the same name) file by file:
@@ -96,9 +89,6 @@ Usage: langspan --help
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
                                  sessions editing those files are told.
-                                 --upstream-wins: where this branch's commits conflict
-                                 with BRANCH's, BRANCH's side wins (commits that land
-                                 with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
   graph references WORKSPACE NAME [--limit N]

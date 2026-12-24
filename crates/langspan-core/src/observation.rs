@@ -1117,7 +1117,7 @@ pub(crate) fn apply_disk_observed(
         .is_some_and(|before| before != &observation.after)
         && let Some(records) = state.checks.get_mut(&observation.workspace_id)
     {
-        for record in records.iter_mut().filter(|r| r.inputs.is_empty()) {
+        for record in records.iter_mut() {
             record.changed_since = true;
         }
     }

@@ -135,7 +135,7 @@ fn while_the_line_is_off_only_the_named_commits_land() {
     assert_eq!(world.on_main(), ["one.txt", "base"]);
 
     let mut killed = world.is_checked(&world.made("two.txt", "2\n"));
-    let (on, said) = world.line(&world.person(), &["on"]);
+    let (on, said) = world.switches_on(&[]);
     assert!(!on && said.contains("a landing is at work"), "{said}");
     killed.kill().unwrap();
     killed.wait().unwrap();
@@ -159,6 +159,7 @@ fn the_check_is_the_one_of_main_and_not_of_what_it_checks() {
             "cd \"$(dirname \"$0\")/..\"\nsh check.sh\n",
         ),
     ]);
+    world.agrees();
     let (done, said) = world.land(&[&world.made("one.txt", "1\n")]);
     assert!(!done && said.contains("main itself fails"), "{said}");
 
@@ -170,6 +171,7 @@ fn the_check_is_the_one_of_main_and_not_of_what_it_checks() {
         ),
         ("tools/all.sh", "! grep -rn BROKEN --include='*.txt' .\n"),
     ]);
+    world.agrees();
     let main = world.on_main();
     let person = world.person();
     git(&person, &["fetch", "-q", "origin"]);
@@ -252,12 +254,89 @@ fn a_broken_checkout_of_the_check_is_made_again_and_a_full_disk_blames_nobody() 
 }
 
 #[test]
+fn what_a_check_hides_from_git_is_not_there_for_the_next_commit() {
+    let world = World::new();
+    let hides = |flag: &str, file: &str| {
+        format!("git update-index --{flag} {file} && echo hidden > {file}\n")
+    };
+    let both = hides("skip-worktree", "shared.txt") + &hides("assume-unchanged", "notes0.txt");
+    world.during(&both);
+    assert!(world.land(&[&world.made("one.txt", "1\n")]).0);
+    world.during("! grep -l hidden shared.txt notes0.txt && test -z \"$(git status --porcelain)\" || exit 1\n");
+    let (done, text) = world.land(&[&world.made("two.txt", "2\n")]);
+    assert!(done, "{text}");
+}
+
+#[test]
 fn without_a_check_file_the_answer_names_the_check_that_was_found() {
     let world = World::new();
     world.without_settings(&[("Makefile", "test:\n\ttest ! -e bad.txt\n")]);
-    let (done, said) = world.land(&[&world.made("good.txt", "1\n")]);
-    assert!(done && said.contains("`make test`"), "{said}");
+    let good = world.made("good.txt", "1\n");
+    let (done, said) = world.land(&[&good]);
+    assert!(!done && said.contains("`make test`"), "{said}");
+    assert_eq!(world.on_main()[0], "project");
+    let file = said.lines().find(|line| line.starts_with('{')).unwrap();
+    fs::create_dir_all(world.person().join(".langspan")).unwrap();
+    let check = world.made(".langspan/land.json", file);
+    let (done, said) = world.land(&[&good, &check]);
+    assert!(!done && said.contains("each push: make test \n"), "{said}");
+    world.on();
+    let (done, said) = world.land(&[&good, &check]);
+    assert!(done, "{said}");
     let (done, said) = world.land(&[&world.made("bad.txt", "1\n")]);
     assert!(!done, "{said}");
-    assert_eq!(world.on_main()[0], "good.txt");
+    assert_eq!(world.on_main()[..2], [".langspan/land.json", "good.txt"]);
+}
+
+#[test]
+fn a_push_whose_answer_was_lost_is_settled_by_what_main_holds() {
+    for (hook, is_taken) in [("post-receive", true), ("pre-receive", false)] {
+        let world = World::new();
+        let person = world.person();
+        support::write_executable(
+            world.base.join("hub/hooks").join(hook),
+            "#!/bin/sh\nkill -9 $PPID\n",
+        );
+        fs::write(person.join("a.txt"), "x\n").unwrap();
+        world.commit(&person, "a.txt", "a.txt");
+        let mut land = world.command(support::langspan_executable(), &person);
+        let (done, text) = said(land.args(["land", "HEAD"]));
+        assert_eq!(done, is_taken, "{hook}: {text}");
+        let main = world.on_main();
+        assert_eq!(main.contains(&"a.txt".to_owned()), is_taken, "{main:?}");
+        assert!(done || text.contains("push to"), "{text}");
+    }
+}
+
+#[test]
+fn a_shallow_clone_is_refused_before_anything_is_fetched() {
+    let world = World::new();
+    world.made("a.txt", "x\n");
+    git(&world.person(), &["push", "-q", "origin", "main"]);
+    let hub = format!("file://{}", world.base.join("hub").display());
+    let shallow = world.base.join("shallow");
+    git(&world.base, &["clone", "-q", "--depth=1", &hub, "shallow"]);
+    let mut land = world.command(support::langspan_executable(), &shallow);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(!done && text.contains("this clone is shallow"), "{text}");
+    let refs = git(&shallow, &["for-each-ref", "refs/langspan"]);
+    assert_eq!(refs, "");
+}
+
+#[test]
+fn a_landing_names_the_files_its_check_added_to_the_checkout() {
+    let world = World::new();
+    let here = world.person().join("only-here.txt");
+    fs::write(&here, "never committed\n").unwrap();
+    let bring = format!(
+        "cp '{}' . && echo built > \"$(git rev-parse --git-common-dir)/info/exclude\" && touch built && grep -q never only-here.txt\n",
+        here.display()
+    );
+    world.during(&bring);
+    let (done, said) = world.land(&[&world.made("one.txt", "1\n")]);
+    assert!(done, "{said}");
+    assert!(
+        said.contains("1 changed or new file(s) that main does not hold: \"only-here.txt\""),
+        "{said}"
+    );
 }

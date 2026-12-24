@@ -8,6 +8,7 @@ use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
     path::Path,
+    slice,
     time::{Duration, Instant},
 };
 mod admit;
@@ -271,10 +272,10 @@ impl<'a> Session<'a> {
         Ok(recording)
     }
 
-    /// The coordinator has this session bound to a process it sees running,
-    /// and probes that process itself: a hook has nothing to add. Asked for
-    /// as a status page that starts at this session's own record.
-    fn host_is_watched(&self, ids: &Identities) -> bool {
+    /// `Some(true)`: the coordinator sees this session's process running and
+    /// probes it itself, so a hook has nothing to add. `None`: it never had
+    /// one. Asked for as a status page that starts at the session's record.
+    fn host_is_watched(&self, ids: &Identities) -> Option<bool> {
         let page = Command::StatusRecords {
             after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
             page_bytes: Some(1024),
@@ -286,19 +287,24 @@ impl<'a> Session<'a> {
             ..
         }) = self.call(id, page)
         else {
-            return false;
+            return Some(false);
         };
-        records.iter().any(|record| {
-            matches!(record, langspan_core::StatusRecord::SessionLiveness { key, liveness }
-                if *key == ids.session_id
-                    && liveness.generation == generation
-                    && liveness.status == langspan_core::LivenessStatus::Alive)
+        records.iter().find_map(|record| match record {
+            langspan_core::StatusRecord::SessionLiveness { key, liveness }
+                if *key == ids.session_id =>
+            {
+                Some(
+                    liveness.generation == generation
+                        && liveness.status == langspan_core::LivenessStatus::Alive,
+                )
+            }
+            _ => None,
         })
     }
 
     /// Bind the session to its host's process: at a resume, and whenever the
     /// coordinator has no running process for it. The process table is read
-    /// only then.
+    /// only then, and once until its next start for one with no host.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
@@ -306,13 +312,27 @@ impl<'a> Session<'a> {
         let resumed =
             Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
         let reached = self.reached.get();
-        let watched = !resumed && self.host_is_watched(ids);
-        if watched && reached {
+        let hostless = self.config.state_dir.join("no-host");
+        let mark = held_once::mark_path(&hostless, &ids.session_id);
+        let watched = (!resumed).then(|| self.host_is_watched(ids));
+        let never_had_one = watched == Some(None);
+        let known_hostless =
+            never_had_one && start_source.is_none() && std::fs::symlink_metadata(&mark).is_ok();
+        let settled = known_hostless || watched == Some(Some(true));
+        if settled && reached {
             return;
         }
-        let host = (!watched)
+        let looked = (!settled)
             .then(|| crate::process::host_parent(self.source))
             .flatten();
+        let _ = match &looked {
+            Some(None) if never_had_one => {
+                held_once::mark(&hostless, slice::from_ref(&ids.session_id), "")
+            }
+            Some(Some(_)) => std::fs::remove_file(&mark).map_err(|error| error.to_string()),
+            _ => Ok(()),
+        };
+        let host = looked.flatten();
         let reported = match host {
             Some(process) if resumed => self.call(
                 wire_id("resume", &[self.source, &ids.operation_id]),

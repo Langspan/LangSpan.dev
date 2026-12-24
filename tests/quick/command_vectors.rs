@@ -49,12 +49,6 @@ vectors! {
         ObserveSource => "observe-source-command-v10.json",
         RecordCheck => "record-check-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
-        LandingReadiness => "landing-readiness-command-v10.json",
-        RecordLanding => "record-landing-command-v10.json",
-        TakeTurn => "take-turn-command-v10.json",
-        ReleaseTurn => "release-turn-command-v10.json",
-        LeaveTurnQueue => "leave-turn-queue-command-v10.json",
-        TurnQueue => "turn-queue-command-v10.json",
         ObserveInterface => "observe-interface-command-v10.json",
         Remember => "remember-command-v10.json",
         ObserveNoteAnchors => "observe-note-anchors-command-v10.json",
@@ -156,8 +150,8 @@ fn recorded_route(op: &str) -> Route {
         "events" | "status_records" | "compact" | "show_message" | "confirm_message_output" => {
             Route::Store
         }
-        "status" | "status_line" | "check_status" | "landing_readiness" | "turn_queue"
-        | "workspace_list" | "policy" | "holders" | "recall" | "decisions" => Route::Read,
+        "status" | "status_line" | "check_status" | "workspace_list" | "policy" | "holders"
+        | "recall" | "decisions" => Route::Read,
         "workspace_remove" => Route::Read,
         _ => Route::Decide,
     }

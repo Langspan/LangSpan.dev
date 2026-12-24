@@ -387,8 +387,6 @@ cases! {
     ],
     "checks" => [
         RecordCheck, CheckStatus,
-        LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
-        LeaveTurnQueue,
     ],
     "graph" => [
         ObserveInterface, InterfaceShown,

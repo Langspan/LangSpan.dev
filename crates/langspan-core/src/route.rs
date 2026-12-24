@@ -57,8 +57,6 @@ impl Command {
             Command::Status
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
-            | Command::LandingReadiness { .. }
-            | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
@@ -82,10 +80,6 @@ impl Command {
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
             | Command::RecordCheck { .. }
-            | Command::RecordLanding { .. }
-            | Command::TakeTurn { .. }
-            | Command::ReleaseTurn { .. }
-            | Command::LeaveTurnQueue { .. }
             | Command::ObserveInterface { .. }
             | Command::Remember { .. }
             | Command::ObserveNoteAnchors { .. }

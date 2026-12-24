@@ -27,10 +27,7 @@
 //!    state as the whole log: what compaction relies on.
 //! 8. A refused event leaves the state unchanged (issue #775).
 //! 9. A boot must advance the generation.
-//! 10. A workspace has at most one push turn per target, and each line of
-//!     waiting landings stays within its bound, each ticket once.
-//! 11. A turn taken while landings wait goes to the first of them.
-//! 12. Each kept list stays within its bound (C11).
+//! 10. Each kept list stays within its bound (C11).
 //!
 //! [docs/invariants.md](../../../docs/invariants.md) lists each invariant and
 //! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
@@ -38,9 +35,8 @@
 
 use langspan_core::{
     BRIEF_HORIZON_MS, CheckResult, Command, Decision, Event, FileKind, FileState, Lease,
-    LeaseStatus, MAX_CHECKS, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE, MAX_UNSETTLED, ObservedFile,
-    Outcome, SPARE_KNOWN, SnapshotRecord, SourceOrigin, State, ToolIdentity, TurnQueueing, apply,
-    decide, expiry_events,
+    LeaseStatus, MAX_CHECKS, MAX_NOTES, MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN,
+    SnapshotRecord, SourceOrigin, State, ToolIdentity, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -50,7 +46,6 @@ const WORKSPACES: [(&str, &str); 2] = [("w1", "/repos/w1"), ("w2", "/repos/w2")]
 /// Each session and its workspace: three share `w1`, so they contend.
 const SESSIONS: [(&str, &str); 4] = [("s0", "w1"), ("s1", "w1"), ("s2", "w1"), ("s3", "w2")];
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
-const ONTO: [&str; 2] = ["main", "trunk"];
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -78,26 +73,6 @@ enum Step {
     Advance {
         ms: u64,
     },
-    /// A landing of `session` asks for the push turn of `ONTO[onto]` in its
-    /// workspace: a new turn, the one held there again (`renew`), or a
-    /// place in line for `wait_ms`.
-    Turn {
-        session: usize,
-        onto: usize,
-        ttl_ms: u64,
-        renew: bool,
-        wait_ms: Option<u64>,
-    },
-    /// The turn held for `ONTO[onto]` in `w1` is released.
-    Release {
-        onto: usize,
-    },
-    /// The landing `place`-th in line (modulo its length) for `ONTO[onto]`
-    /// in `w1` asks again, as a waiting landing does.
-    AskAgain {
-        onto: usize,
-        place: usize,
-    },
     /// The daemon restarts: the store records the next generation.
     Boot,
     /// The previous command again, under its request ID, at the same time.
@@ -115,22 +90,6 @@ fn step() -> impl Strategy<Value = Step> {
         3 => (session.clone(), 0_usize..8)
             .prop_map(|(session, lease)| Step::Complete { session, lease }),
         1 => (session.clone(), paths).prop_map(|(session, paths)| Step::Intent { session, paths }),
-        3 => (
-            session.clone(),
-            0..ONTO.len(),
-            1_u64..=400,
-            any::<bool>(),
-            prop::option::of(1_u64..=400),
-        )
-            .prop_map(|(session, onto, ttl_ms, renew, wait_ms)| Step::Turn {
-                session,
-                onto,
-                ttl_ms,
-                renew,
-                wait_ms,
-            }),
-        1 => (0..ONTO.len()).prop_map(|onto| Step::Release { onto }),
-        2 => (0..ONTO.len(), 0_usize..8).prop_map(|(onto, place)| Step::AskAgain { onto, place }),
         3 => (1_u64..=300).prop_map(|ms| Step::Advance { ms }),
         1 => Just(Step::Boot),
         2 => Just(Step::Retry),
@@ -160,7 +119,6 @@ enum Check {
     ExpiryEnds,
     SnapshotSame,
     RefusalUnchanged,
-    Turns,
     RefusalNamesLiveHolder,
 }
 
@@ -223,9 +181,6 @@ impl Run {
         }
         let before = self.state.clone();
         let decision = decide(&self.state, &command, &id, self.now_ms);
-        if self.check == Check::Turns {
-            self.no_jumping(&decision)?;
-        }
         if self.check == Check::RefusalNamesLiveHolder {
             self.live_holders(&command, &decision)?;
         }
@@ -359,60 +314,6 @@ impl Run {
                 paths: chosen(paths),
                 summary: "change the parser".into(),
             }),
-            Step::Turn {
-                session,
-                onto,
-                ttl_ms,
-                renew,
-                wait_ms,
-            } => {
-                let (session_id, workspace_id) = SESSIONS[session];
-                let turn_id = self.held(workspace_id, ONTO[onto]).filter(|_| renew);
-                let ticket = format!("r{}", self.next_id + 1);
-                self.decide(Command::TakeTurn {
-                    workspace_id: workspace_id.into(),
-                    onto: ONTO[onto].into(),
-                    session_id: Some(session_id.into()),
-                    ttl_ms,
-                    turn_id,
-                    queue: wait_ms.map(|wait_ms| TurnQueueing {
-                        ticket,
-                        wait_ms,
-                        joined: false,
-                    }),
-                })
-            }
-            Step::Release { onto } => {
-                let turn_id = self.held("w1", ONTO[onto]).unwrap_or_else(|| "none".into());
-                self.decide(Command::ReleaseTurn {
-                    workspace_id: "w1".into(),
-                    onto: ONTO[onto].into(),
-                    turn_id,
-                    attempts: Vec::new(),
-                })
-            }
-            Step::AskAgain { onto, place } => {
-                let line = self.state.turn_queues().values().flatten();
-                let line: Vec<_> = line
-                    .filter(|waiter| waiter.workspace_id == "w1" && waiter.onto == ONTO[onto])
-                    .cloned()
-                    .collect();
-                let Some(waiter) = line.get(place % line.len().max(1)) else {
-                    return Ok(());
-                };
-                self.decide(Command::TakeTurn {
-                    workspace_id: "w1".into(),
-                    onto: ONTO[onto].into(),
-                    session_id: waiter.session_id.clone(),
-                    ttl_ms: 200,
-                    turn_id: None,
-                    queue: Some(TurnQueueing {
-                        ticket: waiter.ticket.clone(),
-                        wait_ms: 400,
-                        joined: true,
-                    }),
-                })
-            }
             Step::Advance { ms } => {
                 self.now_ms += ms;
                 Ok(())
@@ -505,79 +406,6 @@ impl Run {
         Ok(())
     }
 
-    /// The ID of the push turn held for `onto` in `workspace`, if one is.
-    fn held(&self, workspace: &str, onto: &str) -> Option<String> {
-        let mut turns = self.state.turns().values();
-        turns
-            .find(|turn| turn.workspace_id == workspace && turn.onto == onto)
-            .map(|turn| turn.turn_id.clone())
-    }
-
-    /// Property 10, after a step: at most one turn per workspace and
-    /// target, each of the current generation with a later deadline, and
-    /// each line within its bound, once each, of the current generation.
-    fn turns(&self) -> Result<(), TestCaseError> {
-        let mut targets = BTreeMap::new();
-        for turn in self.state.turns().values() {
-            let target = (&turn.workspace_id, &turn.onto);
-            prop_assert!(
-                targets.insert(target, &turn.turn_id).is_none(),
-                "two turns for {target:?}"
-            );
-            prop_assert_eq!(turn.generation, self.state.generation());
-            prop_assert!(turn.expires_at_ms > turn.taken_ms, "{turn:?} ends as taken");
-        }
-        for (key, line) in self.state.turn_queues() {
-            prop_assert!(
-                line.len() <= MAX_TURN_QUEUE,
-                "{key} has {} waiting",
-                line.len()
-            );
-            let mut tickets: Vec<&str> = line.iter().map(|w| w.ticket.as_str()).collect();
-            tickets.sort_unstable();
-            tickets.dedup();
-            prop_assert_eq!(tickets.len(), line.len(), "a ticket waits twice in {}", key);
-            for waiter in line {
-                prop_assert_eq!(waiter.generation, self.state.generation());
-                let holder = targets.get(&(&waiter.workspace_id, &waiter.onto));
-                prop_assert!(
-                    holder != Some(&&waiter.ticket),
-                    "{} holds the turn and waits for it",
-                    waiter.ticket
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// Property 11, for one decision: a turn taken while landings wait in
-    /// line for it goes to the first of them.
-    fn no_jumping(&self, decision: &Decision) -> Result<(), TestCaseError> {
-        for event in &decision.events {
-            let Event::TurnTaken { turn } = event else {
-                continue;
-            };
-            let first = self
-                .state
-                .turn_queues()
-                .values()
-                .flatten()
-                .filter(|w| w.workspace_id == turn.workspace_id && w.onto == turn.onto)
-                .filter(|w| w.generation == self.state.generation())
-                .find(|w| w.deadline_ms > self.now_ms && w.seen_until_ms > self.now_ms);
-            if let Some(first) = first {
-                prop_assert_eq!(
-                    &turn.turn_id,
-                    &first.ticket,
-                    "{} took the turn ahead of {}",
-                    &turn.turn_id,
-                    &first.ticket
-                );
-            }
-        }
-        Ok(())
-    }
-
     /// Property 5, from the leases before a step to the leases after it.
     fn lifecycle(
         &self,
@@ -633,9 +461,6 @@ impl Run {
             due.is_empty(),
             "leases past their deadline stay active: {due:?}"
         );
-        let mut turns = self.state.turns().values();
-        let late = turns.find(|turn| turn.expires_at_ms <= self.now_ms);
-        prop_assert!(late.is_none(), "a turn outlives its deadline: {late:?}");
         let again = expiry_events(&self.state, self.now_ms);
         prop_assert!(again.is_empty(), "expiry events repeat: {again:?}");
         Ok(())
@@ -648,8 +473,7 @@ impl Run {
             .leases()
             .values()
             .map(|lease| lease.expires_at_ms);
-        let turns = self.state.turns().values().map(|turn| turn.expires_at_ms);
-        self.now_ms = self.now_ms.max(leases.chain(turns).max().unwrap_or(0));
+        self.now_ms = self.now_ms.max(leases.max().unwrap_or(0));
         for event in expiry_events(&self.state, self.now_ms) {
             self.record(event)?;
         }
@@ -661,8 +485,6 @@ impl Run {
             .map(|lease| lease.lease_id.as_str())
             .collect();
         prop_assert!(held.is_empty(), "leases never end: {held:?}");
-        let turns = &self.state.turns();
-        prop_assert!(turns.is_empty(), "turns never end: {turns:?}");
         Ok(())
     }
 
@@ -742,7 +564,6 @@ fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {
         match check {
             Check::OneHolder => run.one_holder()?,
             Check::LeaseLifecycle => run.lifecycle(&before, generation)?,
-            Check::Turns => run.turns()?,
             Check::RefusalUnchanged => states.push(run.state.clone()),
             _ => {}
         }
@@ -1219,11 +1040,6 @@ proptest! {
         run(Check::RefusalUnchanged, &steps)?;
     }
 
-    #[test]
-    fn one_push_turn_per_target_and_nobody_jumps_the_line(steps in steps()) {
-        run(Check::Turns, &steps)?;
-    }
-
 }
 
 #[test]
@@ -1318,17 +1134,6 @@ enum BoundStep {
     RecordCheck {
         workspace: usize,
     },
-    RecordLanding {
-        workspace: usize,
-    },
-    JoinTurnQueue {
-        session: usize,
-        onto: usize,
-    },
-    ReleaseTurn {
-        workspace: usize,
-        onto: usize,
-    },
     RefuseWrite {
         session: usize,
     },
@@ -1358,11 +1163,6 @@ fn bound_step() -> impl Strategy<Value = BoundStep> {
         1 => (ws.clone(), 0_usize..16)
             .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
         6 => ws.clone().prop_map(|workspace| BoundStep::RecordCheck { workspace }),
-        5 => ws.clone().prop_map(|workspace| BoundStep::RecordLanding { workspace }),
-        4 => (sess.clone(), 0..ONTO.len())
-            .prop_map(|(session, onto)| BoundStep::JoinTurnQueue { session, onto }),
-        1 => (ws, 0..ONTO.len())
-            .prop_map(|(workspace, onto)| BoundStep::ReleaseTurn { workspace, onto }),
         4 => (0_usize..3).prop_map(|session| BoundStep::RefuseWrite { session }),
         1 => sess.clone().prop_map(|session| BoundStep::SettleRefusals { session }),
         6 => (sess, 0_usize..192, 1_usize..=16)
@@ -1395,20 +1195,6 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (ws, list) in state.landings() {
-        prop_assert!(
-            list.len() <= MAX_LANDINGS,
-            "workspace {ws} holds {} landings, above {MAX_LANDINGS}",
-            list.len()
-        );
-    }
-    for (key, line) in state.turn_queues() {
-        prop_assert!(
-            line.len() <= MAX_TURN_QUEUE,
-            "turn queue {key} holds {} waiters, above {MAX_TURN_QUEUE}",
-            line.len()
-        );
-    }
     for (session, list) in state.unsettled() {
         prop_assert!(
             list.len() <= MAX_UNSETTLED,
@@ -1434,10 +1220,8 @@ fn record_check_command(workspace_id: &str, name: &str, oid: String) -> Command 
         command: "cargo test".into(),
         tree_oid: oid,
         head_oid: None,
-        inputs: Vec::new(),
         result: CheckResult::Passed {},
         duration_ms: 10,
-        symbol_findings: None,
     }
 }
 
@@ -1512,62 +1296,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             let ws = WORKSPACES[workspace].0;
             let n = run.next_id + 1;
             run.decide_fast(record_check_command(ws, "test", hex_oid(n)))?;
-        }
-        BoundStep::RecordLanding { workspace } => {
-            let ws = WORKSPACES[workspace].0;
-            let evidence = run.state.checks().get(ws).and_then(|records| {
-                records
-                    .iter()
-                    .find(|record| record.result == (CheckResult::Passed {}))
-                    .map(|record| (record.check_id.clone(), record.tree_oid.clone()))
-            });
-            let (check_id, tree_oid) = match evidence {
-                Some(found) => found,
-                None => {
-                    let oid = hex_oid(run.next_id + 1);
-                    run.decide_fast(record_check_command(ws, "test", oid.clone()))?;
-                    let id = run.state.checks()[ws][0].check_id.clone();
-                    (id, oid)
-                }
-            };
-            let commit_oid = hex_oid(run.next_id + 10_000);
-            run.decide_fast(Command::RecordLanding {
-                workspace_id: ws.into(),
-                onto: "trunk".into(),
-                commit_oid,
-                tree_oid,
-                inputs: Vec::new(),
-                check_id,
-                rebased: Vec::new(),
-                adapted: Vec::new(),
-            })?;
-        }
-        BoundStep::JoinTurnQueue { session, onto } => {
-            let (session_id, ws) = SESSIONS[session];
-            let ticket = format!("t{}", run.next_id + 1);
-            run.decide_fast(Command::TakeTurn {
-                workspace_id: ws.into(),
-                onto: ONTO[onto].into(),
-                session_id: Some(session_id.into()),
-                ttl_ms: 500,
-                turn_id: None,
-                queue: Some(TurnQueueing {
-                    ticket,
-                    wait_ms: 500,
-                    joined: false,
-                }),
-            })?;
-        }
-        BoundStep::ReleaseTurn { workspace, onto } => {
-            let ws = WORKSPACES[workspace].0;
-            if let Some(turn_id) = run.held(ws, ONTO[onto]) {
-                run.decide_fast(Command::ReleaseTurn {
-                    workspace_id: ws.into(),
-                    onto: ONTO[onto].into(),
-                    turn_id,
-                    attempts: Vec::new(),
-                })?;
-            }
         }
         BoundStep::RefuseWrite { session } => {
             let holder = (session + 1) % 3;
@@ -1683,32 +1411,6 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.checks()["w1"].len(), MAX_CHECKS);
-
-    for _ in 0..(MAX_LANDINGS + 16) {
-        run_bound_step(&mut run, &BoundStep::RecordLanding { workspace: 0 }).expect("landing");
-        assert_kept_bounds(&run.state).expect("bounds hold");
-    }
-    assert_eq!(run.state.landings()["w1"].len(), MAX_LANDINGS);
-
-    for _ in 0..(MAX_TURN_QUEUE + 5) {
-        run_bound_step(
-            &mut run,
-            &BoundStep::JoinTurnQueue {
-                session: 0,
-                onto: 0,
-            },
-        )
-        .expect("turn queue");
-        assert_kept_bounds(&run.state).expect("bounds hold");
-    }
-    let waiters: usize = run
-        .state
-        .turn_queues()
-        .values()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0);
-    assert_eq!(waiters, MAX_TURN_QUEUE);
 
     for _ in 0..(MAX_UNSETTLED + 8) {
         run_bound_step(&mut run, &BoundStep::RefuseWrite { session: 0 }).expect("refuse write");

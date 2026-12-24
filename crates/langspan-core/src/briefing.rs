@@ -49,7 +49,6 @@ pub struct RecentPath {
 pub struct RecentChanges {
     /// This session's own files first, then newest first.
     pub paths: Vec<RecentPath>,
-    /// Files changed and not named.
     pub others: u32,
 }
 
@@ -78,8 +77,7 @@ pub struct PeerWork {
     /// already in `overlap`. Advisory: it never holds a write (roadmap C8).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_overlap: Vec<String>,
-    /// Shared paths this delivery has no room for: untold, so the next one
-    /// lists them.
+    /// Shared paths with no room in this delivery: the next one lists them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more_shared: u32,
     /// How this peer is related to the asking session through a host

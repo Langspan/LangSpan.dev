@@ -21,6 +21,75 @@ its output: a `--token` value or a key-shaped argument is stored and shown as
 `[redacted]`, while the check's name and program stay readable. Prefer passing
 secrets through the environment, which is never recorded.
 
+## Landing by itself
+
+After the yes to `langspan setup`, landing is on in every repository where
+agents work: each agent works in a folder of its own, what it commits goes into
+one line, is checked together with what else waits, and is pushed to the main
+branch when it passes. Before the first check and push in a repository LangSpan
+asks you once more.
+
+Only what an agent committed in its own folder goes there. If it checks out,
+merges or rebases a branch of yours, nothing goes to the main branch from that
+folder, and the agent is told which commit stopped it. A `git cherry-pick` is
+the way to send one of your commits on purpose.
+
+| Command | What it does |
+| --- | --- |
+| `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
+| `langspan line off everywhere` | Turns it off on the whole machine, in new repositories too, and stays off the same way. |
+| `langspan line on everywhere` | Ends that. A repository you turned off on its own stays off. |
+| `langspan line on` | Turns it on again, and asks for your yes to the check and the push if it is missing. |
+
+Only a person can run these, in a terminal of their own.
+
+Nothing reaches the main branch without a check. While `.langspan/land.json` is
+missing, commits wait on the line and the agent asks you once which command
+checks the project. If the repository already shows one, such as `cargo test`,
+the agent proposes it. The commit that adds the file is itself checked with the
+command it names.
+
+### Your yes, once per repository
+
+LangSpan runs no command from `land.json` and pushes nothing until you agree to
+exactly four things: the repository, the remote with its address, the branch and
+the check.
+
+```text
+Push to main of https://github.com/you/shop.git?
+Check before each push: npm test
+Repository: /Users/you/work/shop
+From then on, finished work that passes goes there by itself.
+```
+
+| Where you are asked | How |
+| --- | --- |
+| `langspan setup`, run in the repository | The question is part of the plan, and your yes to the plan covers it. |
+| Your agent's tool | The agent calls `langspan_ask_to_land`. LangSpan writes the question and your tool shows it in its own dialog. The agent can't word or answer it. With approvals set to never, Codex shows no dialog and declines by itself; that doesn't count as your answer. The dialog works in Claude Code, Codex and Grok Build. Antigravity 1.5.25 cancels the question without showing it, so use the terminal there. |
+| A terminal of your own | `langspan line on` asks. This always works, also where your tool shows no dialog. |
+
+- If the remote's address, the branch or the check changes, the yes no longer
+  counts and you are asked again. LangSpan compares them before the check and
+  once more right before the push, and pushes to the address you saw. So your
+  pre-push hook gets that address as its first word, and settings under the
+  remote's name, such as its own proxy or `receivepack`, don't apply.
+- The commit that changes the check is still checked with the command you agreed
+  to. What comes after it waits for your new yes.
+- Your last answer counts. After a no, nothing goes out and no agent asks again.
+  `langspan line on` brings the question back.
+- The question is never shortened. If it doesn't fit your tool's dialog, you get
+  the terminal command, which shows all of it.
+- LangSpan pushes to a path or to an `https`, `http` or `ssh` address, such as
+  `git@github.com:you/shop.git`. It refuses an address it can't take apart.
+- `langspan land` and `commit --shared` follow the same yes. Without it `land`
+  refuses, and `commit --shared` commits without running the check and says so.
+  In a repository without a remote there is nothing to agree to; run the check in
+  a Git pre-commit hook there.
+
+A repository without a remote or without a commit is left alone. If landing
+can't start for another reason, such as submodules or a signing key that is
+locked, the agent tells you once.
+
 ## Land your own commits under the repository's gate
 
 Run `langspan land COMMIT...` in the checkout, oldest first, with the commits
@@ -42,8 +111,7 @@ check once, in a committed `.langspan/land.json`:
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | Any other key | Refused by name, so a mistyped `gate` never looks like no check. |
 
-Without that file, `land` looks for the check the project already has and says
-which one it uses.
+Without that file nothing lands, and `land` says which check it would propose.
 
 ```mermaid
 flowchart LR
@@ -93,9 +161,9 @@ LangSpan uses one checkout for every check of a repository. It discards tracked
 edits and removes untracked and ignored files there before each run, so keep
 reusable build output outside it. A check that needs a file Git ignores must
 fail when that file is missing; one that skips passes without checking
-anything. `commit --shared` runs the same check, on top of your `HEAD`, and sets
-`$LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so that its check can
-copy files from there; `land` doesn't set it.
+anything. `commit --shared` runs the same check, on top of your `HEAD`. After a check that passed,
+`langspan line land` names the files the check changed or added that Git neither
+holds nor ignores.
 
 ## An agent's push to the default branch
 

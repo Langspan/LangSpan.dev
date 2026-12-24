@@ -5,6 +5,7 @@
 
 mod codex_hooks;
 pub mod doctor;
+mod landing_yes;
 pub mod options;
 mod ready;
 pub mod render;
@@ -13,6 +14,7 @@ pub mod setup;
 pub mod skill;
 pub mod task_skills;
 
+pub use landing_yes::line;
 use langspan_core::{Command, Outcome};
 
 pub fn ask(

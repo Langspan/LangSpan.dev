@@ -37,6 +37,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | --- | --- |
 | `langspan_admit` | Request an entire file set or inspect conflicts |
 | `langspan_adopt` | Take over an ended session's uncommitted lines in the same workspace; refused for a live session or another workspace's |
+| `langspan_ask_to_land` | Have LangSpan ask the person, in the tool's own dialog, whether finished work may be checked and pushed in this repository; only the person can answer it |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |
 | `langspan_complete` | Complete a currently valid held admission |

@@ -969,8 +969,7 @@ fn unseen_whole_files(
         .collect()
 }
 
-/// What a stale-base refusal records: each stale file's version on disk, as
-/// what `session` was told and so its next base.
+/// A stale-base refusal tells `session` each file's version on disk: its next base.
 fn told_stale(state: &State, session: &Session, stale: &[StaleFile], now_ms: u64) -> Event {
     Event::SourceObserved {
         session_id: session.session_id.clone(),
@@ -1141,7 +1140,7 @@ pub(crate) fn decide_record_refusal(
     ensure(
         kind.reported(),
         "invalid_refusal",
-        "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
+        "Only a held commit or rename is reported; the coordinator records the other refusals itself",
     )?;
     if *kind == RefusalKind::RenameHeld {
         crate::rename_holds::validate_held(renamed)?;

@@ -225,15 +225,6 @@ cases! {
     Compaction => "compact",
     CheckRecorded => "record check",
     Checks => "check status",
-    Readiness => "landing readiness",
-    Landed => "record landing",
-    Turn => "take turn",
-    TurnBusy => "take turn, busy",
-    TurnWaiting => "take turn, waiting",
-    TurnUnavailable => "take turn, unavailable",
-    TurnQueue => "turn queue",
-    TurnQueueLeft => "leave turn queue",
-    TurnReleased => "release turn",
     InterfaceObserved => "observe interface",
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
@@ -625,7 +616,7 @@ fn transcript_of_the_coordination_commands() {
     );
 }
 
-/// Graph queries, checks and landing turns, interface notices, the scan's
+/// Graph queries, checks, interface notices, the scan's
 /// and hosts' observationsand remote awareness (issue #325).
 // Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
@@ -655,11 +646,11 @@ fn transcript_of_the_remaining_outcomes() {
             "calls": [{"path": "src/lib.rs", "line": 2, "name": "parse", "args": 1, "member": false}]}),
     );
 
-    let check = t.request(
+    t.request(
         "record check",
         "r-k1",
         json!({"op": "record_check", "workspace_id": "w", "name": "unit", "command": "cargo test",
-            "tree_oid": tree, "head_oid": head, "inputs": [], "result": {"type": "passed"},
+            "tree_oid": tree, "head_oid": head, "result": {"type": "passed"},
             "duration_ms": 1200}),
     );
     t.request(
@@ -667,59 +658,6 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "check_status", "workspace_id": "w", "tree_oid": tree}),
     );
-    t.request(
-        "landing readiness",
-        "read",
-        json!({"op": "landing_readiness", "workspace_id": "w", "name": "unit", "tree_oid": tree}),
-    );
-    let check_id = check["check"]["check_id"]
-        .as_str()
-        .unwrap_or("check")
-        .to_owned();
-    t.request(
-        "record landing",
-        "r-k5",
-        json!({"op": "record_landing", "workspace_id": "w", "onto": "main", "commit_oid": head,
-            "tree_oid": tree, "inputs": [], "check_id": check_id}),
-    );
-
-    let take = |session: &str, queue: Value| {
-        let mut command = json!({"op": "take_turn", "workspace_id": "w", "onto": "main",
-            "session_id": session, "ttl_ms": 60000});
-        if !queue.is_null() {
-            command["queue"] = queue;
-        }
-        command
-    };
-    t.request("take turn", "r-t1", take("s1", Value::Null));
-    t.request("take turn, busy", "r-t2", take("s2", Value::Null));
-    t.request(
-        "take turn, waiting",
-        "r-t3",
-        take(
-            "s2",
-            json!({"ticket": "r-t3", "wait_ms": 60000, "joined": false}),
-        ),
-    );
-    t.request(
-        "turn queue",
-        "read",
-        json!({"op": "turn_queue", "workspace_id": "w", "onto": "main"}),
-    );
-    t.request(
-        "release turn",
-        "r-t6",
-        json!({"op": "release_turn", "workspace_id": "w", "onto": "main", "turn_id": "r-t1",
-            "attempts": []}),
-    );
-    t.request("take turn, unavailable", "r-t4", take("s1", Value::Null));
-    t.request(
-        "leave turn queue",
-        "r-t5",
-        json!({"op": "leave_turn_queue", "workspace_id": "w", "onto": "main", "ticket": "r-t3",
-            "reason": "cancelled"}),
-    );
-
     let notice = t.request(
         "observe interface",
         "r-f1",

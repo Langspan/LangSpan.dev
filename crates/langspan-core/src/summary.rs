@@ -88,12 +88,6 @@ pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u6
         refusals_today: crate::status_line::refusals_since(state, from_ms, ours),
         ..StateSummary::default()
     };
-    let queued: BTreeSet<_> = state
-        .turn_queues
-        .values()
-        .flatten()
-        .filter_map(|w| w.session_id.as_deref())
-        .collect();
     let paused = paused(state, now_ms);
     let editing: BTreeSet<_> = state
         .leases
@@ -106,7 +100,7 @@ pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u6
         let bucket = match doing(state, session, now_ms, editing.contains(id)) {
             None => continue,
             Some(Doing::Over) => &mut summary.settled,
-            _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
+            _ if paused.contains(id) => &mut summary.waiting,
             Some(Doing::Working) => &mut summary.active,
             Some(Doing::Idle) => &mut summary.snoozed,
         };

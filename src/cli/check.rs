@@ -77,10 +77,8 @@ pub(crate) fn evidence(
             command: recorded_command(&name, command),
             tree_oid: before.clone(),
             head_oid: head,
-            inputs: Vec::new(),
             result: result.clone(),
             duration_ms,
-            symbol_findings: None,
         },
     )?;
     if json {

@@ -72,7 +72,7 @@ fn piece(agent: &Agent, name: &str) -> (PathBuf, String) {
 fn what_lands_is_signed_again_with_the_persons_own_key() {
     let world = World::new();
     world.key("");
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on, "{text}");
     let _daemon = world.coordinator();
     for (session, name) in [(ONE, "a.txt"), (TWO, "b.txt")] {
@@ -91,7 +91,7 @@ fn what_lands_is_signed_again_with_the_persons_own_key() {
 fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     let world = World::new();
     world.key("a passphrase");
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(!on && !world.is_on(), "{text}");
     assert!(
         text.contains("commit.gpgsign") && text.contains("line on unsigned"),
@@ -99,7 +99,7 @@ fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     );
     assert!(!text.contains("passphrase for"), "it asked: {text}");
 
-    let (on, text) = world.line(&world.person(), &["on", "unsigned"]);
+    let (on, text) = world.switches_on(&["unsigned"]);
     assert!(on && text.contains("not signed"), "{text}");
     let folder = world.folder("one");
     world.set(&[("commit.gpgsign", "false")]);
@@ -113,7 +113,7 @@ fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     let mut open = world.command("ssh-keygen", &world.base);
     open.args(["-q", "-p", "-P", "a passphrase", "-N", "", "-f", &key]);
     assert!(said(&mut open).0);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on, "{text}");
     world.piece(&folder, "b.txt");
     fs::remove_file(&key).unwrap();
@@ -141,17 +141,44 @@ fn a_key_program_that_would_ask_is_told_not_to() {
         program.clone(),
         "#!/bin/sh\necho \"$*\" >> \"$HOME/asked\"\necho 'no pinentry' >&2\nexit 2\n",
     );
+    let examined_by_macos = world.command(&program, &world.base).output().unwrap();
+    assert_eq!(examined_by_macos.status.code(), Some(2));
+    fs::remove_file(world.base.join("asked")).unwrap();
     world.set(&[
         ("gpg.program", program.to_str().unwrap()),
         ("commit.gpgsign", "true"),
     ]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(!on && text.contains("no pinentry"), "{text}");
     let asked = fs::read_to_string(world.base.join("asked")).unwrap();
     assert!(
         asked.contains("--batch") && asked.contains("--pinentry-mode error"),
         "{asked}"
     );
+}
+
+#[test]
+fn a_piece_calls_the_lander_again_once_it_is_on_the_line() {
+    let world = World::new();
+    let program = world.base.join("gpg");
+    let lines = world.base.join("state/line");
+    let text = format!(
+        "#!/bin/sh\ncat >/dev/null\necho x >> \"$HOME/signed\"\nrm -f '{}'/*/waiting\nprintf '\\n[GNUPG:] SIG_CREATED D\\n' >&2\necho signature\n",
+        lines.display()
+    );
+    support::write_executable(program.clone(), &text);
+    world.set(&[
+        ("gpg.program", program.to_str().unwrap()),
+        ("commit.gpgsign", "true"),
+    ]);
+    world.on();
+    let signed = || fs::read_to_string(world.base.join("signed")).unwrap().len();
+    let agent = world.agent(ONE);
+    let before = signed();
+    let (_, said) = piece(&agent, "a.txt");
+    assert!(said.contains("is on the line."), "{said}");
+    assert!(signed() > before + 2, "the line signs its own copy");
+    assert!(world.place().join("waiting").exists());
 }
 
 #[test]
@@ -416,7 +443,7 @@ fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
         "#!/bin/sh\nexec sh .husky/pre-commit\n",
     );
     std::os::unix::fs::symlink("/etc/hosts", world.person().join("link")).unwrap();
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(
         on && text.contains(".husky/_") && text.contains(".worktreeinclude"),
         "{text}"
@@ -426,7 +453,7 @@ fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
         ".worktreeinclude",
         ".env\nmine.env\nlink\nlocal/\n.husky/_/\n",
     )]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on && !text.contains(".worktreeinclude"), "{text}");
     let _daemon = world.coordinator();
     let agent = world.agent(ONE);
@@ -490,7 +517,7 @@ fn a_project_with_submodules_is_told_so() {
         &[add.as_slice(), &[lib.to_str().unwrap(), "lib"]].concat(),
     );
     world.project(&[]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(
         !on && !world.is_on() && text.contains("submodules"),
         "{text}"
@@ -501,11 +528,12 @@ impl World {
     pub(crate) fn without_settings(&self, files: &[(&str, &str)]) {
         git(&self.person(), &["rm", "-rq", ".langspan"]);
         self.project(files);
+        self.never_asked();
     }
 }
 
 #[test]
-fn a_newcomer_writes_nothing_and_hears_which_check_was_found() {
+fn without_a_check_pieces_wait_until_the_person_says_which_one() {
     let mut world = World::new();
     let program = "#!/bin/sh\necho \"$*\" >> \"$HOME/npm-ran\"\ncase $1 in\nci) mkdir -p node_modules && echo installed > node_modules/.package-lock.json;;\ntest) [ -f node_modules/.package-lock.json ] && [ ! -f broken.txt ];;\nesac\n";
     world.script("bin/npm", program);
@@ -516,61 +544,87 @@ fn a_newcomer_writes_nothing_and_hears_which_check_was_found() {
         ("package-lock.json", "{}"),
         ("Makefile", "all:\n\ntest: all\n\ttrue\n"),
     ]);
-    let (on, text) = world.line(&world.person(), &["on"]);
-    assert!(on, "{text}");
-    for part in [
-        "`npm test`",
-        "package.json",
-        "`make test`",
-        ".langspan/land.json",
-    ] {
-        assert!(text.contains(part), "{part}: {text}");
-    }
+    world.on();
     let folder = world.folder("one");
     let land = || {
         let (landed, text) = world.line(&world.person(), &["land"]);
         assert!(landed, "{text}");
         text
     };
-    for name in ["a.txt", "b.txt"] {
-        world.piece(&folder, name);
-        land();
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    let said_first = world.commit(&folder, "a.txt", "a.txt");
+    for part in [
+        "Ask the person once",
+        "`npm test`",
+        "package.json",
+        "`make test`",
+        ".langspan/land.json",
+    ] {
+        assert!(said_first.contains(part), "{part}: {said_first}");
     }
-    assert_eq!(world.on_main(), ["b.txt", "a.txt", "project", "base"]);
+    land();
+    fs::write(folder.join("b.txt"), "x\n").unwrap();
+    let said_again = world.commit(&folder, "b.txt", "b.txt");
+    assert!(!said_again.contains("Ask the person"), "{said_again}");
+    land();
+    assert_eq!(world.on_main(), ["project", "base"]);
+    assert!(!world.base.join("npm-ran").exists(), "a check nobody chose");
+
+    let file = said_first
+        .lines()
+        .find(|line| line.starts_with('{'))
+        .unwrap();
+    fs::create_dir(folder.join(".langspan")).unwrap();
+    fs::write(folder.join(".langspan/land.json"), file).unwrap();
+    world.commit(&folder, ".langspan/land.json", "check");
+    let asked = land();
+    assert!(asked.contains("has not agreed yet"), "{asked}");
+    assert!(!world.base.join("npm-ran").exists(), "nobody agreed");
+    world.on();
+    land();
     let ran = || {
         let ran = fs::read_to_string(world.base.join("npm-ran")).unwrap();
         fs::remove_file(world.base.join("npm-ran")).unwrap();
         ran
     };
-    assert_eq!(ran(), "ci\ntest\ntest\n");
+    assert_eq!(
+        world.on_main(),
+        ["check", "b.txt", "a.txt", "project", "base"]
+    );
+    assert_eq!(ran(), "ci\ntest\n");
+    world.piece(&folder, "c.txt");
+    land();
+    assert_eq!(ran(), "test\n");
     world.piece(&folder, "package-lock.json");
     land();
     assert_eq!(ran(), "ci\ntest\n");
     world.piece(&folder, "broken.txt");
     assert!(land().contains("is taken out"));
     assert_eq!(ran(), "test\nci\ntest\ntest\n");
-
-    let own = r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#;
-    git(
-        &world.person(),
-        &["pull", "-q", "--ff-only", "origin", "main"],
-    );
-    world.project(&[(".langspan/land.json", own)]);
-    world.piece(&folder, "c.txt");
-    land();
-    assert!(!world.base.join("npm-ran").exists());
 }
 
 #[test]
-fn a_project_without_a_check_is_shown_what_to_write() {
+fn the_first_check_judges_every_piece_that_waited_for_it() {
     let world = World::new();
     world.without_settings(&[]);
-    let (on, text) = world.line(&world.person(), &["on"]);
-    assert!(!on && !world.is_on(), "{text}");
+    let (on, text) = world.switches_on(&[]);
+    assert!(on, "{text}");
     let text = text.replace('\\', "");
     for part in [".langspan/land.json", r#""onto":"main""#, r#""gate":["#] {
         assert!(text.contains(part), "{part}: {text}");
     }
+    let folder = world.folder("one");
+    fs::write(folder.join("bad.txt"), "BROKEN\n").unwrap();
+    world.commit(&folder, "bad.txt", "bad.txt");
+    world.piece(&folder, "good.txt");
+    let config = r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#;
+    fs::create_dir(folder.join(".langspan")).unwrap();
+    fs::write(folder.join(".langspan/land.json"), config).unwrap();
+    world.commit(&folder, ".langspan/land.json", "check");
+    world.on();
+    let (_, text) = world.line(&world.person(), &["land"]);
+    assert!(text.contains("is taken out"), "{text}");
+    assert_eq!(world.on_main(), ["check", "good.txt", "project", "base"]);
 }
 
 #[test]
@@ -581,6 +635,7 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     let hangs = "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n";
     support::write_prewarmed_executable(&program, hangs);
     world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
+    fs::write(world.base.join("state/landing-agreed"), "").unwrap();
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
     let (on, text) = said(on.args(["line", "on"]));
@@ -592,4 +647,27 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     if let Ok(started) = fs::read_to_string(world.base.join("signs")) {
         support::process_gone(started.trim().parse().unwrap());
     }
+}
+
+#[test]
+fn a_persons_push_hook_runs_also_when_it_calls_langspans() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let hooks = world.person().join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    let ran = world.base.join("ran");
+    let hook = format!(
+        "#!/bin/sh\n'{}' git-hook run pre-push \"$@\" </dev/null\ntouch '{}'\n",
+        support::langspan_executable().display(),
+        ran.display()
+    );
+    let file = hooks.join("pre-push");
+    support::write_executable(file, &hook);
+    world.on();
+    let agent = world.agent("0d0d0d0d-4444-4444-8444-000000000004");
+    let folder = agent.sent_away();
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    agent.commits(&folder, "a.txt");
+    world.lands("the piece to land", "a.txt");
+    assert!(ran.exists(), "the person's hook did not run");
 }

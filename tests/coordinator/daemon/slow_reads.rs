@@ -10,17 +10,6 @@ fn admit(session: &str) -> Command {
     }
 }
 
-fn turn(id: Option<String>) -> Command {
-    Command::TakeTurn {
-        workspace_id: "w".into(),
-        onto: "trunk".into(),
-        session_id: Some("alice".into()),
-        ttl_ms: 60_000,
-        turn_id: id,
-        queue: None,
-    }
-}
-
 fn request_timeout(fixture: &Fixture, millis: u64) {
     support::private_dir(&fixture.state_dir());
     let config = fixture.state_dir().join("config.json");
@@ -29,7 +18,7 @@ fn request_timeout(fixture: &Fixture, millis: u64) {
 }
 
 #[test]
-fn a_slow_previous_head_check_after_a_checkout_moves_allows_landing_to_renew() {
+fn a_slow_previous_head_check_after_a_checkout_moves_allows_an_admission() {
     let mut f = Fixture::new();
     let old = f.root.join("workspace");
     let moved = f.root.join("moved");
@@ -53,9 +42,6 @@ PATH=${PATH#*:} exec git "$@"
         "first scan recorded HEAD",
         |event| matches!(event, langspan_core::Event::BranchObserved { observation } if observation.branch_ref == "HEAD"),
     );
-    let Outcome::Turn { turn: held, .. } = f.call("take", turn(None)).outcome else {
-        panic!("landing did not take its turn");
-    };
     fs::rename(&old, &moved).unwrap();
     std::os::unix::fs::symlink(&moved, &old).unwrap();
     support::wait_until(
@@ -63,26 +49,20 @@ PATH=${PATH#*:} exec git "$@"
         support::DAEMON_START_HANG,
         || moved.join("checking-head").exists(),
     );
-    let renewal = f.call("renew", turn(Some(held.turn_id.clone())));
-    assert!(
-        matches!(&renewal.outcome, Outcome::Turn { turn, .. } if turn.turn_id == held.turn_id),
-        "{:?}",
-        renewal.outcome
-    );
-    let renewed = support::event_recorded(
-        &f.state_dir(),
-        "landing renewed",
-        |event| matches!(event, langspan_core::Event::TurnRenewed { turn_id, .. } if turn_id == &held.turn_id),
-    );
+    let granted = f.call("during", admit("alice"));
+    assert_eq!(granted.lease_valid, Some(true), "{:?}", granted.outcome);
+    let granted = support::event_recorded(&f.state_dir(), "admission granted", |event| {
+        matches!(event, langspan_core::Event::LeaseGranted { .. })
+    });
     let failed = support::event_recorded(
         &f.state_dir(),
         "previous HEAD check timed out",
         |event| matches!(event, langspan_core::Event::ScanFailed { failure } if failure.detail == langspan::store::IDENTITY_CHANGED),
     );
     assert!(
-        renewed.seq < failed.seq,
-        "landing renewed at {} after the blocked scan finished at {}",
-        renewed.seq,
+        granted.seq < failed.seq,
+        "admitted at {} after the blocked scan finished at {}",
+        granted.seq,
         failed.seq
     );
 }
@@ -122,7 +102,7 @@ fn doctor_does_not_ask_for_a_restart_when_a_write_cannot_drain() {
 }
 
 #[test]
-fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
+fn an_admission_is_answered_while_git_reads_exceed_their_deadlines() {
     let mut f = Fixture::new();
     let slow: Vec<_> = (0..10).map(|n| f.root.join(format!("slow-{n}"))).collect();
     for root in &slow {
@@ -143,9 +123,6 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
     f.setup();
     let lease = f.call("prior", admit("alice"));
     assert_eq!(lease.lease_valid, Some(true));
-    let Outcome::Turn { turn: held, .. } = f.call("turn", turn(None)).outcome else {
-        panic!("landing did not take its turn");
-    };
     let workspace = f.root.join("workspace");
     fs::write(workspace.join("hold"), []).unwrap();
     let state = f.state_dir();
@@ -177,13 +154,8 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
             support::DAEMON_START_HANG,
             || slow.iter().any(|root| root.join("reading").exists()),
         );
-        let admission = scope.spawn(|| f.call("independent", admit("bob")));
-        let renewal = f.call("renew", turn(Some(held.turn_id.clone())));
-        let granted = admission.join().unwrap();
+        let granted = f.call("independent", admit("bob"));
         assert_eq!(granted.lease_valid, Some(true), "{:?}", granted.outcome);
-        assert!(
-            matches!(renewal.outcome, Outcome::Turn { turn, .. } if turn.turn_id == held.turn_id)
-        );
         for registration in registrations {
             let registered = registration.join().unwrap();
             assert!(

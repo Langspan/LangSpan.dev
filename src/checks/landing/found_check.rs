@@ -1,17 +1,13 @@
 use super::line::{run, soon};
 use crate::{
     Error,
-    git::{
-        self,
-        landing_policy::{CONFIG_PATH, Policy},
-    },
+    git::{self, landing_policy::CONFIG_PATH},
 };
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-const FOUND: &str = "found-check.json";
 const INSTALLED: &str = "node_modules";
 const LOCK: &str = "package-lock.json";
 const NPM_INSTALLS_FIRST: [&str; 3] = ["sh", "-c", "npm ci && npm test"];
@@ -92,41 +88,34 @@ fn file_for(remote: &str, onto: &str, gate: &[&str]) -> String {
     file.to_string()
 }
 
-pub(super) fn look(
-    root: &Path,
-    own: &Path,
-    main: &str,
-    (remote, onto): (&str, &str),
-) -> Result<String, Error> {
-    if has(root, main, CONFIG_PATH) {
-        return Ok(String::new());
-    }
+pub(super) fn policy_at<'a>(root: &Path, main: &'a str, tip: &'a str) -> Option<&'a str> {
+    [main, tip]
+        .into_iter()
+        .find(|at| has(root, at, CONFIG_PATH))
+}
+
+pub(super) fn is_missing(root: &Path, main: &str, (remote, onto): (&str, &str)) -> String {
     let all = found(root, main);
-    let Some((from, called, argv)) = all.first() else {
-        let example = file_for(remote, onto, &["sh", "check.sh"]);
-        return Err(format!("LangSpan found no check for this project, and nothing lands unchecked. Write the command that tests it as a list of words into {CONFIG_PATH}, commit it to {onto}, and try again:\n{example}").into());
+    let (looks, argv) = match all.first() {
+        Some((from, called, argv)) => (format!("`{called}` looks right, by {from}."), argv.clone()),
+        None => (
+            "No test command was found here.".into(),
+            vec!["sh", "check.sh"],
+        ),
     };
-    let file = file_for(remote, onto, argv);
-    fs::write(own.join(FOUND), &file)?;
     let others: Vec<_> = all
         .iter()
         .skip(1)
-        .map(|(_, called, _)| format!("`{called}`"))
+        .map(|one| format!("`{}`", one.1))
         .collect();
     let others = match others.is_empty() {
         true => String::new(),
-        false => format!(" Not taken: {}.", others.join(", ")),
+        false => format!(" Also here: {}.", others.join(", ")),
     };
-    Ok(format!(
-        "\nEach piece is checked with `{called}`, found by {from}.{others} To change that, commit {CONFIG_PATH} to {onto}: {file}"
-    ))
-}
-
-pub(super) fn check_of(root: &Path, own: &Path, main: &str) -> Result<Policy, Error> {
-    match fs::read(own.join(FOUND)) {
-        Ok(found) if !has(root, main, CONFIG_PATH) => Policy::parse(&found),
-        _ => Policy::read(root, main, soon()),
-    }
+    let file = file_for(remote, onto, &argv);
+    format!(
+        "nothing goes to {onto} until {CONFIG_PATH} names the command that checks this project. {looks}{others} The file to commit:\n{file}"
+    )
 }
 
 pub(super) struct Packages {

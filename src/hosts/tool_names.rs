@@ -8,6 +8,7 @@
 pub const TOOL_NAMES: &[&str] = &[
     "langspan_admit",
     "langspan_adopt",
+    "langspan_ask_to_land",
     "langspan_brief",
     "langspan_commit_mine",
     "langspan_complete",

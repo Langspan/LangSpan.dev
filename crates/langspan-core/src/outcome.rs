@@ -7,11 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView, CheckoutChange,
     CheckoutRun, CompactionReport, Conflict, ContextUse, DiskObservation, GraphCoverage, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, NameContext,
-    NameRef, Note, Observation, PeerCallers, PolicyRow, QueuedLanding, Recall, RecordedEvent,
-    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
-    StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
-    WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, Lease, Message, NameContext, NameRef, Note,
+    Observation, PeerCallers, PolicyRow, Recall, RecordedEvent, Session, SessionLiveness,
+    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace,
+    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero,
+    is_zero_u64,
 };
 
 use crate::RecordedDecision;
@@ -199,59 +199,6 @@ pub enum Outcome {
     },
     Checks {
         checks: Vec<CheckView>,
-    },
-    /// `ready` only when a passing check of that name exists for exactly
-    /// the tree asked about. `reason` says what is missing otherwise.
-    Readiness {
-        ready: bool,
-        reason: String,
-        check: Option<CheckRecord>,
-    },
-    Landed {
-        landing: Landing,
-    },
-    /// The caller holds the turn.
-    Turn {
-        turn: Turn,
-    },
-    /// Another landing holds the turn; nothing was taken. `held_ms` is
-    /// how long it has held it.
-    TurnBusy {
-        holder: Turn,
-        held_ms: u64,
-    },
-    /// The caller is waiting for the turn, at `position` (1 is next).
-    /// `waiting` is the whole line, first first.
-    TurnWaiting {
-        position: u32,
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// The caller neither has the turn nor is waiting for it: the queue is
-    /// full, or the caller did not ask to wait and others are in line.
-    TurnUnavailable {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-        queue_full: bool,
-    },
-    /// Who holds a target's push turn and who waits for it, first first.
-    TurnQueue {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// `left` is false when the landing was not waiting.
-    TurnQueueLeft {
-        ticket: String,
-        left: bool,
-    },
-    /// `released` is false when the turn was not held by `turn_id`: it had
-    /// already ended.
-    TurnReleased {
-        turn_id: String,
-        released: bool,
     },
     InterfaceObserved {
         notice: InterfaceNotice,

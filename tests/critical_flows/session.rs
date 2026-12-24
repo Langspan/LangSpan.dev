@@ -20,7 +20,7 @@ fn a_first_session_after_setup_lands_its_commit() {
     support::git(&work, &["push", "-qu", "origin", "main"]);
     fs::create_dir_all(base.home().join(".local/state")).unwrap();
     let _daemon = support::coordinator(&base.home().join(".local/state/langspan"));
-    set_up(&base);
+    set_up_at(&base, &work);
     let settings = fs::read(base.home().join(".claude/settings.json")).unwrap();
     let settings: serde_json::Value = serde_json::from_slice(&settings).unwrap();
     let start = &settings["hooks"]["SessionStart"][0]["hooks"][0]["command"];

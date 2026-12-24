@@ -1,0 +1,227 @@
+#![cfg(unix)]
+
+use crate::{
+    line_by_itself::{Agent, LIMIT},
+    own_folders::{World, said},
+    support,
+};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf};
+
+const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
+const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
+const THREE: &str = "0c0c0c0c-3333-4333-8333-000000000003";
+
+impl World {
+    fn setup(&self, by_an_agent: bool, more: &[&str]) -> String {
+        fs::create_dir_all(self.base.join(".claude")).unwrap();
+        let mut setup = self.command(support::langspan_executable(), &self.base);
+        if by_an_agent {
+            setup.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+        }
+        setup.args(["setup", "--hosts", "claude-code", "--home"]);
+        setup.arg(&self.base).arg("--state-dir");
+        let (_, text) = said(setup.arg(self.base.join("state")).args(more));
+        text
+    }
+
+    fn settings(&self) -> String {
+        fs::read_to_string(self.base.join(".claude/settings.json")).unwrap_or_default()
+    }
+
+    fn folders(&self) -> String {
+        self.base.join("state/folders").display().to_string()
+    }
+
+    fn lines_on(&self) -> usize {
+        let lines = fs::read_dir(self.base.join("state/line"));
+        let lines = lines.into_iter().flatten().flatten();
+        lines.filter(|line| line.path().join("on").exists()).count()
+    }
+}
+
+impl Agent<'_> {
+    fn sent_away_soon(&self) -> PathBuf {
+        support::wait_until("the line to start by itself", LIMIT, || {
+            self.world.lines_on() == 1
+        });
+        self.sent_away()
+    }
+
+    fn writes_in_the_persons_checkout(&self, name: &str) {
+        let written = self.write(&self.world.person().join(name), "x\n");
+        assert!(written.is_ok(), "{written:?}");
+    }
+}
+
+#[test]
+fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let plan = world.setup(false, &[]);
+    for part in [
+        "folders of their own",
+        "one line",
+        "pushed to the main branch",
+        "`langspan line off`",
+        "additionalDirectories",
+        &world.folders(),
+    ] {
+        assert!(plan.contains(part), "{part}: {plan}");
+    }
+    assert!(!world.settings().contains(&world.folders()));
+    world
+        .agent(ONE)
+        .writes_in_the_persons_checkout("before.txt");
+    assert_eq!(world.lines_on(), 0, "on without a yes");
+
+    let done = world.setup(false, &["--yes"]);
+    assert!(world.settings().contains(&world.folders()), "{done}");
+    let agent = world.agent(TWO);
+    let folder = agent.sent_away_soon();
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    agent.commits(&folder, "a.txt");
+    world.lands("the piece to land", "a.txt");
+    let again = world.setup(false, &["--yes"]);
+    assert!(again.contains("Already set up"), "{again}");
+}
+
+#[test]
+fn off_stays_off_after_a_restart_and_another_setup() {
+    let world = World::new();
+    let daemon = world.coordinator();
+    world.setup(false, &["--yes"]);
+    let (off, text) = world.line(&world.person(), &["off"]);
+    assert!(off && text.contains("`langspan line on`"), "{text}");
+    drop(daemon);
+    let _daemon = world.coordinator();
+    world.setup(false, &["--yes"]);
+    world.agent(ONE).writes_in_the_persons_checkout("one.txt");
+    assert_eq!(world.lines_on(), 0);
+
+    world.on();
+    world.agent(TWO).sent_away();
+    assert!(world.line(&world.person(), &["off"]).0);
+    assert!(!world.line(&world.person(), &["start"]).0);
+    world
+        .agent(THREE)
+        .writes_in_the_persons_checkout("three.txt");
+    assert_eq!(world.lines_on(), 0);
+}
+
+#[test]
+fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
+    let world = World::new();
+    let daemon = world.coordinator();
+    world.setup(false, &["--yes"]);
+    let folder = world.agent(ONE).sent_away_soon();
+    let mut agents = world.command(support::langspan_executable(), &world.base);
+    agents.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+    let (off, text) = said(agents.args(["line", "off", "everywhere"]));
+    assert!(!off && text.contains("Only the owner"), "{text}");
+    let (off, text) = world.line(&world.base, &["off", "everywhere"]);
+    assert!(off && text.contains("line on everywhere"), "{text}");
+    drop(daemon);
+    let _daemon = world.coordinator();
+    let shown = world.setup(false, &["--yes"]);
+    assert!(shown.contains("Off on this whole machine"), "{shown}");
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    let kept = world.commit(&folder, "a.txt", "a.txt");
+    assert!(kept.contains("the line is off"), "{kept}");
+    world.agent(TWO).writes_in_the_persons_checkout("two.txt");
+    let mut commit = world.command(support::langspan_executable(), &world.person());
+    commit.args(["commit", "--shared", "-m", "two", "two.txt", "--session"]);
+    let (made, text) = said(commit.arg(format!("claude-code.{TWO}")));
+    assert!(made, "{text}");
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(!on && text.contains("line on everywhere"), "{text}");
+    assert!(!world.line(&world.person(), &["start"]).0);
+
+    assert!(world.line(&world.base, &["on", "everywhere"]).0);
+    world.agent(THREE).sent_away();
+}
+
+#[test]
+fn an_agents_setup_does_not_switch_landing_on() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let done = world.setup(true, &["--yes"]);
+    assert!(done.contains("in a terminal of your own"), "{done}");
+    assert!(world.settings().contains("langspan"), "{done}");
+    assert!(!world.settings().contains(&world.folders()), "{done}");
+    let agent = world.agent(ONE);
+    agent.writes_in_the_persons_checkout("one.txt");
+    let (started, text) = world.line(&world.person(), &["start"]);
+    assert!(!started && world.lines_on() == 0, "{text}");
+}
+
+#[test]
+fn an_installation_that_never_saw_the_new_text_is_told_once() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    world.setup(true, &["--yes"]);
+    let first = world.agent(ONE);
+    let new = "`langspan setup`, in a terminal of their own";
+    assert!(first.told.contains(new), "{}", first.told);
+    let second = world.agent(TWO);
+    assert!(!second.told.contains(new), "{}", second.told);
+    assert_eq!(world.lines_on(), 0);
+    let shown = world.setup(false, &[]);
+    assert!(!shown.contains("Already set up"), "{shown}");
+}
+
+#[test]
+fn a_repository_that_cannot_land_is_left_alone() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    world.setup(false, &["--yes"]);
+    support::git(&world.person(), &["remote", "remove", "origin"]);
+    let agent = world.agent(ONE);
+    let gave_up = world.place().join("not-on");
+    support::wait_until("the line to give up", LIMIT, || gave_up.exists());
+    agent.writes_in_the_persons_checkout("one.txt");
+    assert_eq!(world.lines_on(), 0);
+}
+
+fn allowed(settings: &str) -> Vec<String> {
+    let now: Value = serde_json::from_str(settings).unwrap();
+    let all = now["permissions"]["additionalDirectories"].as_array();
+    let all = all.into_iter().flatten().map(|one| one.as_str().unwrap());
+    all.map(str::to_owned).collect()
+}
+
+#[test]
+fn claude_code_may_write_in_the_folders_until_langspan_goes() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let settings = world.base.join(".claude/settings.json");
+    fs::create_dir(world.base.join(".claude")).unwrap();
+    let own = json!({"permissions": {"additionalDirectories": ["/own/entry"]}});
+    let own = serde_json::to_string_pretty(&own).unwrap() + "\n";
+    fs::write(&settings, &own).unwrap();
+    world.setup(false, &["--yes"]);
+    assert_eq!(allowed(&world.settings()), ["/own/entry", &world.folders()]);
+    world.on();
+    let hook = world.person().join(".git/hooks/post-commit");
+    assert!(hook.exists());
+    let (gone, text) = world.uninstall(false);
+    assert!(gone, "{text}");
+    assert_eq!(world.settings(), own);
+    assert!(!hook.exists());
+    assert_eq!(world.lines_on(), 0, "the line outlives LangSpan");
+    assert!(!world.base.join("state/landing-agreed").exists());
+}
+
+#[test]
+fn a_setup_that_cannot_allow_the_folders_agrees_to_nothing() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    fs::create_dir(world.base.join(".claude")).unwrap();
+    let wrong = r#"{"permissions": {"additionalDirectories": "not a list"}}"#;
+    fs::write(world.base.join(".claude/settings.json"), wrong).unwrap();
+    let text = world.setup(false, &["--yes"]);
+    assert!(text.contains("is not a list"), "{text}");
+    assert!(text.contains("Landing stays off"), "{text}");
+    assert_eq!(world.settings(), wrong);
+    assert!(!world.base.join("state/landing-agreed").exists());
+}

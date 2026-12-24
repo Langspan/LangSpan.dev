@@ -42,9 +42,6 @@ const STRICT: &[&str] = &[
     "interface-held-outcome-v10.json /outcome/changes/N/changes/N",
     "interface-observed-outcome-v10.json /outcome/notice",
     "interface-observed-outcome-v10.json /outcome/notice/changes/N",
-    "landed-outcome-v10.json /outcome/landing",
-    "landed-response-v10.json /outcome/landing",
-    "landed-response-v10.json /outcome/landing/rebased/N",
     "message-briefing-response-v10.json /outcome/briefing/messages/N",
     "message-briefing-response-v10.json /outcome/briefing/messages/N/to",
     "message-sent-outcome-v10.json /outcome/message",
@@ -52,8 +49,6 @@ const STRICT: &[&str] = &[
     "message-shown-outcome-v10.json /outcome/message/to",
     "observed-outcome-v10.json /outcome/observation",
     "observed-outcome-v10.json /outcome/observation/concurrent_holders/N",
-    "readiness-outcome-v10.json /outcome/check",
-    "readiness-outcome-v10.json /outcome/check/result",
     "recall-response-v10.json /outcome/recall/notes/N/anchor",
     "remembered-outcome-v10.json /outcome/note",
     "session-liveness-outcome-v10.json /outcome/liveness",
@@ -75,15 +70,6 @@ const STRICT: &[&str] = &[
     "status-summary-response-v10.json /outcome/state/sessions/claude-code.alice",
     "status-summary-response-v10.json /outcome/state/workspaces/app",
     "status-records-outcome-v10.json /outcome/records/N/workspace",
-    "symbol-findings-response-v10.json /outcome/check",
-    "symbol-findings-response-v10.json /outcome/check/result",
-    "symbol-findings-response-v10.json /outcome/check/symbol_findings",
-    "symbol-findings-response-v10.json /outcome/check/symbol_findings/findings/N",
-    "turn-busy-outcome-v10.json /outcome/holder",
-    "turn-outcome-v10.json /outcome/turn",
-    "turn-queue-outcome-v10.json /outcome/holder",
-    "turn-unavailable-outcome-v10.json /outcome/holder",
-    "turn-waiting-outcome-v10.json /outcome/holder",
     "unread-lines-outcome-v10.json /outcome/lines/N",
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
     "unread-lines-response-v10.json /outcome/lines/N",
@@ -164,7 +150,7 @@ fn every_response_object_ignores_a_field_it_does_not_know_unless_stored() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(accepted.len() > 250, "{} places accepted", accepted.len());
+    assert!(accepted.len() > 220, "{} places accepted", accepted.len());
     let strict: BTreeSet<String> = STRICT.iter().map(|place| place.to_string()).collect();
     let newly: Vec<_> = rejected.difference(&strict).collect();
     assert!(
@@ -195,6 +181,6 @@ fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(events.len() > 100, "{} event places", events.len());
+    assert!(events.len() > 90, "{} event places", events.len());
     assert!(accepted.is_empty(), "events accepted: {accepted:#?}");
 }
