@@ -418,7 +418,11 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
-        ("windows.yml", &["issues"], REPORT),
+        (
+            "windows.yml",
+            &["issues"],
+            "Only the job that reports a Windows break on main writes issues. It checks out nothing and runs no repository code.",
+        ),
         (
             "codeql.yml",
             &["security-events"],
@@ -6756,6 +6760,18 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     assert!(red.contains("needs.crate.result != 'success' && github.ref == "));
     assert!(red.contains("TITLE: \"main-red: Windows checks failing on main\"\n"));
     assert!(!red.contains("--label"), "a Windows break stops no landing");
+    assert!(red.contains("gh issue create"));
+    assert!(
+        !red.contains("actions/checkout"),
+        "the job that writes issues runs no repository code"
+    );
+    let crate_job = job(&windows, "crate");
+    assert!(
+        crate_job.contains("\n    permissions:\n      contents: read\n    steps:\n"),
+        "{crate_job}"
+    );
+    assert!(!crate_job.contains(": write"), "{crate_job}");
+    assert_eq!(windows_code.matches(": write").count(), 1, "{windows_code}");
 }
 
 #[test]
