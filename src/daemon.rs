@@ -22,7 +22,6 @@ mod symbol_message;
 mod typed_mentions;
 #[cfg(unix)]
 mod upkeep;
-mod wake_worker;
 mod wcp;
 mod websocket;
 mod workspace_reader;
@@ -594,8 +593,6 @@ mod unix {
                     )
                 })?;
         }
-        let wakes =
-            super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
             let directory = directory.clone();
@@ -640,7 +637,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            wakes,
             notice_sender,
             asked_to_stop,
             anchor,
@@ -1379,7 +1375,7 @@ mod unix {
 }
 
 pub use connection::with_owner_confirmation;
-pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
+pub use request_id::{coordinator_wire_id, internal_request_id};
 pub use unix::run;
 
 #[cfg(all(test, unix))]

@@ -98,7 +98,6 @@ DenialRow
 Denials
 Dependent
 DiskObservation
-DueWake
 EditRow
 ErrorCode
 Event
@@ -306,7 +305,6 @@ NoteRow
 NoticeRecipient
 NoticeRow
 NoticeVia
-OLDEST_PROTOCOL_VERSION
 OTHER_HOST
 Observation
 ObservedFile
@@ -325,13 +323,6 @@ PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PROTOCOL_VERSION_10
-PROTOCOL_VERSION_4
-PROTOCOL_VERSION_5
-PROTOCOL_VERSION_6
-PROTOCOL_VERSION_7
-PROTOCOL_VERSION_8
-PROTOCOL_VERSION_9
 PUBLICATION_BYTES
 PartKind
 PartialFile
@@ -443,10 +434,6 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
-SemanticClaims
-SemanticDenial
-SemanticEdge
-SemanticStatus
 SentPublication
 SentRecord
 Session
@@ -554,11 +541,6 @@ UnsettledRefusal
 UsageQuery
 UsageRow
 UsageTotals
-WAKE_AFTER_S
-WAKE_DEFAULTS
-WAKE_HOSTS
-WAKE_MAX_PER_DAY
-WAKE_RUN_LIMIT_S
 WRITE_CHECK_DEFINITIONS
 WRITE_CHECK_LABEL
 WRITE_CHECK_PATHS
@@ -567,12 +549,9 @@ WRITE_CHECK_WRITERS
 WaitKind
 WaitResult
 WakeEnded
-WakeFailure
-WakeResult
 WakeRun
 WakeSetting
 WakeStep
-WakeWorkspace
 WiderCheck
 WorkPlan
 Workspace
@@ -604,7 +583,6 @@ dashboard_denials
 decide
 definition_history
 disjoint_holders
-due_wake
 expiry_events
 host_kind
 in_flight_delivered

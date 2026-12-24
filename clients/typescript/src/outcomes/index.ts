@@ -59,7 +59,6 @@ import type {
   AutoCheckDisabledOutcome,
   SwarmOutcome,
   TaskLedgerOutcome,
-  WakeOutcome,
   CheckRecordedOutcome,
   ChecksOutcome,
   FlakyTestsOutcome,
@@ -248,7 +247,6 @@ export const OUTCOME_TYPES = [
   "usage_recorded",
   "version",
   "wait_recorded",
-  "wake",
   "workspace",
   "workspace_git",
   "workspace_moved",
@@ -314,7 +312,6 @@ export type Outcome =
   | AutoCheckDisabledOutcome
   | SwarmOutcome
   | TaskLedgerOutcome
-  | WakeOutcome
   | CheckRecordedOutcome
   | ChecksOutcome
   | FlakyTestsOutcome

@@ -84,7 +84,6 @@ export const CAPABILITIES = [
   "unreadable_waits",
   "usage",
   "versioned_keys",
-  "wake",
   "withheld_events",
 ] as const;
 

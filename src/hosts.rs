@@ -4,7 +4,6 @@
 pub(crate) mod port;
 pub(crate) mod tool_names;
 pub(crate) mod vendor;
-pub(crate) mod wake;
 
 pub(crate) const SKILL_SOURCE: &str = include_str!("skill.md");
 

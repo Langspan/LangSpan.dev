@@ -2,7 +2,7 @@ use crate::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 
 /// The version changes only for a breaking change: a field removed or
-/// redefined, or a capability withdrawn. The coordinator answers no other.
+/// redefined. The coordinator answers no other.
 pub const PROTOCOL_VERSION: u16 = 10;
 
 /// Every capability this build knows, one line each in name order (ADR 0037).
@@ -73,7 +73,6 @@ pub const CAPABILITIES: &[&str] = &[
     "unreadable_waits",
     "usage",
     "versioned_keys",
-    "wake",
     "withheld_events",
 ];
 

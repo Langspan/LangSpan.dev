@@ -28,9 +28,6 @@ pub(crate) struct LifecycleEvent {
     /// A stop's transcript, opened only with `--usage on` (issue #92).
     transcript_path: Option<String>,
     agent_transcript_path: Option<String>,
-    /// A stop's final reply, read only in a session the coordinator's wake
-    /// started: its answer to the owner (ADR 0049).
-    last_assistant_message: Option<String>,
 }
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
@@ -287,16 +284,13 @@ fn lifecycle(
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
     };
-    if starting {
-        if start_source == Some("startup") {
-            crate::install::setup_connection::hook(
-                &config.state_dir,
-                &config.root,
-                source,
-                &ids.session_id,
-            );
-        }
-        attach_wake(&step, &ids.session_id);
+    if starting && start_source == Some("startup") {
+        crate::install::setup_connection::hook(
+            &config.state_dir,
+            &config.root,
+            source,
+            &ids.session_id,
+        );
     }
     let join_event = super::swarm::join_event(&kind, source, event_name);
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
@@ -714,22 +708,6 @@ fn closed_runs(state_dir: &Path, session_id: &str, why: &str) -> String {
 /// ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)). Nothing is ever
 /// printed for a stop: on Claude Code, output from a Stop or SubagentStop
 /// hook keeps the agent going, and StopFailure output is ignored.
-/// A session the coordinator's wake started names its wake, so its start
-/// briefing gives it that wake's message (ADR 0049). A wake that ended or
-/// was taken refuses; the session then starts as any other does.
-fn attach_wake<T>(step: &impl Fn(&str, Command) -> T, session_id: &str) {
-    if let Some(wake_id) = crate::hosts::wake::wake_id() {
-        let session_id = session_id.to_owned();
-        let _refused_or_taken = step(
-            "wake",
-            Command::WakeAttach {
-                session_id,
-                wake_id,
-            },
-        );
-    }
-}
-
 fn turn_event(
     event: LifecycleEvent,
     kind: TurnKind,
@@ -791,15 +769,6 @@ fn turn_event(
         } => None,
     }
     .filter(|_| config.usage);
-    if matches!(kind, TurnKind::Stop { failure: None, .. })
-        && crate::hosts::wake::wake_id().is_some()
-        && let Some(text) =
-            (event.last_assistant_message.as_deref()).and_then(crate::hosts::wake::answer)
-    {
-        let id = wire_id("wake-answer", &[source, &own, &text]);
-        let session_id = format!("{source}.{own}");
-        let _refused = session.call(id, Command::WakeAnswer { session_id, text });
-    }
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),

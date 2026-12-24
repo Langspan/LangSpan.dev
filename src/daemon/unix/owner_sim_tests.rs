@@ -288,12 +288,6 @@ fn run_seed(seed: u64) -> Reach {
         hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), table).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
-        wakes: crate::daemon::wake_worker::start(
-            owner_tx.clone(),
-            directory.clone(),
-            check_runs.clone(),
-        )
-        .unwrap(),
         store,
         database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),

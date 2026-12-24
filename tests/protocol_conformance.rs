@@ -221,7 +221,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
 
 /// The first event page a newly started reference coordinator gives a
 /// client meets the schema: it holds
-/// `booted` and `clock_anchored`. A real store file, because what opening
+/// `booted`, `conflict_table_loaded` and `clock_anchored`. A real store file, because what opening
 /// one logs is what this verifies.
 #[test]
 fn a_new_coordinators_first_event_page_meets_the_schema() {
@@ -248,7 +248,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
         .iter()
         .map(|recorded| &recorded["event"]["type"])
         .collect();
-    assert_eq!(types, [&json!("booted"), &json!("clock_anchored")]);
+    assert_eq!(types, ["booted", "conflict_table_loaded", "clock_anchored"]);
     meets("response.schema.json", &wire, "the first event page");
     drop(store);
     std::fs::remove_dir_all(&dir).unwrap();
