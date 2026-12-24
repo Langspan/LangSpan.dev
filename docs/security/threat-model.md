@@ -22,7 +22,7 @@ been written down since this index was added.
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
-| Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
+| Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/wake-claude-code/README.md), issue #22). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
@@ -255,7 +255,8 @@ and per-project trust state.
 | **Repudiation**: what was installed is unclear later | The dry run prints each file in full; `doctor` reports what is installed for each host, the executable and the state directory. | No install log is kept beyond the files themselves. |
 | **Information disclosure** | Nothing is read from the configuration files beyond the keys LangSpan owns and the shape checks; no credential, token or account field is read, logged or printed except as part of a settings file the user asked to see in a dry run. For `~/.claude.json`, which holds the host's account and project state, the dry run shows only LangSpan's entry. The MCP entry carries only the executable path and state directory. | A dry run prints the whole planned `settings.json`, `hooks.json` and `config.toml`, including any value the user keeps in them (for example an `env` block), to the terminal that ran it, as the project install already does. |
 | **Denial of service**: a broken user-level hook affects every repository | The hook keeps the project form's budget, gives no decision on any failure, exits 0, and prints nothing outside a Git repository or when a project install covers the repository. | A missing executable makes the host report a failed hook on every event until `uninstall` or a reinstall; `doctor` names it and the command to run again. Under Homebrew the entries name the `opt` link rather than the versioned keg, so `brew upgrade` does not cause this; that link is resolved on every run, and anyone who can change it can already replace the binary in the same Homebrew prefix. |
-| **Elevation of privilege** | No permission, trust or approval setting of either host is written or weakened. Codex still requires its own review of the new hook; Claude Code's own permission flow still governs every tool call. The hook never answers `allow`. | Installing a user-level hook is the owner's grant of a command that runs on every session; it is shown before it is written. |
+| **Information disclosure** (sign-in) | Before a swarm starts, each chosen tool's own status command is asked whether it is signed in. LangSpan reads no credential. Of at most 4 KiB of the answer it looks only for the words that say nobody is signed in; an account name or address in it is neither stored nor printed. LangSpan never signs in for the person: it offers the tool's own sign-in, which they complete. | The tool decides what its status command says and reads, and may write its own files or ask its own server when asked. |
+| **Elevation of privilege** | LangSpan writes one trust setting: Codex's own record that its hooks were reviewed (`hooks.state` in Codex's `config.toml`, through Codex's app server). It writes that only after a yes to the exact set it showed, given at a terminal where both input and output are the terminal, or as `--trust-codex-hooks` with that set's digest. It writes nothing at all if the set has changed, and approves nothing if Codex reports another hash for a hook than the one shown. It also writes one Codex permission profile, read-only and with access to the coordinator's socket, which Codex uses only when it is started with `codex -p langspan`. No other permission, trust or approval setting of either host is written or weakened. An agent can type that option itself, as it can type `--yes`: the digest ties the yes to what was shown and does not prove that a person gave it. Claude Code's own permission flow governs that command, but in a mode without permission prompts only the start skill's wording makes the agent ask first, and nothing in LangSpan can tell the difference. The hook never answers `allow`. | Codex keeps its record after `uninstall`, so identical hooks installed again run without a new yes; `uninstall` says so. Installing a user-level hook is the owner's grant of a command that runs on every session; it is shown before it is written. |
 
 ## Setup, the login service and the on-demand start
 
@@ -361,8 +362,7 @@ recorded events. It is off by default.
 `langspan install --skill` writes agent guidance where each host reads it on
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md` and
-Antigravity's rule file. A section an earlier Gemini CLI install
-wrote to `~/.gemini/GEMINI.md` is left for the owner to remove by hand. This text reaches the model directly, so it
+Antigravity's rule file. This text reaches the model directly, so it
 is an installed configuration that shapes what agents do.
 
 | Threat | Control | Residual risk |
@@ -582,40 +582,6 @@ since a second run is not held for the same files. A failure to decide (no
 coordinator, an incomplete snapshot) holds nothing: the hold protects
 attribution, not the default branch, so it is not a safety control that must
 fail closed.
-
-## Removing an earlier Gemini CLI install
-
-Gemini CLI support was removed (issue #246,
-[ADR 0033](../adr/0033-gemini-cli-adapter.md)). LangSpan no longer installs
-Gemini CLI hooks, coordinates Gemini CLI sessions, or reads or removes what an
-earlier install wrote. One boundary remains: `langspan hook gemini-cli`, which
-an earlier install's hooks still run, and `--hosts gemini-cli` are refused with
-one line on stderr that names `~/.gemini/settings.json`, each project's
-`.gemini/settings.json` and `~/.gemini/GEMINI.md` for the owner to clean by hand.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. |
-| Tampering | The hook does not read stdin, starts no coordinator, writes no file and sends nothing to the socket. No Gemini CLI file is read or written. |
-| Repudiation | The hook keeps no record. |
-| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block; LangSpan no longer reads it. |
-| Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook exits 1 with nothing on stdout: Gemini CLI reports a warning and its own approval decides. It never answers `allow` and never exits 2, which Gemini CLI reads as a block. |
-
-## Cursor and Hermes hooks left by an earlier version
-
-LangSpan removed both adapters ([ADR 0032](../adr/0032-cursor-adapter.md),
-[ADR 0053](../adr/0053-hermes-agent-adapter.md)). Entries an earlier version
-wrote still run `langspan hook cursor` or `langspan hook hermes`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. The Claude Code adapter refuses any payload carrying `cursor_version`, so Cursor running Claude Code's hooks never becomes a Claude Code session. |
-| Tampering | The hook discards stdin, starts no coordinator, writes no file and sends nothing to the socket. `uninstall` and `hooks remove` take out only entries in the exact shape LangSpan wrote, through the same guarded writer as the other hosts. |
-| Repudiation | The hook keeps no record. |
-| Information disclosure | The one line on stderr is fixed text. `uninstall` reads the old settings files to find LangSpan's entries; its dry run shows what each file would become, as for the other hosts. |
-| Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook exits 0 with nothing on stdout, which both tools read as no decision: their own approval decides. It never answers `allow` and never exits 2. |
 
 ## Antigravity
 
@@ -1139,7 +1105,7 @@ This section covers [ADR 0063](../adr/0063-start-a-crew-from-langspan.md)
 and the [swarm launch guide](../usage/start-a-swarm.md).
 
 Starting a swarm opens up to 4 interactive Claude Code or Codex agents in `tmux` panes
-from the terminal interface or `langspan swarm start`, registers and briefs
+from `langspan swarm start`, registers and briefs
 each session before its first turn, and tracks work in a task ledger. Supported
 on macOS, Linux and WSL; native Windows refuses to start a swarm
 ([ADR 0055](../adr/0055-windows.md)). The new boundary is the owner's
@@ -1153,12 +1119,12 @@ those panes on `langspan swarm stop`.
 | Tampering (prompt injection and `tmux` configuration) | Every member receives the same fixed brief from LangSpan (member names and session IDs, who is the lead, the cap, and coordination and `langspan task` commands); nothing from a repository or another agent enters the brief. Agent-written task ledger titles appear only in normal rejoin briefings and the run view, labeled as data from agents and length-capped. Outside the owner's `tmux`, LangSpan starts a private server with `-L langspan-<digest>` in `tmux`'s own `0700` `tmux-UID` directory and `-f /dev/null` so neither `~/.tmux.conf` nor `~/.config/tmux/tmux.conf` is read, applies a pinned option list, and removes `TMUX` from the child environment. Inside the owner's `tmux`, LangSpan opens one new window in the owner's session and sets only pane and window options (`remain-on-exit on`, `@langspan-swarm`, `select-pane -T`), with no `-g`, no `bind` and no `source`; `rename-window` carries the waiting flag and turns `automatic-rename` off for that window only. Pane commands are passed as argv after `--` without a shell, with explicit `-e LANGSPAN_SWARM_MEMBER` in agent panes, `-e LANGSPAN_SWARM`, `-e LANGSPAN_STATE_DIR` and `-e PATH`. |
 | Repudiation | Start, member join, waiting-state changes, the lead's task (summary kept only when `share_prompt` is on), task-ledger transitions and stop are recorded as coordinator events. Each member's transcript path and turn ends are recorded; raw pane output is not captured (`pipe-pane` is not used). |
 | Information disclosure | No network: LangSpan adds no network listener, remote service or outbound connection for starting or running a swarm. Each agent still communicates with its own harness provider as a hand-started session does. The per-swarm settings file (`<state>/swarm/<id>/claude-settings.json`) and remembered choice (`<state>/swarm/choice.json`) are owner-only (`0600` in a `0700` directory). Raw pane bytes are never written to disk by LangSpan. |
-| Forged or accidental End | A joined lead can end a run after all claimed and blocked tasks are resolved or released. The owner confirms End in the control pane and can end with outstanding tasks. Both checks are cooperative: a same-user client can name the lead or assert confirmation. End records the reason and leaves the processes in their panes. |
+| Forged or accidental End | A joined lead can end a run after all claimed and blocked tasks are resolved or released. The owner confirms `langspan swarm end` with a plain yes or `--yes` and can end with outstanding tasks. Both checks are cooperative: a same-user client can name the lead or assert confirmation. End records the reason and leaves the processes in their panes. |
 | Agent text in the End summary | The lead can supply up to 400 bytes. The run view labels the summary and cleans it for terminal display. Member briefings omit it. |
 | Delegation by a member or outside session | The coordinator accepts `SwarmAdd` only for the joined lead of the named swarm. This is a cooperative check. A same-user caller can supply the lead's session ID. Only the owner's control pane opens the requested pane. |
 | Repeated or abandoned add requests | The coordinator counts the lead and every requested, reserved, started or joined member toward four live slots. An unopened request expires after 30 seconds. Exited and unstarted members still count toward the lifetime limit of 16, including the initial roster. |
 | Denial of service | At most one live swarm per workspace (a second start is refused and names `langspan swarm stop`), and at most 64 tasks per swarm ledger. Each `tmux` call is bounded to 3 seconds and 4 KiB of output. For Codex, LangSpan queries the local app server over stdio. Hook inspection has a three-second deadline and a 1 MiB reply limit. Closing the outer terminal leaves the private `tmux` server running until `langspan swarm stop`. |
-| Elevation of privilege | Each session keeps its host permission settings. Codex runs with `--no-daemon` so the hook inherits the pane identity. The launcher requires active, trusted LangSpan hooks for the resolved workspace and leaves the trust decision with Codex. Interactive panes let the owner answer each harness's own permission prompts. The per-swarm settings file adds only non-admission hooks (`Notification`, `PreToolUse` with matcher `AskUserQuestion`) and never re-adds admission hooks. Swarm membership grants no commit permission; existing shared-checkout admission and commit rules still apply. |
+| Elevation of privilege | Each session keeps its host permission settings. Codex runs with `--no-daemon` so the hook inherits the pane identity. The launcher requires active, trusted LangSpan hooks for the resolved workspace and leaves the trust decision with the owner: at a terminal it shows hooks that wait for approval and asks. Interactive panes let the owner answer each harness's own permission prompts. The per-swarm settings file adds only non-admission hooks (`Notification`, `PreToolUse` with matcher `AskUserQuestion`) and never re-adds admission hooks. Swarm membership grants no commit permission; existing shared-checkout admission and commit rules still apply. |
 
 ## Remembered notes
 
@@ -1327,7 +1293,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 ## Dashboard
 
-The HTTP listener has been retired. `langspan dashboard` prints a pointer to the terminal. The table records the threat model for the former browser transport. [ADR 0013](../adr/0013-dashboard.md)
+The HTTP listener has been retired. The table records the threat model for the former browser transport. [ADR 0013](../adr/0013-dashboard.md)
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
@@ -1336,7 +1302,7 @@ The HTTP listener has been retired. `langspan dashboard` prints a pointer to the
 | Tampering | There is nothing to tamper with: only `GET /`, `GET /manifest.webmanifest`, `GET /icon.svg`, `GET /icon-512.png`, `GET /apple-touch-icon.png`, `GET /api/state`, `GET /api/events`, `GET /api/value` and `GET /api/replay` are served, any other method gets 405, any request with a body 413, and the server sends only `Command::Dashboard` and `Command::Events`, which record nothing. |
 | Information disclosure (event feed) | `/api/events` reads the whole event log, which holds prompt summaries, task lines, message and note text and publication payloads. Each row is an allowlist built in the dashboard server: seq, type, the first session ID, workspace ID and time, and file paths, at most 8 and each clipped to 240 characters. Every other field, including one a later event adds, is dropped. Version 2 (issue #491, reviewed with no new boundary) adds only typed facts, each read from one event type by `DashboardEvent::detail`: a refusal's peer session ID and kind, an operation's tool name (clipped) and result, a read's origin and a clock anchor's two numbers; a refusal's input digest stays out. A test passes a prompt summary, message text, a task line, a payload and an input digest through the projection and checks the exact row, and a real-process test checks that a prompt never appears across polls. The Live view's model (`src/dashboard/dashboard-live.js`) treats path text as data, and a test passes markup in a path through it unchanged. |
 | Tampering (script injection) | Task lines, paths, branch names, messages and notes are other agents' and the repository's text. The page is static; values reach it only as JSON, with `<`, `>` and `&` escaped even inside strings, and are placed with `textContent` or as attribute values, never parsed as markup; the page contains no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `eval`, and its icons are cloned from a static `<template>`. Nested records are checked for type before use, so a missing or malformed field shows as "not recorded" instead of failing the page. The content security policy is `default-src 'none'` with the page's one script and one style allowed by SHA-256 hash, computed from the page as composed at startup, `connect-src 'self'`, `img-src 'self'`, `manifest-src 'self'`, no `data:` images, no framing, no base URI and no form targets. Real-process tests send `<script>`, quotes and a file name that is markup through real hooks and check the JSON and the page; `scripts/dashboard-browser-check.mjs` renders hostile task, path and message text in a real browser and checks that no element or script was created. |
-| Terminal control sequences | The terminal interface (`langspan`, or `langspan live`) displays peer and repository strings as cleaned text. Rendering owns the terminal escape sequences. It uses the local coordinator socket and needs no HTTP listener or browser token. It reads at most the newest 400 events, then only new ones each refresh, and lists 120. Its inspector shows the snapshot's facts about a file; the text of a message or note is another agent's, shown in quotes after who wrote it, cleaned and cut to 200 characters, on one line. Beyond drawing, it writes three sequences, each built from fixed text or cleaned data: the window title (fixed words and counts, saved on start and restored on exit), mouse reporting (on by default, off with `m`; it only reads clicks) and, only when the owner presses `y` or `Y`, an OSC 52 copy of the selected row's path, session ID, command or inspector text. A copied command (`langspan install … --apply` or `langspan workspace move ID ROOT`) quotes each path and ID as one shell word; a same-user process that names a crafted root can still choose which directory the command names, as the web card already shows, and LangSpan runs nothing. A terminal without OSC 52 ignores the copy. |
+| Terminal control sequences | `langspan`, `langspan swarm view` and `langspan statusline` print peer and repository strings as cleaned text: control characters are removed and each line is cut short. They use the local coordinator socket and need no HTTP listener or browser token. `swarm view --follow` clears and redraws its own terminal, and in a swarm it sets the tmux window name and title from fixed words, counts and cleaned member names. |
 | Spoofing (turned-away hooks) | A **Hooks turned away** card (issue #714) shows a workspace registration the coordinator refused because the ID is bound to another root: the root the request named, the registered root and a `workspace move` command. Any client of the owner-only socket can send such a request, so a same-user process can make the card name any root; the card suggests a command for the owner to read and run, and runs nothing. The daemon keeps at most 4 in memory, each path clipped to 240 characters, and records no event, so a hook that is refused on every tool call cannot grow the log. Reviewed with no new boundary. |
 | Tampering (demonstration data) | `--demo` scenes are compiled into the binary and served only by a `--demo` run, labeled "Simulated data"; that run serves no `/api/state` or `/api/events`. The live page is composed without them, and a test checks that it never contains them, so simulated data cannot be shown as the coordinator's. |
 | Repudiation | Reads are not recorded: the dashboard leaves no trace in the event log. The server logs its start and address to stderr, not who read it. |
@@ -1934,10 +1900,10 @@ to the user-level install's.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins. Such a process already runs as the user. |
+| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins, and without `langspan` on the `PATH` its hooks do nothing. A swarm therefore counts only setup's hooks. Such a process already runs as the user. |
 | **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. The hook commands take no input from the plugin beyond their fixed words. | Whoever can push to the default branch can change what the hooks run, as they can change the binary. |
 | **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
-| **Denial of service** | The same host timeouts as the install: 5 seconds, and the between-step watcher's 21 minutes. With both the plugin and `setup`, each hook runs twice. | The install guide says to use one or the other; `doctor` doesn't detect both yet. |
+| **Denial of service** | The same host timeouts as the install: 5 seconds, and the between-step watcher's 21 minutes. With both the plugin and `setup`, the plugin's hook ends without acting and its MCP server lists no tools. | Each event still starts a second short process. |
 | **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
 
 ## The person-touches report

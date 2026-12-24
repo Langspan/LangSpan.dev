@@ -17,28 +17,6 @@ fn each_id_names_its_own_vendor() {
 }
 
 #[test]
-fn gemini_cli_no_longer_resolves() {
-    assert_eq!(display_name("gemini-cli"), None);
-    assert_eq!(display_name("gemini"), None);
-    assert!(HOST_TABLE.iter().all(|row| !row.id.contains("gemini")));
-}
-
-#[test]
-fn a_host_whose_support_was_removed_is_refused_by_name_in_one_sentence() {
-    for name in ["cursor", "hermes"] {
-        assert_eq!(Vendor::from_name(name), None);
-        assert_eq!(display_name(name), None);
-        let said = Vendor::named(name).unwrap_err();
-        assert_eq!(said.lines().count(), 1, "{said}");
-        assert!(
-            said.contains(" support was removed; ")
-                && said.contains(&format!("`langspan uninstall --hosts {name} --apply`")),
-            "{said}"
-        );
-    }
-}
-
-#[test]
 fn each_id_appears_once_across_the_derived_tables() {
     let ids: Vec<_> = HOST_TABLE.iter().map(|row| row.id).collect();
     for id in &ids {

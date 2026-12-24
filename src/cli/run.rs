@@ -12,40 +12,13 @@ use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
-use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
+use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[path = "wcp.rs"]
 mod wcp;
-
-fn run_live(
-    state_dir: &std::path::Path,
-    options: &std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    if json {
-        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
-    }
-    langspan::cli::live::run(state_dir)
-}
-
-const PROMOTE_REMOVED: &str = "promote was removed: LangSpan no longer promotes an integration branch. In .langspan/land.json set \"promote\" to false and \"onto\" to the branch to land on, then use `langspan land`; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`";
-
-fn retired_dashboard(
-    mut options: std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    options.remove("--open");
-    no_unused_options(&options)?;
-    if json {
-        return Err("--json is not valid for `dashboard`; use `langspan status --json` or `langspan watch --ndjson`".into());
-    }
-    println!("The browser dashboard was retired; run `langspan` for the terminal view.");
-    Ok(0)
-}
 
 fn run_doctor(
     state_dir: &std::path::Path,
@@ -86,39 +59,7 @@ fn setup_command(
             "`setup` asks before it changes anything; use --yes to skip the question".into(),
         );
     }
-    if options.remove("--interactive").is_some() {
-        options.remove("--home");
-        no_unused_options(options)?;
-        if json {
-            return Err("--json is not valid for interactive setup".into());
-        }
-        println!("For TUI onboarding, run `langspan` in a terminal.");
-        return Ok(0);
-    }
     setup(options, json)
-}
-
-fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
-    langspan::cli::setup::open_workspace(home)
-}
-
-const DISPATCH_REMOVED: &str =
-    "`langspan dispatch` was removed; `langspan swarm start` runs several agents at once.";
-
-/// Whether the command is `dispatch`, read before the options: the ones an
-/// old script passes went with the command.
-fn names_dispatch(input: &[String]) -> bool {
-    let mut words = input.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--json" => {}
-            "--state-dir" => {
-                words.next();
-            }
-            word => return word == "dispatch",
-        }
-    }
-    false
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
@@ -143,7 +84,7 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             print!("{HELP}");
             return Ok(Some(0));
         }
-        return open_workspace(input.get(1)).map(Some);
+        return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
     if input.is_empty()
         || input
@@ -157,12 +98,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             return Err(error.into());
         }
         return Ok(Some(0));
-    }
-    if names_dispatch(input) {
-        return Err(DISPATCH_REMOVED.into());
-    }
-    if input == ["setup", "repository"] {
-        return langspan::cli::setup::setup_repository().map(Some);
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
@@ -208,10 +143,19 @@ fn before_state_dir(
     let code = match args {
         [action] if matches!(action.as_str(), "install" | "uninstall") => {
             let mode = if apply { Mode::Apply } else { Mode::DryRun };
-            user_install(action == "install", options, mode)?;
-            0
+            langspan::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup_command(options, apply, json)?,
+        [action, what] if action == "setup" && what == "repository" => {
+            if json || apply {
+                return Err(
+                    "`setup repository` takes neither --json nor --apply; --yes writes its plan"
+                        .into(),
+                );
+            }
+            let state_dir = state_dir(options)?;
+            langspan::cli::setup::setup_repository(&state_dir, options)?
+        }
         [action] if action == "demo" => demo(options, json)?,
         [action, rest @ ..] if action == "guidance" && command_empty => {
             guidance(rest, options, json, apply)?
@@ -228,13 +172,8 @@ fn project_hooks(
     options: &mut BTreeMap<String, String>,
     apply: bool,
 ) -> Result<Option<u8>, langspan::Error> {
-    if let ["hooks", "remove", host] = words
-        && let Some(host) = langspan::install::Retired::from_name(host)
-    {
-        return langspan::cli::setup::remove_project(host, options, apply).map(Some);
-    }
     if let ["hooks", action @ ("install" | "remove"), vendor] = words
-        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
+        && let Some(vendor) = langspan::install::Vendor::from_name(vendor)
     {
         let install = *action == "install";
         return hooks(vendor, install, state_dir.to_owned(), options, apply).map(Some);
@@ -332,7 +271,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
-        ["promote", ..] => return Err(PROMOTE_REMOVED.into()),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
@@ -375,9 +313,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         {
             Ok(code)
         }
-        ["live"] => run_live(&state_dir, &options, json),
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
-        ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,

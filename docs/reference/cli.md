@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state, except `swarm start`, `swarm attach` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Required by every command that changes state, except `swarm start`, `swarm attach`, `swarm message` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -65,14 +65,17 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does |
 | --- | --- |
-| `langspan swarm start --lead HOST [--with HOST,...] [--goal TEXT]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. A goal starts the lead's turn and prompts its workers to receive assignments. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm start --lead HOST [--with HOST,...] [--goal TEXT]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. A goal starts the lead's turn and prompts its workers to receive assignments. If a tool is not ready, it offers on a terminal to put that right or to start without it, and elsewhere lists what to run and starts nothing. With `--json`, prints the pane details and leaves the swarm running. |
 | `langspan swarm start --headless --lead SESSION [--request-id ID]` | Starts a headless swarm for a live headless session in its registered workspace, without tmux. Retries safely with the same `--request-id` or without one while that lead is running. |
 | `langspan swarm join --session SESSION --request-id ID` | Joins a live headless session to the running headless swarm in its registered workspace. |
-| `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
+| `langspan swarm check --lead HOST [--with HOST,...] [--wait]` | Prints as JSON what those tools still need before a swarm can start. It changes nothing. It asks each tool's own status command whether it is signed in, and reads files for the rest, so for Codex's hooks it goes by Codex's saved approvals, and `swarm start` asks Codex itself. A tool that gives no clear answer is not listed as signed out. Each entry of `missing` has `after_yes`: `true` when `command` puts it right once you agree, with `show` holding the text to read first; `false` when only you can do it, with `open` holding the command that opens the right place, or the web page in `page`, where LangSpan has one. `start` and `wait` are the commands for afterwards. Exits 1 when something is missing. `--wait` returns when nothing is left that only you can do, or after nine minutes. |
+| `langspan swarm attach [SWARM] [--member NAME]` | Returns to the running swarm in this checkout, at the named member, else at the agent waiting for you when there is one. For an agent it moves nothing: it prints where a swarm in your own tmux is, and refuses any other. |
+| `langspan swarm message TEXT [SWARM] [--to NAME]` | Sends TEXT to every member that has joined, or to one member or other session in this workspace, named by member name or session ID. Each reads it at its next step. From an agent's shell, that agent is the sender. |
+| `langspan swarm end [SWARM] [--yes]` | Ends the run as its owner and keeps the panes for review. Asks once; without a terminal it needs `--yes`. Agents are refused. |
 | `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run (keeps tmux panes open for review; works without `LANGSPAN_SWARM` for headless swarms). |
 | `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |
-| `langspan swarm stop [SWARM]` | Stops the running swarm in this workspace (headless swarms stop without tmux). Give the ID to stop a running or ended swarm. Reports panes left open. |
-| `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
+| `langspan swarm stop [SWARM] [--yes]` | Stops the running swarm in this workspace (headless swarms stop without tmux). In a terminal it asks first, and `--yes` skips the question; without a terminal it stops at once. Give the ID to stop a running or ended swarm. Reports panes left open. |
+| `langspan swarm view [SWARM] [--follow \| --wait [--seen KEYS] \| --member NAME]` | Prints who works, who waits for you, and task progress. It also names what holds others up: refused edits, files to reread, held commits and waiting landings. `--follow` keeps it current until you stop it. `--wait` prints it once an agent needs you, all of them are idle or the run is over, with the command that goes to that agent and the one that waits for the next need; `--seen` holds the needs it has told. `--member` shows one member with its session and workspace IDs. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
 | `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
@@ -86,8 +89,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan setup --interactive` | Prints how to open TUI onboarding. | [Interactive setup](../usage/set-up-in-one-command.md#use-tui-onboarding) |
-| `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. | [Set up in one command](../usage/set-up-in-one-command.md) |
+| `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
@@ -211,8 +213,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan` (or `langspan live`) | Opens Progress and Map for this checkout. When no agent is set up, onboarding opens first. | [Terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan dashboard` | Prints a pointer to `langspan` (the terminal view). The HTTP server options are retired. | [The live dashboard](../usage/the-live-dashboard.md) |
+| `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
 | `langspan report ledger --since TIME` | Over a window of the integration branch: landings, reverts and `Fixes-landed` fix-ups within 7 days, retried tests, CI reruns, and main-red and trunk-red issues, from files `gh` saved. The nightly ledger workflow runs it. | [Nightly ledger workflow](../../.github/workflows/ledger-nightly.yml) |

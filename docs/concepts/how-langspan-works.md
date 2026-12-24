@@ -34,10 +34,10 @@ flowchart LR
     Coord -->|"briefing, refusal or notice"| Hook
     CLI["langspan CLI"] -->|"same operations"| Coord
     MCP["langspan mcp"] -->|"same operations"| Coord
-    TUI["langspan"] -->|"reads activity"| Coord
+    Line["Status line"] -->|"reads counts"| Coord
 ```
 
-*Figure 1. Hooks, the CLI, the MCP server and the terminal workspace all call the same
+*Figure 1. Hooks, the CLI, the MCP server and the status line all call the same
 coordinator, which is the only writer of the state.*
 
 | Part | Runs as | Does |
@@ -47,7 +47,7 @@ coordinator, which is the only writer of the state.*
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Terminal workspace | `langspan` | Progress lists what needs attention. Map shows the files agents are editing and who is waiting. |
+| Status line | `langspan statusline`, run by Claude Code or Grok Build | Shows how many agents are working, what needs you and the conflicts prevented today. |
 
 ## One hook call
 

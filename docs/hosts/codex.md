@@ -20,10 +20,33 @@ Status: verified on a real host, codex-cli 0.171.0
    ```
 
 2. Read the plan it prints and confirm it.
-3. Codex runs a new or changed hook only after you trust it. When `codex` is
-   on your `PATH`, setup asks it to trust LangSpan's own hooks, as `/hooks`
-   does, and leaves your other hooks alone. Otherwise, in Codex, run `/hooks`,
-   then review and trust LangSpan's hooks.
+3. Codex runs a new or changed hook only after you approve it. When `codex` is
+   on your `PATH`, setup shows LangSpan's hooks and asks about them on their
+   own: what they do, then each hook in full. Answer 1 to approve exactly
+   those. Your other hooks stay as they are. Without `codex` on your `PATH`, run `/hooks`
+   in Codex and review them there.
+
+Without a terminal, `langspan setup --yes` leaves the hooks unapproved and
+prints the command that approves the set it showed, such as
+`langspan setup --yes --trust-codex-hooks 0123456789abcdef`. If the hooks differ by then, setup
+changes nothing, approves none and shows the new set. LangSpan also compares Codex's own hash of
+each hook with the one it showed, and approves none when they differ.
+
+The hooks read your prompts, edits, commands and what the commands print. The
+other agents in the same repository are shown one short line of each prompt,
+the files you name, look at and change, with line numbers and names from the
+code, which edits were refused, the results of checks, and the start of a shell
+command that changed a file. They send what they see to their own model
+provider. LangSpan saves all of that on this computer, and copies of files being
+changed for up to a week. It removes secrets it recognizes from prompt lines and
+commands, not from those copies. `--prompt-summary off` leaves out the prompt
+line. The hooks run outside Codex's sandbox, with your account's access to your
+files.
+
+Codex keeps its own record of an approval. `langspan uninstall` leaves it, so
+installing the same hooks again needs no new yes. To have Codex ask again,
+delete the `[hooks.state]` entries that name `hooks.json` from
+`~/.codex/config.toml`.
 
 Setup writes these files:
 
@@ -76,8 +99,9 @@ ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state direct
 
 Doctor compares each LangSpan hook in the project and user hook files with
 its recorded trust hash in the user's Codex config. If a hash is stale or
-missing, follow the `FIX codex: hook trust` line. Open Codex at the indicated
-checkout and review the affected hooks with `/hooks`.
+missing, follow the `FIX codex: hook trust` line: run `langspan setup`, or
+open Codex at the indicated checkout and review the affected hooks with
+`/hooks`.
 
 Then start Codex in a Git repository, send a prompt, and run
 `langspan status`: it lists the workspace and the session.

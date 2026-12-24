@@ -60,7 +60,7 @@ and the `via` it arrived by (issue #794). The Live view pairs the two into a
 *Message* wire; the text stays out.
 They are IDs, enums, numbers and Git names; the input digest stays out.
 A version 1 reader ignores them, and a version 2 reader decodes a version 1
-row without them (`fixtures/dashboard-events-v2.json` is the golden page).
+row without them.
 The server then drops the paths Git ignores in each row's workspace (its own,
 or its session's), asking `git check-ignore` in the root `/api/state` names
 for it, within 2 s; the row's shape is unchanged, and a workspace whose Git

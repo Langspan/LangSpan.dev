@@ -33,8 +33,9 @@ Setup writes these files:
 | `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-wcp` in sibling directories |
 
 To use the Claude Code plugin instead of setup, see
-[the plugin](../install.md#use-the-claude-code-plugin). Use one or the other,
-not both: with both, each hook runs twice.
+[the plugin](../install.md#use-the-claude-code-plugin). With both, the plugin's
+hooks and MCP server stay out of the way of setup's, which name the program by
+its full path and so work wherever it is. A swarm needs setup's.
 
 ## Grok Build
 

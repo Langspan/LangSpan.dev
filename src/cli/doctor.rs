@@ -4,13 +4,13 @@ use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
+use crate::swarm::requirements::codex as codex_trust;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
 mod build_report;
-mod codex_trust;
 mod in_use;
 mod stale_copy;
 mod state_split;
@@ -34,21 +34,8 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let mut findings = all_findings(state_dir, root, home)?;
-    let held = crate::checks::landing::held_notice(state_dir);
-    findings.extend(held.map(|notice| (true, notice)));
+    let findings = all_findings(state_dir, root, home)?;
     Ok(report(&findings, json))
-}
-
-pub(crate) fn codex_trust_problem(
-    home: &UserHome,
-    root: Option<&std::path::Path>,
-) -> Option<String> {
-    use crate::install::{self, Vendor};
-    let files = home.files(Vendor::Codex);
-    let settings = install::read(&files.hooks).ok()??;
-    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::Codex, hook);
-    codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
 }
 
 /// Preview or safely restore working copies that lack lines `HEAD` gained,
@@ -1317,16 +1304,6 @@ fn project_hook_findings(
             settings,
             |hook| install::is_managed_for(vendor, hook),
         ));
-    }
-    let table = vendor.installed_table(settings);
-    if vendor == Vendor::Antigravity
-        && table == install::ANTIGRAVITY_HOOK_NAME
-        && let Some(hook) =
-            install::managed_hooks(settings, |entry| install::is_managed_for(vendor, entry))
-                .first()
-                .and_then(|entry| install::parse_project_hook(vendor, entry))
-    {
-        findings.push(format!("Antigravity's legacy project group `{table}` can be shadowed by a user-level group. Run `langspan hooks install antigravity --workspace {} --root {} --apply`.", install::quote(&hook.workspace_id), install::quote(&hook.root.to_string_lossy())));
     }
     findings.extend(switched_off_finding(vendor, path, settings));
     findings

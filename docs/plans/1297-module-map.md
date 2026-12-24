@@ -86,6 +86,8 @@ Retain the supported dashboard routes and fourteen embedded assets pending the o
 
 The owner decided to replace every browser and legacy terminal UI with one TUI rooted at `src/tui.rs` and `src/tui/` in the `interface` layer. Because the new TUI builds behind its CLI entry switch before the web dashboard (`src/dashboard.rs` and `src/dashboard/`) is deleted, `scripts/ratchets/src-top-level.tsv` carries a temporary +1 exception (`30` to `31` for `src_top_level_modules` and `namespace_rows`). Deleting `dashboard` in the UI-retirement slice restores both ceilings to `30` via `ratchets --tighten scripts/ratchets/src-top-level.tsv` and removes the temporary exception note.
 
+On 23 December 2026 the new TUI and the last of `dashboard` were removed in favor of the CLI and the hosts' status lines, so both ceilings are now `29` and the exception note is gone.
+
 ## Adapter and binary inventory at the original baseline
 
 Paths in this historical table are relative to `src/`. The decisions and branch summary above give each new home. Combine the directory with each filename. Open the capability's `.rs` file or its `mod.rs` for its entry. For example, a native hook starts in `hook`, asks the core to decide through the client and daemon, and receives the reply after the store commits the events and receipt. A person reading the result starts in `cli/render.rs`. [Module layers and dependency direction](../architecture.md#module-map)
@@ -143,7 +145,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `checks` | `definitions.rs`, `mod.rs` | Check findings | Settled |
 | `cli` | `check.rs`, `conformance.rs`, `demo.rs`, `dispatch.rs`, `dispatch_attempts.rs`, `doctor.rs`, `ember.rs`, `exit_signals.rs`, `flags.rs`, `help.rs` | CLI | Settled |
 | `cli` | `hook.rs`, `land.rs`, `live.rs`, `local.rs`, `mod.rs`, `options.rs`, `refactor.rs`, `render.rs`, `replay.rs`, `request.rs` | CLI | Settled |
-| `cli` | `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs`, `wake.rs` | CLI | Settled |
+| `cli` | `ready.rs`, `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs`, `wake.rs` | CLI | Settled |
 | `cli/conformance` | `reference.rs`, `tests.rs` | CLI | Settled |
 | `cli/doctor` | `in_use.rs`, `stale_copy.rs` | CLI | Settled |
 | `cli/live` | `chart.rs`, `draw.rs`, `lanes.rs`, `logo.rs`, `palette.rs`, `start.rs`, `swarm.rs`, `term.rs`, `tests.rs`, `theme.rs` | CLI | Settled |
@@ -196,7 +198,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `shell` | `formatters.rs`, `git_commands.rs`, `git_push.rs`, `git_trouble.rs`, `parse.rs`, `sender.rs`, `snapshot.rs` | Shell commands | Settled |
 | `store` | `chain.rs`, `collisions.rs`, `event_reader.rs`, `fixture_gate.rs`, `git_trouble.rs`, `messages.rs`, `paging.rs`, `reads.rs`, `rebuild.rs`, `replay.rs` | SQLite event store | Settled |
 | `store` | `report_reader.rs`, `retention.rs`, `scan.rs`, `sql.rs`, `usage.rs` | SQLite event store | Settled |
-| `swarm` | `codex_hooks.rs`, `hosts.rs`, `stop.rs` | Swarm launcher | Settled |
+| `swarm` | `hosts.rs`, `requirements.rs`, `stop.rs` | Swarm launcher | Settled |
 | `task_skills/tests` | `size.rs` | CLI skill installation | Decision · Installed task skills |
 | `text` | `bounded_line.rs`, `limited.rs`, `redact.rs`, `signature.rs`, `source_tokens.rs` | Text | Settled |
 | `time` | `local_day.rs`, `zone.rs` | Time | Settled |

@@ -142,12 +142,10 @@ linux	langspan::daemon	*	1.1	10
 linux	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.1	1
 linux	langspan::daemon_contract	*	1.1	6
 linux	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	4.8	1
-linux	langspan::dashboard	*	0.5	5
 linux	langspan::demo	*	0.5	4
 linux	langspan::doctor_library	*	0.0	1
 linux	langspan::event_vectors	*	0.0	1
 linux	langspan::formatter_notice	*	3.7	6
-linux	langspan::gemini_removed	*	0.3	6
 linux	langspan::git_observer	*	3.2	23
 linux	langspan::git_output	*	0.1	3
 linux	langspan::golden_stores	*	0.0	2
@@ -428,13 +426,11 @@ macos	langspan::daemon	*	2.1	10
 macos	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.3	1
 macos	langspan::daemon_contract	*	1.7	6
 macos	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	5.0	1
-macos	langspan::dashboard	*	1.3	5
 macos	langspan::demo	*	0.8	4
 macos	langspan::doctor_library	*	0.1	1
 macos	langspan::event_vectors	*	0.1	1
 macos	langspan::formatter_notice	*	7.1	5
 macos	langspan::formatter_notice	a_workspace_formatter_names_another_sessions_uncommitted_files_once	2.3	1
-macos	langspan::gemini_removed	*	0.7	6
 macos	langspan::git_observer	*	11.6	21
 macos	langspan::git_observer	a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts	2.0	1
 macos	langspan::git_observer	the_default_file_bound_versions_exactly_4096_files	8.8	1

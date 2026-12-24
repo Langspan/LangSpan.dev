@@ -1,12 +1,11 @@
 //! Presentation of the changes planned by `setup`.
 use super::brand::literal;
-use super::say::say;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
 use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
-    path: std::path::PathBuf,
+    (path, holds): (PathBuf, &'static str),
     remove: super::RemovePolicy,
     plan: impl Fn(
         Option<serde_json::Value>,
@@ -33,6 +32,7 @@ pub(super) fn hook_file<'a>(
     Ok((
         FilePlan {
             path,
+            holds,
             planned: Planned::Json(existing, planned, None),
             original,
             replan: Box::new(replan),
@@ -48,34 +48,54 @@ impl Mode {
     }
 
     fn brief(self) -> bool {
-        matches!(self, Self::Brief)
+        matches!(self, Self::Brief | Self::List)
     }
 }
 
+const SKILL: &str = "instructions for the agent on working with LangSpan";
+
 pub(super) struct FileOutput {
-    pub(super) mode: Mode,
+    mode: Mode,
+    pub(super) lines: std::cell::RefCell<Vec<String>>,
 }
 
 impl FileOutput {
+    pub(super) fn new(mode: Mode) -> Self {
+        let lines = Default::default();
+        Self { mode, lines }
+    }
+
     fn unchanged(&self, path: &Path) {
-        say(format!(
+        if self.mode == Mode::List {
+            return;
+        }
+        println!(
             "{} already matches; nothing to change.",
             literal(path.display())
-        ));
+        );
     }
 
     fn applied(&self, path: &Path, removed: bool) {
         let action = if removed { "Removed" } else { "Wrote" };
-        say(format!("{action} {}.", literal(path.display())));
+        println!("{action} {}.", literal(path.display()));
     }
 
-    fn file(&self, path: &Path, exists: bool, removed: bool) {
+    fn file(&self, path: &Path, exists: bool, removed: bool, holds: &str) {
         let action = match (removed, exists) {
             (true, _) => "removed",
             (false, true) => "changed",
             (false, false) => "created",
         };
-        say(format!("{} would be {action}.", literal(path.display())));
+        let what = if removed {
+            String::new()
+        } else {
+            format!(" It gets {holds}.")
+        };
+        let line = format!("{} would be {action}.{what}", literal(path.display()));
+        if self.mode != Mode::List {
+            println!("{line}");
+        }
+        self.lines.borrow_mut().push(line);
     }
 
     pub(super) fn host_files(
@@ -87,6 +107,7 @@ impl FileOutput {
         for entry in plans {
             let FilePlan {
                 path,
+                holds,
                 planned: plan,
                 original,
                 replan,
@@ -128,10 +149,10 @@ impl FileOutput {
                     hooks::Applied::Unchanged => self.unchanged(path),
                 }
             } else if removed || self.mode.brief() {
-                self.file(path, original.is_some(), removed);
+                self.file(path, original.is_some(), removed, holds);
             } else {
-                say(format!("{} would become:", path.display()));
-                say(text);
+                println!("{} would become:", path.display());
+                println!("{text}");
             }
         }
         Ok(changed)
@@ -153,7 +174,8 @@ impl FileOutput {
             }
             changed += 1;
             if self.mode.brief() {
-                self.file(&plan.path, plan.original.is_some(), plan.planned.is_none());
+                let removed = plan.planned.is_none();
+                self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 match shown {
                     Some(first) if plan.planned.is_some() => println!(
@@ -201,7 +223,8 @@ impl FileOutput {
             }
             changed += 1;
             if self.mode.brief() {
-                self.file(&plan.path, plan.original.is_some(), plan.planned.is_none());
+                let removed = plan.planned.is_none();
+                self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 println!("{}", plan.shown(self.mode == Mode::Plan));
             } else if plan.apply(skill)? {
@@ -213,47 +236,48 @@ impl FileOutput {
 }
 
 pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
-    println!("Coordinator:");
-    match service {
-        ServicePlan::None(reason) => println!(
-            "  No login service: {reason}. Hooks and `langspan mcp` start the coordinator when they find none, and setup starts one now."
-        ),
+    println!("Coordinator:\n  {}", service_line(service));
+    if verbose && let ServicePlan::Install { text, existing, .. } = service {
+        let changes = existing.as_deref() != Some(text.as_str());
+        for line in text.lines().filter(|_| changes) {
+            println!("    {line}");
+        }
+    }
+}
+
+pub(super) fn service_line(service: &ServicePlan) -> String {
+    let (path, action) = match service {
+        ServicePlan::None(reason) => {
+            return format!(
+                "No login service: {reason}. Hooks and `langspan mcp` start the coordinator when they find none, and setup starts one now."
+            );
+        }
         ServicePlan::Unchanged(path) => {
-            println!(
-                "  Login service {} is installed and running; nothing to change.",
+            return format!(
+                "Login service {} is installed and running; nothing to change.",
                 path.display()
-            )
+            );
         }
         ServicePlan::Install {
             path,
             text,
             existing,
             ..
-        } => {
-            if existing.as_deref() == Some(text.as_str()) {
-                println!(
-                    "  Start login service {}, which is installed but not running.",
+        } => match existing {
+            Some(existing) if existing == text => {
+                return format!(
+                    "Start login service {}, which is installed but not running.",
                     path.display()
                 );
-            } else {
-                println!(
-                    "  {} {} and start it, so the coordinator runs at every login{}",
-                    if existing.is_some() {
-                        "Replace"
-                    } else {
-                        "Write"
-                    },
-                    path.display(),
-                    if verbose { ":" } else { "." }
-                );
-                if verbose {
-                    for line in text.lines() {
-                        println!("    {line}");
-                    }
-                }
             }
-        }
-    }
+            Some(_) => (path, "Replace"),
+            None => (path, "Write"),
+        },
+    };
+    format!(
+        "{action} {} and start it, so the coordinator runs at every login.",
+        path.display()
+    )
 }
 
 pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {

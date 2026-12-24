@@ -154,7 +154,7 @@ flowchart LR
 *Figure 2. An agent reads the finding and shows the dry run; only the person
 applies the fix.*
 
-`langspan_doctor` takes no arguments (`{}`). From langspan 0.16.2, in a
+`langspan_doctor` needs no arguments (`{}`). From langspan 0.16.2, in a
 temporary repository with no host installed, the result's text was the
 following. It is shortened here to three of its eight findings:
 

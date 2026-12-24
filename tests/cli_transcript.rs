@@ -7,9 +7,6 @@
 //! on the wire are pinned once, in `tests/outcome_vectors.rs`.
 
 #[cfg(unix)]
-#[path = "support/hangup.rs"]
-mod hangup;
-#[cfg(unix)]
 mod support;
 
 #[cfg(unix)]
@@ -882,9 +879,11 @@ fn transcript_of_the_remaining_outcomes() {
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
         .arg(t.base.join("state"))
-        .args(["swarm", "view", "s1"])
-        .env("LANGSPAN_NO_ANIMATION", "1");
-    hangup::drive("swarm", pane, &t.base.join("state"));
+        .args(["swarm", "view", "s1"]);
+    let shown = pane.output().unwrap();
+    assert!(shown.status.success(), "{shown:?}");
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains("claude-1"), "{shown}");
     t.case(
         "task ledger",
         &[

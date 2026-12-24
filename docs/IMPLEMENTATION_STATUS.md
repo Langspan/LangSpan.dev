@@ -59,15 +59,10 @@ published SHA, and a failed run opens or updates the macOS `main-red`
 issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
-real host (below). Cursor and Hermes support was removed in December 2026
-([ADR 0032](adr/0032-cursor-adapter.md),
-[ADR 0053](adr/0053-hermes-agent-adapter.md)): an old hook exits 0 with one
-line on stderr, and `uninstall` takes the old entries out
-(`tests/removed_hosts.rs`). Gemini CLI support was
-removed in PR #264 (issue #246,
-[ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
-and `hook gemini-cli` and `--hosts gemini-cli` are refused with one line
-that names the Gemini CLI files to clean by hand.
+real host (below). Support for Cursor, the Hermes agent and Gemini CLI was
+removed ([ADR 0032](adr/0032-cursor-adapter.md),
+[ADR 0053](adr/0053-hermes-agent-adapter.md),
+[ADR 0033](adr/0033-gemini-cli-adapter.md)).
 
 **Token accounting (J10, issue #92).** With `--usage on`, off by default, the
 Claude Code hook reads each turn's new transcript lines at its stop and

@@ -380,7 +380,7 @@ fn held_to(
 }
 
 #[test]
-fn the_feature_map_names_every_command_and_view() {
+fn the_feature_map_names_every_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let map = feature_map();
     let table = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
@@ -388,45 +388,22 @@ fn the_feature_map_names_every_command_and_view() {
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
-    let shell = fs::read_to_string(root.join("src/tui/shell.rs")).unwrap();
-    let slash: BTreeSet<String> = shell
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("(\"/"))
-        .filter_map(|rest| rest.split('"').next())
-        .map(|name| format!("/{name}"))
-        .collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert_eq!(slash.len(), 7, "read {slash:?} from src/tui/shell.rs");
 
     let mut problems = Vec::new();
-    for (field, what, product, source) in [
-        (
-            "commands",
-            "command",
-            &commands,
-            "src/cli/run/option_table.rs",
-        ),
-        (
-            "slash_commands",
-            "slash command",
-            &slash,
-            "src/tui/shell.rs COMMANDS",
-        ),
-    ] {
-        let (missing, unknown) = held_to(&map, field, product);
-        for name in missing {
-            problems.push(format!(
-                "the {what} {name:?} has no feature: add it to the \"{field}\" of the \
-                 feature in {FEATURE_MAP} a user would look for it under, then run \
-                 `bash scripts/gate-checks.sh gen-docs`"
-            ));
-        }
-        for name in unknown {
-            problems.push(format!(
-                "{FEATURE_MAP} names the {what} {name:?}, which {source} doesn't have: \
-                 remove it or correct its name"
-            ));
-        }
+    let (missing, unknown) = held_to(&map, "commands", &commands);
+    for name in missing {
+        problems.push(format!(
+            "the command {name:?} has no feature: add it to the \"commands\" of the \
+             feature in {FEATURE_MAP} a user would look for it under, then run \
+             `bash scripts/gate-checks.sh gen-docs`"
+        ));
+    }
+    for name in unknown {
+        problems.push(format!(
+            "{FEATURE_MAP} names the command {name:?}, which src/cli/run/option_table.rs \
+             doesn't have: remove it or correct its name"
+        ));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

@@ -382,7 +382,7 @@ Inspect a registered session's briefing from the terminal:
 | `langspan brief` in a terminal | Always the full view. | No; it does not suppress Bob's next hook briefing. |
 | MCP `langspan_brief` | The full view. | Yes. |
 
-The terminal view still requires a request ID in the current CLI. Use a fresh
+`langspan brief` still requires a request ID in the current CLI. Use a fresh
 ID for a new observation, or retry the identical ID and arguments if the
 outcome is unknown.
 

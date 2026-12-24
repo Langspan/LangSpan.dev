@@ -23,34 +23,33 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 The script checks the download against the release's `SHA256SUMS`. It
 installs `langspan` in `~/.local/bin` without root and, in an interactive
-terminal, opens TUI onboarding. If the script prints a line that adds
+terminal, runs `langspan setup`, which asks before it changes anything. If the script prints a line that adds
 `~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
 ## 2. Connect your agent
 
-If the installer opened onboarding, continue there. Otherwise, run this from
-your checkout:
+If the script did not run setup, run:
 
 ```shell
-langspan
+langspan setup
 ```
 
-Type a goal at the prompt. LangSpan asks **Start a swarm on** it. With
-Claude Code and Codex installed, you see “Found Claude Code and Codex on
-this machine.” Choose **Yes, both**. In Codex, enable
-`features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
+It shows one plan, with the tools it found and each file it would change,
+and asks once. Nothing changes until you answer yes. It adds LangSpan's
+status line to Claude Code and Grok Build, and keeps one you already have.
+For
+Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
+asks about them on their own.
 
 To land work later, the repository needs a landing policy: the branch agents
 land on and the command that must pass before a push. Run
 `langspan setup repository` from the checkout. The release branch comes from
 the chosen remote's default branch.
 
-From then on, `langspan` in a terminal opens the terminal interface. For a
-still welcome screen, set
-`LANGSPAN_NO_ANIMATION=1`. For plain text without color or animation, set
-`NO_COLOR=1`.
+From then on, your agents' status bars show LangSpan, and `langspan` prints
+a short status.
 
 To check the setup at any time, run:
 
@@ -68,14 +67,14 @@ explains each problem.
 A swarm is a group of agents working on one task in `tmux` panes. The lead
 plans the work and hands parts to the other members.
 
-1. At the LangSpan prompt, enter a slash command with your goal, for example
-   `/swarm Fix the failing parser test and run the parser suite`.
-2. From another terminal in the same checkout, run `langspan swarm attach`.
-3. Answer each agent in its own pane.
+1. In your checkout, run
+   `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`.
+2. Answer each agent in its own pane.
 
-`langspan swarm view` is the older control pane. There, `w` jumps to an
-agent that is waiting for you. Closing the outer terminal leaves the swarm
-running; run `langspan swarm attach` to return.
+The top pane shows who works and who is waiting for you. Closing the outer
+terminal leaves the swarm running; `langspan swarm attach` returns to it, at
+the agent that is waiting for you. `langspan swarm view` prints the same
+from any terminal.
 [Start a swarm](usage/start-a-swarm.md) covers layouts, each host's limits
 as a lead, and recovery.
 
@@ -88,7 +87,7 @@ other work or retry after it rereads the file. A lead's own edits to files
 the repository keeps are refused too, with the name of a member to hand them
 to.
 
-The terminal interface shows held edits and refusals as they happen. To see a
+`langspan watch` prints held edits and refusals as they happen. To see a
 refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
 
 ## 5. Land the result
@@ -105,7 +104,7 @@ landing prints a line that starts with `LANDED`.
 
 1. Run `langspan status`. It lists the workspace and the swarm's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. Open `langspan` to see the agents and which one needs you.
+3. Run `langspan` to see how many agents are working and which one needs you.
 
 ## Two sessions you open yourself
 
@@ -121,7 +120,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan` to watch both sessions in the terminal.
+Run `langspan watch` to follow both sessions.
 
 ## Optional example without an agent
 

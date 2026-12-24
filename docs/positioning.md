@@ -40,8 +40,8 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-The terminal interface lets an owner pick a lead and up to three other
-agents, then opens each agent's own interface in a `tmux` pane. Version
+`langspan swarm start` takes a lead and up to three other agents, then
+opens each agent's own interface in a `tmux` pane. Version
 0.52.0 ships the launcher for Claude Code and Codex. The lead plans and
 delegates the work; LangSpan coordinates edits, messages and the task
 ledger. See [starting a swarm](usage/start-a-swarm.md) and the retained
@@ -98,9 +98,9 @@ symbol publication is not a released capability. See
 
 ## Claim boundaries
 
-- The coordinator, hooks, CLI, MCP, terminal interface and SQLite run locally.
-  The terminal interface starts and controls swarms. The browser dashboard
-  is retired. No LangSpan hosted account is required. The released
+- The coordinator, hooks, CLI, MCP and SQLite run locally. The CLI starts and
+  controls swarms, and each tool's own status bar shows LangSpan. The browser
+  dashboard and the full-screen terminal view are retired. No LangSpan hosted account is required. The released
   `langspan setup` command connects detected hosts, starts the coordinator
   and installs a login service where supported. The install script, the
   Homebrew tap and the npm package are published.
@@ -143,7 +143,7 @@ symbol publication is not a released capability. See
 - [How it works](https://langspan.dev/#how-it-works) — coordinated edits, messages, integration gates and releases, with each example attributed to its evidence type.
 - [Recorded evidence](https://langspan.dev/#proof) — supported local behavior.
 - [First-run setup](https://langspan.dev/#onboarding) — native onboarding preview, distinct from live agent handshakes.
-- [Terminal workspace](usage/the-live-dashboard.md#watch-from-a-terminal) for agent progress, file activity and waits.
+- [Watch from a terminal](usage/the-live-dashboard.md#watch-from-a-terminal) for agent progress, file activity and waits.
 - [Latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) — installation and release notes, separate from planned work on `trunk`.
 
 Keep release tags and branch names in screenshots, docs and tests where they are actual data. Avoid representing archived demos or prototype metrics as current performance.
