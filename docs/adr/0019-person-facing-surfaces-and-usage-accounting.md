@@ -373,23 +373,6 @@ is not among the events read. An outcome not settled yet is counted as
   setting; tests shorten it with an undocumented environment variable that
   can only shorten it.
 - *Held commits* open no outcome: no write answers them.
-- *Wire protocol version 5.* A CLI or MCP adapter of an earlier build reads a
-  report's counts with `deny_unknown_fields`, so an answer carrying the new
-  field would fail to read as a whole. The protocol is version 5 instead. The
-  daemon answers a version 4 or version 3 request in that version, with the
-  counts' `refusal_outcomes` left out (`protocol_4_shape` in
-  `src/protocol.rs`, applied before version 3's shape). Requests are the
-  same in all three. A version 5 client refused with `unsupported_version` by
-  a daemon of an earlier build asks once more in the version that daemon
-  answered in. Tests:
-  `clients_of_protocol_4_and_3_get_reports_without_refusal_outcomes`
-  (`tests/refusal_outcomes.rs`),
-  `v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors`
-  (`tests/protocol.rs`, against `fixtures/report-response-v5.json` and
-  `fixtures/report-response-v4.json`) and
-  `a_daemon_of_an_earlier_build_is_asked_again_in_its_version`
-  (`src/ipc/client.rs`, for a daemon of version 4 and of version 3).
-
 Nothing reaches a model, and nothing is held or refused because of an
 outcome. The cost is bounded by the events the report already reads. Tests:
 `crates/langspan-core/tests/report.rs` (the window's edge to the
@@ -458,7 +441,7 @@ inherited times, the range of the setting, the list bounds and the cut),
 `src/since.rs` (the section's byte bound at every limit, quoting, the full
 form), `tests/briefing.rs` (a real daemon and real `SessionStart` events)
 and `tests/protocol.rs` (the capability's vectors in
-`fixtures/capabilities/recap_since/`). Not yet run on a host after an
+`fixtures/recap-since-response-v10.json`). Not yet run on a host after an
 overnight gap.
 
 **Status line (row H2), amended 25 November 2026.** H2 is built

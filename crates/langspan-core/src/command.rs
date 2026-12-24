@@ -18,7 +18,6 @@ use crate::{
 };
 use crate::{GitTroubleKind, GitVerb};
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
-use crate::{WakeSetting, WakeStep};
 
 #[cfg(doc)]
 use crate::State;
@@ -459,33 +458,6 @@ pub enum Command {
         waiting: Option<WaitKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_source: Option<String>,
-    },
-    /// Start the host headless for an owner message nobody took (ADR 0049).
-    /// An owner grant, from the CLI only. Replaces any earlier setting.
-    WakeEnable {
-        workspace_id: String,
-        setting: WakeSetting,
-    },
-    WakeDisable {
-        workspace_id: String,
-    },
-    /// The coordinator's wake worker reporting one step of a wake.
-    ObserveWake {
-        workspace_id: String,
-        wake_id: String,
-        step: WakeStep,
-    },
-    /// A starting session names the wake that started its host
-    /// (`LANGSPAN_WAKE_ID`), so it is given that wake's message.
-    WakeAttach {
-        session_id: String,
-        wake_id: String,
-    },
-    /// A woken session's final reply (its `Stop`), at most 400 bytes: what
-    /// its wake answers the owner.
-    WakeAnswer {
-        session_id: String,
-        text: String,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.

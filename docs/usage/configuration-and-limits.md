@@ -114,7 +114,6 @@ does and names the setting:
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
-| `langspan wake enable WORKSPACE` | Starts an agent unattended for an owner message nobody took ([wake](wake-an-agent.md)). |
 
 ```mermaid
 flowchart LR
@@ -274,8 +273,9 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-Stores last written before `0.70.0` are refused on open; stop the daemon and move
-only these files out of the state directory: `state.sqlite3`, and
+Stores last written before `0.70.0` are refused on open. Start `0.70.0` once on
+the store, then this build. To begin again instead, stop the daemon and move only
+these files out of the state directory: `state.sqlite3`, and
 `state.sqlite3-wal` and `state.sqlite3-shm` if present
 ([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).
 If a store still holds unchained rows, the coordinator listens first and finishes chaining them in

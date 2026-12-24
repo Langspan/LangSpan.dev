@@ -73,7 +73,7 @@ pub(super) fn renew(
     turn: &Turn,
     ttl_ms: u64,
     step: &str,
-) -> Result<u16, crate::Error> {
+) -> Result<(), crate::Error> {
     ask(
         state,
         super::fresh_id(request, "renew", &[step]),
@@ -86,7 +86,7 @@ pub(super) fn renew(
             queue: None,
         },
     )
-    .map(|response| response.version)
+    .map(drop)
 }
 
 /// Take the push turn for `target`'s branch (waiting in line up to

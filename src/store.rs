@@ -112,6 +112,9 @@ const SCHEMA_VERSION: i64 = 4;
 const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
 const MIN_COMPATIBLE_STORE_TEXT: &str = "0.70.0";
 
+/// The oldest release whose stores 0.70.0 opens, and so carries to this build.
+const OLDEST_CARRIED_STORE: [u64; 3] = [0, 53, 0];
+
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
 /// the store names the build that can.
@@ -178,10 +181,21 @@ fn store_file_name(path: &Path) -> &str {
         .unwrap_or("state.sqlite3")
 }
 
-fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
+fn refuse_older_store(
+    written: &str,
+    carried: bool,
+    path: &Path,
+) -> Box<dyn std::error::Error + Send + Sync> {
     let name = store_file_name(path);
+    let first = if carried {
+        format!(
+            "start LangSpan {MIN_COMPATIBLE_STORE_TEXT} once, then this version, and nothing is lost; to begin with an empty store instead, "
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "this store was last written by {written}; LangSpan >= {MIN_COMPATIBLE_STORE_TEXT} can no longer upgrade stores written before {MIN_COMPATIBLE_STORE_TEXT}; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store",
+        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, {first}move {} (and {name}-wal, {name}-shm if present) aside, and restart",
         path.display()
     )
     .into()
@@ -203,16 +217,20 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     } else {
         None
     };
+    let mut carried = false;
     let written = match recorded {
         Some(Value::Text(text)) => match release(&text) {
             Some(written) if written >= MIN_COMPATIBLE_STORE => return Ok(text),
-            Some(_) => format!("LangSpan {text}"),
+            Some(written) => {
+                carried = written >= OLDEST_CARRIED_STORE;
+                format!("LangSpan {text}")
+            }
             None => format!("an unrecognized LangSpan version ({text:?})"),
         },
         Some(other) => format!("an unrecognized LangSpan version ({})", value_label(other)),
         None => "an unknown LangSpan version (none recorded)".into(),
     };
-    Err(refuse_older_store(&written, path))
+    Err(refuse_older_store(&written, carried, path))
 }
 
 fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
@@ -805,9 +823,7 @@ impl Store {
         }
         Ok(match command {
             Command::StatusRecords { after, page_bytes } => {
-                self.status_page(after.as_deref(), *page_bytes, |record| {
-                    serde_json::to_string(record).map_err(|error| error.to_string())
-                })
+                self.status_page(after.as_deref(), *page_bytes)
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
             Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
@@ -1112,62 +1128,6 @@ mod tests {
         assert!(store.compaction_due(Instant::now(), Instant::now()));
         drop(store);
         assert!(chain::verify(&path).unwrap().ok);
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
-
-    /// Issue #259, at the store: events the client does not read count
-    /// against neither the page's bytes nor its limit, and those after the
-    /// last event it reads are left to the next page.
-    #[test]
-    fn an_event_page_does_not_spend_its_budget_on_unread_events() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-event-page-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        let mut commands: Vec<Command> = (0..30)
-            .map(|n| Command::WorkspaceRegister {
-                workspace_id: format!("w{n}"),
-                root: format!("/{n}{}", "a".repeat(2000)),
-            })
-            .collect();
-        let register = |session: &str| Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: "w0".into(),
-            parent: None,
-            headless: false,
-        };
-        commands.extend([register("one"), register("two")]);
-        commands.push(Command::WorkspaceRegister {
-            workspace_id: "late".into(),
-            root: "/late".into(),
-        });
-        for (index, command) in commands.iter().enumerate() {
-            let execution = store
-                .execute(&format!("fixture-{index}"), command, command, 1)
-                .unwrap();
-            assert!(!matches!(execution.outcome, Outcome::Error { .. }));
-        }
-        let sessions = |event: &Event| matches!(event, Event::SessionRegistered { .. });
-        let page = |after, limit| match store.event_page(after, limit, sessions, false).unwrap() {
-            Outcome::Events { events } => events,
-            other => panic!("{other:?}"),
-        };
-        let first = page(0, 1);
-        let last = first.last().unwrap();
-        assert!(
-            sessions(&last.event),
-            "the page reached a session: {first:?}"
-        );
-        assert!(first.len() > 30, "the workspaces were held for the reply");
-        let second = page(last.seq, 1);
-        assert!(sessions(&second.last().unwrap().event));
-        let rest = page(second.last().unwrap().seq, 1);
-        assert_eq!(rest.len(), 1, "{rest:?}");
-        assert!(!sessions(&rest[0].event));
-        drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

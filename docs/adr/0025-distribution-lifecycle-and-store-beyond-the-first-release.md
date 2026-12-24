@@ -264,9 +264,7 @@ which holds the compatibility policy).
 
 - **The coordinator says its version.** A new read-only request, `version`,
   answers with the version the running daemon was built as and its process
-  ID. It is answered by the daemon, never recorded and never replayed. It is
-  an addition to wire protocol version 4; a daemon from before it answers
-  with an error, which `doctor` reports as a build older than its own.
+  ID. It is answered by the daemon, never recorded and never replayed.
 - **A binary's version is read, never run.** Every build carries one marker,
   `NUL langspan-binary-version=VERSION NUL`, in its read-only data.
   `doctor` reads each executable that an installed hook or MCP entry for its

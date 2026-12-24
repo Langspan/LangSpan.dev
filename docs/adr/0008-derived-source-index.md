@@ -179,7 +179,7 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v3.json`; test
+`fixtures/graph-symbol-detail-*-v10.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
 in `tests/graph.rs`).
 
@@ -267,7 +267,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
 `tests/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v3.json`.
+in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -384,8 +384,8 @@ in `crates/langspan-graph/tests/resolve.rs`;
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
 `tests/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v4.json` and
-`fixtures/graph-map-*-v4.json`. Not yet called on a host.
+`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
@@ -438,33 +438,6 @@ again, and a redelivery of one notice is still a replay.
 `graph symbol OLD --renamed` follows recorded renames of one kind to the
 newest name. A
 rename across files other than such a move is never inferred.
-Earlier builds read interface changes and history entries with
-`deny_unknown_fields`, and status, briefings, recaps, history and the
-dashboard all carry them, so a per-command flag like `blind_in_scope` would
-not cover every answer. The wire protocol is version 4 instead: version 3
-with `before_name`, `evidence`, `before_path` and `private` in interface
-changes and `after_name`, `evidence` and `before_path` in history entries.
-Requests are the same in both. The daemon answers a version 3 request in
-version 3, without those fields and without private changes. The shape is
-chosen in one place, the protocol adapter, as the reply is encoded, so the
-pure core keeps one serialized form. A client of this build sends
-version 4, and when a daemon of an earlier build refuses it with
-`unsupported_version`, which that build does before reading the command, it
-sends the same request once in version 3. Tests:
-`a_protocol_3_client_reads_answers_after_a_rename_and_a_file_move`
-(`tests/graph.rs`) reads status, a briefing, two histories, a recap and the
-dashboard over the daemon's socket with strict copies of the earlier
-structures (it failed before the change);
-`v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors`
-and `a_version_3_reply_leaves_out_rename_fields_and_private_changes`
-(`tests/protocol.rs`). Version 5 (roadmap H9) later added `refusal_outcomes` to
-a report's counts in the same way
-([ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md)). A client
-asked a daemon of an earlier build again in the version it answered in until
-8 December 2026; every daemon since 0.5.0 speaks version 10, so a client now
-tells such a daemon to restart after upgrading instead
-(`a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again`,
-`src/ipc/client.rs`).
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
@@ -569,7 +542,7 @@ are out of scope, and Git is not read. Tests: the history tests at the end
 of `crates/langspan-core/tests/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v3.json`) in `tests/graph.rs`, with a real daemon,
+(`fixtures/history-request-v10.json`) in `tests/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and
@@ -727,8 +700,7 @@ comparison met such a worktree, or whose own workspace has none, says in one
 line that the index has not finished scanning every worktree yet, instead of
 saying nothing (issue #262); the line is not news by itself, so it rides with
 a briefing delivered for another reason. It is the briefing's
-`inflight_partial`, which protocol version 8 added; clients of version 7
-or earlier are not sent it. Its answer keeps the
+`inflight_partial`. Its answer keeps the
 leading items that fit one response frame and is marked `truncated` when any
 are left out. Tests:
 `another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it`,

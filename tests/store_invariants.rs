@@ -27,7 +27,7 @@
 //! - S13: one coordinator holds `daemon.lock` for its lifetime, rejecting
 //!   concurrent/repeated writers without mutating the lock/socket/store, while
 //!   read-only readers write zero bytes or rows and enforce `SQLITE_OPEN_READ_ONLY`.
-//! - S14: coordinator-generated internal request and wake IDs use a shared
+//! - S14: coordinator-generated internal request IDs use a shared
 //!   monotonic sequence so same-millisecond calls never collide.
 //! - S15: owner-only `0700` state directory, `0600` state files, symbolic-link
 //!   refusal for directory and state files, and coordinator exit when opened to
@@ -37,10 +37,10 @@ mod support;
 
 #[cfg(unix)]
 use langspan::daemon::issue_token;
-use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
+use langspan::daemon::{coordinator_wire_id, internal_request_id};
 use langspan::protocol::{
-    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION,
-    Request, Response, answers, encode, read_frame,
+    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
+    read_frame,
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
@@ -50,8 +50,8 @@ use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
     AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
     LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
-    SymbolFinding, SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing, WakeResult,
-    WakeSetting, WakeStep, validate_request_id,
+    SymbolFinding, SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing,
+    validate_request_id,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -2566,36 +2566,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     );
 }
 
-#[test]
-fn s12_protocol_versions_and_capability_sets_exhaustive() {
-    for version in (0..=255_u16).chain(std::iter::once(u16::MAX)) {
-        let expected = (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&version);
-        assert_eq!(answers(version), expected, "answers({version})");
-    }
-    assert_eq!(OLDEST_PROTOCOL_VERSION, 3);
-    assert_eq!(PROTOCOL_VERSION, 10);
-
-    let mut previous = Capabilities::negotiate(OLDEST_PROTOCOL_VERSION, None);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        for &(name, since) in CAPABILITIES {
-            let expected = since.is_some_and(|intro| intro <= version);
-            assert_eq!(
-                granted.has(name),
-                expected,
-                "version {version} capability {name} (since {since:?})"
-            );
-            if previous.has(name) {
-                assert!(
-                    granted.has(name),
-                    "version {version} dropped capability {name} present in earlier version"
-                );
-            }
-        }
-        previous = granted;
-    }
-}
-
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 256,
@@ -2610,7 +2580,6 @@ proptest! {
     /// names grants exactly the known named capabilities in table order.
     #[test]
     fn s12_named_capabilities_grant_exact_known_subset(
-        version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION,
         mask in any::<u128>(),
         unknown in prop::collection::vec("unknown_[a-z]{1,8}", 0..4),
     ) {
@@ -2618,19 +2587,18 @@ proptest! {
             .iter()
             .enumerate()
             .filter(|(bit, _)| (mask >> bit) & 1 == 1)
-            .map(|(_, (name, _))| (*name).to_owned())
+            .map(|(_, name)| (*name).to_owned())
             .collect();
         let expected = asked.clone();
         asked.extend(unknown);
-        let granted = Capabilities::negotiate(version, Some(&asked));
+        let granted = Capabilities::negotiate(Some(&asked));
         prop_assert_eq!(granted.names(), expected);
     }
 }
 
 /// Verifies S14 using the production coordinator ID helpers
-/// (`internal_request_id`, `wake_step_request_id`, `coordinator_wire_id`):
-/// same-millisecond multi-workspace scan outcomes, same-millisecond wake
-/// `Started` + `Finished`, same-millisecond workspace register/remove/re-register
+/// (`internal_request_id`, `coordinator_wire_id`):
+/// same-millisecond multi-workspace scan outcomes, same-millisecond workspace register/remove/re-register
 /// (`register-git`), and same-millisecond liveness/seen/wire IDs all produce
 /// distinct, valid `request_id`s and commit without `request_id_conflict`.
 #[test]
@@ -2678,82 +2646,6 @@ fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
         matches!(second.outcome, Outcome::ScanObserved { .. }),
         "expected ScanObserved on same-ms second workspace, got {:?}",
         second.outcome
-    );
-
-    let enable = Command::WakeEnable {
-        workspace_id: "w1".into(),
-        setting: WakeSetting {
-            host: "claude-code".into(),
-            path: "/usr/bin/true".into(),
-            after_s: 60,
-            max_per_day: 4,
-            run_limit_s: 60,
-        },
-    };
-    let enabled = store
-        .execute("wake-enable", &enable, &enable, now)
-        .expect("enable wake");
-    assert!(matches!(enabled.outcome, Outcome::Wake { .. }));
-    let send = Command::SendMessage {
-        workspace_id: "w1".into(),
-        from: None,
-        to: None,
-        text: "please check".into(),
-        paths: Vec::new(),
-        to_paths: Vec::new(),
-        to_symbol: None,
-        remote: false,
-        sender_source: None,
-        now: false,
-    };
-    let msg_id = match store
-        .execute("owner-msg", &send, &send, now)
-        .expect("send")
-        .outcome
-    {
-        Outcome::MessageSent { message, .. } => message.message_id,
-        other => panic!("expected MessageSent, got {other:?}"),
-    };
-
-    let wake_id = internal_request_id("wake", generation, now);
-    let other_wake_id = internal_request_id("wake", generation, now);
-    assert_ne!(wake_id, other_wake_id);
-    assert!(validate_request_id(&wake_id).is_ok());
-
-    let step_start_id = wake_step_request_id(&wake_id, now);
-    let step_finish_id = wake_step_request_id(&wake_id, now);
-    assert_ne!(step_start_id, step_finish_id);
-    assert!(validate_request_id(&step_start_id).is_ok());
-    assert!(validate_request_id(&step_finish_id).is_ok());
-
-    let started = Command::ObserveWake {
-        workspace_id: "w1".into(),
-        wake_id: wake_id.clone(),
-        step: WakeStep::Started {
-            message_id: msg_id,
-            pid: 42,
-        },
-    };
-    let finished = Command::ObserveWake {
-        workspace_id: "w1".into(),
-        wake_id,
-        step: WakeStep::Finished {
-            result: WakeResult::Exited,
-            exit_code: Some(1),
-            signal: None,
-        },
-    };
-    let wake_start = store
-        .execute(&step_start_id, &started, &started, now)
-        .expect("wake started");
-    assert!(matches!(wake_start.outcome, Outcome::Wake { .. }));
-    let wake_finish = store
-        .execute(&step_finish_id, &finished, &finished, now)
-        .expect("wake finished");
-    assert!(
-        matches!(wake_finish.outcome, Outcome::Wake { .. }),
-        "expected Wake on same-ms finish step, got {:?}",
-        wake_finish.outcome
     );
 
     let reg_cycle = Command::WorkspaceRegister {
@@ -2881,8 +2773,6 @@ enum S14IdKind {
     Seen,
     RegisterGit,
     Hosts,
-    WakeInterrupted,
-    WakeStep,
     WireInterface,
     WireAlert,
 }
@@ -2894,8 +2784,6 @@ fn s14_id_kind() -> impl Strategy<Value = S14IdKind> {
         Just(S14IdKind::Seen),
         Just(S14IdKind::RegisterGit),
         Just(S14IdKind::Hosts),
-        Just(S14IdKind::WakeInterrupted),
-        Just(S14IdKind::WakeStep),
         Just(S14IdKind::WireInterface),
         Just(S14IdKind::WireAlert),
     ]
@@ -2911,7 +2799,7 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S14 property: every coordinator-generated request/wake ID across all
+    /// S14 property: every coordinator-generated request ID across all
     /// internal kinds, even at repeated `(generation, now_ms)` pairs, is valid
     /// under `validate_request_id` and pairwise distinct.
     #[test]
@@ -2926,18 +2814,6 @@ proptest! {
                 S14IdKind::Seen => internal_request_id("seen", generation, now),
                 S14IdKind::RegisterGit => internal_request_id("register-git", generation, now),
                 S14IdKind::Hosts => internal_request_id("hosts", generation, now),
-                S14IdKind::WakeInterrupted => {
-                    internal_request_id("wake-interrupted", generation, now)
-                }
-                S14IdKind::WakeStep => {
-                    let wake_id = internal_request_id("wake", generation, now);
-                    prop_assert!(
-                        validate_request_id(&wake_id).is_ok(),
-                        "invalid wake_id: {wake_id}"
-                    );
-                    prop_assert!(seen.insert(wake_id.clone()), "duplicate wake_id: {wake_id}");
-                    wake_step_request_id(&wake_id, now)
-                }
                 S14IdKind::WireInterface => {
                     let g = generation.to_string();
                     coordinator_wire_id("interface", &["w1", "/repo/w1", "0", "src/a.rs", &g])

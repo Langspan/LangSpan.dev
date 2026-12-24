@@ -29,9 +29,9 @@ private one:
 - The daemon listens on an owner-only Unix socket. Each connection carries
   one newline-terminated JSON request of at most 64 KiB and one answer
   (`src/protocol.rs`, `MAX_FRAME_BYTES`).
-- Wire version 10 is current. Versions 3 to 10 are frozen shapes, and a new
-  field adds a named capability, not a version (ADR 0037). Golden vectors in
-  `fixtures/*-vN.json` and `fixtures/capabilities/` pin the shapes.
+- Wire version 10 is the only one, and a new field adds a named capability,
+  not a version (ADR 0037). Golden vectors in `fixtures/*-v10.json` pin the
+  shapes.
 - The pure core decides and replays. `langspan_core::decide(state, command,
   request_id, now_ms)` returns the events and the outcome without changing
   state. `apply(state, event)` folds one event into the state. The caller
@@ -497,8 +497,7 @@ an addition a capability:
 | `composition_table` | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
-None of the four has a "since" version, so only a client that names it gets
-it. Versions 3 to 10 keep their frozen shapes and vectors. The spec defines
+The spec defines
 **protocol 1** as wire version 10 with those four capabilities. A
 coordinator conforms when it grants all four and passes the suite. A breaking
 change, such as withdrawing a capability or redefining a field, becomes
@@ -507,10 +506,7 @@ protocol 2 and wire version 11.
 The mapping is built
 ([#639](https://github.com/Langspan/LangSpan.dev/issues/639)): the table
 above names the four, and `tests/protocol_conformance.rs` fails when it or
-the spec's status table names others, or when one gains a "since" version.
-`docs/protocol/vectors/versioning.json` replays a version 3 client beside a
-protocol 1 client, each sent its own frame, and a client naming a capability
-the coordinator lacks, answered with what it was granted.
+the spec's status table names others.
 
 The composition table carries its own `table_version`. A cell change that
 only relaxes a conflict keeps protocol 1. The log records the table's hash,
@@ -605,8 +601,7 @@ subscriptions and the loopback WebSocket (#628, #653) and the embedding API
 - **A plain HTTP service.** Request and answer over HTTP cannot carry a
   subscription's push without another mechanism. The WebSocket covers both.
 - **Wire version 11 for protocol 1.** ADR 0037 exists to avoid one version
-  per feature. Every slice here adds fields, so capabilities carry it, and
-  versions 3 to 10 lose nothing.
+  per feature. Every slice here adds fields, so capabilities carry it.
 - **Conflict rules as code.** That is today's state, and Rust's exhaustive
   `match` already catches a missing case. But another implementation cannot
   share a `match`, and nothing checks that two implementations agree. A table

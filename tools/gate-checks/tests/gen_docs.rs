@@ -13,9 +13,9 @@ const CAPABILITY_DOC: &str = "docs/adr/0037-protocol-capabilities.md";
 const FEATURE_MAP: &str = "docs/feature-map.json";
 const FEATURE_PAGE: &str = "docs/feature-map.md";
 
-const PROTOCOL: &str = "pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
-    (\"anchored_notes\", Some(PROTOCOL_VERSION_9)),
-    (\"recap_since\", None),
+const PROTOCOL: &str = "pub const CAPABILITIES: &[&str] = &[
+    \"anchored_notes\",
+    \"recap_since\",
 ];
 ";
 
@@ -146,11 +146,11 @@ fn takes_since_version_from_the_protocol_source() {
     ws.run(&[]);
     let adr = ws.read(CAPABILITY_DOC);
     assert!(
-        adr.contains("| `anchored_notes` | a note's `anchor` | 9 |\n"),
+        adr.contains("| `anchored_notes` | a note's `anchor` |\n"),
         "{adr}"
     );
     assert!(
-        adr.contains("| `recap_since` | a recap's `since` | none |\n"),
+        adr.contains("| `recap_since` | a recap's `since` |\n"),
         "{adr}"
     );
 }
@@ -201,7 +201,7 @@ fn a_capability_without_an_entry_fails_naming_it() {
     assert_eq!(code, 2, "{report}");
     assert!(
         report.contains(
-            "capability recap_since has no docs/tables/capabilities/recap_since.txt; write the fields it gates there"
+            "capability recap_since has no docs/tables/capabilities/recap_since.txt; write the fields it adds there"
         ),
         "{report}"
     );
@@ -304,7 +304,7 @@ fn add(ws: &Workspace, tool: &str, capability: &str) {
     );
     let text = ws.read(PROTOCOL_PATH);
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let line = format!("    (\"{capability}\", None),\n");
+    let line = format!("    \"{capability}\",\n");
     let mut rows: Vec<&str> = lines[1..lines.len() - 1].to_vec();
     rows.push(&line);
     rows.sort();
@@ -324,7 +324,7 @@ fn two_branches_adding_items_merge_cleanly() {
     ws.write("docs/tables/capabilities/renames.txt", "r\n");
     ws.write(
         PROTOCOL_PATH,
-        &PROTOCOL.replace("];", "    (\"renames\", None),\n];"),
+        &PROTOCOL.replace("];", "    \"renames\",\n];"),
     );
     assert_eq!(ws.run(&[]).0, 0);
     ws.git(&["init", "-q", "-b", "main"]);
@@ -352,11 +352,8 @@ fn two_branches_adding_items_merge_cleanly() {
         "{page}"
     );
     let adr = ws.read(CAPABILITY_DOC);
-    assert!(
-        adr.contains("| `briefing_memory` | fields | none |\n"),
-        "{adr}"
-    );
-    assert!(adr.contains("| `trails` | fields | none |\n"), "{adr}");
+    assert!(adr.contains("| `briefing_memory` | fields |\n"), "{adr}");
+    assert!(adr.contains("| `trails` | fields |\n"), "{adr}");
 }
 
 fn issue(number: u32, title: &str, area: Option<&str>, body: &str) -> String {

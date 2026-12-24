@@ -1,5 +1,5 @@
-//! The stores release 0.70.0 wrote (`tests/fixtures/store-0.70.0/`, ADR
-//! 0015) replayed through the core: each store's events fold to the state
+//! The golden stores (`tests/fixtures/store-<release>/`, ADR 0015)
+//! replayed through the core: each store's events fold to the state
 //! committed beside it, `<store>.state.json`. The events are applied as the
 //! store recovers them, in sequence order, with the core's `apply`; opening a
 //! `Store` would add a boot stamped with this run's clock. A change to the
@@ -10,6 +10,8 @@
 #[allow(dead_code)]
 #[path = "../crates/langspan-core/tests/support/snapshot.rs"]
 mod snapshot;
+#[path = "support/golden_stores.rs"]
+mod stores;
 
 use langspan_core::{Event, State, apply};
 use rusqlite::{Connection, OpenFlags};
@@ -42,13 +44,11 @@ fn replay(store: &Path) -> State {
 
 #[test]
 fn every_golden_store_replays_to_its_committed_state() {
-    let stores = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/store-0.70.0");
-    let differences: Vec<String> = ["alice", "bob"]
+    let differences: Vec<String> = stores::golden_stores()
         .iter()
-        .filter_map(|name| {
-            let store = stores.join(format!("{name}.sqlite3"));
+        .filter_map(|(_, store)| {
             let snapshot = store.with_extension("state.json");
-            snapshot::differs(&snapshot, &snapshot::state_json(&replay(&store)))
+            snapshot::differs(&snapshot, &snapshot::state_json(&replay(store)))
         })
         .collect();
     assert!(differences.is_empty(), "{}", differences.join("\n\n"));

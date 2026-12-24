@@ -16,17 +16,12 @@ fn summary_command(root: Option<&str>) -> Command {
     }
 }
 
-fn summary(state: &Path, root: Option<&str>) -> Result<Option<StateSummary>, crate::Error> {
+fn summary(state: &Path, root: Option<&str>) -> Result<StateSummary, crate::Error> {
     match client::call(state, &Request::new("read", summary_command(root))) {
         Ok(Response {
             outcome: Outcome::StateSummary { summary, .. },
             ..
-        }) => Ok(Some(summary)),
-        Err(ClientError::Refused(_)) => Ok(None),
-        Ok(Response {
-            outcome: Outcome::Error { code, .. },
-            ..
-        }) if code == "invalid_request" || code == "unsupported_version" => Ok(None),
+        }) => Ok(summary),
         Ok(other) => Err(format!("state summary request failed: {:?}", other.outcome).into()),
         Err(error) => Err(error.into()),
     }
@@ -37,7 +32,7 @@ pub fn status_json(state: &Path, response: &Response) -> Result<String, crate::E
     struct Status<'a> {
         #[serde(flatten)]
         response: &'a Response,
-        summary: Option<StateSummary>,
+        summary: StateSummary,
     }
     Ok(serde_json::to_string(&Status {
         response,
@@ -103,16 +98,9 @@ fn stream(
     if remaining == 0 {
         return Ok(0);
     }
-    let read_summary = || {
-        summary(state, root)?.ok_or_else(|| {
-            crate::Error::from(
-                "The coordinator needs the state_summary capability to watch events.",
-            )
-        })
-    };
     line(
         out,
-        json!({"type":"snapshot","seq":seq,"summary":read_summary()?}),
+        json!({"type":"snapshot","seq":seq,"summary":summary(state, root)?}),
     )?;
     remaining -= 1;
     while remaining > 0 {
@@ -125,7 +113,7 @@ fn stream(
         if page.is_empty() {
             continue;
         }
-        let current = read_summary()?;
+        let current = summary(state, root)?;
         for event in page {
             seq = event.seq;
             let event = serde_json::to_value(event.event)?;

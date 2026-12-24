@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Request, encode, fits, fits_with};
+use langspan::protocol::{PROTOCOL_VERSION, Request, encode};
 use langspan_core::{Command, Outcome, Route, State, decide};
 
 macro_rules! vectors {
@@ -75,11 +75,6 @@ vectors! {
         SwarmAttach => "swarm-attach-command-v10.json",
         SwarmStop => "swarm-stop-command-v10.json",
         ObserveSessionWaiting => "observe-session-waiting-command-v10.json",
-        WakeEnable => "wake-enable-command-v10.json",
-        WakeDisable => "wake-disable-command-v10.json",
-        ObserveWake => "observe-wake-command-v10.json",
-        WakeAttach => "wake-attach-command-v10.json",
-        WakeAnswer => "wake-answer-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
         LandingReadiness => "landing-readiness-command-v10.json",
         RecordLanding => "record-landing-command-v10.json",
@@ -256,7 +251,7 @@ fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
 /// without it, which stays the shape older clients send. Only a daemon that
 /// grants `push_messages` is sent it.
 #[test]
-fn a_message_sent_now_round_trips_and_goes_only_to_a_daemon_that_pushes() {
+fn a_message_sent_now_round_trips() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/send-message-now-request-v10.json");
     let wire = std::fs::read(path).unwrap();
@@ -266,13 +261,6 @@ fn a_message_sent_now_round_trips_and_goes_only_to_a_daemon_that_pushes() {
         Command::SendMessage { now: true, .. }
     ));
     assert_eq!(encode(&request).unwrap(), wire);
-    let granted = |names: &[&str]| {
-        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
-        Capabilities::negotiate(PROTOCOL_VERSION, Some(&names))
-    };
-    assert!(fits_with(granted(&["push_messages"]), &request.command));
-    assert!(!fits_with(granted(&["remote_messages"]), &request.command));
-    assert!(!fits(PROTOCOL_VERSION, &request.command));
 }
 
 /// Today's route of each command, read from the three routing sites before
@@ -432,28 +420,10 @@ fn a_rejoining_member_sends_its_pane_and_name() {
 }
 
 #[test]
-fn state_summary_requires_an_explicit_grant_at_every_supported_version() {
-    let request: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/state-summary-command-v10.json"))
-            .unwrap();
-    for version in 3..=10 {
-        assert!(!fits(version, &request.command));
-        assert!(!fits_with(
-            Capabilities::negotiate(version, Some(&[])),
-            &request.command
-        ));
-        assert!(fits_with(
-            Capabilities::negotiate(version, Some(&["state_summary".into()])),
-            &request.command
-        ));
-    }
-}
-
-#[test]
 fn the_state_summary_request_names_its_own_capability() {
     let wire = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/fixtures/capabilities/state_summary/request.json"
+        "/fixtures/state-summary-request-v10.json"
     ))
     .unwrap();
     let request: Request = serde_json::from_slice(&wire).unwrap();

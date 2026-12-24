@@ -2,7 +2,7 @@
 //! own store connection and queues matching frames in log order without
 //! blocking on connections or the state owner.
 
-use crate::protocol::{self, Capabilities, Frame, ResyncReason, encode_frame};
+use crate::protocol::{self, Capabilities, Frame, ResyncReason};
 use crate::store::{Committed, EventReader};
 use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
@@ -215,11 +215,7 @@ type Ending = Option<(u64, ResyncReason)>;
 
 fn deliver(stream: &Stream, through: u64, frame: &Frame) -> Result<(), Ending> {
     let before = through.saturating_sub(1);
-    let Some(line) =
-        encode_frame(stream.granted, frame).map_err(|_| Some((before, ResyncReason::TooLarge)))?
-    else {
-        return Ok(());
-    };
+    let line = protocol::encode(frame).map_err(|_| Some((before, ResyncReason::TooLarge)))?;
     stream.queue.try_send(line).map_err(|e| match e {
         queue::error::TrySendError::Full(_) => Some((before, ResyncReason::QueueFull)),
         queue::error::TrySendError::Closed(_) => None,

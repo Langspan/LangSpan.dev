@@ -18,7 +18,10 @@ fn setup_connects_after_a_yes_and_bare_langspan_says_so() {
         serde_json::from_slice(&fs::read(&settings).expect(&shown)).unwrap();
     for event in ["SessionStart", "PreToolUse"] {
         let hook = &written["hooks"][event][0]["hooks"][0]["command"];
-        assert!(hook.as_str().is_some_and(|c| c.contains("langspan")), "{written}");
+        assert!(
+            hook.as_str().is_some_and(|c| c.contains("langspan")),
+            "{written}"
+        );
     }
     let bare = inline_run(&home, &base, &[], &[]);
     assert!(bare.contains("Connected: Claude Code"), "{bare}");

@@ -141,18 +141,12 @@ field added at any level.
 When an addition needs what:
 
 - A field added to a response-only object needs no version and no capability
-  of its own. A client without `tolerant_responses` (every release up to
-  0.5.1) is strict, so the daemon leaves the field out for it, in the one
-  place `encode_with` shapes such clients' answers.
+  of its own.
 - A field added to an object that is stored or sent in a request, a new event
   type, and a request a daemon must understand each still add a capability.
 - The version changes only when a field is removed or changes meaning, or a
-  capability is withdrawn. A request that needs something an older daemon
-  cannot do is a capability checked before it is sent (`fits_with`), not a
-  version.
-- Versions 3 to 10 stay frozen: their shapes come from the capability table,
-  and no function per version (`protocol_N_shape`) is added again. A test
-  checks for one.
+  capability is withdrawn. A daemon of an earlier build refuses a request it
+  cannot read, and the client says to restart it.
 
 An event this build cannot read in a page is kept as an opaque event
 (issue #413): its type name and sequence, without its fields (events have no
@@ -162,9 +156,7 @@ becomes `Event::Opaque`, so every event the daemon sent arrives and is
 counted, and `langspan events` shows an unknown type rather than a gap. The
 store reads `Event` strictly and never reads or replays an opaque one
 (`apply` refuses it), so a log from a newer build is still refused. The
-capability is `opaque_events`: a daemon sends every event to a client that
-names it, and withholds, as before, from one that does not, so frozen
-releases keep the withholding of ADR 0037. The fields of an opaque event
+daemon sends every event to every client. The fields of an opaque event
 stay out of reach until the client upgrades; reading them as a JSON value
 is not built.
 

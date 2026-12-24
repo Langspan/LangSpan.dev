@@ -1,6 +1,11 @@
 # ADR 0049: Start an agent for a message nobody has taken
 
-**Status:** Accepted (29 November 2026, by the owner). Written 28 November
+**Status:** Withdrawn, 23 December 2026: nobody used it, and `langspan wake`
+and everything below was removed. A message nobody takes waits for the next
+session of its workspace. Old wake events stay readable and change nothing.
+Nothing cleans up `wake-worktrees/` or `langspan/wake/*` branches: the one
+installation has neither, and a branch can hold unmerged work.
+Accepted (29 November 2026, by the owner). Written 28 November
 2026 for [issue #22](https://github.com/Langspan/LangSpan.dev/issues/22)
 (roadmap A17). The owner's answers are under
 [the owner's decisions](#the-owners-decisions). It answers the condition
@@ -270,7 +275,7 @@ core's rule takes the length of a second as an argument, and the worker's
 | Elevation of privilege | **The woken agent runs outside any caller's sandbox**, as the coordinator's user, under the host's own settings. A confined agent that can reach the socket can, by sending an owner message and ending, get an agent started that is not confined the way it was. Turning wake on is the owner's grant of this, refused without `owner_grants`, and the host's unattended permissions bound what the woken agent can do. An owner who runs agents in a sandbox for safety should leave wake off, or give the host's headless mode no more than the sandbox allows |
 
 The threat model gains a section
-["Waking an agent"](../security/threat-model.md#waking-an-agent) with this
+"Waking an agent" (in `docs/security/threat-model.md`) with this
 table, in the same pull request as this record.
 
 ## The owner's decisions

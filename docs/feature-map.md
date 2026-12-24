@@ -32,7 +32,7 @@ A status says how far a feature has gone:
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 12 | 12 | 0 | 0 |
-| [Swarms](#swarms) | 6 | 3 | 0 | 3 |
+| [Swarms](#swarms) | 5 | 2 | 0 | 3 |
 | [Live workspace](#live-workspace) | 3 | 3 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
 | [Product value](#product-value) | 6 | 5 | 0 | 1 |
@@ -336,17 +336,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Tests:** `tests/swarm_control.rs`, `tests/swarm_hook.rs`
 - **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
 
-### Wake an agent
-
-`wake`: Start Claude Code headless in a worktree of its own for an owner message nobody took up; an owner grant, off by default.
-
-- **Status:** released
-- **Where you meet it:** `langspan wake enable WORKSPACE --host claude-code`, `langspan wake disable WORKSPACE`
-- **Code:** `src/cli/wake.rs`, `crates/langspan-core/src/wake.rs`
-- **Docs:** [docs/usage/wake-an-agent.md](usage/wake-an-agent.md)
-- **Tests:** `tests/wake.rs`
-- **Verify:** langspan wake enable WORKSPACE --host claude-code --request-id ID; workspace list shows wake on
-
 ### Add agents, leave and reattach
 
 `swarm-lifecycle`: Let the lead add agents, let you leave and reattach to a swarm, and end a run.
@@ -439,7 +428,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
 - **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
+- **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
 
 ### Combined check
