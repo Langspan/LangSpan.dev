@@ -70,9 +70,9 @@ mod unix {
         "core.splitIndex=false",
     ];
 
-    struct Source {
-        index: PathBuf,
-        found: Metadata,
+    pub(super) struct Source {
+        pub(super) index: PathBuf,
+        pub(super) found: Metadata,
     }
 
     pub(super) fn status(
@@ -173,9 +173,10 @@ mod unix {
             .is_ok_and(|then| then.elapsed().is_ok_and(|age| age < limit))
     }
 
-    struct Making {
+    pub(super) struct Making {
         directory: PathBuf,
         started: SystemTime,
+        copied: u64,
     }
 
     impl Drop for Making {
@@ -185,7 +186,7 @@ mod unix {
     }
 
     impl Making {
-        fn new(folder: &Path, checkout: &str, source: &Source) -> Option<Self> {
+        pub(super) fn new(folder: &Path, checkout: &str, source: &Source) -> Option<Self> {
             private_directory(folder).ok()?;
             let number = MADE.fetch_add(1, Ordering::Relaxed);
             let name = format!("{checkout}.{}-{number}.new", std::process::id());
@@ -193,8 +194,13 @@ mod unix {
             let _ = fs::remove_dir_all(&directory);
             new_private_directory(&directory).ok()?;
             let started = fs::symlink_metadata(&directory).ok()?.modified().ok()?;
-            let making = Self { directory, started };
+            let mut making = Self {
+                directory,
+                started,
+                copied: 0,
+            };
             fs::copy(&source.index, making.index()).ok()?;
+            making.copied = fs::symlink_metadata(making.index()).ok()?.ino();
             making.date(source.found.modified().ok()?)?;
             source.unmoved().then_some(making)
         }
@@ -211,8 +217,12 @@ mod unix {
             rustix::fs::fsync(&file).ok()
         }
 
-        fn publish(&self, kept: &Path) {
-            if self.date(self.started).is_some() {
+        /// Git replaces an index it writes. One it left as it was copied must
+        /// not get a later date: that would hide what changed before it.
+        pub(super) fn publish(&self, kept: &Path) {
+            let written =
+                fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
+            if written && self.date(self.started).is_some() {
                 let _ = fs::rename(self.index(), kept);
             }
         }

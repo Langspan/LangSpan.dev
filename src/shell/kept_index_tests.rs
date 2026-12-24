@@ -4,6 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -15,6 +16,8 @@ const STATUS: [&str; 6] = [
     "--untracked-files=all",
     "--no-renames",
 ];
+
+static SETTLED: AtomicU64 = AtomicU64::new(0);
 
 struct Checkout(PathBuf);
 
@@ -53,12 +56,16 @@ impl Checkout {
     }
 
     fn asked(&self) -> Vec<u8> {
-        let (root, state) = (self.root(), self.0.join("state"));
+        self.asked_at(&self.root(), &self.root().join(".git"))
+    }
+
+    fn asked_at(&self, root: &Path, git_dir: &Path) -> Vec<u8> {
+        let state = self.0.join("state");
         let deadline = Instant::now() + Duration::from_secs(30);
         status(
             super::Copy::Make,
             &state,
-            (&root, &root.join(".git")),
+            (root, git_dir),
             &STATUS,
             deadline,
             1 << 20,
@@ -67,12 +74,13 @@ impl Checkout {
     }
 
     fn plain(&self) -> Vec<u8> {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        crate::git::output(&self.root(), &STATUS, deadline, 1 << 20).unwrap()
+        plain_at(&self.root())
     }
 
+    /// Time passes: each directory changed since the last call gets an old
+    /// time that no other has had.
     fn settle(&self) {
-        let then = SystemTime::now() - Duration::from_secs(3600);
+        let recent = SystemTime::now() - Duration::from_secs(1800);
         let mut waiting = vec![self.root()];
         while let Some(folder) = waiting.pop() {
             for entry in fs::read_dir(&folder).unwrap().flatten() {
@@ -80,7 +88,10 @@ impl Checkout {
                     waiting.push(entry.path());
                 }
             }
-            times(&folder, then);
+            if fs::metadata(&folder).unwrap().modified().unwrap() > recent {
+                let back = 3600 + SETTLED.fetch_add(1, Ordering::Relaxed);
+                times(&folder, SystemTime::now() - Duration::from_secs(2 * back));
+            }
         }
     }
 
@@ -90,6 +101,16 @@ impl Checkout {
             .map(|entry| entry.unwrap().path())
             .collect()
     }
+}
+
+fn plain_at(root: &Path) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    crate::git::output(root, &STATUS, deadline, 1 << 20).unwrap()
+}
+
+fn has_the_cache(copy: &Path) -> bool {
+    let bytes = fs::read(copy).unwrap();
+    bytes.windows(4).any(|word| word == b"UNTR")
 }
 
 impl Drop for Checkout {
@@ -184,7 +205,9 @@ fn take(checkout: &Checkout, step: &Step) {
             let folder = root.join(path);
             if let Some(then) = modified(&folder) {
                 fs::write(folder.join(format!("new{n}")), "n").unwrap();
-                times(&folder, then);
+                if cfg!(target_os = "macos") {
+                    times(&folder, then);
+                }
             }
         }
         Step::Move(path) => {
@@ -264,12 +287,7 @@ fn a_copy_is_kept_until_the_index_changes_and_the_users_own_is_left_alone() {
     let first = checkout.copies();
     assert_eq!(first.len(), 1, "{first:?}");
     let made = fs::metadata(&first[0]).unwrap().modified().unwrap();
-    assert!(
-        fs::read(&first[0])
-            .unwrap()
-            .windows(4)
-            .any(|word| word == b"UNTR")
-    );
+    assert!(has_the_cache(&first[0]));
     checkout.asked();
     assert_eq!(checkout.copies(), first);
     assert_eq!(fs::metadata(&first[0]).unwrap().modified().unwrap(), made);
@@ -362,4 +380,51 @@ fn what_a_stopped_hook_or_a_removed_checkout_left_is_never_read_and_goes() {
     let mut expected = vec![copy, recent];
     expected.sort();
     assert_eq!(left, expected);
+}
+
+#[test]
+fn a_copy_git_did_not_write_is_not_kept() {
+    let checkout = Checkout::new("unwritten");
+    let folder = checkout.0.join("state/git-index");
+    let index = checkout.root().join(".git/index");
+    let found = fs::symlink_metadata(&index).unwrap();
+    let source = super::unix::Source { index, found };
+    let making = super::unix::Making::new(&folder, "c", &source).unwrap();
+    making.publish(&folder.join("kept"));
+    assert!(!folder.join("kept").exists());
+}
+
+const CHILD: &str = "LS_KEPT_INDEX_TEST_CHILD";
+
+/// Run by `an_inherited_refusal_of_optional_locks_hides_no_change`.
+#[test]
+fn copies_hold_the_cache_in_this_environment() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let checkout = Checkout::new("no-locks");
+    checkout.asked();
+    let copies = checkout.copies();
+    assert!(copies.iter().all(|copy| has_the_cache(copy)), "{copies:?}");
+    fs::write(checkout.root().join("a.txt"), "z\n").unwrap();
+    assert_eq!(checkout.asked(), checkout.plain());
+}
+
+#[test]
+fn an_inherited_refusal_of_optional_locks_hides_no_change() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "shell::kept_index::tests::copies_hold_the_cache_in_this_environment",
+        ])
+        .env(CHILD, "1")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

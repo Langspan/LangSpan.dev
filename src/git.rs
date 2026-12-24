@@ -635,6 +635,7 @@ pub(crate) fn run_locking(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
+        .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
     match bounded::run(
         &mut command,

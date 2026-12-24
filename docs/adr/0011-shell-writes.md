@@ -756,7 +756,8 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   that answers, and so it is after ten minutes.
 - A copy carries the time its reading began. Git looks again at a file or
   directory changed no earlier than its index, so nothing that changed while
-  the copy was made is missed.
+  the copy was made is missed. A copy Git did not write, say on a full disk,
+  is not kept.
 - The start of a session records what differs from `HEAD` with the same status,
   from a copy when there is one. It makes none: it takes attributes from the
   empty tree, so that no filter program runs, and what Git notes then is not
@@ -770,6 +771,9 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   minutes.
 - The cache does not see an untracked directory become a repository of its own
   or stop being one. When what is listed shows either, Git is asked as before.
+- Git compares change times by the second. It misses a change to a directory
+  that kept its size and had its old time put back in the second in which Git
+  last looked at it. Git has that limit for files, with or without the cache.
 - The cache relies on directory times, so it is used only on APFS, HFS+, ext4,
   XFS, Btrfs and tmpfs. Elsewhere, with `GIT_DIR` or `GIT_INDEX_FILE` set, or
   when anything about the copy fails, Git is asked as before.
