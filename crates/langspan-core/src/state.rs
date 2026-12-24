@@ -491,7 +491,6 @@ impl SnapshotRecord {
         state.unsettled = self.unsettled;
         state.renames = self.renames;
         state.trails = self.trails;
-        state.units = self.units;
         state
     }
 }

@@ -1152,7 +1152,7 @@ pub(crate) fn decide_holders(
         &SessionId::from(session_id.as_str()),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
-        (&regions, &[]),
+        &regions,
         true,
         now_ms,
     );

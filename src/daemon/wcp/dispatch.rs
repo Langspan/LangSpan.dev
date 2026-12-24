@@ -112,7 +112,7 @@ async fn perform(context: &Context, action: Action) -> Step {
     match action {
         Action::Reply(value) => Step::Reply(value),
         Action::Silent => Step::None,
-        Action::Discover(frame) => discover(context, &frame),
+        Action::Discover(frame) => discover(&frame),
         Action::Call(call) => perform_call(context, call).await,
         Action::Subscribe(sub) => {
             let after = match sub.after {
@@ -133,7 +133,7 @@ async fn perform(context: &Context, action: Action) -> Step {
     }
 }
 
-fn discover(context: &Context, frame: &Value) -> Step {
+fn discover(frame: &Value) -> Step {
     let bytes = super::answer(frame);
     if bytes.is_empty() {
         return Step::None;

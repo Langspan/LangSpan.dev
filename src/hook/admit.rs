@@ -352,11 +352,7 @@ impl Session<'_> {
                         if release.is_err() || Instant::now() >= self.deadline {
                             return Err(self.keep_refusal(
                                 ids,
-                                deny_after_wait(
-                                    &waiting.holders,
-                                    &located.1,
-                                    started_wait.elapsed(),
-                                ),
+                                deny_after_wait(&waiting, &located.1, started_wait.elapsed()),
                             ));
                         }
                     }
