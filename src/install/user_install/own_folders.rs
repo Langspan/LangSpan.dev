@@ -6,9 +6,11 @@ const MORE: &str = "additionalDirectories";
 
 pub(crate) fn plan(
     settings: &mut Value,
-    state_dir: &Path,
-    allowed: bool,
+    (state_dir, allowed, with_landing): (&Path, bool, bool),
 ) -> Result<(), crate::Error> {
+    if allowed && !with_landing {
+        return Ok(());
+    }
     let folders = state_dir.join("folders");
     let folders = folders.to_str().ok_or("the state folder is not UTF-8")?;
     let all = settings.as_object_mut().ok_or("not a JSON object")?;

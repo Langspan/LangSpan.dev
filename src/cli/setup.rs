@@ -502,6 +502,14 @@ fn grok_status_line<'a>(
     }))
 }
 
+fn hooks_removed_when(install: bool) -> RemovePolicy {
+    if install {
+        RemovePolicy::Never
+    } else {
+        RemovePolicy::EmptyJsonObject
+    }
+}
+
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator.
 /// Every file is planned, and every refusal raised, before anything is
@@ -627,16 +635,8 @@ fn user_install(
     let mut plans: Vec<FilePlan> = Vec::new();
     notes.extend(hooked_tools.then(|| unhooked_note(&vendors)).flatten());
     let registration = registration.as_ref();
-    let folders_in = state_dir.as_path();
-    let folders = match install {
-        true => mode.shows_landing().then_some(true),
-        false => Some(false),
-    };
-    let hooks_remove = if install {
-        RemovePolicy::Never
-    } else {
-        RemovePolicy::EmptyJsonObject
-    };
+    let folders = (state_dir.as_path(), install, mode.shows_landing());
+    let hooks_remove = hooks_removed_when(install);
     for &vendor in &vendors {
         let server = servers
             .iter()
@@ -655,9 +655,7 @@ fn user_install(
                 }
                 let mut planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
-                    if let Some(allowed) = folders {
-                        user_install::own_folders::plan(&mut planned, folders_in, allowed)?;
-                    }
+                    user_install::own_folders::plan(&mut planned, folders)?;
                     user_install::plan_status_line(planned, status_line, "Claude Code")
                         .map_err(Into::into)
                 } else {

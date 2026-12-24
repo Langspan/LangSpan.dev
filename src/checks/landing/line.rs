@@ -15,6 +15,7 @@ use crate::{
         CALLED, LANDS, NOT_ON, OFF, ON, STARTING, folders_of, has_agreed, made_for, own_place,
         retention_days, sender_of, unfinished,
     },
+    ownership::worktree::push_hook,
     process::{
         bounded::{poll_until, wait_for_deadline},
         group::{end_noted, noted},
@@ -265,6 +266,11 @@ impl Place {
         )?)
     }
 
+    /// A lander may have answered the first call before the piece was there.
+    pub(super) fn call_again(&self) {
+        let _ = self.call();
+    }
+
     pub(super) fn is_called(&self) -> bool {
         self.called().is_some()
     }
@@ -312,7 +318,8 @@ impl Place {
         }
         let _ = std::fs::remove_file(self.own.join(STUCK));
         let (remote, onto) = (&self.remote, &self.onto);
-        match push_candidate(&self.root, remote, onto, &commit, soon())? {
+        let no_hook_file = push_hook::is_only_ours(&self.root, soon());
+        match push_candidate(&self.root, remote, onto, &commit, no_hook_file, soon())? {
             None => {}
             Some(refusal) if refusal.stale() => return Ok(None),
             Some(refusal) if refusal.is_final() => {

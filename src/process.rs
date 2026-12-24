@@ -3,6 +3,7 @@ use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
 pub(crate) mod exit_signals;
+pub(crate) mod git;
 pub(crate) mod group;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]
