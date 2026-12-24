@@ -185,7 +185,7 @@ nothing writes nothing, not even a receipt. Nothing is deleted: only
 
 A briefing carries an anchored note to sessions whose files are the anchor's
 file or the note's files, or mention the name (a name lookup in the index, as
-`langspan_references`), never to every session. The four notes it holds are
+`graph references`), never to every session. The four notes it holds are
 chosen current and plain notes first, then unknown, then changed and gone,
 each newest first; a note whose state changes is told again. The line names
 the definition and its state, then the tags, for example `Remembered for this

@@ -1,12 +1,12 @@
 //! Holding each tool result to one frame: the encoded size, the cut pages
 //! and their notes, and the error that replaces an answer too large to send.
 
-use langspan_core::{History, Outcome, Recall};
+use langspan_core::{Outcome, Recall};
 use rmcp::ErrorData;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::json;
 
-use super::{HISTORY_LABEL, RECALL_LABEL};
+use super::RECALL_LABEL;
 use crate::protocol::{MAX_FRAME_BYTES, Response};
 
 /// Room left in one frame for the JSON-RPC envelope around a tool result:
@@ -231,28 +231,6 @@ pub(super) fn recall_result(response: Response) -> Result<CallToolResult, ErrorD
         labelled(with(recall), RECALL_LABEL).is_ok_and(|result| fits_one_frame(&result))
     });
     labelled(with(&found), RECALL_LABEL).map(|result| within_one_frame(result, &request_id))
-}
-
-/// The history tool's result, held to one frame as the recall's is: the
-/// oldest entries are dropped, a whole event's at a time, and the history
-/// marked truncated with a `next_seq`, until the result passes
-/// `fits_one_frame`.
-pub(super) fn history_result(response: Response) -> Result<CallToolResult, ErrorData> {
-    let request_id = response.request_id.clone();
-    let Outcome::History { history } = &response.outcome else {
-        return labelled(response, HISTORY_LABEL)
-            .map(|result| within_one_frame(result, &request_id));
-    };
-    let with = |history: &History| {
-        response.with_outcome(Outcome::History {
-            history: history.clone(),
-        })
-    };
-    let mut found = history.clone();
-    found.shrink_until(|history| {
-        labelled(with(history), HISTORY_LABEL).is_ok_and(|result| fits_one_frame(&result))
-    });
-    labelled(with(&found), HISTORY_LABEL).map(|result| within_one_frame(result, &request_id))
 }
 
 /// A read's tool result with `label` placed first, unless it is an error.

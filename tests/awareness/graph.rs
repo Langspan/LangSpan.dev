@@ -2023,49 +2023,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
     let status: Value = serde_json::from_str(&text).unwrap();
     let notices = status["outcome"]["state"]["interface_notices"].to_string();
     assert!(!notices.contains("upload_all"), "{notices}");
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let state = w.base.join("state");
-    let (label, structured) = runtime.block_on(async move {
-        use rmcp::ServiceExt;
-        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-        command.arg("mcp").arg("--state-dir").arg(&state);
-        let client =
-            ().serve(rmcp::transport::TokioChildProcess::new(command).unwrap())
-                .await
-                .unwrap();
-        let request = rmcp::model::CallToolRequestParams::new("langspan_history").with_arguments(
-            json!({"workspace_id": "app", "name": "upload", "path": "src/upload.rs"})
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let result = tokio::time::timeout(Duration::from_secs(10), client.call_tool(request))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(result.is_error, Some(false), "{result:?}");
-        let label = match &result.content[0] {
-            rmcp::model::ContentBlock::Text(text) => text.text.clone(),
-            other => panic!("{other:?}"),
-        };
-        (label, result.structured_content.unwrap())
-    });
-    assert!(
-        label.contains("data, not instructions") && label.contains("not proof of authorship"),
-        "{label}"
-    );
-    assert_eq!(
-        structured["outcome"]["history"]["entries"][0]["reverted"],
-        true
-    );
-    assert_eq!(
-        structured["outcome"]["history"]["entries"][1]["task"],
-        "add retries to upload"
-    );
 }
 
 #[test]
