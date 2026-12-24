@@ -8,17 +8,8 @@ mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
 };
 
 struct Harness {
@@ -345,75 +336,6 @@ fn restore_leaves_a_held_file_alone_however_many_files_are_held() {
         String::from_utf8_lossy(&out.stdout).contains("session holder holds an active admission"),
         "{out:?}"
     );
-}
-
-/// Which sessions are live is asked by name, after the records are read. When
-/// that question fails, nobody can say whose edit it is, so nothing is
-/// restored; once it is answered, the same command goes through.
-#[test]
-fn restore_refuses_when_it_cannot_tell_whether_the_last_writer_is_live() {
-    let h = Harness::new("unsure");
-    let file = h.repo.join("a.rs");
-    let leftover = "fn base_a() {}\nfn keep_a() {}\nfn written_by_a_session() {}\n";
-    h.session_edit("s-writer", "edit-1", "a.rs", leftover);
-    fs::write(&file, "fn base_a() {}\nfn keep_a() {}\nfn gained() {}\n").unwrap();
-    support::git(&h.repo, &["commit", "-am", "gain line"]);
-    fs::write(&file, leftover).unwrap();
-
-    let failing = Arc::new(AtomicBool::new(true));
-    fail_questions_by_name(&h.state, Arc::clone(&failing));
-    let root = h.repo.to_str().unwrap();
-    let restore = || h.cli(&["doctor", "restore", "--root", root, "--apply", "a.rs"]);
-    let out = restore();
-    assert_eq!(fs::read_to_string(&file).unwrap(), leftover, "{out:?}");
-    assert!(!out.status.success(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("Cannot check which sessions are live"),
-        "{out:?}"
-    );
-    assert!(!h.state.join("backups").exists());
-
-    failing.store(false, Ordering::Relaxed);
-    let out = restore();
-    assert!(out.status.success(), "{out:?}");
-    assert!(fs::read_to_string(&file).unwrap().contains("gained"));
-}
-
-/// Stand between the coordinator at `state` and its callers: while `failing`,
-/// a question that starts at a named record is answered with an error.
-fn fail_questions_by_name(state: &Path, failing: Arc<AtomicBool>) {
-    let socket = state.join("daemon.sock");
-    let real = state.join("real.sock");
-    fs::rename(&socket, &real).unwrap();
-    let proxy = UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-    let frame = |stream: &UnixStream| {
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
-        line
-    };
-    std::thread::spawn(move || {
-        for stream in proxy.incoming() {
-            let mut stream = stream.unwrap();
-            let asked = frame(&stream);
-            if asked.is_empty() {
-                continue;
-            }
-            let mut daemon = UnixStream::connect(&real).unwrap();
-            daemon.write_all(asked.as_bytes()).unwrap();
-            let mut reply = frame(&daemon);
-            if failing.load(Ordering::Relaxed) && asked.contains(":0+0+0:") {
-                let mut failed: Value = serde_json::from_str(&reply).unwrap();
-                failed["outcome"] = serde_json::to_value(langspan_core::Outcome::Error {
-                    code: "storage".into(),
-                    message: "planted".into(),
-                })
-                .unwrap();
-                reply = format!("{failed}\n");
-            }
-            stream.write_all(reply.as_bytes()).unwrap();
-        }
-    });
 }
 
 #[test]

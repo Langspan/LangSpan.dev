@@ -151,17 +151,20 @@ pub(crate) fn replaced_in(
 
 /// At most `MAX_WRITTEN` of the lines `found`, as an admission names them.
 /// Of more, those of sessions that are not live go first, and each file
-/// keeps its newest writer: what is cut could only have been shown.
+/// keeps its newest writer, so what is cut leaves no file of a live session
+/// unprotected, up to `MAX_WRITTEN` files. When it cannot be told who is
+/// live, a live writer may be cut behind newer ended ones; why is returned.
 pub(crate) fn fitted(
     config: &Config,
     mut found: Vec<WrittenLines>,
     deadline: Instant,
-) -> Vec<WrittenLines> {
+) -> (Vec<WrittenLines>, Option<String>) {
     if found.len() <= MAX_WRITTEN {
-        return found;
+        return (found, None);
     }
     let writers = found.iter().map(|written| written.session_id.as_str());
-    if let Ok(live) = live_in(&config.state_dir, &config.workspace_id, writers, deadline) {
+    let live = live_in(&config.state_dir, &config.workspace_id, writers, deadline);
+    if let Ok(live) = &live {
         found.retain(|w| live.nearest(&w.session_id) == Some(w.session_id.as_str()));
     }
     let mut files = BTreeSet::new();
@@ -169,7 +172,7 @@ pub(crate) fn fitted(
         (found.into_iter()).partition(|written| files.insert(written.path.clone()));
     kept.extend(rest);
     kept.truncate(MAX_WRITTEN);
-    kept
+    (kept, live.err().map(|why| why.to_string()))
 }
 
 pub(crate) type Located = (
@@ -177,13 +180,15 @@ pub(crate) type Located = (
     Vec<langspan_core::PathRegions>,
     Vec<langspan_core::WrittenLines>,
     std::collections::BTreeMap<String, String>,
+    Option<String>,
 );
 
 /// Each file's version on disk; for a file with a stated edit, where the
 /// edit falls in that same version; and, given the state directory and this
 /// session's ID, the lines the edit would change that other sessions wrote
 /// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
-/// journal's entries for these files only (ADR 0026). Each file
+/// journal's entries for these files only (ADR 0026). The text `fitted` gives
+/// comes last. Each file
 /// is read once, so all three describe the same bytes. For a file that
 /// cannot be placed, or whose regions would take the admission past
 /// `MAX_REGIONS`, there are no regions (it is held whole) and the edit may
@@ -254,7 +259,7 @@ pub(crate) fn located_files(
             originals.insert(key.clone(), text);
         }
     }
-    (base, regions, overwrites, originals)
+    (base, regions, overwrites, originals, None)
 }
 
 #[cfg(test)]
@@ -330,8 +335,10 @@ mod journal_lookup {
         let mut found: Vec<_> = (0..70).map(|age| written("a", age)).collect();
         found.push(written("b", 99));
         let later = Instant::now() + Duration::from_secs(1);
-        assert_eq!(fitted(&config, found[..64].to_vec(), later), found[..64]);
-        let kept = fitted(&config, found.clone(), later);
+        let (all, unsure) = fitted(&config, found[..64].to_vec(), later);
+        assert_eq!((all.as_slice(), unsure), (&found[..64], None));
+        let (kept, unsure) = fitted(&config, found.clone(), later);
+        assert!(unsure.unwrap().starts_with("coordinator: "));
         assert_eq!(kept.len(), MAX_WRITTEN);
         assert_eq!(kept[..2], [found[0].clone(), found[70].clone()]);
         assert_eq!(kept[2..], found[1..63]);
@@ -361,7 +368,7 @@ mod journal_lookup {
         )
         .unwrap();
         let later = Instant::now() + Duration::from_secs(60);
-        let (_, _, overwrites, _) = located_files(&root, &keys, &[], later, Some((&state, "me")));
+        let (_, _, overwrites, ..) = located_files(&root, &keys, &[], later, Some((&state, "me")));
         assert_eq!(overwrites.len(), 1, "in time, the peer's line is found");
         let (files, _, overwrites, _) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
