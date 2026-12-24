@@ -703,10 +703,9 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
         } => {
             validate_tool_identity(operation)?;
             ensure(
-                called.len() <= crate::MAX_CALL_SITES
-                    && called.iter().all(|name| crate::call_name(name)),
+                called.iter().all(|name| crate::call_name(name)),
                 "invalid_called",
-                "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
+                "An admission names called names of 1 to 128 bytes without control characters",
             )?;
             Ok(AdmitArgs {
                 session_id,

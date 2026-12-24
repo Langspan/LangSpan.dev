@@ -364,6 +364,7 @@ impl Session<'_> {
             if let Some(alert) = alert {
                 add_alert(&mut reply, "PreToolUse", alert);
             }
+            super::admit::say_unchecked(&mut reply, &self.unchecked.borrow());
         }
         reply
     }

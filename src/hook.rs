@@ -55,7 +55,7 @@ use crate::ownership::worktree::{fitted, located_files};
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
-use admit::{BREAK_FILES, add_alert};
+use admit::add_alert;
 #[cfg(test)]
 use context::interface_change_text;
 pub use context::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing};
@@ -176,6 +176,8 @@ struct Session<'a> {
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
     registered: std::cell::Cell<Option<Command>>,
+    /// Files a check of this write had no time for.
+    unchecked: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 enum Failure {
@@ -202,6 +204,7 @@ impl<'a> Session<'a> {
             unreachable: Default::default(),
             reached: Default::default(),
             registered: Default::default(),
+            unchecked: Default::default(),
         }
     }
 

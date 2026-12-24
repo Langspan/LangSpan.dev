@@ -424,6 +424,35 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     assert!(!events.contains("let w = 3"), "{events}");
 }
 
+#[test]
+fn a_broken_call_after_a_hundred_others_in_the_twentieth_file_is_told() {
+    let w = World::new(true);
+    w.wait_for_index();
+    w.rewrites(
+        "alice",
+        "a1",
+        "app/api.py",
+        "def scale(factor, by):\n    return factor * by\n",
+    );
+    w.wait_for_notice("scale", "by");
+    let mut patch = "*** Begin Patch\n".to_owned();
+    for file in 1..=20 {
+        patch.push_str(&format!(
+            "*** Add File: app/new{file}.py\n+def run{file}():\n"
+        ));
+        for call in 0..5 {
+            patch.push_str(&format!("+    other_{file}_{call}()\n"));
+        }
+    }
+    patch.push_str("+    scale(2)\n*** End Patch\n");
+    let run = w.codex_patch("carol", "c1", &patch);
+    let context = alert(&run);
+    assert!(
+        context.contains(r#""app/new20.py":7 calls "scale" with 1 argument"#),
+        "{context}"
+    );
+}
+
 /// Issue #917: a dependent in another worktree writes a call to a peer's
 /// changed function in a file no scan has listed. Its first write is held
 /// with the change and takes no admission; the retry goes through, with the
