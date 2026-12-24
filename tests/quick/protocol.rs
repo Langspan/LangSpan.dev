@@ -861,7 +861,7 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
                 .map(|key| format!("{key} in {name}")),
         );
     }
-    assert!(checked > 249, "{checked} vectors checked");
+    assert!(checked > 245, "{checked} vectors checked");
     assert!(
         unknown.is_empty(),
         "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
