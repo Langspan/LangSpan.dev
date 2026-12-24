@@ -52,10 +52,7 @@ pub fn name_filters(rev: &str) -> R<Option<Matchers>> {
                 let mut chars = body.chars();
                 chars.next();
                 chars.next_back();
-                let Ok((translated, _)) = py::translate(chars.as_str()) else {
-                    return Ok(None);
-                };
-                let Ok(re) = Regex::new(&translated) else {
+                let Ok(re) = Regex::new(chars.as_str()) else {
                     return Ok(None);
                 };
                 Match::Search(re)

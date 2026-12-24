@@ -31,10 +31,6 @@ args_structs! {
         /// declared, edited or read), decided at each of their briefings until
         /// your session ends. At most 8; not with `to`.
         to_paths: Vec<String> = default,
-        /// Push it into the receiving session at once, when that session turned
-        /// pushes on; needs `to`. The result says whether it was pushed, and if
-        /// not why; a message not pushed waits for the next hook.
-        now: bool = default,
     }
 }
 
@@ -49,7 +45,6 @@ impl SendMessageArgs {
             paths: self.paths,
             to_paths: self.to_paths,
             sender_source: None,
-            now: self.now,
         }
     }
 }

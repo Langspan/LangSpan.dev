@@ -867,7 +867,7 @@ impl Session<'_> {
             return failure_reply(failure);
         }
         let detail = format!("batch of {total} tool call(s) recorded");
-        let news = self.news(&ids);
+        let news = self.news(&ids, TurnNews::All);
         self.record_context(
             wire_id("context-batch", &[self.source, &ids.session_id, &key]),
             &ids.session_id,
@@ -938,7 +938,11 @@ impl Session<'_> {
 
     /// The briefing, if it differs from the last one delivered to this
     /// session. Any failure is no news.
-    pub(super) fn news(&self, ids: &Identities) -> Option<(String, Vec<OutputConfirmation>)> {
+    pub(super) fn news(
+        &self,
+        ids: &Identities,
+        which: TurnNews,
+    ) -> Option<(String, Vec<OutputConfirmation>)> {
         if Instant::now() >= self.deadline {
             return None;
         }
@@ -965,10 +969,13 @@ impl Session<'_> {
         let Outcome::Briefing { briefing } = response.outcome else {
             return None;
         };
-        let shown = briefing.changed && has_content(&briefing);
+        let told = match which {
+            TurnNews::Messages => &messages_of(&briefing),
+            _ => &briefing,
+        };
+        let shown = briefing.changed && has_content(told);
         let (text, placed) = if shown {
-            let (text, placed) =
-                render_briefing_placed(&briefing, BRIEFING_LIMIT, self.root.to_str());
+            let (text, placed) = render_briefing_placed(told, BRIEFING_LIMIT, self.root.to_str());
             (Some(text), Some(placed))
         } else {
             (None, None)
@@ -985,7 +992,7 @@ impl Session<'_> {
                 &|kind: &str, command| {
                     self.call(wire_id(kind, &[self.source, &ids.operation_id]), command)
                 },
-                &briefing,
+                told,
                 text,
             );
         }

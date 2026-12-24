@@ -168,7 +168,6 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 paths: vec!["src/api.rs".into()],
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             },
         ),
     ];

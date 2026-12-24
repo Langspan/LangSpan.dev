@@ -151,10 +151,15 @@ fn add(tarball: &Path, file: &str) -> PathBuf {
 }
 
 fn smoke(candidate: Candidate) -> packaged::Outcome {
+    timed_smoke(candidate, Duration::from_millis(4))
+}
+
+fn timed_smoke(candidate: Candidate, fixed_time: Duration) -> packaged::Outcome {
     packaged::run(&Options {
         candidate,
         source: source(),
         keep: false,
+        fixed_time: Some(fixed_time),
     })
 }
 
@@ -180,17 +185,47 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             "tarball-contents",
             "npm-install",
             "version",
+            "startup-time",
             "daemon",
             "doctor",
             "init",
             "land",
             "replay",
+            "replay-time",
             "two-sessions",
             "daemon-stop",
             TOTAL
         ]
     );
     assert!(outcome.steps.iter().all(|s| s.status == Status::Pass));
+}
+
+#[test]
+fn a_median_over_its_limit_fails_and_one_at_the_limit_passes() {
+    let ms = Duration::from_millis;
+    let samples = [ms(30), ms(12), ms(11), ms(40), ms(13)];
+    let error = packaged::within(ms(12), &samples).unwrap_err();
+    assert!(
+        error.starts_with("took 13 ms (median of 5), over the limit of 12 ms"),
+        "{error}"
+    );
+    assert_eq!(
+        packaged::within(ms(13), &samples).unwrap(),
+        "13 ms (median), limit 13 ms"
+    );
+    assert!(packaged::within(ms(13), &[]).is_err());
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn a_candidate_that_starts_or_replays_too_slowly_fails_at_that_step() {
+    for (time, step) in [(21, "startup-time"), (16, "replay-time")] {
+        let slow = timed_smoke(Candidate::Binary(candidate()), Duration::from_millis(time));
+        let (failed, detail) = failed_step(&slow);
+        assert_eq!(failed, step, "{:#?}", slow.steps);
+        assert!(detail.contains("over the limit"), "{detail}");
+        let _ = std::fs::remove_dir_all(&slow.base);
+    }
 }
 
 #[test]

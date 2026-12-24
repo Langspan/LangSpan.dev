@@ -353,7 +353,6 @@ fn a_briefing_with_an_uncoordinated_change_reserves_its_line_before_choosing_mes
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             },
             500,
         ));

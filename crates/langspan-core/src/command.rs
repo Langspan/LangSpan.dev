@@ -498,20 +498,11 @@ pub enum Command {
         /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
-        /// Push it into the recipient's running session at once, through
-        /// that session's `langspan mcp` process, when it accepts pushes
-        /// (ADR 0048, capability `push_messages`). Needs `to`.
-        #[serde(default, skip_serializing_if = "is_false")]
-        now: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
         session_id: String,
         message_id: String,
-        /// The session's `langspan mcp` process pushed it into the running
-        /// session (ADR 0048, capability `push_messages`).
-        #[serde(default, skip_serializing_if = "is_false")]
-        pushed: bool,
     },
     /// The hook wrote the complete reply containing this delivered brief.
     ConfirmMessageOutput {

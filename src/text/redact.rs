@@ -645,7 +645,6 @@ mod tests {
             paths: Vec::new(),
             to_paths: Vec::new(),
             sender_source: None,
-            now: false,
         }
     }
 

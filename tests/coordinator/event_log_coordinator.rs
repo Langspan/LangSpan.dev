@@ -158,7 +158,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
                 paths: vec!["src/api.rs".into()],
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             },
         ),
     ];

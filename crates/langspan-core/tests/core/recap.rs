@@ -419,7 +419,6 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             paths: vec!["src/store.rs".into()],
             to_paths: Vec::new(),
             sender_source: None,
-            now: false,
         },
         "m1",
         43,

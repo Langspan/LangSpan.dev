@@ -1157,7 +1157,6 @@ fn message_and_turn() -> [(&'static str, Command); 2] {
                 paths: vec![],
                 to_paths: vec![],
                 sender_source: None,
-                now: false,
             },
         ),
         (
@@ -1345,7 +1344,6 @@ fn a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed() {
         paths: vec![],
         to_paths: vec![],
         sender_source: None,
-        now: false,
     };
     let first = execute(&mut store, "first", command.clone(), 1);
     assert!(matches!(first, Outcome::Error { .. }), "{first:?}");

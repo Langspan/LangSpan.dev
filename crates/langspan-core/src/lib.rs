@@ -23,6 +23,7 @@ mod flaky;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
+mod ledger;
 mod lines;
 mod messages;
 mod notices;
@@ -30,9 +31,6 @@ mod observation;
 mod outcome;
 mod policy;
 mod protocol;
-mod push;
-pub use push::{Delivery, PushReason};
-mod ledger;
 mod rank;
 mod recall;
 mod recent;
@@ -244,13 +242,13 @@ fn decide_checked(
     validate_request_id(request_id)?;
     command.require_core_route()?;
     match command {
-        Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
+        Command::SendMessage { .. } => messages::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
             session_id,
             text,
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
-        Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
+        Command::AckMessage { .. } => messages::decide_ack(state, command, now_ms),
         Command::Remember {
             workspace_id,
             author,
@@ -865,7 +863,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::TrailRecorded { .. }
         | Event::TrailTaken { .. }
         | Event::UsageRecorded { .. }
-        | Event::GitTroubleObserved { .. } => {}
+        | Event::GitTroubleObserved { .. }
+        | Event::SessionLimited { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1056,20 +1055,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             prompt_id,
             ..
         } => sessions::apply_session_stopped(state, session_id, failure, generation, prompt_id)?,
-        Event::SessionLimited {
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        } => sessions::activity::apply_session_limited(
-            state,
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        )?,
         Event::ContextAdded {
             session_id,
             bytes,

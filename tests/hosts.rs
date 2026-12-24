@@ -6,8 +6,6 @@ mod support;
 
 #[path = "hosts/antigravity.rs"]
 mod antigravity;
-#[path = "hosts/capture_codex.rs"]
-mod capture_codex;
 #[path = "hosts/codex.rs"]
 mod codex;
 #[path = "hosts/formatter_notice.rs"]

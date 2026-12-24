@@ -255,3 +255,10 @@ pub struct Reservation {
     pub workspace_id: String,
     pub at_ms: u64,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitKind {
+    UsageLimit,
+    RateLimit,
+}

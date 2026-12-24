@@ -565,6 +565,40 @@ fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
 }
 
 #[test]
+fn a_start_waits_only_as_long_as_another_process_holds_the_lock() {
+    let base = Base::new();
+    let state_dir = base.0.join("state");
+    let bin = base.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(base.0.join("repo")).unwrap();
+    fs::write(base.0.join("repo/a.txt"), "a\n").unwrap();
+    support::git(&base.0.join("repo"), &["init", "--quiet"]);
+    langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
+    let open = |name: &str| {
+        let mut options = fs::File::options();
+        options.create(true).truncate(false).write(true).mode(0o600);
+        options.open(state_dir.join(name)).unwrap()
+    };
+    let stopping = open("daemon.lock");
+    stopping.try_lock().unwrap();
+    let (_, first) = run_hook(&base.0, &state_dir, 1000, &bin);
+    assert!(!first.contains("\"admitted\""), "{first}");
+    std::thread::scope(|scope| {
+        let next = scope.spawn(|| run_hook(&base.0, &state_dir, 4000, &bin).1);
+        let starting = open("autostart.lock");
+        support::wait_until("a caller to start one", Duration::from_secs(10), || {
+            let free = starting.try_lock().is_ok() && starting.unlock().is_ok();
+            !free || next.is_finished()
+        });
+        stopping.unlock().unwrap();
+        let next = next.join().unwrap();
+        assert!(next.contains("coordinator_started"), "{next}");
+        assert!(next.contains("\"coverage\":\"admitted\""), "{next}");
+    });
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
 fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_inside_a_sandbox() {
     let base = Base::new();
     let home = base.home();

@@ -159,7 +159,6 @@ fn request() -> impl Strategy<Value = Command> {
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             }
         }),
         (from.clone(), prop::sample::select(vec!["main", "trunk"])).prop_map(|(from, onto)| {

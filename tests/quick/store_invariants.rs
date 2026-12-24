@@ -274,7 +274,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
             },
             fail_receipt,
         ),
@@ -546,7 +545,6 @@ impl StoreHarness {
                     paths: Vec::new(),
                     to_paths: Vec::new(),
                     sender_source: None,
-                    now: false,
                 });
             }
             HistoryStep::AckMessage { session, msg_idx } => {
@@ -561,7 +559,6 @@ impl StoreHarness {
                     self.exec(Command::AckMessage {
                         session_id: SESSIONS[session].into(),
                         message_id: id,
-                        pushed: false,
                     });
                 }
             }
@@ -1049,7 +1046,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
             paths: Vec::new(),
             to_paths: Vec::new(),
             sender_source: None,
-            now: false,
         }),
     ]
 }

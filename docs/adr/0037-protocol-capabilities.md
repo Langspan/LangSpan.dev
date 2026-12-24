@@ -62,13 +62,10 @@ gen-docs`).
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
-| `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |
-| `same_task` | a briefing peer's `same_task` (issue #537) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
 | `sender_terminal` | the `sender_source` value `terminal`, and the field on `decide` and `retract_message`: who asked without a session (24 December 2026) |
-| `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) |
 | `state_summary` | the `state_summary` command and outcome, reporting current session buckets and counts since the requested wall time |

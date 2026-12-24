@@ -3,7 +3,7 @@
 use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
-use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
+use crate::local::{adopt, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::doctor;
@@ -162,7 +162,6 @@ fn before_state_dir(
             let state_dir = state_dir(options)?;
             langspan::cli::setup::setup_repository(&state_dir, options)?
         }
-        [action] if action == "demo" => demo(options, json)?,
         [action, rest @ ..] if action == "guidance" && command_empty => {
             guidance(rest, options, json, apply)?
         }

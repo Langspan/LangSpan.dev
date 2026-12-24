@@ -9,8 +9,6 @@ and a check that shows it working.
 
 ## [Set up in one command](usage/set-up-in-one-command.md)
 
-### [See a refusal without an agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
-
 ## [Install a release](install.md#use-the-install-script)
 
 ## [Build from source](usage/build-from-source.md)
