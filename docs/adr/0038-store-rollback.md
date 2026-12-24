@@ -185,7 +185,8 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
 reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
 `.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
-nothing. An earlier build still reads its own.
+nothing. An earlier build still reads its own. The same holds for
+`watchers/`, which the between-steps watcher wrote until that day.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it

@@ -123,7 +123,6 @@ impl Home {
         shell
             .args(["-c", &format!("exec {command}")])
             .current_dir(repo)
-            .env("CLAUDE_CODE_ENTRYPOINT", "cli")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -498,8 +497,12 @@ fn an_earlier_builds_watcher_entry_ends_without_a_word_and_an_install_removes_it
         .push(json!({"type": "command", "command": command, "asyncRewake": true, "timeout": 1260}));
     fs::write(h.home.join(CLAUDE), settings.to_string()).unwrap();
     let before = h.events().len();
-    for grok in [false, true] {
-        let result = h.prompt(&command, &repo, "old", grok).wait_with_output();
+    let unreadable = command.replace(
+        CLAUDE_MARK,
+        &format!(" --no-such x --ttl-ms soon{CLAUDE_MARK}"),
+    );
+    for (command, grok) in [(&command, false), (&command, true), (&unreadable, false)] {
+        let result = h.prompt(command, &repo, "old", grok).wait_with_output();
         assert_eq!(result.status.code(), Some(0), "{result:?}");
         assert!(
             result.stdout.is_empty() && result.stderr.is_empty(),
