@@ -43,8 +43,8 @@ fn perhaps_renamed(
     root: Option<&Path>,
 ) -> Option<(bool, String)> {
     let here = here(root).filter(|_| shown.is_empty())?;
-    let checkout = here.ancestors().find(|folder| folder.join(".git").exists());
-    let folder = checkout.unwrap_or(&here);
+    let mut folders = here.ancestors();
+    let folder = folders.find(|folder| folder.join(".git").exists())?;
     let all = state.workspaces().values();
     let missing: Vec<&Workspace> = all.filter(|one| !Path::new(&one.root).is_dir()).collect();
     let hooked: Vec<_> = Vendor::ALL
