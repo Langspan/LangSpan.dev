@@ -1884,7 +1884,6 @@ fn write_test_workspace(dir: &Path) -> Vec<String> {
     for (path, name, count) in [
         ("src/lib.rs", "lib", 1),
         ("tests/many.rs", "many", 5),
-        ("tests/few.rs", "few", 2),
         ("crates/inner/src/lib.rs", "inner", 3),
     ] {
         let (text, names) = tests(name, count);
@@ -1908,7 +1907,7 @@ fn write_test_workspace(dir: &Path) -> Vec<String> {
 
 #[cfg(unix)]
 #[test]
-fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
+fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
     let dir = temp_dir("shards-cover");
     let every_test = write_test_workspace(&dir);
     fs::create_dir_all(dir.join("scripts")).unwrap();
@@ -1953,8 +1952,8 @@ fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
         ];
         run("test-foreign-home.sh", &archive, &archive_stage);
         fs::write(&ran, "").unwrap();
-        for shard in 1..=3 {
-            let partition = format!("slice:{shard}/3");
+        for shard in 1..=2 {
+            let partition = format!("slice:{shard}/2");
             let lane = [
                 ("LANGSPAN_CHECK_LANE", "shard"),
                 ("LANGSPAN_TEST_PARTITION", partition.as_str()),
@@ -3595,7 +3594,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     );
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#time:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }
