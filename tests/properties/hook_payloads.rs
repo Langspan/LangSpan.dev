@@ -22,8 +22,6 @@ const CODEX: [&str; 3] = [
     include_str!("../../fixtures/codex-0.172.0/post-apply-patch-mid-turn.json"),
 ];
 
-/// A real Grok Build session. A read or a search is recorded once it is
-/// done, so the event before one is no supported event.
 fn grok() -> Vec<&'static str> {
     include_str!("../../fixtures/grok-build-1.0.116.jsonl")
         .lines()

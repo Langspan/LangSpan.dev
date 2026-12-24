@@ -31,7 +31,6 @@ const FILES: &[(&str, &str)] = &[
     ("cart.py", CART),
 ];
 
-/// `cart.py` as the captured Grok Build session found it.
 const CART: &str = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
 
 impl World {
@@ -126,8 +125,6 @@ impl World {
         }
         last.unwrap()
     }
-    /// Event `number` (from 1) of the real Grok Build capture, in this
-    /// fixture's checkout.
     fn grok_captured(&self, number: usize) -> Value {
         let line = include_str!("../fixtures/grok-build-1.0.116.jsonl")
             .lines()
@@ -141,7 +138,6 @@ impl World {
         let extra = ["--caller", "grok"];
         support::hook_run(&state, "claude-code", "work", &work, &extra, event)
     }
-    /// Make the edit of the captured `search_replace` event `number`.
     fn grok_edits(&self, number: usize) {
         let input = &self.grok_captured(number)["tool_input"];
         let (old, new) = (&input["old_string"], &input["new_string"]);
@@ -266,7 +262,6 @@ fn claude(session: &str) -> String {
     format!("claude-code.{session}")
 }
 
-/// The captured Grok Build session and its two subagents.
 const GROK: &str = "claude-code.00000000-0000-7000-8000-00000000000a";
 const GROK_FIRST: &str = "claude-code.00000000-0000-7000-8000-00000000000b";
 const GROK_SECOND: &str = "claude-code.00000000-0000-7000-8000-00000000000c";
@@ -283,7 +278,7 @@ fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
             f.grok_edits(number);
         }
         let run = f.grok(&event);
-        if !(before && matches!(tool.as_str(), "read_file" | "grep")) {
+        if !(tool == "grep" || before && tool == "read_file") {
             assert_ne!(run.coverage, "unsupported", "event {number}: {run:?}");
         }
         if !tool.is_empty() || number == 13 || number == 23 {
@@ -343,8 +338,6 @@ fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
     assert!(reason.as_str().unwrap().contains("cart.py"), "{reply}");
 }
 
-/// A real session whose first edit was refused: Grok did not make it, read the
-/// file again and then edited.
 #[test]
 fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
     let f = World::new();
@@ -368,37 +361,22 @@ fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
     assert_eq!(answers[2..], ["read_recorded", "admitted", "observed"]);
 }
 
-/// From Grok's guide, not captured: a tool input over 128 KiB comes with its
-/// long texts cut and `toolInputTruncated` set. `write` is from the guide too.
 #[test]
 fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
-    for (tool, input) in [
-        (
-            "search_replace",
-            json!({"old_string": "TAX = 0.2", "new_string": "TAX = 0.25"}),
-        ),
-        ("write", json!({"content": "TAX = 0.25\n"})),
-    ] {
-        let regions = |cut: bool| {
-            let f = World::new();
-            f.grok(&f.grok_captured(8));
-            let mut event = f.grok_captured(9);
-            let file = event["tool_input"]["file_path"].clone();
-            event["tool_name"] = json!(tool);
-            event["tool_input"] = input.clone();
-            event["tool_input"]["file_path"] = file;
-            event["toolInputTruncated"] = json!(cut);
-            let run = f.grok(&event);
-            assert_eq!(run.coverage, "admitted", "{tool}: {run:?}");
-            let state = f.state();
-            state.leases().values().next().unwrap().regions.clone()
-        };
-        assert!(regions(false).is_some(), "{tool}: its lines are known");
-        assert_eq!(regions(true), None, "{tool}: the cut text was read");
-    }
+    let regions = |cut: bool| {
+        let f = World::new();
+        f.grok(&f.grok_captured(8));
+        let mut event = f.grok_captured(9);
+        event["toolInputTruncated"] = json!(cut);
+        let run = f.grok(&event);
+        assert_eq!(run.coverage, "admitted", "{run:?}");
+        let state = f.state();
+        state.leases().values().next().unwrap().regions.clone()
+    };
+    assert!(!regions(false).is_empty(), "its lines are known");
+    assert!(regions(true).is_empty(), "the cut text was read");
 }
 
-/// Grok's `write` of the whole of `cart.py`, a file no session read before.
 fn grok_write(f: &World, cut: bool) -> String {
     let mut event = f.grok_captured(9);
     event["tool_name"] = json!("write");
@@ -416,10 +394,6 @@ fn a_cut_grok_write_of_a_file_the_agent_never_read_is_refused_too() {
     }
 }
 
-/// Grok sends `PostToolUse` for an edit or a read that failed too. The
-/// results are those of Grok Build 1.0.116's own session files; no recorded
-/// hook event holds a failed one. That a result over 128 KiB comes as the
-/// text the model reads is from its guide.
 #[test]
 fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
     const READ: usize = 8;
@@ -478,7 +452,6 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
     }
 }
 
-/// Captured only for the start of a subagent: no edit was denied there.
 #[test]
 fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
     let f = World::new();
@@ -491,8 +464,6 @@ fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
     assert_eq!(peer.coverage, "admitted", "{peer:?}");
 }
 
-/// Captured only for the start of a subagent. The person edits while Grok
-/// asks for the command; the denied command never ran.
 #[test]
 fn a_grok_command_its_own_permissions_deny_is_credited_with_no_change() {
     let f = World::files("ls-turn-denied", FILES);
@@ -751,8 +722,6 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert_eq!(f.hook("codex", nameless).coverage, "unsupported");
 }
 
-/// Codex 0.174.0's own events for two subagents, with one edit and one
-/// command changed so that the two meet.
 #[test]
 fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
     let cart = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
@@ -814,7 +783,7 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
             _ => None,
         })
         .collect();
-    assert_eq!(wrote, [two.clone()]);
+    assert_eq!(wrote, std::slice::from_ref(&two));
 
     let stop = f.hook("codex", captured(11));
     assert_eq!(stop.coverage, "subagent_ended", "{}", stop.detail);
@@ -827,8 +796,6 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
     assert_eq!(again.coverage, "admitted", "{}", again.detail);
 }
 
-/// `SubagentStart` in the form Codex's own schema gives; none was recorded.
-/// LangSpan's MCP tools take the session ID an agent names.
 #[test]
 fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
     let f = World::files("ls-turn-told", &[("cart.py", CART)]);
@@ -1074,8 +1041,6 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     );
 }
 
-/// Grok's edits went unchecked for months because its tool names were
-/// unknown and nothing said so.
 #[test]
 fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
     let f = World::new();

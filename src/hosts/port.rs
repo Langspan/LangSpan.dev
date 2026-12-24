@@ -208,9 +208,7 @@ pub enum Phase {
     },
     /// A shell command has finished: what it changed is found by comparison.
     ShellPost {
-        /// Known only now: the host moved the command to the background.
         background: bool,
-        /// False for a command the host's own permissions denied.
         ran: bool,
     },
 }

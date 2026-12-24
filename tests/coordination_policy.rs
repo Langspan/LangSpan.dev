@@ -483,6 +483,7 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     let f = Fixture::new();
     f.wait_policy(&[]);
     f.alice_holds("alice-1");
+    let mut reasons = Vec::new();
     for (call, budget, limit) in [
         ("bob-1", None, Duration::from_millis(1500)),
         ("bob-2", Some(4000), Duration::from_millis(4000)),
@@ -498,6 +499,7 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
         );
         assert!(reason.contains("This edit waited"), "{reason}");
         assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
+        reasons.push(reason);
     }
     let waited = f.events(&["write_waited"]);
     assert_eq!(waited.len(), 2, "{waited:?}");
@@ -511,6 +513,11 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     assert_eq!(refused.len(), 2, "one refusal per wait: {refused:?}");
     assert_eq!(f.dashboard_conflicts(), 2);
     assert!(refused.iter().all(|event| event["kind"] == "conflict"));
+    f.alice_ends("alice-1", false);
+    let again = f.claude_write(BOB, "bob-1", "a.txt", "bob\n", None);
+    assert_eq!(again.coverage, "denied", "{again:?}");
+    assert_eq!(again.reason, reasons.first().cloned(), "{again:?}");
+    assert_eq!(f.events(&["write_waited"]).len(), 2);
 }
 
 /// The holder writes the file during the wait: the edit was planned

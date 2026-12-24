@@ -4,7 +4,7 @@
 
 use super::unix::now_ms;
 use crate::git::oid::Oid;
-use langspan_core::{Command, ErrorCode, KeyReport, ObservedFile, State, UnitKey};
+use langspan_core::{Command, ErrorCode, ObservedFile, State};
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -383,7 +383,6 @@ pub(super) fn prepare(
             revalidated_from,
             regions,
             overwrites,
-            keys,
             called,
             ..
         } => {
@@ -397,15 +396,8 @@ pub(super) fn prepare(
                 "supply at most 64 written-lines entries",
                 |w| prepare_path(state, session_id, &mut w.path),
             )?;
-            prepare_bounded(
-                keys,
-                langspan_core::MAX_KEYS,
-                "supply at most 64 versioned keys",
-                |w| prepare_key(state, session_id, &mut w.key),
-            )?;
             *called = prepare_called(state, session_id, called, standings);
         }
-        Command::ReportKeys { session_id, keys } => prepare_reports(state, session_id, keys)?,
         Command::Holders {
             session_id,
             paths,
@@ -452,14 +444,6 @@ fn prepare_path(state: &State, session_id: &str, path: &mut String) -> Result<()
     Ok(())
 }
 
-fn prepare_key(state: &State, session_id: &str, key: &mut UnitKey) -> Result<(), crate::Error> {
-    match key {
-        UnitKey::File { path } | UnitKey::Symbol { path, .. } => {
-            prepare_path(state, session_id, path)
-        }
-    }
-}
-
 /// Each observed version is keyed by the same canonical file key an
 /// admission of that path would use.
 fn prepare_files(
@@ -480,27 +464,6 @@ fn prepare_regions(
     prepare_bounded(regions, 64, "supply regions for at most 64 files", |r| {
         prepare_path(state, session_id, &mut r.path)
     })
-}
-
-fn prepare_reports(
-    state: &State,
-    session_id: &str,
-    reports: &mut [KeyReport],
-) -> Result<(), crate::Error> {
-    if reports.len() > langspan_core::MAX_KEYS
-        || reports
-            .iter()
-            .any(|report| report.enclosing.len() > langspan_core::MAX_KEY_DEPTH + 1)
-    {
-        return Err("report at most 64 keys, each with at most 9 enclosing keys".into());
-    }
-    for report in reports {
-        for around in &mut report.enclosing {
-            prepare_key(state, session_id, &mut around.key)?;
-        }
-        prepare_key(state, session_id, &mut report.key)?;
-    }
-    Ok(())
 }
 
 fn prepare_paths(

@@ -257,7 +257,7 @@ fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
     let mut store = open(&directory.store(), &wall);
     assert_eq!(
         unchained_rows(&directory.store()) as u64,
-        count - 512 + 3,
+        count - 512 + 2,
         "the new boot waits too"
     );
     chain_rest(&mut store, &directory.store());
@@ -410,7 +410,7 @@ fn every_golden_store_is_chained_when_this_build_opens_it() {
             &directory.store(),
         );
         let verdict = ok(&directory.store());
-        assert_eq!(verdict.events, before + 3, "{name}");
+        assert_eq!(verdict.events, before + 2, "{name}");
     }
 }
 

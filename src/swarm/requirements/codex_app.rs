@@ -420,8 +420,6 @@ fn matches_workspace(
 mod tests {
     use super::*;
 
-    /// A project's hooks from 0.70.0 lack the two subagent events, which only
-    /// a new install adds: approving what is there would change nothing.
     #[test]
     fn project_hooks_from_an_older_version_name_the_missing_events_and_the_install() {
         let base = std::env::temp_dir().join(format!("ls-codex-old-{}", std::process::id()));

@@ -14,9 +14,6 @@ pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
     dir.join("hooks/langspan.json")
 }
 
-/// The events Grok sends that LangSpan listens to: Claude Code's that Grok
-/// has too, the start of a subagent, which alone names its parent, and a call
-/// Grok's own permissions denied. The first `TOOL_EVENTS` take a tool matcher.
 pub(crate) const TOOL_EVENTS: usize = 4;
 pub(crate) const EVENTS: [&str; 11] = [
     "PreToolUse",
@@ -32,7 +29,6 @@ pub(crate) const EVENTS: [&str; 11] = [
     "SubagentStop",
 ];
 
-/// Whether each event has one of `ours` in `settings`.
 pub(crate) fn complete(settings: &Value, ours: impl Fn(&Value) -> bool) -> bool {
     let hooks = settings.get(CLAUDE.table()).unwrap_or(&Value::Null);
     super::missing_of(&EVENTS, hooks, ours).is_empty()

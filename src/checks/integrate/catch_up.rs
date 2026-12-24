@@ -11,7 +11,7 @@
 //!    the new version; an edited one gets the incoming change merged into
 //!    its working copy (`git merge-file`); anything else (a conflict, a
 //!    deletion against an edit, a staged change, a symbolic link) leaves the
-//!    whole round undone, so the checkout never holds half of a merge;
+//!    whole round undone; an edit saved during step 3 stops it half way;
 //! 3. the files are written, the branch moves by compare-and-swap, and the
 //!    index takes the new versions of exactly those paths.
 //!
@@ -26,36 +26,31 @@
 //! ever (issue #877). [`Prefer::upstream`], off by default, settles it with
 //! the integration branch's side. A conflict with an uncommitted edit always
 //! waits: keeping either side's whole hunk would undo the other's lines in
-//! the working tree while the branch holds them, which leaves a tree that
-//! no longer builds (the orchestrator's sync-trunk.sh did that with
-//! `git merge-file --ours`).
+//! the working tree while the branch holds them.
 
 use super::{Merge, is_ancestor, merge_tree, oid, remote_tip, revision, text, tree_of};
-use crate::git;
+use crate::{fs::file_state, git};
+use langspan_core::FileState;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
     fs,
-    io::Write,
+    io::{self, Write},
     path::Path,
     time::{Duration, Instant},
 };
 
-/// What one catch-up may take, the fetch included, unless `--timeout-s`
-/// says otherwise. A shared checkout of a large repository on a busy disk
-/// took 77 s to fetch and 71 s to merge in memory (30 November 2026), so 120
-/// s refused every round there; catch-up runs from a loop, not a hook, and
-/// nothing waits on it.
+/// What one catch-up may take, the fetch included. A large repository on a
+/// busy disk took 148 s, and nothing waits on it.
 pub const DEFAULT_TIMEOUT_S: u64 = 600;
-/// The most `--timeout-s` may give.
 pub const MAX_TIMEOUT_S: u64 = 3600;
 /// The largest file version read from Git or merged.
 const MAX_FILE: usize = 16 * 1024 * 1024;
 /// The most paths one Git listing may name.
 const MAX_LISTING: usize = 4 * 1024 * 1024;
+const EDITED: &str = "it was edited while catch-up ran and is left as it is; the branch was not moved, and files written before it hold the new versions. Run catch-up again";
 
-/// What `catch_up` did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum CaughtUp {
@@ -286,12 +281,13 @@ pub fn catch_up(
         upstream: upstream.clone(),
         written,
     };
+    let seen: Vec<_> = changes.iter().map(|c| version(root, &c.path)).collect();
     if text(root, &["rev-parse", "--verify", "HEAD"], deadline)? != head
         || hashes(root, &changes, deadline)? != current
     {
         return Ok(raced(false));
     }
-    let (taken, merged) = write_all(root, &changes, plan, deadline)?;
+    let (taken, merged) = write_all(root, &changes, plan, &seen, deadline)?;
     let args = [
         "update-ref",
         "-m",
@@ -316,15 +312,26 @@ pub fn catch_up(
     })
 }
 
-/// Carry out `plan`: the paths taken and the paths merged into an edit.
+/// The regular file at `path`, or that there is none; `None` for the rest.
+fn version(root: &Path, path: &str) -> Option<FileState> {
+    file_state::read_within(root, path, u64::MAX - 1).map(|b| file_state::version_of(b.as_deref()))
+}
+
+/// Carry out `plan`: the paths taken and merged. A file no longer as `seen`
+/// stops the round; only an edit saved between that look and the rename is lost.
 fn write_all(
     root: &Path,
     changes: &[Change],
     plan: Vec<Action>,
+    seen: &[Option<FileState>],
     deadline: Instant,
 ) -> Result<(Vec<String>, Vec<String>), crate::Error> {
     let (mut taken, mut merged) = (Vec::new(), Vec::new());
-    for (change, action) in changes.iter().zip(plan) {
+    for ((change, action), seen) in changes.iter().zip(plan).zip(seen) {
+        let unedited = || match version(root, &change.path) {
+            now if now.is_some() && now == *seen => Ok(()),
+            _ => Err(io::Error::other(EDITED)),
+        };
         match action {
             Action::Keep => taken.push(change.path.clone()),
             Action::Take => {
@@ -332,11 +339,12 @@ fn write_all(
                     Some((_, id)) => {
                         let bytes =
                             git::output(root, &["cat-file", "blob", id], deadline, MAX_FILE)?;
-                        write(root, &change.path, &bytes, change.new.as_ref())?;
+                        write(root, change, &bytes, unedited)?;
                     }
                     None => {
                         let full = root.join(&change.path);
-                        fs::remove_file(&full)
+                        unedited()
+                            .and_then(|()| fs::remove_file(&full))
                             .map_err(|e| format!("cannot remove {}: {e}", change.path))?;
                         let mut dir = full.parent();
                         while let Some(at) =
@@ -349,7 +357,7 @@ fn write_all(
                 taken.push(change.path.clone());
             }
             Action::Merge(bytes) => {
-                write(root, &change.path, &bytes, change.new.as_ref())?;
+                write(root, change, &bytes, unedited)?;
                 merged.push(change.path.clone());
             }
             Action::Left(_) => {}
@@ -530,16 +538,22 @@ fn resolve(
     })
 }
 
-/// Replace `path` with `bytes` in one rename, keeping its permissions and
-/// setting the executable bits as `entry`'s mode says.
-fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result<(), crate::Error> {
+/// Replace the changed file with `bytes` in one rename if it is `unedited`,
+/// keeping its permissions and setting the executable bits as Git's mode says.
+fn write(
+    root: &Path,
+    change: &Change,
+    bytes: &[u8],
+    unedited: impl Fn() -> io::Result<()>,
+) -> Result<(), crate::Error> {
+    let path = &change.path;
     let full = root.join(path);
-    let failed = |e: std::io::Error| format!("cannot write {path}: {e}");
+    let failed = |e: io::Error| format!("cannot write {path}: {e}");
     let dir = full
         .parent()
         .ok_or_else(|| format!("cannot write {path}: it has no directory"))?;
     fs::create_dir_all(dir).map_err(failed)?;
-    let permissions = permissions(&full, entry);
+    let permissions = permissions(&full, change.new.as_ref());
     let name = full
         .file_name()
         .map(OsStr::to_string_lossy)
@@ -555,6 +569,7 @@ fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result
             file.set_permissions(permissions)?;
         }
         file.sync_all()?;
+        unedited()?;
         fs::rename(&temporary, &full)
     })();
     if result.is_err() {

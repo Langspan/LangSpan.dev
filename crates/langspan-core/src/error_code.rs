@@ -56,7 +56,6 @@ error_codes! {
     InvalidCheckReport = "invalid_check_report",
     InvalidCheckout = "invalid_checkout",
     InvalidCommand = "invalid_command",
-    InvalidConflictTable = "invalid_conflict_table",
     InvalidContentDigest = "invalid_content_digest",
     InvalidCoverage = "invalid_coverage",
     InvalidCursor = "invalid_cursor",

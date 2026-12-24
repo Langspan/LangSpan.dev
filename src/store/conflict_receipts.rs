@@ -6,6 +6,8 @@ use langspan_core::{
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::BTreeSet;
 
+/// Also names an outcome no build writes any more, as the index in every
+/// store does: the planner uses that index only for the same text.
 const CONFLICT: &str = "CASE WHEN json_valid(outcome_json) THEN json_extract(outcome_json, '$.type') END IN ('conflict','semantic_conflict')";
 
 pub(super) fn index(connection: &Connection) -> StoreResult<()> {
@@ -69,37 +71,6 @@ impl Store {
                 waiter,
                 outcome,
             });
-        }
-        let modules: BTreeSet<_> = history
-            .receipts
-            .iter()
-            .filter_map(|r| match &r.outcome {
-                Outcome::SemanticConflict {
-                    holder_session_id,
-                    holder_scope,
-                    ..
-                } => Some((holder_session_id, holder_scope)),
-                _ => None,
-            })
-            .collect();
-        if !modules.is_empty() {
-            let mut grant = self.connection.prepare_cached(
-                "SELECT coalesce(prepared_json, command_json) FROM receipts WHERE request_id = ?1",
-            )?;
-            for record in events {
-                if let Event::LeaseGranted { lease } = &record.event
-                    && lease
-                        .paths
-                        .iter()
-                        .any(|path| modules.contains(&(&lease.session_id, path)))
-                    && let Some(json) = grant
-                        .query_row([&lease.lease_id], |row| row.get::<_, String>(0))
-                        .optional()?
-                    && let Ok(cmd) = serde_json::from_str(&json)
-                {
-                    history.symbol_grants.insert(lease.lease_id.clone(), cmd);
-                }
-            }
         }
         self.carry_open(&mut history, events, first.seq)?;
         Ok(history)
@@ -193,10 +164,7 @@ fn still_held(
         })
     };
     match outcome {
-        Outcome::Conflict {
-            holders,
-            semantic_status,
-        } => {
+        Outcome::Conflict { holders } => {
             let holders: Vec<_> = holders
                 .iter()
                 .filter_map(|holder| {
@@ -212,16 +180,8 @@ fn still_held(
                     })
                 })
                 .collect();
-            (!holders.is_empty()).then_some(Outcome::Conflict {
-                holders,
-                semantic_status: *semantic_status,
-            })
+            (!holders.is_empty()).then_some(Outcome::Conflict { holders })
         }
-        Outcome::SemanticConflict {
-            holder_session_id,
-            holder_scope,
-            ..
-        } if holds(holder_session_id, holder_scope) => Some(outcome.clone()),
         _ => None,
     }
 }
