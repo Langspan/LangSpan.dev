@@ -16,7 +16,7 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("i.e.", "that is", 0),
     ("etc.", "including, or name the items", 0),
     ("utilize", "use", 0),
-    ("leverage", "use", 6),
+    ("leverage", "use", 5),
     ("sanity check", "final check", 0),
     ("click here", "link text that says where the link goes", 0),
     ("simply", "nothing: cut the filler", 4),
@@ -69,11 +69,11 @@ const PROPER_NOUNS: &[&str] = &[
 
 const TITLE_CASE_HEADINGS: usize = 2;
 
-const BARE_URLS: usize = 21;
+const BARE_URLS: usize = 8;
 
 const PROSE_EXCLAMATIONS: usize = 0;
 
-const NON_STANDARD_DATES: usize = 5;
+const NON_STANDARD_DATES: usize = 2;
 
 const MONTHS: &[&str] = &[
     "january",

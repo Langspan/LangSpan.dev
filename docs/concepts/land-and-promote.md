@@ -26,17 +26,17 @@ The repository commits one file that names the integration branch and the
 gate, the command every landing must pass:
 
 ```json
-{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh"]}
+{"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh"]}
 ```
 
 `land` reads the gate from the integration branch as fetched, so a commit
-can't change the gate it lands under. In a recorded run of 0.16.0, a session
-landed one commit this way:
+can't change the gate it lands under. A landing of one
+commit prints:
 
 ```text
-$ langspan land 40997ee --session claude-code.carol
-Landed 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk, on check lsh1-check-47a8a55e234533989099da83bfc364a8 for exactly its tree. Your local branches were not changed.
-LANDED 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk: 1 commit(s), the gate passed on exactly its tree.
+$ langspan land COMMIT --session SESSION
+Landed LANDED_COMMIT on origin/main, on check CHECK_ID for exactly its tree. Your local branches were not changed.
+LANDED LANDED_COMMIT on origin/main: 1 commit(s), the gate passed on exactly its tree.
 ```
 
 ## Land your commits
@@ -90,7 +90,3 @@ attempts.
 `langspan ship BRANCH COMMIT... --pr` puts the commits on a branch and opens
 or updates its pull request. See
 [Ship commits and open a pull request](../usage/checks-and-landing.md#ship-commits-and-open-a-pull-request).
-
-Earlier versions could carry an integration branch to the default branch with
-`langspan promote`. That was removed: see
-[what a repository that used it sees](../usage/checks-and-landing.md#promotion-was-removed).

@@ -4,7 +4,7 @@
 
 ## Amendment: one branch, 11 December 2026
 
-The owner chose on 11 December 2026 to make `main` the only integration branch ([plan](../plans/2026-12-11-0608-chore-high-trust-delivery-freeze-and-prune-plan.md)). Since 6 December every red `main` had come from the two-branch flow's meta-checks (reconcile polling, superseded runs), none from a broken binary. This amends the decision below:
+The owner chose on 11 December 2026 to make `main` the only integration branch. Since 6 December every red `main` had come from the two-branch flow's meta-checks (reconcile polling, superseded runs), none from a broken binary. This amends the decision below:
 
 - `langspan land` lands onto `main` (`.langspan/land.json`) through the same base-owned Tier 1 gate and its 60 s limit. Nothing is promoted or merged back.
 - Each push to `main` runs the full Linux lane, and pushes share one concurrency group, so only the newest waits. macOS runs after merge in `macos-postmerge.yml`, once per burst of landings. Windows runs on each push.
@@ -29,9 +29,9 @@ The `@next` pre-releases and the daily `@latest` train that promoted them were r
 
 ## Context
 
-On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes. [Landing and promotion records](../plans/fast-landing-gate.md#2-baseline).
+On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes.
 
-On 4 December 2026, six local nextest shards completed 3,600 cases on a 12-core Apple M6 with 16 GB of memory. The longest passing case took 134.594 seconds on LangSpan 0.49.1 (`cdd7d811`, test profile). [Test capture](../plans/delivery-pipeline.md#what-the-clock-measures).
+On 4 December 2026, six local nextest shards completed 3,600 cases on a 12-core Apple M6 with 16 GB of memory. The longest passing case took 134.594 seconds on LangSpan 0.49.1 (`cdd7d811`, test profile).
 
 Start ready work, bound the check inside the push turn and shorten the slowest remaining verification lane. (ORG-015, EXE-001, PAR-002, SRC-031.)
 
@@ -128,10 +128,11 @@ and report closure. A failed snapshot can require a verified replacement.
 Production stays held until the lead qualifies the ordering on GitHub, the
 owner accepts the interval, and the lead activates both the rules and the
 branch variable. The fake exercises both orders. Its elapsed times do not
-measure GitHub. [Scratch qualification and activation](../plans/merge-queue-qualification.md)
+measure GitHub. The scratch qualification
+plan left the tree on 23 December 2026 and is in the Git history.
 
 ## Consequences and revisit
 
 An unselected failure can briefly reach trunk. A stopped line, a selection escape and a failed release installation each produce a receipt, a repair owner and a regression case. Main must wait if a required runner, reproducible full result or safe atomic merge is unavailable. At twelve agents we may need more verifier service capacity or smaller fixture costs. Apply admission backpressure until the backlog drains. (SYS-001, EXE-012, ORG-015.)
 
-Review this decision against accepted backlog issues per hour, p50 and tail time, first-attempt failures, escapes, cost per accepted change and actual verified releases. Revisit any budget after comparable runs show the floor. A change to required checks or branch protection needs owner review. The targets are 75 s from commit to trunk, 240 s to main and seconds for an eligible docs-only landing. [Stage budgets, proof obligations and work packages](../plans/delivery-pipeline.md)
+Review this decision against accepted backlog issues per hour, p50 and tail time, first-attempt failures, escapes, cost per accepted change and actual verified releases. Revisit any budget after comparable runs show the floor. A change to required checks or branch protection needs owner review. The targets are 75 s from commit to trunk, 240 s to main and seconds for an eligible docs-only landing.

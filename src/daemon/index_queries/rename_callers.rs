@@ -68,10 +68,10 @@ pub(in crate::daemon) fn checked_calls(
 /// The files of each other worktree of `workspace_id`'s repository that
 /// differ from that worktree's `HEAD` and mention a name of `renamed`, at
 /// most `NOTICE_DEPENDENTS` per worktree and name, in at most
-/// `MAX_CALLER_WORKTREES` worktrees in workspace order. Each worktree is
-/// read in one snapshot of its index, and only once that index has a
-/// complete scan: a worktree without one names no callers, so the hold
-/// errs toward letting the write through.
+/// `MAX_CALLER_WORKTREES` worktrees in workspace order. The index only
+/// proposes files; each is read on disk before it is named. A worktree
+/// without a complete scan names no callers, so the hold errs toward
+/// letting the write through.
 pub(in crate::daemon) fn peer_callers(
     state: &State,
     graph: &crate::graph::Index,
@@ -92,7 +92,6 @@ pub(in crate::daemon) fn peer_callers(
         .filter(|(_, registration)| registration.root.is_dir())
         .take(MAX_CALLER_WORKTREES)
     {
-        let mut version = graph.data_version()?;
         if !graph.has_inflight_callers(&registration, renamed)? {
             continue;
         }
@@ -105,13 +104,6 @@ pub(in crate::daemon) fn peer_callers(
         };
         if dirty.is_empty() || Instant::now() >= deadline {
             continue;
-        }
-        let after_status = graph.data_version()?;
-        if after_status != version {
-            version = after_status;
-            if !graph.has_inflight_callers(&registration, renamed)? {
-                continue;
-            }
         }
         let mut by_name = vec![Vec::new(); renamed.len()];
         let mut remaining = dirty.iter();
@@ -130,9 +122,6 @@ pub(in crate::daemon) fn peer_callers(
                     break 'batches;
                 }
                 let files = graph.caller_candidates(&registration, name, &batch)?;
-                if graph.data_version()? != version {
-                    break 'batches;
-                }
                 for (path, digest) in files {
                     if Instant::now() >= deadline {
                         break 'batches;
@@ -445,6 +434,41 @@ mod tests {
         let callers = peer_callers(&state, &index, "main", &["parse_config".into()]).unwrap();
         assert_eq!(callers.len(), 1);
         assert_eq!(callers[0].paths, paths[1..]);
+    }
+
+    #[test]
+    fn index_writes_for_another_worktree_during_the_check_hide_no_caller() {
+        let scratch = Scratch::new("rename-callers-busy-index");
+        let (main, tree) = scratch.linked();
+        let database = scratch.0.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&database).unwrap();
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let dirty = ["src/caller.rs"];
+        scan(&mut index, "tree", &tree, &[(dirty[0], CALLER)], &dirty);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        let missed = std::thread::scope(|threads| {
+            threads.spawn(|| {
+                let db = rusqlite::Connection::open(&database).unwrap();
+                while !done.load(ordering) {
+                    db.execute(
+                        "INSERT INTO roots VALUES ('elsewhere', '/elsewhere', 0)
+                         ON CONFLICT(workspace_id) DO UPDATE SET revision = revision + 1",
+                        [],
+                    )
+                    .unwrap();
+                }
+            });
+            let missed = (0..40)
+                .filter(|_| {
+                    let found = peer_callers(&state, &index, "main", &["parse_config".into()]);
+                    found.unwrap().len() != 1
+                })
+                .count();
+            done.store(true, ordering);
+            missed
+        });
+        assert_eq!(missed, 0, "of 40 checks");
     }
 
     #[test]

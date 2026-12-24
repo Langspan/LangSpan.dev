@@ -29,7 +29,7 @@ failed timing-sensitive tests under load that passed alone. The earlier
 sample recorded a 17.4-minute gate, a 2.1-hour median commit-to-trunk
 time and four real defects in 11 failed runs. Rebuilding all test binaries
 after a one-line library change took 232 seconds, including a 70-second
-library rebuild tracked by #1186. [Landing measurements](../plans/fast-landing-gate.md)
+library rebuild tracked by #1186.
 
 Tier 1 reads file names from the fetched trunk tip to the combined commit,
 including both sides of renames. All candidates check the committed files for content problems and run

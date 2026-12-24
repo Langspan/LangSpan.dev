@@ -37,15 +37,6 @@ Hook retry identities, observed contents and the event chain use RustCrypto’s 
 
 The observer also uses a hand-written SHA-1 (`src/git/sha1.rs`, about 70 lines) for one purpose: computing the Git blob ID of a working file in a SHA-1 repository, to tell whether it equals the indexed blob without starting a Git process per file. It is not used for authentication, secrecy or integrity against an adversary. It's pinned to FIPS 180-4 test vectors and to a blob ID checked against `git hash-object`. It can be replaced by any SHA-1 crate without changing behavior.
 
-The dashboard (ADR 0013) adds no dependency. Its HTTP server is the standard
-library's `TcpListener` serving two fixed `GET` routes with bounded request
-heads, which needs neither an HTTP crate nor an async framework; its access
-token reads `/dev/urandom` (`BCryptGenRandom` on Windows) instead of a
-random-number crate; and a 15-line
-Base64 encoder, pinned to the RFC 4648 test vectors, writes the SHA-256 hashes
-in its content security policy. A hosted or multi-route server would be the
-point to adopt a maintained HTTP crate.
-
 None of the application uses above performs an outbound network request or
 collects telemetry. Cargo downloads and dependency-advisory checks are build-time
 network operations. A release-size measurement is still needed; research hook

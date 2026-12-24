@@ -214,7 +214,7 @@ refs were left on the remote for deletion by hand.
 - **Run once on two machines, by one person.** The tests run two daemons
   with separate state and two clones against one shared remote on a single
   machine, through real `git push` and `git fetch`; that proves the protocol.
-  [Two-machine run 3](../evidence/two-machine/README.md) (25 November 2026,
+  Two-machine run 3 (25 November 2026,
   LangSpan `592e284`, recorded in PR #45) added one run between a Mac and a
   Claude Code cloud machine through GitHub, with real `claude -p` and
   `codex exec` sessions. It showed:

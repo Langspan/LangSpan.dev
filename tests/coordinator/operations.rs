@@ -151,6 +151,31 @@ impl Drop for World {
 }
 
 #[test]
+fn a_stopped_coordinator_is_named_with_the_command_that_starts_it() {
+    let base = support::scratch_dir("ls-stopped");
+    let state = base.join("my state");
+    let start = format!("start `langspan daemon --state-dir '{}'`", state.display());
+    for bound in [false, true] {
+        if bound {
+            support::private_dir(&state);
+            let socket = state.join("daemon.sock");
+            drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+            fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+                .unwrap();
+        }
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["workspace", "list", "--state-dir"])
+            .arg(&state)
+            .output()
+            .unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains(&start), "{bound}: {said}");
+    }
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn while_the_coordinator_starts_commands_say_to_wait_and_not_to_start_it() {
     let w = World::new();
     let _lock = support::held_daemon_lock(&w.base.join("state"));
@@ -271,7 +296,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert_eq!(code, 0);
     let (_, text) = w.doctor(true);
     assert!(
-        text.contains("ok claude-code hooks installed for 10 event(s)."),
+        text.contains("ok claude-code hooks installed for 11 event(s)."),
         "{text}"
     );
     assert!(text.contains("FIX codex hooks are not installed"), "{text}");
@@ -319,7 +344,13 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
     install();
     let settings = work.join(".claude/settings.local.json");
     let mut value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
-    for event in ["Stop", "StopFailure", "SubagentStop", "PostToolBatch"] {
+    for event in [
+        "Stop",
+        "StopFailure",
+        "Interrupt",
+        "SubagentStop",
+        "PostToolBatch",
+    ] {
         value["hooks"].as_object_mut().unwrap().remove(event);
     }
     fs::write(&settings, value.to_string()).unwrap();
@@ -327,14 +358,14 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
     assert_eq!(code, 1, "{text}");
     assert!(
         text.contains(
-            "FIX claude-code hooks installed for 6 event(s); not for Stop, StopFailure, SubagentStop, PostToolBatch"
+            "FIX claude-code hooks installed for 6 event(s); not for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
         ) && text.contains("run `langspan hooks install claude-code"),
         "{text}"
     );
     install();
     let (_, text) = w.doctor(true);
     assert!(
-        text.contains("ok claude-code hooks installed for 10 event(s)."),
+        text.contains("ok claude-code hooks installed for 11 event(s)."),
         "{text}"
     );
 }
@@ -383,7 +414,7 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
     install(&link);
     let text = doctor(&state);
     assert!(
-        text.contains("ok claude-code hooks installed for 10 event(s).") && !text.contains(warning),
+        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
         "{text}"
     );
     let text = doctor(&other);
@@ -392,7 +423,7 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
     install(&state);
     let text = doctor(&link);
     assert!(
-        text.contains("ok claude-code hooks installed for 10 event(s).") && !text.contains(warning),
+        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
         "{text}"
     );
     let text = doctor(&other);

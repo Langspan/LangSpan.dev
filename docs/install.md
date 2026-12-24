@@ -19,7 +19,7 @@ Close Claude Code. To install the latest release, run:
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.62.0`.
+To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.70.0`.
 
 The script does the following:
 
@@ -28,7 +28,7 @@ The script does the following:
 3. Checks the archive's SHA-256 against `SHA256SUMS` before it extracts anything.
 4. If the [GitHub CLI](https://cli.github.com/) is installed and signed in to github.com, runs `gh attestation verify` on the archive for this repository's `release.yml` ([verify where the archive was built](#verify-a-download)); a failed check installs nothing. gh uses its own sign-in, which the script doesn't read. Only the active github.com account counts, so another account's expired sign-in doesn't skip the check. Without gh, signed out, or with gh older than 2.49, the script says the check was skipped.
 5. Copies `langspan` to `~/.local/bin`. It doesn't use root or change your shell startup files.
-6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's TUI. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
+6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it then runs `langspan setup`, which shows its plan and asks once. Answer no to finish with just the program installed.
 
 To install and set up in one step, without a question, paste this into Claude Code, Codex, Grok Build, Antigravity or a terminal, from the first release after 0.70.0:
 
@@ -38,7 +38,7 @@ To install and set up in one step, without a question, paste this into Claude Co
 
 It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
 
-For an install without onboarding, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start onboarding later.
+For an install without setup, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the script prints the setup command instead of running it.
 
 A failed download, a checksum that doesn't match or an unknown platform stops it with a message that says what failed and what to do; nothing is installed. Each release attaches the script as `install.sh`, and `SHA256SUMS` lists it.
 
@@ -76,7 +76,7 @@ The second command shows its plan and asks once before it connects your tools. I
 
 The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew update && brew upgrade langspan` installs a newer release; without `brew update`, Homebrew may read stale tap data and report the installed version as current. Then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
 
-The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). After each release passes `verify-published`, the release workflow's `homebrew-tap` job checks every archive against `SHA256SUMS` and with `gh attestation verify`, writes `Formula/langspan.rb` with [`scripts/homebrew-formula.sh`](../scripts/homebrew-formula.sh) and commits it to the tap. [Evidence](evidence/homebrew/README.md) of an install on macOS.
+The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). After each release passes `verify-published`, the release workflow's `homebrew-tap` job checks every archive against `SHA256SUMS` and with `gh attestation verify`, writes `Formula/langspan.rb` with [`scripts/homebrew-formula.sh`](../scripts/homebrew-formula.sh) and commits it to the tap.
 
 ## Use npm
 
@@ -136,11 +136,13 @@ The block does the following:
 2. Downloads the archive and checks it against `SHA256SUMS`. The check prints `OK`; on Linux without `shasum`, use `sha256sum -c` instead.
 3. Extracts the archive into a folder of the same name and enters it.
 4. Installs `langspan` in `~/.local/bin`, and adds that folder to `PATH` in your shell's startup file (`~/.zshrc` or `~/.bashrc`) for new shells.
-5. Runs `langspan setup`. Review the plan and answer yes to apply it.
+5. Runs `langspan`, which prints what setup would change and changes nothing, and `langspan doctor`.
 
-zsh and bash 5.1 or later take a pasted block as a whole, so setup's question waits for you. An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
+Then run `langspan setup`, read the plan and answer yes. Setup shows LangSpan's Codex hooks and asks about them on their own.
 
-On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Setup shows LangSpan's Codex hooks and asks about them on their own. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
+An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
+
+On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
 
 <a id="verify-a-download"></a>
 
@@ -163,7 +165,7 @@ git clone https://github.com/Langspan/LangSpan.dev.git
 cd LangSpan.dev
 cargo build --workspace --release --locked
 export PATH="$PWD/target/release:$PATH"
-langspan
+langspan setup
 ```
 
 Requires Rust and a C compiler. Restart a running coordinator after upgrading; `langspan doctor` reports one that runs an older build ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). See the [engineering guide](engineering.md).
@@ -200,4 +202,4 @@ A program that Homebrew, npm or you put elsewhere stays, and uninstall names it:
 
 Without `--purge`, the state directory stays, and uninstall prints the `rm` command for it and for the binary.
 
-Each host's verified versions and evidence are on its page under [hosts](hosts/claude-code.md), and in [implementation status](IMPLEMENTATION_STATUS.md).
+Each host's limits are on its page under [hosts](hosts/claude-code.md).

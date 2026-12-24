@@ -13,7 +13,7 @@ same state directory ([start the coordinator](start-the-coordinator.md)).
 Configure an MCP client to launch the built executable with `mcp`:
 
 ```sh
-./target/release/langspan mcp --state-dir /path/to/private/shared-state
+langspan mcp --state-dir /path/to/private/shared-state
 ```
 
 ```mermaid
@@ -104,7 +104,7 @@ agents should not do this.
 ## Example calls
 
 These are `tools/call` arguments and the text each result carried, from
-langspan 0.16.0 serving `langspan mcp` in a temporary repository.
+`langspan mcp` in a temporary repository.
 
 A message to the sessions concerned with a file, with `langspan_send_message`.
 `paths` is required and may be empty; `to_paths` chooses the recipients:
@@ -135,7 +135,7 @@ flowchart LR
 *Figure 2. An agent reads the finding and shows the dry run; only the person
 applies the fix.*
 
-`langspan_doctor` needs no arguments (`{}`). From langspan 0.16.2, in a
+`langspan_doctor` needs no arguments (`{}`). In a
 temporary repository with no host installed, the result's text was the
 following. It is shortened here to three of its eight findings:
 

@@ -10,7 +10,7 @@ your agents ([connect a native agent](connect-a-native-agent.md)).
 
 ## List the open collisions
 
-In this run of langspan 0.16.0, session `carol` held `src/cli.rs` through
+In this run, session `carol` held `src/cli.rs` through
 the Claude Code hook, and the hook refused `dave`'s edit of the same file:
 
 ```text

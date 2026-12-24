@@ -76,9 +76,7 @@ coordinator then runs at every login and restarts after a failure. Setup
 ends by running `langspan doctor`.
 
 On Claude Code, setup also installs task skills for landing, recovery and
-shared commits. The landing skill covers the build budget. The shared-commit
-skill explains how to capture verified lessons. On any host, run
-`langspan --help` for the commands.
+shared commits. On any host, `langspan --help` lists the commands.
 
 The service runs `langspan daemon --state-dir DIR` and appends its output to
 `daemon.log` in the state directory. On Linux without a user manager, setup
@@ -162,12 +160,9 @@ sequenceDiagram
 The demo then stops its coordinator and removes the temporary directory. It
 doesn't connect to your coordinator, read your state directory or host
 settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. On Unix, killing the demo also stops the coordinator and any
+as `HOME`. Killing the demo also stops the coordinator and any
 helpers in its process group. After an interruption, remove the temporary
 directory named on the demo's second line if it still exists.
-
-An install script and a Homebrew formula that run `langspan setup` for you
-are not published yet ([ADR 0040](../adr/0040-one-command-setup.md)).
 
 ## Check that it worked
 

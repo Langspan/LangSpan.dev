@@ -54,7 +54,7 @@ pub(crate) fn lifecycle_event(
             prompt: event.prompt.clone(),
         },
         "SessionEnd" => LifecycleKind::End,
-        "Stop" | "StopFailure" | "SubagentStop" | "PostToolBatch" => {
+        "Stop" | "StopFailure" | "Interrupt" | "SubagentStop" | "PostToolBatch" => {
             return Some(match parse_turn(&event) {
                 Ok(kind) => turn_event(event, kind, source, config, deadline),
                 Err(reply) => reply,

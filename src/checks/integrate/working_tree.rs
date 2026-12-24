@@ -31,43 +31,73 @@ fn snapshot(
     deadline: Instant,
 ) -> Result<(Option<String>, String), crate::Error> {
     let tag = unique_tag("index");
-    let git_path = |name| {
-        let arguments = ["rev-parse", "--path-format=absolute", "--git-path", name];
-        text(root, &arguments, deadline)
+    let asked = ["rev-parse", "--path-format=absolute", "--git-path", &tag];
+    let asked = [
+        asked.as_slice(),
+        &["--git-path", "index", "--revs-only", "HEAD"],
+    ]
+    .concat();
+    let (places, overrides) = together(
+        || text(root, &asked, deadline),
+        || git::filter_overrides(root, deadline),
+    )?;
+    let overrides = overrides?;
+    let places = places?;
+    let (folder, rest) = places
+        .split_once(&format!("{tag}\n"))
+        .ok_or("Git did not say where the index is")?;
+    let (stored, head) = match rest.rsplit_once('\n') {
+        Some((stored, head)) => (stored, Some(oid(head.to_owned())?)),
+        None => (rest, None),
     };
-    let index = PathBuf::from(git_path(&tag)?);
+    let index = PathBuf::from(format!("{folder}{tag}"));
+    let flags = PathBuf::from(format!("{folder}{tag}-flags"));
     let _ = fs::remove_file(&index);
-    let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
     let result = (|| {
-        let head = text(root, &["rev-parse", "--revs-only", "HEAD"], deadline)?;
-        let head = (!head.is_empty()).then_some(head);
-        let overrides = git::filter_overrides(root, deadline)?;
-        let limited = |command: &[&str], limit| {
+        let limited = |command: &[&str], index: &Path, limit| {
             let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
             arguments.extend(["-c", "core.fsmonitor=false", "-c", "core.safecrlf=false"]);
             arguments.extend_from_slice(command);
+            let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
             git::output_with_env(root, &arguments, &env, deadline, limit)
         };
-        let private = |command: &[&str]| limited(command, 256);
-        if from_index {
-            let size = copy_index(Path::new(&git_path("index")?), &index)
-                .map_err(|e| format!("could not copy the index: {e}"))?;
-            let flags = limited(&["ls-files", "-v", "-z"], 4 * size + 1024)?;
-            let hidden = |entry: &[u8]| matches!(entry.first(), Some(b'S' | b'a'..=b'z'));
-            if flags.split(|byte| *byte == 0).any(hidden) {
-                return Err("the index hides changes from Git".into());
-            }
-        }
+        let private = |command: &[&str]| limited(command, &index, 256);
+        let mut converted = Vec::new();
         match &head {
-            Some(head) if from_index => private(&["read-tree", "--reset", head])?,
-            Some(head) => private(&["read-tree", head])?,
+            Some(head) if from_index => {
+                let size = copy_index(Path::new(stored), &index)
+                    .and_then(|_| copy_index(&index, &flags))
+                    .map_err(|e| format!("could not copy the index: {e}"))?;
+                let list = |command: &[&str]| limited(command, &flags, 4 * size + 1024);
+                let paths = converted_paths(&overrides);
+                let mut attributed = vec!["ls-files", "-z", "--"];
+                attributed.extend(paths.iter().map(String::as_str));
+                let ((read, listed), attributed) = together(
+                    || {
+                        together(
+                            || private(&["read-tree", "--reset", head]),
+                            || list(&["ls-files", "-v", "-z"]),
+                        )
+                    },
+                    || list(&attributed),
+                )
+                .and_then(|(both, attributed)| Ok((both?, attributed)))?;
+                let hidden = |entry: &[u8]| matches!(entry.first(), Some(b'S' | b'a'..=b'z'));
+                if listed?.split(|byte| *byte == 0).any(hidden) {
+                    return Err("the index hides changes from Git".into());
+                }
+                read?;
+                if !attributed?.is_empty() {
+                    converted = paths;
+                }
+            }
+            Some(head) => drop(private(&["read-tree", head])?),
             None if from_index => return Err("the index has no commit to match".into()),
-            None => Vec::new(),
-        };
+            None => {}
+        }
         private(&["-c", "advice.addEmbeddedRepo=false", "add", "-A"])
             .map_err(|e| format!("could not snapshot the working tree: {e}"))?;
-        if from_index {
-            let converted = converted_paths(&overrides);
+        if !converted.is_empty() {
             let mut again = vec!["add", "--renormalize", "--"];
             again.extend(converted.iter().map(String::as_str));
             private(&again)?;
@@ -77,8 +107,21 @@ fn snapshot(
             .to_owned())?;
         Ok((head, tree))
     })();
+    let _ = fs::remove_file(&flags);
     let _ = fs::remove_file(&index);
     result
+}
+
+fn together<A, B: Send>(
+    here: impl FnOnce() -> A,
+    beside: impl FnOnce() -> B + Send,
+) -> Result<(A, B), crate::Error> {
+    std::thread::scope(|scope| {
+        let beside = scope.spawn(beside);
+        let here = here();
+        let beside = beside.join().map_err(|_| "a Git reader stopped")?;
+        Ok((here, beside))
+    })
 }
 
 /// The copy keeps the original's time: Git reads a file not older than its

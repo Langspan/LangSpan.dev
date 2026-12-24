@@ -65,10 +65,10 @@ details.
 
 ## Run it in the foreground
 
-From the LangSpan repository root:
+The coordinator then runs in this terminal until you stop it:
 
 ```sh
-./target/release/langspan daemon
+langspan daemon
 ```
 
 ## Choose the state directory
@@ -88,8 +88,7 @@ another directory than the coordinator. `langspan doctor` run from that
 environment reports it and gives the setup command that pins every entry to
 the coordinator's directory, so the coordinator stays where it is.
 
-Each machine runs its own daemon.
-The daemon requires owner-only permissions and does not change workspace
+Each machine runs its own daemon. The daemon requires owner-only permissions and does not change workspace
 files.
 
 ## When it stops
