@@ -5,7 +5,7 @@ use crate::install::{self as hooks, Vendor};
 use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
-    (path, holds): (PathBuf, &'static str),
+    (path, tool): (PathBuf, &'static str),
     remove: super::RemovePolicy,
     plan: impl Fn(
         Option<serde_json::Value>,
@@ -32,7 +32,8 @@ pub(super) fn hook_file<'a>(
     Ok((
         FilePlan {
             path,
-            holds,
+            tool,
+            holds: super::HOOKS,
             planned: Planned::Json(existing, planned, None),
             original,
             replan: Box::new(replan),
@@ -93,11 +94,13 @@ impl FileOutput {
         &self,
         plans: &[FilePlan<'_>],
         install: bool,
+        missing: &mut super::Missing,
     ) -> Result<Vec<PathBuf>, crate::Error> {
         let mut changed = Vec::new();
         for entry in plans {
             let FilePlan {
                 path,
+                tool,
                 holds,
                 planned: plan,
                 original,
@@ -129,15 +132,16 @@ impl FileOutput {
                 self.unchanged(path);
                 continue;
             }
-            changed.push(path.clone());
             if self.mode.applies() {
                 let empty = |bytes: &[u8]| remove.removes(bytes);
-                let result =
-                    hooks::write_or_remove_planned(path, original.as_deref(), &**replan, &empty)?;
-                match result {
-                    hooks::Applied::Written => self.applied(path, false),
-                    hooks::Applied::Removed => self.applied(path, true),
-                    hooks::Applied::Unchanged => self.unchanged(path),
+                match hooks::write_or_remove_planned(path, original.as_deref(), &**replan, &empty) {
+                    Ok(hooks::Applied::Written) => self.applied(path, false),
+                    Ok(hooks::Applied::Removed) => self.applied(path, true),
+                    Ok(hooks::Applied::Unchanged) => self.unchanged(path),
+                    Err(error) => {
+                        missing.file(tool, holds, &error);
+                        continue;
+                    }
                 }
             } else if removed || self.mode.brief() {
                 self.file(path, original.is_some(), removed, holds);
@@ -145,6 +149,7 @@ impl FileOutput {
                 println!("{} would become:", path.display());
                 println!("{text}");
             }
+            changed.push(path.clone());
         }
         Ok(changed)
     }
@@ -153,7 +158,8 @@ impl FileOutput {
         &self,
         skills: &[crate::cli::skill::FilePlan],
         install: bool,
-    ) -> Result<usize, crate::Error> {
+        missing: &mut super::Missing,
+    ) -> usize {
         let mut changed = 0;
         let mut shown: Option<&std::path::Path> = None;
         for plan in skills {
@@ -181,16 +187,14 @@ impl FileOutput {
                         }
                     }
                 }
-            } else if plan.apply()? {
+            } else if missing.skill(&plan.path, plan.apply()) {
                 self.applied(&plan.path, plan.planned.is_none());
                 if plan.planned.is_none() && plan.vendor == Vendor::ClaudeCode {
                     let _ = plan.path.ancestors().nth(2).map(std::fs::remove_dir);
                 }
-            } else {
-                self.unchanged(&plan.path);
             }
         }
-        Ok(changed)
+        changed
     }
 
     /// The task skills, beside the general skill: one line each (path
@@ -200,7 +204,8 @@ impl FileOutput {
         &self,
         plans: &[crate::cli::task_skills::Plan],
         install: bool,
-    ) -> Result<usize, crate::Error> {
+        missing: &mut super::Missing,
+    ) -> usize {
         let mut changed = 0;
         for plan in plans {
             if plan.unchanged() {
@@ -215,11 +220,11 @@ impl FileOutput {
                 self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 println!("{}", plan.shown(self.mode == Mode::Plan));
-            } else if plan.apply()? {
+            } else if missing.skill(&plan.path, plan.apply()) {
                 self.applied(&plan.path, plan.planned.is_none());
             }
         }
-        Ok(changed)
+        changed
     }
 }
 

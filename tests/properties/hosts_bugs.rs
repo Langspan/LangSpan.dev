@@ -63,7 +63,6 @@ fn server(state: &str) -> McpServer {
     McpServer {
         executable: "/opt/bin/langspan".into(),
         state_dir: state.into(),
-        hooked_host: None,
     }
 }
 

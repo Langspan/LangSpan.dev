@@ -8,7 +8,7 @@ Usage: langspan --help
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
         [--trust-codex-hooks SET]
                                  From nothing to coordinated sessions: shows one plan
-                                 (the hosts found, the files `install --skill` changes,
+                                 (the hosts found, the files `install` changes,
                                  the state directory), asks once, applies it, starts
                                  the coordinator and runs `doctor`. --yes applies without
                                  asking; without a terminal and without --yes it only
@@ -26,11 +26,7 @@ Usage: langspan --help
                                  the remote's default branch is asked about on its own;
                                  with --yes it needs --release-branch
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked] [--host claude-code|codex]
-                                 Serve MCP over stdin/stdout using the coordinator.
-                                 --tools hooked leaves the four tools the hooks call
-                                 out of the list while that host's hooks report here;
-                                 each still answers when called
+  mcp                            Serve MCP over stdin/stdout using the coordinator
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -337,20 +333,19 @@ Usage: langspan --help
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N]
-                                 [--skill] [--apply]
+                                 [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
                                  settings, Codex hooks, or Antigravity's
                                  .agents/hooks.json and .agents/mcp_config.json,
-                                 preserving other settings. For Antigravity, --skill
+                                 preserving other settings. For Antigravity it
                                  also writes the LangSpan skill as the project rule
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--skill] [--statusline on|off]
-          [--mcp-tools all|hooked] [--apply]
+          [--statusline on|off] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -360,17 +355,16 @@ Usage: langspan --help
                                  a Grok home exists. Dry run unless --apply.
                                  --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
                                  CODEX_HOME, LANGSPAN_STATE_DIR and
-                                 XDG_STATE_HOME. --skill (off by default) also writes
+                                 XDG_STATE_HOME. It also writes
                                  the LangSpan skill, which teaches an agent how to work
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
-                                 --statusline on sets Claude Code's statusLine
+                                 It sets Claude Code's statusLine
                                  and Grok Build's [ui.status_line] when
                                  ~/.grok exists, to `langspan statusline` where none is
-                                 set (never replacing one); off removes LangSpan's.
-                                 --mcp-tools hooked writes `mcp --tools hooked` for
-                                 Claude Code and Codex (default all)
+                                 set (never replacing one); --statusline off removes
+                                 LangSpan's
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  included, and stop the coordinator. The state directory stays
