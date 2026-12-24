@@ -75,6 +75,7 @@ jobs:
             scripts/land-gate.sh
             scripts/green-sha.sh
             .github/workflows/incident-guard.yml
+            scripts/main-red.sh
             .github/workflows/prune-landed-branches.yml
           )
           # Land also requires review for repository policy, settings and security code.

@@ -15,18 +15,40 @@
 # success. The lint job succeeds without linting when nothing is code. DIR
 # holds the shards' JUnit reports, one directory each (missing when no shard
 # ran). Under GitHub Actions it writes the step outputs `flaky` and `failed`,
-# the tests every shard names (`gate-checks flaky-tests`,
-# scripts/ci-failed-tests.sh), for the issues check.yml opens on main. The
-# reports are this run's own output.
+# the tests every shard names (`gate-checks flaky-tests` and failed_tests),
+# for the issues opened on main. The reports are this run's own output.
 set -euo pipefail
 dir=${1:?usage: ci-shard-results.sh DIR}
 here=$(dirname "$0")
+
+# Each test that failed every try as "binary test", at most 50 a report.
+failed_tests() {
+  python3 -I -B - "$1" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ElementTree
+
+path = sys.argv[1]
+size = os.path.getsize(path)
+if size > 64 * 1024 * 1024:
+    sys.exit(f"{path} is {size} bytes, over the 64 MiB bound; check what wrote it")
+failed = [
+    f"{case.get('classname')} {case.get('name')}"
+    for case in ElementTree.parse(path).getroot().iter("testcase")
+    if case.find("failure") is not None or case.find("error") is not None
+]
+for name in failed[:50]:
+    print(name)
+if len(failed) > 50:
+    print(f"and {len(failed) - 50} more; the run's JUnit report lists them all")
+PY
+}
 
 flaky="" failed=""
 for junit in "$dir"/*/junit.xml; do
   [ -e "$junit" ] || continue
   flaky+=$(env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY bash "$here/gate-checks.sh" flaky-tests "$junit")$'\n'
-  failed+=$(env -u GITHUB_OUTPUT bash "$here/ci-failed-tests.sh" "$junit")$'\n'
+  failed+=$(failed_tests "$junit")$'\n'
 done
 flaky=$(printf '%s' "$flaky" | sed '/^$/d')
 failed=$(printf '%s' "$failed" | sed '/^$/d')

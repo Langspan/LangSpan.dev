@@ -506,7 +506,7 @@ directory contains the candidate. The check record names both trees.
 
 Every push to `main` starts the full Linux lane on GitHub, and
 `macos-postmerge.yml` runs macOS after merge. When either fails,
-`gate-checks ci-main-red` opens or updates one issue for that platform,
+`scripts/main-red.sh` opens or updates one issue for that platform,
 labeled `main-red`. The owner chooses a repair or revert. The same command
 closes the issue once a later run of that platform passes on main, and
 comments with the green commit. Nothing is reverted automatically.

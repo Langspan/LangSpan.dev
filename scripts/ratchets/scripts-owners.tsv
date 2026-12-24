@@ -11,7 +11,6 @@ scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh
 scripts/ci-changes.sh	checks	.github/workflows/check.yml
-scripts/ci-failed-tests.sh	checks	scripts/ci-shard-results.sh
 scripts/ci-fast-targets.sh	checks	scripts/check.sh
 scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
 scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
@@ -28,5 +27,6 @@ scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml
 scripts/land-gate.sh	checks	.langspan/land.json
 scripts/ratchets	checks	tests/ratchets.rs
+scripts/main-red.sh	checks	.github/workflows/check.yml
 scripts/test-foreign-home.sh	checks	scripts/check.sh
 scripts/verify-promotion.sh	checks	.langspan/promotion.json

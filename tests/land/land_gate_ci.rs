@@ -670,11 +670,11 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
         .next()
         .unwrap();
     for required in [
-        "needs: [linux-result, macos-result, trunk-decisions, workflows]",
+        "needs: [linux-result, trunk-decisions, workflows]",
         "github.event_name == 'push' && github.ref == 'refs/heads/main'",
         "(needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure'",
         "issues: write",
-        "run: bash scripts/gate-checks.sh ci-main-red",
+        "run: bash scripts/main-red.sh report",
     ] {
         assert!(red.contains(required), "{required}");
     }
