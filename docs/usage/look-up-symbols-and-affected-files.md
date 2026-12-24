@@ -282,5 +282,4 @@ counts the files the index could not read in full, so search them yourself.
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Checks and landing](checks-and-landing.md)
-- [Collisions to reconcile](collisions.md)
 - [Source versions](source-versions.md)

@@ -1959,11 +1959,8 @@ fn store_records_and_replays_each_command_by_its_route() {
         "policy",
         "holders",
         "recall",
-        "recap",
         "decisions",
         "events",
-        "collisions",
-        "collision_resolve",
         "status_records",
         "changes",
         "compact",
@@ -2102,12 +2099,7 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
 
 #[test]
 fn a_store_last_written_before_the_floor_is_refused_untouched() {
-    for (version, carried) in [
-        ("0.69.9", true),
-        ("0.69.0", true),
-        ("0.53.0", true),
-        ("0.52.9", false),
-    ] {
+    for version in ["0.69.9", "0.52.9"] {
         let database = Database::new();
         let path = database.path();
         seed_v4_store_sql(
@@ -2121,11 +2113,6 @@ fn a_store_last_written_before_the_floor_is_refused_untouched() {
             .expect("older store must be refused")
             .to_string();
         assert_upgrade_floor_refusal(&error, &format!("LangSpan {version}"), &path);
-        assert_eq!(
-            error.contains("start LangSpan 0.70.0 once"),
-            carried,
-            "{error}"
-        );
         assert_eq!(
             fs::read(&path).unwrap(),
             before,

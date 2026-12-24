@@ -123,7 +123,7 @@ pub(super) fn print_status(
                 counts.push(format!("other sessions {}", summary.other_closed));
             }
             println!(
-                "{closed} closed admission(s), not listed: {}.",
+                "{closed} lately closed admission(s), not listed: {}.",
                 counts.join(", ")
             );
         }

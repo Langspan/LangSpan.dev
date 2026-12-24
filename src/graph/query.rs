@@ -500,7 +500,7 @@ mod tests {
             .execute_batch(
                 "INSERT INTO files(workspace_id, path, scan_digest, content)
                     VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
-                 INSERT INTO mentions VALUES ('foo', 1, '[1]', '[]'), ('foo', 2, '[2]', '[]');",
+                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');",
             )
             .unwrap();
         assert_eq!(

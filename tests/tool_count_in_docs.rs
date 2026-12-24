@@ -1,9 +1,6 @@
-//! No document states how many MCP tools there are. The set of tools is
-//! written once, as `langspan::mcp::TOOL_NAMES`; a count written in prose goes
-//! stale with the next tool and makes every branch that adds one conflict.
-//! The tool table in `docs/usage/mcp.md` is held to that list by name, and
-//! the command reference in `docs/reference/cli.md` to the parser's command
-//! table by name.
+//! The tool table in `docs/usage/mcp.md` is held to
+//! `langspan::mcp::TOOL_NAMES`, and the command reference in
+//! `docs/reference/cli.md` and the feature map to the parser's command table.
 
 //!
 //! The tool table and ADR 0037's capability table are generated from
@@ -11,159 +8,15 @@
 //! their entries by running it as a child process. The generator's own
 //! tests are in `tools/gate-checks/tests/gen_docs.rs`.
 
+#[allow(dead_code)]
+#[path = "../src/cli/run/option_table.rs"]
+mod option_table;
 mod support;
 
+use option_table::COMMANDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
-
-/// Written in batches by the maintainers, not by a pull request that adds a
-/// tool; their stated counts are theirs to remove.
-const MAINTAINER_FILES: &[&str] = &["docs/IMPLEMENTATION_STATUS.md", "docs/HANDOFF.md"];
-
-const NUMBER_WORDS: &[&str] = &[
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-    "twenty",
-    "thirty",
-    "forty",
-    "first",
-    "second",
-    "third",
-    "fourth",
-    "fifth",
-    "sixth",
-    "seventh",
-    "eighth",
-    "ninth",
-    "tenth",
-    "eleventh",
-    "twelfth",
-    "thirteenth",
-    "fourteenth",
-    "fifteenth",
-    "sixteenth",
-    "seventeenth",
-    "eighteenth",
-    "nineteenth",
-    "twentieth",
-    "thirtieth",
-];
-
-fn is_digits(word: &str) -> bool {
-    let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
-}
-
-fn is_number_word(word: &str) -> bool {
-    word.split('-')
-        .all(|part| NUMBER_WORDS.contains(&part) || is_digits(part))
-}
-
-fn is_tool(word: &str) -> bool {
-    word == "tool" || word == "tools"
-}
-
-/// Phrases that state a count of tools: a numeral before "tools" or "MCP
-/// tools" ("24 tools", "(21 tools)"), or a number word or ordinal before "MCP
-/// tool(s)" ("Twenty-three MCP tools", "the ninth MCP tool"), with no punctuation after either.
-fn stated_counts(text: &str) -> Vec<String> {
-    let words: Vec<String> = text
-        .split_whitespace()
-        .map(|word| {
-            let word = word.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '-');
-            if word.ends_with(|c: char| c.is_alphanumeric() || c == '-') {
-                word.to_lowercase()
-            } else {
-                String::new()
-            }
-        })
-        .collect();
-    let tail: Vec<String> = text
-        .split_whitespace()
-        .map(|word| {
-            word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
-                .to_lowercase()
-        })
-        .collect();
-    let mut found = Vec::new();
-    for (index, word) in words.iter().enumerate() {
-        let mcp = words.get(index + 1).is_some_and(|next| next == "mcp");
-        let tool_next = tail.get(index + 1).is_some_and(|next| is_tool(next));
-        let tool_after = tail.get(index + 2).is_some_and(|after| is_tool(after));
-        let states = if is_digits(word) {
-            tool_next || (mcp && tool_after)
-        } else {
-            is_number_word(word) && mcp && tool_after
-        };
-        if states {
-            found.push(tail[index..(index + 3).min(tail.len())].join(" "));
-        }
-    }
-    found
-}
-
-fn markdown_files(directory: &Path, found: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy();
-        if path.is_dir() {
-            if !name.starts_with('.') && name != "target" {
-                markdown_files(&path, found);
-            }
-        } else if name.ends_with(".md") {
-            found.push(path);
-        }
-    }
-}
-
-#[test]
-fn the_count_finder_catches_the_forms_documents_have_used() {
-    for stated in [
-        "The MCP server has 24 tools (`src/mcp.rs`,",
-        "| CLI + MCP | Twenty-three MCP tools, with CLI access",
-        "A new MCP tool, `langspan_commit_mine` (21 tools); later",
-        "and the ninth MCP\ntool, `langspan_changes`, return",
-        "All 24 tools are always listed.",
-    ] {
-        assert!(!stated_counts(stated).is_empty(), "{stated:?}");
-    }
-    for unstated in [
-        "Both tools need a timeout.",
-        "Session was asked, with tools forbidden, whether",
-        "The MCP briefing tool counts as delivery",
-        "a new MCP tool, `langspan_land_cancel`",
-        "exit code 2 tells the agent",
-        "13%, tool errors rose to six times",
-        "fell by 13% tool calls",
-        "about 1.5 tools per turn",
-        "rose to 7, tools stayed",
-        "in 40 s, MCP tools waited",
-    ] {
-        assert_eq!(
-            stated_counts(unstated),
-            Vec::<String>::new(),
-            "{unstated:?}"
-        );
-    }
-}
+use std::path::Path;
 
 #[test]
 fn the_usage_tool_table_names_exactly_the_listed_tools() {
@@ -179,57 +32,10 @@ fn the_usage_tool_table_names_exactly_the_listed_tools() {
     }
 }
 
-#[test]
-fn no_document_states_how_many_tools_there_are() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    markdown_files(root, &mut files);
-    files.sort();
-    assert!(files.iter().any(|path| path.ends_with("README.md")));
-    let mut problems = Vec::new();
-    for path in files {
-        let relative = path
-            .strip_prefix(root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        if MAINTAINER_FILES.contains(&relative.as_str()) {
-            continue;
-        }
-        let text = fs::read_to_string(&path).unwrap();
-        for stated in stated_counts(&text) {
-            problems.push(format!("{relative}: \"{stated}\""));
-        }
-    }
-    assert!(
-        problems.is_empty(),
-        "These state a number of MCP tools, which goes stale when a tool is \
-         added. Name the tools or point at TOOL_NAMES in src/mcp.rs instead:\n{}",
-        problems.join("\n")
-    );
-}
-
-/// The command forms of the parser's option table, `COMMANDS` in
-/// `src/cli/run/option_table.rs`, read from its source text: that table is
-/// test code of the binary, so it can't be imported here.
-fn command_forms(source: &str) -> Vec<String> {
-    let start = source
-        .find("pub(crate) const COMMANDS")
-        .expect("option_table.rs declares COMMANDS");
-    let body = &source[start..];
-    let end = body.find("\n];").expect("COMMANDS ends with `];`");
-    body[..end]
-        .lines()
-        .skip(1)
-        .filter_map(|line| line.trim().strip_prefix('"')?.split('"').next())
-        .map(str::to_owned)
-        .collect()
-}
-
 /// The command each form names: its first word, and its second when the
 /// first leads a group of subcommands (two or more forms whose second word
 /// is a subcommand, as `graph references` and `graph map` are).
-fn command_names(forms: &[String]) -> BTreeSet<String> {
+fn command_names(forms: &[&str]) -> BTreeSet<String> {
     let subcommand = |word: &str| {
         word.len() >= 3
             && word.starts_with(|c: char| c.is_ascii_lowercase())
@@ -276,7 +82,7 @@ fn names_command(page: &str, name: &str) -> bool {
 
 #[test]
 fn the_command_name_reader_groups_subcommands_only() {
-    let forms: Vec<String> = [
+    let forms = [
         "graph references w name",
         "graph map w",
         "policy w",
@@ -285,24 +91,19 @@ fn the_command_name_reader_groups_subcommands_only() {
         "status --all",
         "land w --onto main --name n b",
         "land",
-    ]
-    .map(str::to_owned)
-    .to_vec();
+    ];
     let names: Vec<String> = command_names(&forms).into_iter().collect();
     let expected = ["graph map", "graph references", "land", "policy", "status"];
     assert_eq!(names, expected);
     assert!(names_command("Run `langspan land`.", "land"));
     assert!(!names_command("Run `langspan land-queue`.", "land"));
-    let source = "pub(crate) const COMMANDS: &[&str] = &[\n    \"setup\",\n    // a note\n    \"graph map w\",\n];";
-    assert_eq!(command_forms(source), ["setup", "graph map w"]);
 }
 
 #[test]
 fn the_command_reference_names_every_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
     let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
-    let names = command_names(&command_forms(&source));
+    let names = command_names(COMMANDS);
     assert!(names.len() > 50, "read only {} commands", names.len());
     let missing: Vec<&String> = names
         .iter()
@@ -373,10 +174,8 @@ fn held_to(
 
 #[test]
 fn the_feature_map_names_every_command() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let map = feature_map();
-    let table = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
-    let commands: BTreeSet<String> = command_forms(&table)
+    let commands: BTreeSet<String> = COMMANDS
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();

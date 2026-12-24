@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 7 | 7 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
@@ -55,7 +55,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Setup
 
-`setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
+`setup`: Go from nothing to coordinated sessions: one plan of the hosts and files, asked once and applied, then `doctor`.
 
 - **Status:** released
 - **Where you meet it:** `langspan setup`, `langspan setup repository`, bare `langspan` (shows the plan before setup)
@@ -116,7 +116,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan doctor`, the last step of `langspan setup`
 - **Code:** `src/cli/doctor.rs`, `src/cli/doctor`
 - **Docs:** [docs/troubleshooting.md](troubleshooting.md)
-- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`, `tests/hosts/mcp_doctor.rs`
+- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`
 - **Verify:** langspan doctor; exit 0 when every line is ok
 
 ### Demo refusal
@@ -132,11 +132,11 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Coordinator
 
-`coordinator`: The local process every hook, CLI call and MCP client of a checkout talks to; it starts on demand or as a login service.
+`coordinator`: The local process every hook, CLI call and MCP client of a checkout talks to; a hook starts it when it finds none, and it ends when nobody needs it.
 
 - **Status:** released
-- **Where you meet it:** `langspan daemon`, the login service `setup` installs, `daemon.log` in the state directory
-- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`, `src/install/service.rs`
+- **Where you meet it:** `langspan daemon`, `daemon.log` in the state directory
+- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`
 - **Docs:** [docs/usage/start-the-coordinator.md](usage/start-the-coordinator.md)
 - **Tests:** `tests/coordinator/daemon.rs`, `tests/coordinator/coordinator_lifetime.rs`
 - **Verify:** langspan status answers; langspan doctor reports the coordinator ok
@@ -166,17 +166,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/coordination-policies.md](usage/coordination-policies.md), [docs/usage/source-versions.md](usage/source-versions.md), [docs/usage/try-the-coordination-loop-with-the-cli.md](usage/try-the-coordination-loop-with-the-cli.md)
 - **Tests:** `tests/coordinator/coordination_policy.rs`, `tests/hosts/stale_source.rs`, `tests/ownership/line_ownership.rs`
 - **Verify:** langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused
-
-### Collisions
-
-`collisions`: Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.
-
-- **Status:** released
-- **Where you meet it:** `langspan collisions WORKSPACE`, `langspan collision resolve WORKSPACE ID`
-- **Code:** `src/person/collisions.rs`, `crates/langspan-core/src/collisions.rs`
-- **Docs:** [docs/usage/collisions.md](usage/collisions.md)
-- **Tests:** `tests/ownership/line_ownership.rs`, `tests/land/landing.rs`
-- **Verify:** after a refusal, langspan collisions WORKSPACE --open lists it with both sessions
 
 ### Interface-break alerts
 
@@ -323,7 +312,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 `combined-check`: Combine branches onto the remote's target outside your checkout and run a command on that exact result.
 
 - **Status:** released
-- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
+- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`
 - **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/land/landing.rs`

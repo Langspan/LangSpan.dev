@@ -28,8 +28,7 @@ tests/hosts/hook_replies.rs	2
 tests/land/landing.rs	5
 tests/live/antigravity_whole_file_write.rs	1
 tests/live/claude_interface_calls.rs	1
-tests/hosts/mcp.rs	7
-tests/hosts/mcp_doctor.rs	1
+tests/hosts/mcp.rs	1
 tests/shipped/mcp_frame.rs	1
 tests/hosts/mcp_hooked.rs	2
 tests/coordinator/messages.rs	1
@@ -42,7 +41,7 @@ tests/ownership/regions.rs	1
 tests/ownership/repository_shapes.rs	2
 tests/coordinator/retention.rs	2
 tests/coordinator/sender.rs	1
-tests/setup.rs	4
+tests/setup.rs	3
 tests/hosts/shell_concurrent_edits.rs	3
 tests/hosts/shell_writes.rs	1
 tests/hosts/spool.rs	1

@@ -91,10 +91,7 @@ vectors! {
         ObserveUncoordinated => "observe-uncoordinated-command-v10.json",
         ObserveHosts => "observe-hosts-command-v10.json",
         Recall => "recall-command-v10.json",
-        Recap => "recap-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
-        Collisions => "collisions-command-v10.json",
-        CollisionResolve => "collision-resolve-command-v10.json",
         StatusLine => "status-line-command-v10.json",
         RecordRefusal => "record-refusal-command-v10.json",
         Policy => "policy-command-v10.json",
@@ -195,7 +192,6 @@ fn recorded_route(op: &str) -> Route {
         "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
-        "collisions" | "collision_resolve" => Route::Store,
         "events"
         | "status_records"
         | "changes"
@@ -206,7 +202,7 @@ fn recorded_route(op: &str) -> Route {
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         _ => Route::Decide,
     }

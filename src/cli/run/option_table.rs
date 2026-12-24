@@ -66,8 +66,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
     "graph references w name",
-    "collisions w",
-    "collision resolve w c-1 --request-id r1",
     "policy w",
     "policy set w conflict refuse --request-id r1",
     "remember w text --request-id r1",

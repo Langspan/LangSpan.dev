@@ -88,10 +88,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
         | Command::Recall { .. }
-        | Command::Recap { .. }
         | Command::StateSummary { .. }
-        | Command::Collisions { .. }
-        | Command::CollisionResolve { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }

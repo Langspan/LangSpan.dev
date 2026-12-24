@@ -443,8 +443,26 @@ fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
     assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
 }
 
-/// With the idle exit turned off, an idle coordinator keeps running. A
-/// release build has none at all (a unit test in `src/daemon.rs`).
+#[cfg(debug_assertions)]
+#[test]
+fn a_coordinator_does_not_stop_for_idleness_while_work_waits_to_land() {
+    let root = Root::new();
+    let own = root.0.join("state/line/one");
+    langspan::ipc::autostart::prepare_state_dir(&root.0.join("state")).unwrap();
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join("on"), root.0.to_str().unwrap()).unwrap();
+    let mut daemon = start(&root.0, Some(500));
+    support::holds_for(
+        "the coordinator keeps running while work waits to land",
+        Duration::from_millis(2500),
+        || daemon.child().try_wait().unwrap().is_none(),
+    );
+    fs::remove_dir_all(&own).unwrap();
+    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
+    assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
+}
+
+/// With the idle exit turned off, an idle coordinator keeps running.
 #[test]
 fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
     let root = Root::new();
@@ -458,9 +476,8 @@ fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
 }
 
 /// A panic in a coordinator thread stops the process with a failure status
-/// and one structured line, and removes its socket, so a login service
-/// starts it again instead of leaving it listening without answers (issue
-/// #329). Debug builds only: a release build has no switch that panics.
+/// and one structured line, and removes its socket, so a hook
+/// starts one instead of waiting for answers (issue #329). Debug builds only: a release build has no switch that panics.
 #[cfg(debug_assertions)]
 #[test]
 fn a_coordinator_thread_that_panics_stops_the_coordinator() {

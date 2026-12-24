@@ -11,94 +11,30 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    path::{Path, PathBuf},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
 #[path = "hook/retry.rs"]
 mod retry;
 use crate::support;
+use support::{HookRun, World};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
-
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-    ttl_ms: u64,
-}
-
-struct HookRun {
-    stdout: String,
-    coverage: String,
-    detail: String,
-    code: i32,
-}
+crate::fixture!(Fixture);
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-hook");
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        for file in ["a.txt", "b.txt", "src/c.rs"] {
-            fs::write(base.join("work").join(file), "hello\n").unwrap();
-        }
-        Self {
-            base,
-            child: None,
-            ttl_ms: 30_000,
-        }
-    }
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn root(&self) -> PathBuf {
-        fs::canonicalize(self.base.join("work")).unwrap()
-    }
-    fn start(&mut self) {
-        self.start_with(&[]);
-    }
-    fn start_with(&mut self, env: &[(&str, &str)]) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .envs(env.iter().copied())
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state_dir()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        let files = ["a.txt", "b.txt", "src/c.rs"];
+        Fixture(World::files(
+            "ls-hook",
+            &files.map(|file| (file, "hello\n")),
+        ))
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
-    }
-    fn events(&self) -> Vec<Event> {
-        match self
-            .call(
-                "read",
-                Command::Events {
-                    after: 0,
-                    limit: 1000,
-                },
-            )
-            .outcome
-        {
-            Outcome::Events { events } => events.into_iter().map(|e| e.event).collect(),
-            other => panic!("{other:?}"),
-        }
     }
     /// Closed admissions are only counted by `status`; `status --all` lists them.
     fn lease_status(&self, lease_id: &str) -> LeaseStatus {
@@ -110,12 +46,12 @@ impl Fixture {
         let mut event = json!({
             "session_id": session,
             "transcript_path": "/dev/null",
-            "cwd": self.root(),
+            "cwd": self.work(),
             "permission_mode": "default",
             "hook_event_name": name,
             "tool_name": "Edit",
             "tool_input": {
-                "file_path": self.root().join(file),
+                "file_path": self.work().join(file),
                 "old_string": "hello",
                 "new_string": "hello world",
                 "replace_all": false
@@ -128,16 +64,13 @@ impl Fixture {
         }
         event
     }
-    fn hook(&self, event: &Value) -> HookRun {
-        self.hook_at(event, &self.state_dir(), 4000, false)
+    /// One Claude Code hook, whose admission lasts 30 s.
+    fn claude(&self, event: &Value) -> HookRun {
+        self.hook_with("claude-code", &["--ttl-ms", "30000"], event)
     }
-    fn hook_at(
-        &self,
-        event: &Value,
-        state: &std::path::Path,
-        budget_ms: u64,
-        user_level: bool,
-    ) -> HookRun {
+    /// The same against the coordinator at `state`, for at most `budget_ms`;
+    /// a user-level hook is not told its workspace.
+    fn hook_at(&self, event: &Value, state: &Path, budget_ms: u64, user_level: bool) -> HookRun {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command
             .env("LANGSPAN_AUTOSTART", "off")
@@ -145,54 +78,18 @@ impl Fixture {
             .arg(state);
         if !user_level {
             command
-                .args(["--workspace", "demo", "--root"])
-                .arg(self.root());
+                .args(["--workspace", "work", "--root"])
+                .arg(self.work());
         }
-        let mut child = command
+        command
             .args(["--budget-ms", &budget_ms.to_string()])
-            .args(["--ttl-ms", &self.ttl_ms.to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap())
-            .unwrap_or_else(|_| panic!("structured diagnostic expected: {stderr}"));
-        let run = HookRun {
-            stdout: String::from_utf8(output.stdout).unwrap(),
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            code: output.status.code().unwrap(),
-        };
-        assert_eq!(run.code, 0, "{stderr}");
-        assert!(!run.stdout.contains("\"allow\""), "{}", run.stdout);
-        run
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.stop();
-        let _ = fs::remove_dir_all(&self.base);
+            .args(["--ttl-ms", "30000"]);
+        HookRun::of(&mut command, event)
     }
 }
 
 fn request(id: &str, command: Command) -> Request {
     Request::new(id, command)
-}
-
-fn denial(run: &HookRun) -> Value {
-    let value: Value = serde_json::from_str(&run.stdout).expect("deny JSON");
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
-    value
 }
 
 fn granted(events: &[Event]) -> usize {
@@ -205,22 +102,19 @@ fn granted(events: &[Event]) -> usize {
 #[test]
 fn a_write_of_an_unseen_present_file_is_refused_once() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     let mut event = f.event("PreToolUse", ALICE, "toolu_w1", "a.txt");
     event["tool_name"] = json!("Write");
     event["tool_input"] = json!({
-        "file_path": f.root().join("a.txt"),
+        "file_path": f.work().join("a.txt"),
         "content": "replacement\n",
     });
-    let denied = f.hook(&event);
+    let denied = f.claude(&event);
     assert_eq!(denied.coverage, "denied_stale", "{}", denied.stdout);
-    let reason = denial(&denied)["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let reason = denied.reason();
     assert!(reason.contains("Read the file again and merge"), "{reason}");
     event["tool_use_id"] = json!("toolu_w2");
-    let retry = f.hook(&event);
+    let retry = f.claude(&event);
     assert_eq!(retry.coverage, "admitted", "{}", retry.stdout);
     assert!(retry.stdout.is_empty(), "{}", retry.stdout);
 }
@@ -228,8 +122,8 @@ fn a_write_of_an_unseen_present_file_is_refused_once() {
 #[test]
 fn a_first_write_of_a_missing_file_is_admitted() {
     let mut f = Fixture::new();
-    f.start();
-    let path = f.root().join("brand-new.txt");
+    f.start(&[]);
+    let path = f.work().join("brand-new.txt");
     assert!(!path.exists());
     let mut event = f.event("PreToolUse", ALICE, "toolu_new", "brand-new.txt");
     event["tool_name"] = json!("Write");
@@ -237,7 +131,7 @@ fn a_first_write_of_a_missing_file_is_admitted() {
         "file_path": path,
         "content": "created\n",
     });
-    let run = f.hook(&event);
+    let run = f.claude(&event);
     assert_eq!(run.coverage, "admitted", "{}", run.stdout);
     assert!(run.stdout.is_empty(), "{}", run.stdout);
 }
@@ -245,44 +139,41 @@ fn a_first_write_of_a_missing_file_is_admitted() {
 #[test]
 fn conflicting_edit_is_denied_and_unrelated_edit_gets_no_decision() {
     let mut f = Fixture::new();
-    f.start();
-    let a = f.hook(&f.event("PreToolUse", ALICE, "toolu_a1", "a.txt"));
+    f.start(&[]);
+    let a = f.claude(&f.event("PreToolUse", ALICE, "toolu_a1", "a.txt"));
     assert_eq!((a.coverage.as_str(), a.stdout.as_str()), ("admitted", ""));
 
-    let b = f.hook(&f.event("PreToolUse", BOB, "toolu_b1", "a.txt"));
+    let b = f.claude(&f.event("PreToolUse", BOB, "toolu_b1", "a.txt"));
     assert_eq!(b.coverage, "denied");
-    let reason = denial(&b)["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let reason = b.reason();
     assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
     assert!(reason.contains("a.txt"));
 
-    let other = f.hook(&f.event("PreToolUse", BOB, "toolu_b2", "src/c.rs"));
+    let other = f.claude(&f.event("PreToolUse", BOB, "toolu_b2", "src/c.rs"));
     assert_eq!(
         (other.coverage.as_str(), other.stdout.as_str()),
         ("admitted", "")
     );
 
-    let done = f.hook(&f.event("PostToolUse", ALICE, "toolu_a1", "a.txt"));
+    let done = f.claude(&f.event("PostToolUse", ALICE, "toolu_a1", "a.txt"));
     assert_eq!(done.coverage, "observed", "{}", done.detail);
     let alice = identities(ALICE, "toolu_a1");
     assert_eq!(f.lease_status(&alice.admit), LeaseStatus::Completed);
 
-    let retry = f.hook(&f.event("PreToolUse", BOB, "toolu_b3", "a.txt"));
+    let retry = f.claude(&f.event("PreToolUse", BOB, "toolu_b3", "a.txt"));
     assert_eq!(retry.coverage, "admitted", "a fresh attempt proceeds");
 }
 
 #[test]
 fn duplicate_delivery_replays_and_changed_input_under_one_identity_is_a_mismatch() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     let event = f.event("PreToolUse", ALICE, "toolu_dup", "a.txt");
-    assert_eq!(f.hook(&event).coverage, "admitted");
-    assert_eq!(f.hook(&event).coverage, "admitted");
+    assert_eq!(f.claude(&event).coverage, "admitted");
+    assert_eq!(f.claude(&event).coverage, "admitted");
     assert_eq!(granted(&f.events()), 1, "a duplicate delivery is a retry");
 
-    let changed = f.hook(&f.event("PreToolUse", ALICE, "toolu_dup", "b.txt"));
+    let changed = f.claude(&f.event("PreToolUse", ALICE, "toolu_dup", "b.txt"));
     assert_eq!(changed.coverage, "unknown");
     assert!(
         changed.detail.contains("request_id_conflict"),
@@ -296,8 +187,8 @@ fn duplicate_delivery_replays_and_changed_input_under_one_identity_is_a_mismatch
     assert_eq!(granted(&f.events()), 1);
 
     let post = f.event("PostToolUse", ALICE, "toolu_dup", "a.txt");
-    assert_eq!(f.hook(&post).coverage, "observed");
-    assert_eq!(f.hook(&post).coverage, "observed");
+    assert_eq!(f.claude(&post).coverage, "observed");
+    assert_eq!(f.claude(&post).coverage, "observed");
     let observed = f
         .events()
         .iter()
@@ -309,12 +200,12 @@ fn duplicate_delivery_replays_and_changed_input_under_one_identity_is_a_mismatch
 #[test]
 fn a_call_delivered_again_after_its_lease_completed_is_not_admitted() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     let event = f.event("PreToolUse", ALICE, "toolu_again", "a.txt");
-    assert_eq!(f.hook(&event).coverage, "admitted");
+    assert_eq!(f.claude(&event).coverage, "admitted");
     let post = f.event("PostToolUse", ALICE, "toolu_again", "a.txt");
-    assert_eq!(f.hook(&post).coverage, "observed");
-    let again = f.hook(&event);
+    assert_eq!(f.claude(&post).coverage, "observed");
+    let again = f.claude(&event);
     assert_eq!(again.coverage, "unknown", "{}", again.detail);
     assert!(
         again.detail.contains("no longer current"),
@@ -326,11 +217,14 @@ fn a_call_delivered_again_after_its_lease_completed_is_not_admitted() {
 #[test]
 fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
     let mut f = Fixture::new();
-    f.ttl_ms = 200;
-    f.start();
+    f.start(&[]);
     assert_eq!(
-        f.hook(&f.event("PreToolUse", ALICE, "toolu_slow", "a.txt"))
-            .coverage,
+        f.hook_with(
+            "claude-code",
+            &["--ttl-ms", "200"],
+            f.event("PreToolUse", ALICE, "toolu_slow", "a.txt")
+        )
+        .coverage,
         "admitted"
     );
     let slow = identities(ALICE, "toolu_slow");
@@ -339,13 +233,12 @@ fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
         Duration::from_secs(10),
         || f.lease_status(&slow.admit) == LeaseStatus::Expired,
     );
-    f.ttl_ms = 30_000;
     assert_eq!(
-        f.hook(&f.event("PreToolUse", BOB, "toolu_next", "a.txt"))
+        f.claude(&f.event("PreToolUse", BOB, "toolu_next", "a.txt"))
             .coverage,
         "admitted"
     );
-    let late = f.hook(&f.event("PostToolUse", ALICE, "toolu_slow", "a.txt"));
+    let late = f.claude(&f.event("PostToolUse", ALICE, "toolu_slow", "a.txt"));
     assert_eq!(late.coverage, "late_observation", "{}", late.detail);
     let alice = identities(ALICE, "toolu_slow");
     let bob = identities(BOB, "toolu_next");
@@ -365,21 +258,21 @@ fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
 #[test]
 fn restart_between_pre_and_post_records_an_invalidated_late_observation() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     assert_eq!(
-        f.hook(&f.event("PreToolUse", ALICE, "toolu_r", "a.txt"))
+        f.claude(&f.event("PreToolUse", ALICE, "toolu_r", "a.txt"))
             .coverage,
         "admitted"
     );
     f.stop();
-    f.start();
-    let late = f.hook(&f.event("PostToolUse", ALICE, "toolu_r", "a.txt"));
+    f.start(&[]);
+    let late = f.claude(&f.event("PostToolUse", ALICE, "toolu_r", "a.txt"));
     assert_eq!(late.coverage, "late_observation", "{}", late.detail);
     assert!(late.detail.contains("invalidated"), "{}", late.detail);
     let alice = identities(ALICE, "toolu_r");
     assert_eq!(f.lease_status(&alice.admit), LeaseStatus::Invalidated);
     assert_eq!(
-        f.hook(&f.event("PreToolUse", ALICE, "toolu_r2", "a.txt"))
+        f.claude(&f.event("PreToolUse", ALICE, "toolu_r2", "a.txt"))
             .coverage,
         "admitted"
     );
@@ -388,19 +281,19 @@ fn restart_between_pre_and_post_records_an_invalidated_late_observation() {
 #[test]
 fn failures_and_interruptions_are_observed_and_release_the_admission() {
     let mut f = Fixture::new();
-    f.start();
-    f.hook(&f.event("PreToolUse", ALICE, "toolu_f", "a.txt"));
-    let failed = f.hook(&f.event("PostToolUseFailure", ALICE, "toolu_f", "a.txt"));
+    f.start(&[]);
+    f.claude(&f.event("PreToolUse", ALICE, "toolu_f", "a.txt"));
+    let failed = f.claude(&f.event("PostToolUseFailure", ALICE, "toolu_f", "a.txt"));
     assert_eq!(failed.coverage, "observed");
     assert_eq!(
         f.lease_status(&identities(ALICE, "toolu_f").admit),
         LeaseStatus::Completed
     );
 
-    f.hook(&f.event("PreToolUse", ALICE, "toolu_i", "a.txt"));
+    f.claude(&f.event("PreToolUse", ALICE, "toolu_i", "a.txt"));
     let mut interrupted = f.event("PostToolUseFailure", ALICE, "toolu_i", "a.txt");
     interrupted["is_interrupt"] = json!(true);
-    assert_eq!(f.hook(&interrupted).coverage, "observed");
+    assert_eq!(f.claude(&interrupted).coverage, "observed");
     let results: Vec<_> = f
         .events()
         .into_iter()
@@ -421,8 +314,8 @@ fn failures_and_interruptions_are_observed_and_release_the_admission() {
 #[test]
 fn a_matching_independently_committed_admission_is_completed_by_the_post_event() {
     let mut f = Fixture::new();
-    f.start();
-    f.hook(&f.event("PreToolUse", ALICE, "toolu_warm", "b.txt"));
+    f.start(&[]);
+    f.claude(&f.event("PreToolUse", ALICE, "toolu_warm", "b.txt"));
     let ids = identities(ALICE, "toolu_lost");
     let post_event = f.event("PostToolUse", ALICE, "toolu_lost", "a.txt");
     let committed = f.call(
@@ -448,7 +341,7 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
         },
     );
     assert!(matches!(committed.outcome, Outcome::Admitted { .. }));
-    let post = f.hook(&post_event);
+    let post = f.claude(&post_event);
     assert_eq!(post.coverage, "observed", "{}", post.detail);
     assert_eq!(f.lease_status(&ids.admit), LeaseStatus::Completed);
 }
@@ -473,22 +366,22 @@ fn a_session_hears_once_that_the_coordinator_is_away_and_once_that_it_is_back() 
         for session in [ALICE, BOB] {
             for call in 0..3 {
                 let id = format!("{outage}-away-{call}");
-                let run = f.hook(&f.event("PreToolUse", session, &id, "a.txt"));
+                let run = f.claude(&f.event("PreToolUse", session, &id, "a.txt"));
                 assert_eq!(run.coverage, "unavailable");
                 let told = added_context(&run.stdout);
                 assert_eq!(told.is_some(), call == 0, "{outage} {id}: {told:?}");
             }
         }
-        f.start();
+        f.start(&[]);
         for (session, file) in [(ALICE, "a.txt"), (BOB, "b.txt")] {
             for call in 0..3 {
                 let id = format!("{outage}-back-{call}");
-                let run = f.hook(&f.event("PreToolUse", session, &id, file));
+                let run = f.claude(&f.event("PreToolUse", session, &id, file));
                 assert_eq!(run.coverage, "admitted", "{}", run.detail);
                 let told = added_context(&run.stdout);
                 assert_eq!(told.is_some(), call == 0, "{outage} {id}: {told:?}");
                 assert!(told.is_none_or(|told| told.contains("LangSpan is back")));
-                f.hook(&f.event("PostToolUse", session, &id, file));
+                f.claude(&f.event("PostToolUse", session, &id, file));
             }
         }
         f.stop();
@@ -511,17 +404,17 @@ fn user_level_hook(f: &Fixture, vendor: &str, budget_ms: &str, event: &Value) ->
 #[test]
 fn a_session_that_edits_in_a_second_worktree_hears_of_each_outage_and_its_end() {
     let mut f = Fixture::new();
-    support::git(&f.root(), &["init", "-q"]);
-    support::git(&f.root(), &["add", "."]);
-    support::git(&f.root(), &["commit", "-q", "-m", "start"]);
+    support::git(&f.work(), &["init", "-q"]);
+    support::git(&f.work(), &["add", "."]);
+    support::git(&f.work(), &["commit", "-q", "-m", "start"]);
     support::git(
-        &f.root(),
+        &f.work(),
         &["worktree", "add", "-q", "-b", "lane", "../second"],
     );
     let second = fs::canonicalize(f.base.join("second")).unwrap();
     let budget = langspan::hook::MAX_BUDGET.as_millis().to_string();
-    f.start();
-    let start = json!({"session_id": ALICE, "cwd": f.root(),
+    f.start(&[]);
+    let start = json!({"session_id": ALICE, "cwd": f.work(),
         "hook_event_name": "SessionStart", "source": "startup"});
     user_level_hook(&f, "claude-code", &budget, &start);
     let away = Some("your edits are not coordinated");
@@ -533,7 +426,7 @@ fn a_session_that_edits_in_a_second_worktree_hears_of_each_outage_and_its_end() 
     ];
     for (step, (up, heard)) in steps.into_iter().enumerate() {
         match up {
-            true if step > 0 => f.start(),
+            true if step > 0 => f.start(&[]),
             false => f.stop(),
             true => {}
         }
@@ -559,7 +452,7 @@ fn a_session_that_edits_in_a_second_worktree_hears_of_each_outage_and_its_end() 
 #[test]
 fn a_user_level_codex_session_hears_of_a_coordinator_that_never_answers() {
     let f = Fixture::new();
-    support::git(&f.root(), &["init", "-q"]);
+    support::git(&f.work(), &["init", "-q"]);
     let _listener = silent_coordinator(&f);
     let mut edit = f.event("PreToolUse", ALICE, "toolu_1", "a.txt");
     edit["tool_name"] = json!("apply_patch");
@@ -589,8 +482,8 @@ fn every_host_tells_its_agent_of_an_outage_where_the_agent_hears_it() {
         event["tool_response"] = json!("Success. Updated the following files:\nM a.txt\n");
         event
     };
-    let agy = json!({"conversationId": ALICE, "workspacePaths": [f.root()], "stepIdx": 1,
-        "toolCall": {"name": "edit_file", "args": {"Path": f.root().join("a.txt")}}});
+    let agy = json!({"conversationId": ALICE, "workspacePaths": [f.work()], "stepIdx": 1,
+        "toolCall": {"name": "edit_file", "args": {"Path": f.work().join("a.txt")}}});
     let grok = ["--caller", "grok"].as_slice();
     let mut grok_done = edit("PostToolUse");
     grok_done["tool_response"] = json!("The file a.txt has been updated.");
@@ -612,7 +505,7 @@ fn every_host_tells_its_agent_of_an_outage_where_the_agent_hears_it() {
     for (host, (vendor, extra, event, heard)) in calls.iter().enumerate() {
         let state = f.base.join(format!("state-{}", host / 2));
         for first in [true, false] {
-            let mut command = support::hook_command(&state, vendor, "demo", &f.root(), extra);
+            let mut command = support::hook_command(&state, vendor, "demo", &f.work(), extra);
             let output = support::hook_output(&mut command, event);
             let stdout = String::from_utf8(output.stdout).unwrap();
             let said = String::from_utf8(output.stderr).unwrap();
@@ -642,11 +535,11 @@ fn a_session_hears_that_an_overloaded_coordinator_does_not_coordinate_its_edit()
 #[test]
 fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
     let mut f = Fixture::new();
-    let down = f.hook(&f.event("PreToolUse", ALICE, "toolu_down", "a.txt"));
+    let down = f.claude(&f.event("PreToolUse", ALICE, "toolu_down", "a.txt"));
     assert_eq!(down.coverage, "unavailable");
     allowed_uncoordinated(&down.stdout);
 
-    f.start();
+    f.start(&[]);
     let mut no_identity = f.event("PreToolUse", ALICE, "x", "a.txt");
     no_identity.as_object_mut().unwrap().remove("tool_use_id");
     let mut bash = f.event("PreToolUse", ALICE, "toolu_bash", "a.txt");
@@ -654,20 +547,20 @@ fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
     let mut outside = f.event("PreToolUse", ALICE, "toolu_out", "a.txt");
     outside["tool_input"]["file_path"] = json!(f.base.join("outside.txt"));
     for time in ["once", "each time"] {
-        let unread = f.hook(&bash);
+        let unread = f.claude(&bash);
         assert_eq!(unread.coverage, "not_read");
         let told = "LangSpan could not read this Bash call, so this change was not checked";
         assert!(unread.stdout.contains(told), "{time}: {}", unread.stdout);
     }
     for event in [no_identity, outside] {
-        let run = f.hook(&event);
+        let run = f.claude(&event);
         assert_eq!(
             (run.coverage.as_str(), run.stdout.as_str()),
             ("unsupported", "")
         );
     }
     let mut malformed =
-        support::hook_command(&f.state_dir(), "claude-code", "demo", &f.root(), &[])
+        support::hook_command(&f.state_dir(), "claude-code", "work", &f.work(), &[])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

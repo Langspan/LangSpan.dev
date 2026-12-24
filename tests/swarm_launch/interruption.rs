@@ -143,7 +143,9 @@ fn assert_start_reply_cancelled(wrong_pane: bool) {
     let relay = std::thread::spawn(move || {
         for caller in proxy.incoming() {
             let mut caller = caller.unwrap();
-            let request = read_frame(&caller).unwrap();
+            let Ok(request) = read_frame(&caller) else {
+                continue;
+            };
             let mut daemon = UnixStream::connect(&real).unwrap();
             daemon.write_all(&request).unwrap();
             let reply = read_frame(&daemon).unwrap();

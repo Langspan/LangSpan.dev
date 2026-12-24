@@ -23,8 +23,6 @@ pub struct WorkspaceSummary {
     pub messages_pending: u32,
     pub checks: u32,
     pub auto_check: bool,
-    /// Always false: sharing was removed, and 0.70.0 reads the field.
-    pub remote_sharing: bool,
 }
 
 /// Counts of retained state across a workspace move.
@@ -106,7 +104,6 @@ pub(crate) fn list(
                 messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
                 auto_check: state.auto_checks.contains_key(id),
-                remote_sharing: false,
             }
         })
         .collect();

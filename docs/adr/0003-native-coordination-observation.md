@@ -253,9 +253,12 @@ and asks `git status` which files differ from the index.
   no stamp shows.
 
 Git's listings may have any length. A scan reads files for half a second, or
-as long as it took to find out which, at most four seconds. What is left is counted
-as `omitted`, the scan is partial and says so, and the next goes on from there:
-first what changed, then what was never read. When Git takes longer than the
+four times as long as the rest of it takes, at most four seconds. What is left is
+counted as `omitted`, the scan is partial and says so, and the next goes on from
+there: first what changed, then what was never read. Until nothing is left, only
+files Git reports or whose index entry moved are looked at a second time; the
+scan that reads the last one looks at all again before it calls itself whole.
+An edit made meanwhile to a file already read is seen then. When Git takes longer than the
 deadline (four seconds), what is known is kept and the scans of that checkout
 may take twice as long from then on, up to 32 s; a session that asked for the
 scan need not ask again. However long looking at the files took, a scan that got

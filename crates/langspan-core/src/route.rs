@@ -48,8 +48,6 @@ impl Command {
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }
-            | Command::Collisions { .. }
-            | Command::CollisionResolve { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
             | Command::Compact { .. }
@@ -72,8 +70,7 @@ impl Command {
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }
-            | Command::Recall { .. }
-            | Command::Recap { .. } => Route::Read,
+            | Command::Recall { .. } => Route::Read,
             Command::WorkspaceRegister { .. }
             | Command::WorkspaceRegisterVerified { .. }
             | Command::WorkspaceMove { .. }

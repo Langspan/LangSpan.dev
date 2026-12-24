@@ -14,7 +14,8 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
             Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
-            _ => false,
+            _ => matches!(&decision.outcome, Outcome::Error { code, .. }
+                if code == langspan_core::ErrorCode::StaleSession.as_str()),
         }
 }
 
@@ -91,9 +92,6 @@ const SCHEMA_VERSION: i64 = 5;
 const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
 const MIN_COMPATIBLE_STORE_TEXT: &str = "0.70.0";
 
-/// The oldest release whose stores 0.70.0 opens, and so carries to this build.
-const OLDEST_CARRIED_STORE: [u64; 3] = [0, 53, 0];
-
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
 /// the store names the build that can.
@@ -160,21 +158,10 @@ fn store_file_name(path: &Path) -> &str {
         .unwrap_or("state.sqlite3")
 }
 
-fn refuse_older_store(
-    written: &str,
-    carried: bool,
-    path: &Path,
-) -> Box<dyn std::error::Error + Send + Sync> {
+fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
     let name = store_file_name(path);
-    let first = if carried {
-        format!(
-            "start LangSpan {MIN_COMPATIBLE_STORE_TEXT} once, then this version, and nothing is lost; to begin with an empty store instead, "
-        )
-    } else {
-        String::new()
-    };
     format!(
-        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, {first}move {} (and {name}-wal, {name}-shm if present) aside, and restart",
+        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart",
         path.display()
     )
     .into()
@@ -196,20 +183,16 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     } else {
         None
     };
-    let mut carried = false;
     let written = match recorded {
         Some(Value::Text(text)) => match release(&text) {
             Some(written) if written >= MIN_COMPATIBLE_STORE => return Ok(text),
-            Some(written) => {
-                carried = written >= OLDEST_CARRIED_STORE;
-                format!("LangSpan {text}")
-            }
+            Some(_) => format!("LangSpan {text}"),
             None => format!("an unrecognized LangSpan version ({text:?})"),
         },
         Some(other) => format!("an unrecognized LangSpan version ({})", value_label(other)),
         None => "an unknown LangSpan version (none recorded)".into(),
     };
-    Err(refuse_older_store(&written, carried, path))
+    Err(refuse_older_store(&written, path))
 }
 
 fn readable_schema(connection: &Connection) -> StoreResult<i64> {
@@ -632,7 +615,7 @@ impl Store {
                     }
                     Outcome::Dashboard { mut dashboard } => {
                         dashboard.denials = Some(self.denials(now_ms)?);
-                        dashboard.collisions = self.all_collisions(true)?;
+                        dashboard.collisions = self.collisions()?;
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
@@ -696,15 +679,6 @@ impl Store {
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
             Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
-            Command::Collisions {
-                workspace_id,
-                open_only,
-            } => self.collisions(workspace_id, *open_only)?,
-            Command::CollisionResolve {
-                workspace_id,
-                collision_id,
-                session_id,
-            } => self.collision_resolve(workspace_id, collision_id, session_id.as_deref())?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,
@@ -965,6 +939,40 @@ mod tests {
             ],
             [2, 0, 0]
         );
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    #[test]
+    fn a_write_copies_only_the_part_of_the_state_it_changes() {
+        let path = std::env::temp_dir().join(format!("langspan-parts-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let mut store = Store::open(&path.join("state.sqlite")).unwrap();
+        let register = |id: &str| Command::WorkspaceRegister {
+            workspace_id: id.into(),
+            root: format!("/{id}"),
+        };
+        store
+            .execute("w1", &register("w1"), &register("w1"), 1)
+            .unwrap();
+        let session = Command::SessionRegister {
+            session_id: "codex.s1".into(),
+            workspace_id: "w1".into(),
+            parent: None,
+            headless: false,
+        };
+        store.execute("s1", &session, &session, 1).unwrap();
+        let before = store.state_snapshot();
+        store
+            .execute("w2", &register("w2"), &register("w2"), 2)
+            .unwrap();
+        let after = store.state();
+        assert_eq!(
+            (before.workspaces().len(), after.workspaces().len()),
+            (1, 2)
+        );
+        assert!(std::ptr::eq(before.sessions(), after.sessions()));
+        assert!(std::ptr::eq(before.leases(), after.leases()));
         drop(store);
         std::fs::remove_dir_all(&path).unwrap();
     }

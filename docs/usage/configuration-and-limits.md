@@ -71,7 +71,7 @@ the CLI's; the CLI's answers are unchanged.
 
 | Case | What happens |
 | --- | --- |
-| A page of `langspan_events`, `langspan_changes` or `langspan_status` with `all` that would not fit | It is cut, and the result ends with a text note starting "LangSpan cut this page to fit one MCP reply" that names the `after` to call again with for the rest. |
+| A page of `langspan_status` with `all` that would not fit | It is cut, and the result ends with a text note starting "LangSpan cut this page to fit one MCP reply" that names the `after` to call again with for the rest. |
 | The `status` view | It leaves more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
 | A result no rule can cut, such as an oversized landing report | Replaced by the error `reply_too_large`, which keeps the operation's `exit_code` and outcome; the CLI's `--json` gives the whole answer. |
 
@@ -221,8 +221,7 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-Stores last written before `0.70.0` are refused on open. Start `0.70.0` once on
-the store, then this build. To begin again instead, stop the daemon and move only
+Stores last written before `0.70.0` are refused on open. To begin again, stop the daemon and move only
 these files out of the state directory: `state.sqlite3`, and
 `state.sqlite3-wal` and `state.sqlite3-shm` if present
 ([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).

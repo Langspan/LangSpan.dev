@@ -1291,36 +1291,6 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     assert!(!home.langspan(&["uninstall", "--skill"]).status.success());
 }
 
-/// An agent that reads the skill of a removed feature runs commands that are
-/// gone, so an update must not leave it behind.
-#[test]
-fn every_install_takes_away_the_skill_of_a_removed_feature_and_doctor_names_it() {
-    let home = Home::new();
-    home.claude_and_codex();
-    let install = ["install", "--hosts", "claude-code", "--apply"];
-    home.ok(&install);
-    let write = |text: &str| home.write(".claude/skills/langspan-wcp/SKILL.md", text);
-    let doctor = || {
-        let told = home.langspan(&["doctor"]);
-        String::from_utf8_lossy(&told.stdout).into_owned()
-    };
-
-    let retired = write("<!-- langspan-managed:task-skill:v1 -->\nold\n");
-    let told = doctor();
-    let line = told.lines().find(|line| line.contains("langspan-wcp"));
-    let line = line.unwrap_or_else(|| panic!("{told}"));
-    assert!(line.contains(&install.join(" ")), "{line}");
-    let shown = home.ok(&install);
-    assert!(!retired.exists(), "{shown}");
-    assert!(!doctor().contains("langspan-wcp"));
-    assert!(!home.ok(&install).contains("langspan-wcp"));
-
-    let theirs = write("my own skill\n");
-    assert!(!doctor().contains("langspan-wcp"));
-    home.ok(&install);
-    assert_eq!(fs::read_to_string(theirs).unwrap(), "my own skill\n");
-}
-
 /// Issue #87 part 2. The operating system's files and the real executable are
 /// what is verified, so this runs the installer against a temporary home.
 #[test]
@@ -2593,51 +2563,6 @@ fn purge_removes_the_program_the_install_script_put_in_place() {
     );
 }
 
-/// Worker-commit grants an older LangSpan wrote (ADR 0062) go with a whole
-/// uninstall, whatever they hold; the rest of the state directory stays, and
-/// one host's uninstall leaves them.
-#[test]
-fn uninstall_removes_the_worker_commit_grants_an_older_build_left() {
-    let home = Home::new();
-    fs::create_dir(home.home().join(".claude")).unwrap();
-    let state = home.state_dir();
-    support::private_dir(&state);
-    let grants = state.join("worker-commit-policy.json");
-    let lock = state.join("worker-commit-policy.lock");
-    fs::write(
-        &grants,
-        r#"{"version":1,"grants":[{"worktree_root":"/w","branch":"refs/heads/b"}]}"#,
-    )
-    .unwrap();
-    fs::write(&lock, "").unwrap();
-    fs::write(state.join("config.json"), r#"{"dispatch":true}"#).unwrap();
-    fs::create_dir(state.join("dispatch")).unwrap();
-    fs::write(state.join("dispatch/started.jsonl"), "{}\n").unwrap();
-
-    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
-    assert!(grants.is_file() && lock.is_file());
-    let dry = home.ok(&["uninstall"]);
-    assert!(
-        dry.contains(&format!("{} would be removed.", grants.display())),
-        "{dry}"
-    );
-    assert!(
-        grants.is_file() && lock.is_file(),
-        "a dry run removes nothing"
-    );
-
-    let removed = home.ok(&["uninstall", "--apply"]);
-    assert!(
-        removed.contains(&format!("Removed {}.", grants.display())),
-        "{removed}"
-    );
-    assert!(!grants.exists() && !lock.exists());
-    assert!(state.join("config.json").is_file());
-    assert!(state.join("dispatch/started.jsonl").is_file());
-    let again = home.ok(&["uninstall", "--apply"]);
-    assert!(!again.contains("worker-commit"), "{again}");
-}
-
 /// `--purge` removes only a LangSpan state directory, and only on a whole
 /// uninstall: other hosts' hooks still use it after `--hosts`.
 #[test]
@@ -3130,81 +3055,4 @@ fn a_subagent_stop_that_runs_out_of_time_is_ended_by_the_next_hook_run() {
         Vec::<String>::new(),
         "issue #1465: a SubagentStop that ran out of time left its worker live"
     );
-}
-
-/// The settings files as 0.70.0 wrote them, made by its released program over
-/// the same owner's settings the other tests use.
-#[test]
-fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
-    const OLD: &str = "/opt/homebrew/Cellar/langspan/0.70.0/bin/langspan";
-    let home = Home::new();
-    let dir = home.home().canonicalize().unwrap();
-    fs::create_dir_all(dir.join(".codex")).unwrap();
-    fs::create_dir_all(dir.join(".claude")).unwrap();
-    let mut files = vec![
-        ("claude-settings.json", ".claude/settings.json"),
-        ("claude.json", ".claude.json"),
-        ("codex-hooks.json", ".codex/hooks.json"),
-        ("codex-config.toml", ".codex/config.toml"),
-        ("codex-AGENTS.md", ".codex/AGENTS.md"),
-    ];
-    if cfg!(target_os = "macos") {
-        files.push(("codex-langspan.config.toml", ".codex/langspan.config.toml"));
-    }
-    let path = |file: &str| dir.join(file);
-    for (fixture, file) in &files {
-        let text = fs::read_to_string(Path::new("tests/fixtures/settings-0.70.0").join(fixture));
-        let text = text.unwrap().replace("@EXE@", OLD);
-        fs::write(path(file), text.replace("@HOME@", dir.to_str().unwrap())).unwrap();
-    }
-    let run = |args: &[&str]| {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        let output = support::in_home(&mut command, &dir)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(args)
-            .args(["--hosts", "claude-code,codex", "--apply"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let own = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
-    let read = |file: &str| fs::read_to_string(path(file)).unwrap();
-    let before: Vec<_> = files.iter().map(|(_, file)| read(file)).collect();
-    let said = run(&["install", "--skill", "--statusline", "on"]);
-    assert!(!said.contains("Keeping custom"), "{said}");
-    for ((_, file), before) in files.iter().zip(&before) {
-        let after = read(file);
-        assert!(!after.contains(OLD), "{file}: {after}");
-        let own = own.to_str().unwrap();
-        let since: &[&str] = match *file {
-            ".codex/hooks.json" => &["SubagentStart", "SubagentStop"],
-            ".claude/settings.json" => &["Interrupt"],
-            _ => &[],
-        };
-        let watchers = before.matches("--mode between-steps").count();
-        assert_eq!(watchers, usize::from(*file == ".claude/settings.json"));
-        assert!(!after.contains("between-steps") && !after.contains("asyncRewake"));
-        assert_eq!(
-            after.matches(own).count(),
-            before.matches(OLD).count() - watchers + since.len(),
-            "{file}: each entry but the removed watcher's is taken over, none doubled or lost"
-        );
-        for event in since {
-            assert!(!before.contains(event), "{event} is new since 0.70.0");
-            assert_eq!(home.installed_command(file, event).matches(own).count(), 1);
-        }
-    }
-    run(&["uninstall"]);
-    let same = |file: &str, own: &str| {
-        let left: Value = serde_json::from_str(&read(file)).unwrap();
-        assert_eq!(left, serde_json::from_str::<Value>(own).unwrap(), "{file}");
-    };
-    same(".claude/settings.json", CLAUDE_SETTINGS);
-    same(".claude.json", CLAUDE_JSON);
-    same(".codex/hooks.json", CODEX_HOOKS);
-    assert_eq!(read(".codex/config.toml"), CODEX_CONFIG);
-    assert!(!path(".codex/AGENTS.md").exists());
-    assert!(!path(".codex/langspan.config.toml").exists());
 }

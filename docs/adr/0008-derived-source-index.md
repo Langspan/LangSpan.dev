@@ -227,8 +227,7 @@ counts in `totals`:
 After a coordinator restart, the index still holds the previous run's rows,
 and a file may have changed while the coordinator was down. Until the first
 scan of a workspace since the start has listed its files, coverage reports
-`current_files` as zero and `scan_running: true` (omitted when false, and
-sent under the same `blind_in_scope` request flag, for the same reason), and
+`current_files` as zero and `scan_running: true` (omitted when false), and
 the CLI says the startup scan is still running. The indexer empties
 each workspace's scan summary at start and the next scan rewrites it; no
 summary means no scan yet. Test:
@@ -239,21 +238,14 @@ Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
 Every query matches names across the whole workspace, so each of those files
 could hold a match the answer lacks; the field is the count of them, omitted
-when zero. Earlier builds read coverage with `deny_unknown_fields`, and the
-protocol has no negotiation, so an older CLI or a long-running MCP adapter
-would fail to read any answer that carried the field. As with symbol
-`detail`, the client asks: `graph_symbol`, `graph_references` and
-`graph_impact` take `blind_in_scope: true` (sent by this build's CLI and MCP
-tools), and `graph_blind_spots` always gets it. Every other answer that
-carries coverage (code context, call breaks, the dashboard) and every request
-without the flag gets the shape earlier builds know, the field absent; the
-daemon applies this in one place before it replies. Bumping the protocol
-version instead would have broken every command of an older client against
-this daemon, not only these. A request with the flag sent to an earlier
-daemon is refused as an unknown field, like `detail`; restart the daemon
-after upgrading. Test: `blind_spots_name_the_files_the_index_cannot_answer_for`
-(`tests/awareness/graph.rs`) reads every such answer with a strict copy of the earlier
-coverage, over the daemon's socket; it failed before the change. Paths only; nothing
+when zero. Every answer that carries coverage says it, also the names in a
+prompt and after a search: while a first map is being built those had said
+"complete", because the field went only to a client that asked for it. The
+request flag of that time is still read and changes nothing. Tests:
+`a_prompt_is_told_when_supported_files_are_not_read`
+(`tests/awareness/code_briefing.rs`) and
+`a_partial_index_is_called_partial_next_to_a_name`
+(`src/hook/code_briefing_text.rs`). Paths only; nothing
 guesses what a blind file contains. With no complete scan of the workspace's
 current registration ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md))
 the answer has `scanned: false`, and the last scan failure, if one is recorded, is in

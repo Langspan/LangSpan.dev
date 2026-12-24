@@ -25,7 +25,6 @@ CAPABILITIES
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
-COLLISIONS_CLOSED
 COLLISIONS_OPEN
 COLLISION_EXPIRY_MS
 CONTEXT_DEFINITIONS
@@ -48,9 +47,7 @@ CheckoutRun
 ClockAnchor
 Collision
 CollisionKind
-CollisionList
 CollisionQuery
-CollisionState
 Command
 CompactionReport
 Conflict
@@ -257,7 +254,6 @@ RankReason
 Rebased
 Recall
 RecalledNote
-Recap
 RecentChanges
 RecentInterfaceChange
 RecentPath

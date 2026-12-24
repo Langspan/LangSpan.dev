@@ -529,7 +529,7 @@ fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
     let gate = support::fixture_entered(&state, "index-open");
     let mut stream = UnixStream::connect(state.join("daemon.sock")).unwrap();
     let request = json!({"version": 10, "request_id": "first", "command":
-        {"op": "graph_symbol", "workspace_id": "app", "name": "upload", "limit": 10}});
+        {"op": "graph_references", "workspace_id": "app", "name": "upload", "limit": 10}});
     writeln!(stream, "{request}").unwrap();
     stream
         .set_read_timeout(Some(Duration::from_millis(100)))

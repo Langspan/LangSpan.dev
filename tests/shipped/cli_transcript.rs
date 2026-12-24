@@ -273,10 +273,7 @@ cases! {
     CheckoutRunObserved => "observe checkout run",
     UncoordinatedObserved => "observe uncoordinated",
     Recall => "recall",
-    Recap => "recap request",
     StateSummary => "state summary request",
-    Collisions => "collisions request",
-    CollisionResolved => "collision resolve",
     StatusLine => "status line",
     RefusalRecorded => "record refusal",
     Policy => "policy",
@@ -284,7 +281,7 @@ cases! {
     WaitRecorded => "record wait",
     Dashboard => "dashboard",
     Version => "version",
-    Graph => "graph symbol",
+    Graph => "graph references",
     GraphContext => "graph context",
     CallBreaks => "check calls",
     InterfaceAcknowledged => "acknowledge interface",
@@ -689,6 +686,7 @@ fn transcript_of_the_remaining_outcomes() {
     t.run(&["session", "start", "s1", "w", "--request-id", "r-s1"]);
     t.run(&["session", "start", "s2", "w", "--request-id", "r-s2"]);
 
+    t.case("graph references", &["graph", "references", "w", "parse"]);
     support::owner_grants(&t.base.join("state"), true);
     t.request(
         "graph context",
@@ -1022,29 +1020,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.case(
         "state summary request",
         &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
-    );
-    t.request(
-        "recap request",
-        "read",
-        json!({"op": "recap", "workspace_id": "w2"}),
-    );
-    t.request(
-        "collisions request",
-        "read",
-        json!({"op": "collisions", "workspace_id": "w2", "open_only": true}),
-    );
-    let open = t.request(
-        "collisions of w",
-        "read",
-        json!({"op": "collisions", "workspace_id": "w", "open_only": true}),
-    );
-    let id = open["list"]["items"][0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("no open collision in w: {open}"))
-        .to_owned();
-    t.case(
-        "collision resolve",
-        &["collision", "resolve", "w", &id, "--request-id", "r-c1"],
     );
     t.request("dashboard", "read", json!({"op": "dashboard"}));
 }
