@@ -1,26 +1,15 @@
-//! PHP (`.php`, roadmap D6): definitions, the export rule, signatures and
-//! imports. Call sites are in `calls.rs`.
+//! PHP (`.php`, roadmap D6): definitions, the export rule and signatures.
+//! Call sites are in `calls.rs`.
 
-use crate::calls::{Arity, has_child_text, make_symbol, plain_string, push_import, valid_name};
-use crate::{FileGraph, SymbolKind, between, text};
+use crate::calls::{Arity, has_child_text, make_symbol, valid_name};
+use crate::{FileGraph, SymbolKind, between};
 use tree_sitter::Node;
 
-/// PHP's imports and definitions. `None` when `node` is neither, so the
+/// PHP's definitions. `None` when `node` is none, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     match kind {
-        "namespace_use_declaration" => {
-            use_declaration(node, source, graph);
-            return None;
-        }
-        "require_expression"
-        | "require_once_expression"
-        | "include_expression"
-        | "include_once_expression" => {
-            include(node, source, graph);
-            return None;
-        }
         "variable_name" => return Some(node.named_child(0).map(|n| n.id())),
         "namespace_definition" => return Some(node.child_by_field_name("name").map(|n| n.id())),
         _ => {}
@@ -71,79 +60,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
         body,
     ));
     Some(Some(name.id()))
-}
-
-fn use_declaration(declaration: Node, source: &[u8], graph: &mut FileGraph) {
-    let mut cursor = declaration.walk();
-    let mut prefix = "";
-    for child in declaration.named_children(&mut cursor) {
-        match child.kind() {
-            "namespace_name" => prefix = text(child, source),
-            "namespace_use_clause" => push_use(child, prefix, source, graph),
-            "namespace_use_group" => {
-                let mut inner = child.walk();
-                for clause in child
-                    .named_children(&mut inner)
-                    .filter(|c| c.kind() == "namespace_use_clause")
-                {
-                    push_use(clause, prefix, source, graph);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn push_use(clause: Node, prefix: &str, source: &[u8], graph: &mut FileGraph) {
-    let Some(name) = clause.named_child(0) else {
-        return;
-    };
-    let written = text(name, source);
-    let full = if prefix.is_empty() {
-        written.to_owned()
-    } else {
-        format!("{prefix}\\{written}")
-    };
-    push_import(graph, &full, clause);
-}
-
-/// `require 'a.php'` and `require __DIR__ . '/a.php'`, kept as `./a.php` so
-/// the importer's directory is known.
-fn include(expression: Node, source: &[u8], graph: &mut FileGraph) {
-    let Some(path) = expression.named_child(0) else {
-        return;
-    };
-    let (literal, from_dir) = match path.kind() {
-        "string" => (path, false),
-        "binary_expression"
-            if path
-                .child_by_field_name("left")
-                .is_some_and(|l| text(l, source) == "__DIR__")
-                && path
-                    .child_by_field_name("operator")
-                    .is_some_and(|o| text(o, source) == ".") =>
-        {
-            let Some(right) = path.child_by_field_name("right") else {
-                return;
-            };
-            (right, true)
-        }
-        _ => return,
-    };
-    let Some(written) = plain_string(literal, source) else {
-        return;
-    };
-    let relative = if from_dir {
-        written.trim_start_matches('/')
-    } else {
-        written
-    };
-    let name = if relative.starts_with('.') {
-        relative.to_owned()
-    } else {
-        format!("./{relative}")
-    };
-    push_import(graph, &name, expression);
 }
 
 pub(crate) fn arity(function: Node) -> Option<Arity> {

@@ -37,7 +37,7 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
         jobs,
         Config::default(),
         directory.clone(),
-        Hub(control, relay::Relay::start()),
+        Hub(control),
         (Arc::new(Semaphore::new(1)), held),
         Activity::new(),
     );

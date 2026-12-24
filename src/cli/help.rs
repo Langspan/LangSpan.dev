@@ -25,18 +25,12 @@ Usage: langspan --help
                                  --yes, which also registers the workspace. Landing on
                                  the remote's default branch is asked about on its own;
                                  with --yes it needs --release-branch
-  demo                           Show a real refusal with no agent: two example
-                                 sessions edit one file in a temporary workspace,
-                                 with a coordinator of the demo's own. Removes
-                                 everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked] [--host claude-code|codex] [--accept-push on]
+  mcp [--tools all|hooked] [--host claude-code|codex]
                                  Serve MCP over stdin/stdout using the coordinator.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
-                                 each still answers when called. --accept-push on lets
-                                 a message sent with --now reach the Claude Code
-                                 session at once, through its channel
+                                 each still answers when called
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -214,18 +208,14 @@ Usage: langspan --help
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION]
                                  Send one line to a session, or without --to to every
                                  other session at work in the repository. Without
                                  --from it is
                                  from the owner, in a terminal of their own, or from
                                  an unknown sender. Each recipient is told once, at its
                                  next prompt or start (Claude Code: also mid-turn).
-                                 --now with --to pushes it into that session at once
-                                 when the session turned pushes on; the result says
-                                 whether it was pushed.
-                                 --to-symbol NAME tells the sessions working on a
-                                 file that mentions NAME. --to-path tells each session concerned
+                                 --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
@@ -360,7 +350,7 @@ Usage: langspan --help
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--skill] [--statusline on|off]
-          [--mcp-tools all|hooked] [--accept-push on] [--apply]
+          [--mcp-tools all|hooked] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -380,10 +370,7 @@ Usage: langspan --help
                                  ~/.grok exists, to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
-                                 Claude Code and Codex (default all). --accept-push on
-                                 writes `mcp --accept-push on` for Claude Code, which
-                                 shows a pushed message only when started with its
-                                 development channel for server:langspan enabled.
+                                 Claude Code and Codex (default all)
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  included, and stop the coordinator. The state directory stays

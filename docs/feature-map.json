@@ -91,18 +91,6 @@
           "verify": "langspan doctor; exit 0 when every line is ok"
         },
         {
-          "id": "demo",
-          "name": "Demo refusal",
-          "status": "released",
-          "summary": "See a real refusal with no agent: two example sessions edit one file, then everything the demo made is removed.",
-          "where": ["`langspan demo`"],
-          "commands": ["demo"],
-          "modules": ["src/cli/demo.rs"],
-          "docs": ["docs/quickstart.md", "docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent"],
-          "tests": ["tests/demo.rs"],
-          "verify": "langspan demo shows the second session's edit refused and exits 0"
-        },
-        {
           "id": "coordinator",
           "name": "Coordinator",
           "status": "released",
@@ -142,7 +130,7 @@
           "modules": ["crates/langspan-core/src/admission.rs", "crates/langspan-core/src/policy.rs", "crates/langspan-core/src/lines.rs", "src/hook/admit.rs", "src/hook/deny.rs"],
           "docs": ["docs/usage/coordination-policies.md", "docs/usage/source-versions.md", "docs/usage/try-the-coordination-loop-with-the-cli.md"],
           "tests": ["tests/coordinator/coordination_policy.rs", "tests/hosts/stale_source.rs", "tests/ownership/line_ownership.rs"],
-          "verify": "langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused"
+          "verify": "two sessions: admit one path from the first, then the second's admit of it is refused"
         },
         {
           "id": "interface-alerts",

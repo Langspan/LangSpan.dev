@@ -262,9 +262,7 @@ impl History {
                             text: format!("message {}", self.step),
                             paths: Vec::new(),
                             to_paths: Vec::new(),
-                            to_symbol: None,
                             sender_source: None,
-                            now: false,
                         },
                         now,
                     )
@@ -281,7 +279,6 @@ impl History {
                     Command::AckMessage {
                         session_id: to,
                         message_id: message,
-                        pushed: false,
                     },
                     now,
                 );
@@ -424,9 +421,7 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         text: "read me".into(),
         paths: Vec::new(),
         to_paths: Vec::new(),
-        to_symbol: None,
         sender_source: None,
-        now: false,
     };
     run(&mut store, "one", send(Some(SESSIONS[1])), 0);
     run(&mut store, "all", send(None), 0);

@@ -32,13 +32,13 @@ Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR`
 - creates a Git repository with `.langspan/land.json`, a gate script and a local bare remote, and registers it as a workspace;
 - lands a commit onto the bare remote through the gate;
 - runs `replay`;
-- runs `langspan demo`: two sessions edit one file, the second is refused while the first holds it and admitted once the hold ends;
+- sends the hook calls of two sessions that edit one file, to a coordinator of their own: the second is refused with the conflict notice while the first holds the file and admitted afterwards, and nothing is left behind;
 - stops the coordinator.
 
 The test fails if any of these happens:
 
 - the npm tarball or the release archive lacks a packaged file, or holds one outside its allowlist (`NPM_REQUIRED`, `ARCHIVE_REQUIRED`), such as a source map;
-- the two sessions in `langspan demo` are not refused and then admitted;
+- the second session is not refused and then admitted, or its coordinator or files stay behind;
 - the release archive packs `langspan` without every execute bit, which `install.sh` and Homebrew would install as packed;
 - an installed file is not executable;
 - the installed command or binary resolves outside the new `HOME`;

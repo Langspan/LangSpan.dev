@@ -14,7 +14,7 @@ before it lands.
 
 - [Quickstart](quickstart.md): install LangSpan, connect your agent, start a
   team, see a refused edit and land the result. It also covers two sessions
-  you open yourself, and a demo that needs no agent.
+  you open yourself.
 
 ## How-to guides
 

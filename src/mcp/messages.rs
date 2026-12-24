@@ -31,14 +31,6 @@ args_structs! {
         /// declared, edited or read), decided at each of their briefings until
         /// your session ends. At most 8; not with `to`.
         to_paths: Vec<String> = default,
-        /// Address it to the sessions working on a file that defines or mentions
-        /// this name in the index, decided at each of their briefings until your
-        /// session ends. Not with `to` or `to_paths`.
-        to_symbol: Option<String> = default,
-        /// Push it into the receiving session at once, when that session turned
-        /// pushes on; needs `to`. The result says whether it was pushed, and if
-        /// not why; a message not pushed waits for the next hook.
-        now: bool = default,
     }
 }
 
@@ -52,9 +44,7 @@ impl SendMessageArgs {
             text: self.text,
             paths: self.paths,
             to_paths: self.to_paths,
-            to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
             sender_source: None,
-            now: self.now,
         }
     }
 }

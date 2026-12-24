@@ -42,10 +42,6 @@ Bot pull requests and release pull requests both target `main`. There is no merg
 
 An agent takes its own change through, with no owner click: run `sh scripts/land-gate.sh tier1`, then `cargo nextest run --locked --workspace --no-fail-fast`; publish the branch only after both exit 0, as a step of its own and never in the same batch as them; then, once every check on the pull request has passed, merge it with `gh pr merge N --squash`. Never ask the owner to merge a TWO-WAY change ([gates](engineering.md#gates)). A change to a ONE-WAY door, or a `Test integrity` finding that needs a human, is the exception: say what needs the owner and keep working on the rest.
 
-### Repository settings
-
-[`.github/desired-settings.json`](../.github/desired-settings.json) records the GitHub settings the owner chose, and `bash scripts/gate-checks.sh github-drift` reports any drift. Change a setting on GitHub and in the file in the same pull request.
-
 ## Releases
 
 release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.

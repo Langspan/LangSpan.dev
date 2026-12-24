@@ -73,36 +73,12 @@ fn invalid_diff_arguments_exit_two_without_traceback() {
         &["diff", "--json"][..],
         &["diff", "--base"],
         &["diff", "--unknown"],
-        &["diff", "--engine"],
-        &["diff", "--engine", "regex"],
+        &["diff", "--engine", "parse"],
         &["diff", "--deadline", "soon"],
         &["diff", "--deadline", "-1"],
     ] {
         let run = fx.run(bad);
         assert_eq!(run.code, Some(2), "{bad:?}: {}", run.all());
-        no_traceback(&run);
-    }
-}
-
-#[test]
-fn the_retired_text_engine_is_refused() {
-    let fx = Fixture::new();
-    fx.repo.write("src/lib.rs", "fn keeps_check() {}\n");
-    fx.repo.commit("remove test and assertion");
-    for extra in [
-        &["--engine", "text"][..],
-        &["--engine", "text", "--require-parse"],
-    ] {
-        let mut args = vec!["diff", "--base", &fx.base];
-        args.extend(extra);
-        let run = fx.run(&args);
-        assert_eq!(run.code, Some(2), "{extra:?}: {}", run.all());
-        assert_eq!(run.stdout, "");
-        assert!(
-            run.stderr.contains("the text engine was retired"),
-            "{}",
-            run.all()
-        );
         no_traceback(&run);
     }
 }
@@ -154,83 +130,6 @@ fn an_explicit_deadline_is_accepted_and_changes_nothing_when_it_is_long_enough()
     for other in [&long, &decimal] {
         assert_eq!(other.code, Some(1), "{}", other.all());
         assert_eq!(other.stdout, plain.stdout);
-    }
-}
-
-fn two_commits(fx: &Fixture) -> (String, String) {
-    fx.repo
-        .write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n");
-    let dropped = fx.repo.commit("drop an assertion");
-    fx.repo.write("src/more.rs", "pub fn more() {}\n");
-    let added = fx.repo.commit("add a file");
-    (dropped, added)
-}
-
-fn sample_labels(fx: &Fixture, content: &str) -> Run {
-    fx.repo.write("labels.txt", content);
-    let out = fx.path("sample.json");
-    let labels = fx.path("labels.txt");
-    fx.run(&[
-        "sample",
-        &out,
-        "--count",
-        "5",
-        "--rev",
-        "HEAD",
-        "--deadline",
-        "60",
-        "--labels",
-        &labels,
-    ])
-}
-
-#[test]
-fn sample_labels_load_with_or_without_the_retired_third_column() {
-    let fx = Fixture::new();
-    let (dropped, added) = two_commits(&fx);
-    for (content, expected) in [
-        (
-            format!("{}\tnoise\n# comment\n{}\tgenuine\tnoise\n", &dropped[..8], &added[..8]),
-            ("noise", "genuine"),
-        ),
-        (
-            json!({&dropped[..8]: "benign", &added[..8]: {"label": "noise", "text_only": "genuine"}})
-                .to_string(),
-            ("benign", "noise"),
-        ),
-    ] {
-        let run = sample_labels(&fx, &content);
-        assert_eq!(run.code, Some(0), "{content}: {}", run.all());
-        let data = fx.json("sample.json");
-        let labels: BTreeMap<&str, &str> = data["rows"]
-            .as_array()
-            .expect("rows")
-            .iter()
-            .map(|row| {
-                (
-                    row["subject"].as_str().expect("a subject"),
-                    row["label"].as_str().expect("a label"),
-                )
-            })
-            .collect();
-        assert_eq!(
-            labels,
-            BTreeMap::from([("drop an assertion", expected.0), ("add a file", expected.1)]),
-            "{content}"
-        );
-    }
-    for bad in [
-        format!("{}\tmaybe\n", &dropped[..8]),
-        format!("{}\n", &dropped[..8]),
-        json!({&dropped[..8]: {"text_only": "noise"}}).to_string(),
-    ] {
-        let run = sample_labels(&fx, &bad);
-        assert_eq!(run.code, Some(2), "{bad}: {}", run.all());
-        assert!(
-            run.stderr.contains("cannot read the labels"),
-            "{bad}: {}",
-            run.all()
-        );
     }
 }
 
@@ -751,7 +650,7 @@ fn quoted_paths_with_escapes_flag_removed_test_and_assertion() {
 }
 
 #[test]
-fn the_engine_is_named_and_the_old_engine_flags_still_run_it() {
+fn the_engine_is_named_and_requiring_it_changes_nothing_when_it_finishes() {
     let fx = Fixture::new();
     fx.repo.write("src/lib.rs", "fn keeps_check() {}\n");
     fx.repo.commit("remove test and assertion");
@@ -767,7 +666,7 @@ fn the_engine_is_named_and_the_old_engine_flags_still_run_it() {
         res.stdout.lines().last(),
         Some("test-integrity: engine: parse")
     );
-    let mut runs = vec![
+    let runs = [
         (
             "require_parse",
             fx.run(&["diff", "--base", &fx.base, "--require-parse"]),
@@ -780,12 +679,6 @@ fn the_engine_is_named_and_the_old_engine_flags_still_run_it() {
             ),
         ),
     ];
-    for alias in ["parse", "auto", "both"] {
-        runs.push((
-            alias,
-            fx.run(&["diff", "--base", &fx.base, "--engine", alias]),
-        ));
-    }
     for (label, other) in runs {
         assert_eq!(other.code, Some(1), "{label}: {}", other.all());
         assert_eq!(other.stdout, res.stdout, "{label}");
@@ -946,147 +839,6 @@ fn the_parse_engine_sees_ignore_inside_nested_cfg_attr() {
 }
 
 #[test]
-fn sample_counts_incomplete_parse_runs_apart() {
-    let fx = Fixture::new();
-    two_commits(&fx);
-    let out = fx.path("sample.json");
-    let run = fx.run(&[
-        "sample",
-        &out,
-        "--count",
-        "5",
-        "--rev",
-        "HEAD",
-        "--deadline",
-        "60",
-    ]);
-    assert_eq!(run.code, Some(0), "{}", run.all());
-    let data = fx.json("sample.json");
-    assert_eq!(data["commits"], json!(2));
-    let rows: BTreeMap<&str, &Value> = data["rows"]
-        .as_array()
-        .expect("rows")
-        .iter()
-        .map(|row| (row["subject"].as_str().expect("subject"), row))
-        .collect();
-    assert_eq!(rows["drop an assertion"]["parse_verdict"], json!(1));
-    assert_eq!(rows["add a file"]["parse_verdict"], json!(0));
-    assert_eq!(
-        (&data["denominator"], &data["parse_incomplete"]),
-        (&json!(2), &json!(0))
-    );
-    assert_eq!(data["flagged"], json!(1));
-    assert_eq!(data["parse_flag_rate"], json!(0.5));
-    assert!(run.stdout.contains("parse flags 1"), "{}", run.all());
-
-    let late = fx.run(&[
-        "sample",
-        &out,
-        "--count",
-        "5",
-        "--rev",
-        "HEAD",
-        "--deadline",
-        "0",
-    ]);
-    assert_eq!(late.code, Some(0), "{}", late.all());
-    let data = fx.json("sample.json");
-    assert_eq!(
-        (&data["denominator"], &data["parse_incomplete"]),
-        (&json!(0), &json!(2))
-    );
-    assert!(data["parse_flag_rate"].is_null(), "{data}");
-    assert!(
-        data["rows"]
-            .as_array()
-            .expect("rows")
-            .iter()
-            .all(|row| row["parse_verdict"].is_null()),
-        "{data}"
-    );
-    assert!(
-        late.stdout.contains("2 with the parse engine incomplete"),
-        "{}",
-        late.all()
-    );
-}
-
-#[test]
-fn sample_labels_give_the_noise_rate_and_the_commits_left_to_label() {
-    let fx = Fixture::new();
-    let (dropped, _) = two_commits(&fx);
-    let out = fx.path("sample.json");
-    let late = fx.run(&[
-        "sample",
-        &out,
-        "--count",
-        "5",
-        "--rev",
-        "HEAD",
-        "--deadline",
-        "0",
-    ]);
-    assert_eq!(late.code, Some(0), "{}", late.all());
-    let data = fx.json("sample.json");
-    assert_eq!(data["unlabelled_flagged"], json!([]));
-    assert_eq!(data["criterion_4"], json!("not met"));
-
-    let run = fx.run(&[
-        "sample",
-        &out,
-        "--count",
-        "5",
-        "--rev",
-        "HEAD",
-        "--deadline",
-        "60",
-    ]);
-    assert_eq!(run.code, Some(0), "{}", run.all());
-    let data = fx.json("sample.json");
-    assert_eq!(
-        (&data["raw_flag_rate"], &data["noise_rate"]),
-        (&json!(0.5), &json!(0.0))
-    );
-    assert_eq!(
-        data["unlabelled_flagged"],
-        json!([{"commit": dropped, "subject": "drop an assertion"}])
-    );
-    assert_eq!(data["criterion_4"], json!("undetermined"));
-    assert!(
-        run.stdout.contains(&format!(
-            "test-integrity: needs a label (flagged): {} drop an assertion",
-            &dropped[..10]
-        )),
-        "{}",
-        run.all()
-    );
-    for (content, rate, verdict) in [
-        (format!("{}\tnoise\n", &dropped[..8]), 0.5, "not met"),
-        (format!("{}\tgenuine\tnoise\n", &dropped[..8]), 0.0, "met"),
-        (
-            json!({&dropped: {"label": "genuine"}}).to_string(),
-            0.0,
-            "met",
-        ),
-    ] {
-        let run = sample_labels(&fx, &content);
-        assert_eq!(run.code, Some(0), "{content}: {}", run.all());
-        let data = fx.json("sample.json");
-        assert_eq!(data["noise_rate"], json!(rate), "{content}");
-        assert_eq!(data["criterion_4"], json!(verdict), "{content}");
-        assert_eq!(data["unlabelled_flagged"], json!([]), "{content}");
-    }
-    fx.repo.write("labels.txt", "abc\tmaybe\n");
-    let bad = fx.run(&["sample", &out, "--labels", &fx.path("labels.txt")]);
-    assert_eq!(bad.code, Some(2), "{}", bad.all());
-    assert!(
-        bad.stderr.contains("cannot read the labels"),
-        "{}",
-        bad.all()
-    );
-}
-
-#[test]
 fn unknown_commands_and_unreadable_inputs_fail_closed() {
     let fx = Fixture::new();
     for args in [
@@ -1094,8 +846,7 @@ fn unknown_commands_and_unreadable_inputs_fail_closed() {
         &["nonsense"],
         &["counts"],
         &["fence"],
-        &["sample"],
-        &["sample", "--count"],
+        &["sample", "out.json"],
         &["merge-group-pr"],
     ] {
         let run = fx.run(args);

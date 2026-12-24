@@ -326,7 +326,7 @@ impl Owner {
             {
                 self.urgent.push_back(id);
             }
-            parts.hub.1.answer(store.state(), response, job.reply);
+            let _ = job.reply.send(response);
             if let Some(id) = removed {
                 self.note_removed(&id);
             }

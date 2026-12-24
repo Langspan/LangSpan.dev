@@ -4,8 +4,8 @@
 its reference.
 **Covers:** the parts of LangSpan, what happens on one hook call, and where the
 CLI and the MCP tools fit.
-**Before you start:** no setup needed. To see the flow on your machine, run
-`langspan demo` ([quickstart](../quickstart.md)).
+**Before you start:** no setup needed. To see the flow on your machine, follow
+the [quickstart](../quickstart.md).
 
 ## Terms
 

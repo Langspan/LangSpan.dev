@@ -581,7 +581,7 @@ jobs:
           npm install "langspan@latest" --global --prefix "$home/.npm-global" --no-audit --no-fund
           said=$(langspan --version)
           [ "$said" = "langspan $version" ] || { echo "installed langspan says '$said', not 'langspan $version'" >&2; exit 1; }
-          langspan demo
+          langspan status
 
   # While its issue is open, platforms-green publishes no further release.
   kill-switch:

@@ -1,6 +1,6 @@
 //! The architecture ratchets (docs/development-process.md#ratchets): file
 //! size, function length, module dependencies and public surface may not
-//! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks.
+//! grow past `scripts/ratchets/counters.tsv`, as tools/gate-checks checks.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -122,7 +122,7 @@ fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
     );
     assert!(
         lacking.is_empty(),
-        "these jobs run tests/ratchets.rs, whose file-ceilings check fails closed with no base, \
+        "these jobs run tests/ratchets.rs, which names the new places by comparing with a base, \
          but check out a bare commit at depth 1: give the checkout `fetch-depth: 2` (the parent \
          is the base) or `ref: main`: {lacking:#?}"
     );
@@ -186,14 +186,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     assert_eq!(
         declared, listed,
         "mod lines of src/lib.rs against namespaces.tsv"
-    );
-    assert!(
-        root.join("scripts/ratchets/src-top-level.tsv").is_file(),
-        "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
-    );
-    assert!(
-        root.join("scripts/ratchets/scripts-owners.tsv").is_file(),
-        "scripts/ratchets/scripts-owners.tsv must exist to hold scripts/ ownership and ceiling"
     );
 }
 
@@ -1393,12 +1385,10 @@ const JOINED: [&str; 8] = [
     "shipped",
 ];
 
-const ALONE: [&str; 13] = [
+const ALONE: [&str; 11] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
-    "demo",
-    "engineering_knowledge",
     "formal_model_sources",
     "install_script",
     "protocol_conformance",

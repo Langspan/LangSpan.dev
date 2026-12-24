@@ -220,7 +220,6 @@ PresencePath
 PresenceSetting
 ProcessIdentity
 PromptTargets
-PushReason
 QUALIFIER_BYTES
 QueuedLanding
 RANK_CANDIDATES
@@ -319,7 +318,6 @@ TestFailure
 TestHistory
 TestLearning
 TestResults
-ToSymbol
 ToldNotice
 ToolIdentity
 ToolResult

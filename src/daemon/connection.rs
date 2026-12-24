@@ -151,19 +151,6 @@ async fn serve_socket(
         hold((reader, writer), held, first, context).await;
         return;
     }
-    if let Ok(bytes) = &read
-        && super::subscriptions::relay::is_listen(bytes)
-    {
-        drop(permit);
-        let Ok(held) = context.held.clone().try_acquire_owned() else {
-            let full = refusal(bytes, ErrorCode::SubscriptionsFull, full_message());
-            let _ = timeout(io_timeout, writer.write_all(&full)).await;
-            return;
-        };
-        let relay = (bytes.as_slice(), &context.hub.1, io_timeout);
-        super::subscriptions::relay::listen(reader, writer, held, relay).await;
-        return;
-    }
     let bytes = answer(read, context).await;
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
