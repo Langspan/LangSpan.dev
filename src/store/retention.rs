@@ -1,10 +1,10 @@
 //! Retention for the event log (ADR 0025, J7).
 //!
 //! A compaction writes the derived state at sequence N into `snapshots` and
-//! deletes the events at or below N, the receipts recorded before the
-//! window and the hooks' and scans' receipts a day old: in the same
-//! transaction when a person asks for it, and in slices after it, between requests, when the coordinator does it daily. The store then starts from the
-//! newest snapshot and replays only the events after it. The snapshot is
+//! then deletes the events at or below N, the receipts recorded before the
+//! window and the hooks' and scans' receipts a day old: in slices, between
+//! requests, whether a person asked for it or the day did. The store starts
+//! from the newest snapshot and replays only the events after it. The snapshot is
 //! checked first: the snapshot read back from its JSON, with the events
 //! after N applied, must equal the state the daemon holds, or nothing is
 //! deleted.
@@ -32,6 +32,10 @@ use std::{
 };
 
 const DAY_MS: u64 = 86_400_000;
+
+pub(crate) fn can_keep(days: u32) -> bool {
+    (MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&days)
+}
 
 /// How many events the coordinator commits between two snapshots that
 /// delete nothing: a start replays at most this many plus its own. Measured
@@ -285,6 +289,13 @@ impl Plan {
         self.snapshot.is_none() && self.report.events == 0 && self.report.receipts == 0
     }
 
+    pub(crate) fn report(&self, applied: bool) -> CompactionReport {
+        CompactionReport {
+            applied,
+            ..self.report.clone()
+        }
+    }
+
     /// Write the snapshot, or what the one already there now covers.
     fn write(&self, transaction: &Transaction<'_>, created: u64) -> StoreResult<()> {
         let since = since_ms(transaction)?.unwrap_or(0);
@@ -422,14 +433,6 @@ fn read_only(path: &Path) -> StoreResult<Connection> {
     let connection = super::work::counted(connection, path);
     connection.busy_timeout(Duration::from_millis(250))?;
     Ok(connection)
-}
-
-pub(super) struct ChainedLog(());
-
-impl ChainedLog {
-    pub(super) fn new() -> Self {
-        Self(())
-    }
 }
 
 impl Basis {
@@ -583,10 +586,11 @@ impl Basis {
 }
 
 impl Store {
-    /// Compact the log to the last `keep_days` days at once; with `apply`
-    /// false, report what would go and delete nothing.
+    /// Compact the log to the last `keep_days` days, slice after slice; with
+    /// `apply` false, report what would go and delete nothing. The coordinator
+    /// answers requests between the slices instead (`daemon/upkeep.rs`).
     pub fn compact(&mut self, keep_days: u32, apply: bool) -> StoreResult<Outcome> {
-        if !(MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&keep_days) {
+        if !can_keep(keep_days) {
             return Ok(Outcome::Error {
                 code: ErrorCode::InvalidRetention.into(),
                 message: format!(
@@ -594,17 +598,17 @@ impl Store {
                 ),
             });
         }
-        let chained = apply.then(|| self.chain_all()).transpose()?;
+        if apply {
+            self.chain_all()?;
+        }
         let plan = match self.compaction_basis(keep_days)?.plan(&self.connection)? {
             Ok(plan) => plan,
             Err(refused) => return Ok(refused),
         };
-        let mut report = plan.report.clone();
-        report.applied = apply;
-        if let Some(chained) = chained
-            && !plan.is_empty()
-        {
-            self.apply_compaction(chained, &plan)?;
+        let report = plan.report(apply);
+        if apply && !plan.is_empty() {
+            self.begin_compaction(plan)?;
+            while self.compaction_step()?.is_none() {}
         }
         Ok(Outcome::Compaction { report })
     }
@@ -626,26 +630,6 @@ impl Store {
         })
     }
 
-    fn apply_compaction(&mut self, _chained: ChainedLog, plan: &Plan) -> StoreResult<()> {
-        let created = (self.wall_ms)();
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        plan.write(&transaction, created)?;
-        plan.delete_events(&transaction, 0, plan.target)?;
-        transaction.execute(
-            &format!("DELETE FROM receipts WHERE {RECEIPTS_REMOVED}"),
-            [plan.receipts_before, plan.cutoff],
-        )?;
-        #[cfg(unix)]
-        if let Some(gate) = self.compaction_gate.take() {
-            super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
-        }
-        transaction.commit()?;
-        self.compacted_seq = compacted_seq(&self.connection)?;
-        Ok(())
-    }
-
     /// Start applying `plan` a slice at a time, by [`Self::compaction_step`].
     /// Refused when the log was compacted, or left with rows to chain, since
     /// the plan was worked out.
@@ -658,6 +642,10 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         plan.write(&transaction, created)?;
+        #[cfg(unix)]
+        if let Some(gate) = self.compaction_gate.take() {
+            super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
+        }
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
         self.deleting = Some(Deleting {
@@ -666,6 +654,11 @@ impl Store {
             events_done: false,
         });
         Ok(())
+    }
+
+    /// The compaction being applied, if one is.
+    pub(crate) fn compacting(&self) -> Option<&CompactionReport> {
+        self.deleting.as_ref().map(|deleting| &deleting.plan.report)
     }
 
     /// Delete the next slice of the compaction being applied, if one is, and

@@ -950,7 +950,8 @@ mod daemon {
         daemon.stop();
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
-        daemon.start(&[]);
+        let log = daemon.directory.file("daemon.log");
+        daemon.start_logged(&[], &log);
         let applied = daemon.cli(&["compact", "--keep-days", "90", "--apply", "--json"]);
         assert!(
             applied.status.success(),
@@ -962,6 +963,11 @@ mod daemon {
         let report: CompactionReport =
             serde_json::from_value(reply["outcome"]["report"].clone()).unwrap();
         assert!(report.applied && report.events > 0, "{report:?}");
+        // It answers first, and deletes between the requests that follow.
+        support::wait_until("the coordinator deleted", Duration::from_secs(20), || {
+            let log = fs::read_to_string(&log).unwrap();
+            log.contains("\"event\":\"compacted\"")
+        });
         assert!(daemon.events() < before);
 
         daemon.stop();
@@ -1053,7 +1059,7 @@ mod daemon {
     }
 
     #[test]
-    fn a_daemon_killed_mid_compaction_leaves_the_previous_state() {
+    fn a_daemon_killed_before_a_compaction_commits_leaves_the_previous_state() {
         let mut daemon = Daemon::with_history(120, 10);
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
@@ -1089,7 +1095,7 @@ mod daemon {
         daemon.start(&[]);
         let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
         assert!(applied.status.success());
-        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleted "));
+        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleting "));
         assert_eq!(count(&daemon.database(), "snapshots"), 1);
     }
 

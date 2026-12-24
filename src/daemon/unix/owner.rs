@@ -163,13 +163,15 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
+        let idle = if self.compaction.is_busy() { 5 } else { 100 };
         self.parts
             .store
-            .maintenance_wait(Duration::from_millis(100))
+            .maintenance_wait(Duration::from_millis(idle))
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
-        if let Some(job) = job {
+        let store = &mut self.parts.store;
+        if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
             self.serve(clock, job);
         }
         self.take_prune_result(clock);
@@ -185,7 +187,7 @@ impl Owner {
             self.compaction
                 .start(&parts.store, &parts.database, parts.retention_days);
         }
-        self.compaction.step(&mut parts.store);
+        self.compaction.step(&mut parts.store, &parts.database);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts

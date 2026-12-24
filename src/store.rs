@@ -619,9 +619,9 @@ impl Store {
 
     /// Chain every row that waits, now: before a compaction, whose gaps
     /// need the digests of the rows it deletes.
-    fn chain_all(&mut self) -> StoreResult<retention::ChainedLog> {
+    fn chain_all(&mut self) -> StoreResult<()> {
         while self.chain_step()? {}
-        Ok(retention::ChainedLog::new())
+        Ok(())
     }
 
     pub fn execute(

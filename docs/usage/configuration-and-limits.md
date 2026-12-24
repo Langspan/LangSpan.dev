@@ -232,8 +232,8 @@ state the daemon holds.*
 
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. The daemon does the same when it starts
+built into a snapshot, answers, and then deletes the events and receipts
+recorded before the window in small steps between requests. The daemon does the same when it starts
 and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
 and restart the daemon. The receipts of registrations, briefings and scans go
@@ -253,7 +253,7 @@ newest snapshot and replays only the events after it.
 | `remote sent` | Lists every publication within the window and says from which date it is complete. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The freed space is reused by SQLite; the file does not shrink. |
-| Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
+| Cost | The daemon goes on answering while it compacts. |
 | Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
 ## Checking the event log

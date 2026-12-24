@@ -319,7 +319,7 @@ ran the new build from it ([evidence](../evidence/homebrew/README.md)).
 
 Decided and built 25 November 2026.
 
-- **Snapshot, then delete, in one transaction.** `langspan compact
+- **Snapshot, then delete** (in slices since December 2026, see below). `langspan compact
   [--keep-days N] [--apply]` (default 90 days, accepted 7 to 3650) writes the
   derived state at sequence N into a `snapshots` table and deletes the events
   at or below N recorded before the window, and the receipts recorded before
@@ -364,7 +364,7 @@ Decided and built 25 November 2026.
   ([ADR 0015](0015-version-tolerance.md)): it is the state. The wire protocol
   stays version 3: `compact` and the `since_ms` field are additions.
 - **Cost.** A compaction replays the events after the previous snapshot once,
-  in the daemon's single writer, which waits meanwhile. Measured once on an
+  beside the daemon's single writer. Measured once on an
   arm64 macOS laptop, release build, a log of 500,000 small events (73 MiB):
   start with full replay 220 ms, dry run 254 ms, applied compaction 633 ms,
   start afterwards under 1 ms. Larger or more varied events take longer; a
@@ -511,7 +511,6 @@ which no request was answered. It now has two parts.
   rows below the snapshot, which nothing replays; the next compaction deletes
   them.
 
-`langspan compact --apply` still deletes in one transaction with its snapshot.
 Tables, formats and what is kept do not change.
 
 ## J12 amendment (23 December 2026): an unchanged scan writes nothing
@@ -531,3 +530,9 @@ recorded days later under the same ID and would be recorded twice, and the daily
 summary reads refused admissions. A registration or a briefing that changed
 nothing keeps no receipt. A briefing that offers a message or an in-flight
 symbol keeps one, which its confirmation reads.
+
+## J7 amendment (24 December 2026): by hand in slices too
+
+`langspan compact` is worked out and applied as the daily compaction is, so no
+request waits for it (issue #1930). It answers once the snapshot is committed,
+while the rows are still being deleted.

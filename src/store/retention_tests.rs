@@ -99,6 +99,23 @@ fn begin(store: &mut Store, path: &Path) -> CompactionReport {
     report
 }
 
+/// The same compaction in one transaction, to compare with.
+fn at_once(store: &mut Store) -> CompactionReport {
+    let basis = store.compaction_basis(7).unwrap();
+    let Ok(plan) = basis.plan(&store.connection).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    let created = (store.wall_ms)();
+    let transaction = store.connection.transaction().unwrap();
+    plan.write(&transaction, created).unwrap();
+    plan.delete_events(&transaction, 0, plan.target).unwrap();
+    let removed = format!("DELETE FROM receipts WHERE {RECEIPTS_REMOVED}");
+    let before = [plan.receipts_before, plan.cutoff];
+    transaction.execute(&removed, before).unwrap();
+    transaction.commit().unwrap();
+    plan.report
+}
+
 fn finish(store: &mut Store) -> (usize, CompactionReport) {
     for slices in 1..10_000 {
         if let Some(report) = store.compaction_step().unwrap() {
@@ -109,16 +126,14 @@ fn finish(store: &mut Store) -> (usize, CompactionReport) {
 }
 
 #[test]
-fn a_compaction_in_slices_leaves_what_one_at_once_leaves() {
+fn a_compaction_in_slices_leaves_what_one_transaction_leaves() {
     let log = Log::new("equal");
     log.fill("sliced");
     std::fs::copy(log.path("sliced"), log.path("whole")).unwrap();
     let copied = "SELECT CAST(max(seq) AS TEXT) FROM events";
     let copied: i64 = rows(&log.path("whole"), copied)[0].parse().unwrap();
     let (mut sliced, mut whole) = (log.open("sliced"), log.open("whole"));
-    let Outcome::Compaction { report } = whole.compact(7, true).unwrap() else {
-        panic!("the compaction was refused")
-    };
+    let report = at_once(&mut whole);
     assert!(report.events > 2 * SLICE_EVENTS as u64, "{report:?}");
     begin(&mut sliced, &log.path("sliced"));
     let (slices, in_slices) = finish(&mut sliced);
@@ -195,6 +210,30 @@ fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     assert_eq!(begin(&mut store, &path).receipts, 1);
     finish(&mut store);
     assert_eq!(receipts(&path), ["message", "new"]);
+}
+
+/// One by hand commits each slice too: a failure among the receipts leaves
+/// the events deleted before it deleted.
+#[test]
+fn a_compaction_by_hand_commits_slice_after_slice() {
+    let log = Log::new("by-hand");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let count = |table: &str| {
+        rows(
+            &path,
+            &format!("SELECT CAST(count(*) AS TEXT) FROM {table}"),
+        )
+    };
+    let (events, receipts) = (count("events"), count("receipts"));
+    let refuse = "CREATE TRIGGER refuse BEFORE DELETE ON receipts
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+    store.connection.execute_batch(refuse).unwrap();
+    assert!(store.compact(7, true).is_err());
+    assert_eq!(count("receipts"), receipts);
+    assert_ne!(count("events"), events);
+    assert!(super::super::chain::verify(&path).unwrap().ok);
 }
 
 /// A plan worked out before another compaction ran describes a log that is
