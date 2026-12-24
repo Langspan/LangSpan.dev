@@ -165,7 +165,7 @@ time:
 | `invalid_reason` | No | A landing leaves the queue for a reason the caller cannot give. |
 | `invalid_refusal` | No | Only a held commit is reported as a refusal. |
 | `invalid_regions` | No | An admission's line regions are invalid. |
-| `invalid_request` | No | The request does not parse as a typed request, or a field is out of bounds. |
+| `invalid_request` | No | The request does not parse as a typed request, as from a session that started before LangSpan was updated (restart the session), or a field is out of bounds. |
 | `invalid_request_id` | No | A request ID is invalid. |
 | `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |

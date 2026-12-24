@@ -321,6 +321,16 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
 }
 
 #[test]
+fn a_session_older_than_the_coordinator_hears_to_restart() {
+    let daemon = Daemon::start();
+    let reply = daemon.exchange(
+        b"{\"version\":10,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
+    );
+    let sentence = "This session started before LangSpan was updated. Restart the session.";
+    assert!(reply.contains(sentence), "{reply}");
+}
+
+#[test]
 fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
     let daemon = Daemon::start();
     let file = vec![("lib.rs".to_owned(), "pub fn one() {}\n".to_owned())];

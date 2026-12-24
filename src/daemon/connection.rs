@@ -177,7 +177,7 @@ fn is_subscribe(bytes: &[u8]) -> bool {
 /// Why a request that does not parse as a typed request is refused.
 fn invalid_request() -> String {
     format!(
-        "expected a typed request of protocol version {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines"
+        "This session started before LangSpan was updated. Restart the session. (The coordinator reads only requests of protocol version {PROTOCOL_VERSION} without unknown fields.)"
     )
 }
 

@@ -622,6 +622,7 @@ mod ipc {
                         env!("CARGO_PKG_VERSION"),
                         ", are different versions"
                     ),
+                    "If this session started before LangSpan was updated, restart the session",
                     "restart the daemon",
                 ] {
                     assert!(error.contains(part), "{name}: {error}");

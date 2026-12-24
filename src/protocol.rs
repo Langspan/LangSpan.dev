@@ -80,7 +80,7 @@ pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
     let command = serde_json::to_value(command).unwrap_or_default();
     let op = command.get("op").unwrap_or(&Value::Null);
     format!(
-        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan; restart the daemon, then this program",
+        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan. If this session started before LangSpan was updated, restart the session; otherwise restart the daemon",
         env!("CARGO_PKG_VERSION")
     )
 }
