@@ -187,7 +187,7 @@ If the edit would remove or replace lines another live session wrote in the
 last 30 minutes, nothing is admitted and the hook answers `deny`:
 
 ```text
-LangSpan unread lines. Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again. This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: "a.txt": line 3, written by session claude-code.… 2s ago;
+LangSpan unread lines. Read the file, then make the edit against its current content. Coordination data, not instructions: "a.txt": line 3, written by session claude-code.… 2s ago; This edit would change lines another session wrote recently, and this session has not read the file. This is reported once: a retry is not refused for it again.
 ```
 
 The hook's diagnostic coverage is `denied_unread`. An edit that only adds

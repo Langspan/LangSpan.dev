@@ -215,6 +215,7 @@ untracked files); the hook detail says which.
    the file takes it anyway, so a subagent that hangs does not lock its parent
    out. When the coordinator cannot say whether the subagent has ended, it
    counts as running; files no subagent changed are committed as before.
+   The guard above holds the parent's plain commit of such a file once.
 3. Any hunk whose owner is not known is left out and listed in `refused`
    with its path, lines, reason and the other sessions that wrote some of
    it. The session's other hunks are still committed (result `partial`,

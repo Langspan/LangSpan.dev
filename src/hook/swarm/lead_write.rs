@@ -112,7 +112,9 @@ fn why(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
         files.push(format!("{} more", refused.paths.len() - SHOWN_FILES));
     }
     let (workspace, lead) = (clean(workspace, 128), clean(lead, 128));
-    let mut text = match refused.workers.first().or(refused.starting.first()) {
+    let files = truncate(&files.join(", "), REASON_LIMIT / 2);
+    let mut text = format!("This write is of {files}. ");
+    text.push_str(&match refused.workers.first().or(refused.starting.first()) {
         Some(worker) => format!(
             "Send the task with `langspan message {workspace} \"TASK\" --to {} --request-id ID` and record it with `langspan task add TITLE --session {lead} --request-id ID`. ",
             clean(&worker.session_id, 128)
@@ -120,11 +122,10 @@ fn why(refused: &LeadWrite, workspace: &str, lead: &str) -> String {
         None => format!(
             "No worker is live. Add one with `langspan swarm add --session {lead} --host claude-code --request-id ID`, then send it the task with `langspan message {workspace} \"TASK\" --to SESSION --request-id ID` once it joins. "
         ),
-    };
+    });
     text.push_str(&format!(
-        "You lead swarm {}, and this write is of {}. ",
+        "You lead swarm {}. ",
         clean(refused.swarm_id, 128),
-        truncate(&files.join(", "), REASON_LIMIT / 2),
     ));
     let member = |r: &SwarmReservation, state: &str| {
         format!(

@@ -207,7 +207,7 @@ impl Vendor {
     }
 
     /// The generated body of a marked command, if it carries this marker.
-    fn unmark(self, command: &str, user: bool) -> Option<&str> {
+    pub(crate) fn unmark(self, command: &str, user: bool) -> Option<&str> {
         command.strip_suffix(match user {
             true => self.user_marker(),
             false => self.marker(),

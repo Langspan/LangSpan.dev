@@ -76,6 +76,8 @@ Codex runs `langspan hook codex` at these events:
 
 Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events, all but `SubagentStart`. A subagent uses the ID it is told when it calls LangSpan's MCP tools, so that a commit takes its own work alone.
 
+After an update from 0.70.0 or earlier, run `langspan install --apply` and approve the hooks again. Until then LangSpan does not see a Codex subagent end.
+
 A refused edit reaches the agent as Codex's own hook message. From a real
 Codex session on 25 November 2026
 ([full text](../evidence/codex-real-host/README.md#2-a-conflicting-edit)):

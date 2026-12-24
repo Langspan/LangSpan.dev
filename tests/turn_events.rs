@@ -324,6 +324,42 @@ fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
 }
 
 #[test]
+fn a_grok_parents_commit_says_how_to_take_an_ended_subagents_file() {
+    let f = World::files("ls-turn-grok-adopt", &[("cart.py", CART)]);
+    let f = f.committed().started(&[]);
+    let work = f.work();
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
+        support::git(&work, &["config", key, value]);
+    }
+    for number in 1..=13 {
+        if number == 10 {
+            f.grok_edits(number);
+        }
+        f.grok(&f.grok_captured(number));
+    }
+    let root = work.to_str().unwrap();
+    let commit = [
+        "commit",
+        "--mine",
+        "--session",
+        GROK,
+        "-m",
+        "p",
+        "--root",
+        root,
+    ];
+    let (_, out, _) = f.cli(&commit);
+    assert!(out.contains(&format!("cart.py ({GROK_FIRST})")), "{out}");
+    assert!(
+        out.contains("`langspan commit --mine --adopt ID -m MESSAGE`"),
+        "{out}"
+    );
+    let (code, out, error) = f.cli(&[&commit[..], &["--adopt", GROK_FIRST]].concat());
+    assert_eq!(code, 0, "{out}{error}");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "", "{out}");
+}
+
+#[test]
 fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
     let f = World::new();
     f.grok(&f.grok_captured(4));
@@ -420,7 +456,6 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
             json!("The string to replace was not found in the file"),
             false,
         ),
-        (EDIT, Value::Null, false),
         (
             READ,
             json!({"type": "ReadFile", "FileTooLarge": "too large"}),
@@ -449,6 +484,36 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
         f.grok(&done);
         let next = if counts { "admitted" } else { "denied_stale" };
         assert_eq!(grok_write(&f, false), next, "event {number}: {result}");
+    }
+}
+
+#[test]
+fn a_grok_edit_whose_result_has_an_unknown_form_is_told_once_and_holds_nothing() {
+    let f = World::new();
+    for (result, told) in [(Value::Null, 1), (json!({"EditsMade": {}}), 0)] {
+        let call = json!(format!("call-{told}"));
+        let [mut edit, mut done] = [9, 10].map(|number| f.grok_captured(number));
+        (edit["tool_use_id"], done["tool_use_id"]) = (call.clone(), call);
+        assert_eq!(f.grok(&edit).coverage, "admitted");
+        done["tool_response"] = result;
+        let done = f.grok(&done);
+        assert_eq!(done.coverage, "not_read", "{done:?}");
+        let says = "LangSpan could not read this search_replace call";
+        assert_eq!(done.stdout.matches(says).count(), told, "{done:?}");
+    }
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "admitted", "{peer:?}");
+}
+
+#[test]
+fn a_grok_read_by_hash_lines_is_not_called_a_change() {
+    let f = World::new();
+    for tool in ["hashline_read", "hashline_grep"] {
+        let mut read = f.grok_captured(8);
+        read["tool_name"] = json!(tool);
+        let read = f.grok(&read);
+        assert_ne!(read.coverage, "not_read", "{tool}: {read:?}");
+        assert_eq!(read.stdout, "", "{tool}: {read:?}");
     }
 }
 
@@ -850,7 +915,7 @@ fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
         root,
     ];
     let (code, out, error) = f.cli(&parent);
-    assert_eq!(code, 0, "{out}{error}");
+    assert_eq!(code, 0, "nothing to commit: {out}{error}");
     for (own, file) in told.iter().zip(["one.py", "two.py"]) {
         assert!(out.contains(&format!("{file} is left out: {own}")), "{out}");
     }
@@ -1066,7 +1131,7 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
 fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
     let f = World::new();
     let (state, work) = (f.state_dir(), f.work());
-    let says = "LangSpan does not know the tool rewrite_all; this change was not checked.";
+    let says = "LangSpan could not read this rewrite_all call, so this change was not checked: read the file again before you write it.";
     let calls = |vendor: &str, extra: &[&str], session: &str| {
         let event = json!({"session_id": session, "hook_event_name": "PreToolUse", "cwd": work,
             "tool_name": "rewrite_all", "tool_use_id": f.call_id(), "tool_input": {}});

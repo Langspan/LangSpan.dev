@@ -869,6 +869,14 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     assert!(mentions(&carol, &own), "{:?}", carol.context);
     assert!(!mentions(&carol, note), "a subagent takes no handoff");
 
+    let denied = grok(&json!({
+        "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PermissionDenied",
+        "tool_name": "run_terminal_command", "tool_use_id": "d1",
+        "tool_input": {"command": "python3 check.py"},
+    }));
+    assert_eq!(denied.stdout, "", "Grok shows no text of a denial");
+    assert_eq!(recipient_statuses(&f.status("m1")), pending);
+
     let told = read("r1");
     assert_eq!(told.event_name.as_deref(), Some("PostToolUse"));
     assert!(mentions(&told, note), "{:?}", told.context);

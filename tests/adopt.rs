@@ -34,6 +34,7 @@ struct Fixture {
 struct Run {
     coverage: String,
     context: Option<String>,
+    reason: Option<String>,
 }
 
 fn numbered() -> String {
@@ -95,14 +96,15 @@ impl Fixture {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        let said = |field: &str| {
+            let text = reply["hookSpecificOutput"][field].as_str();
+            text.map(str::to_owned)
+        };
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            context: reply.as_ref().and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
+            context: said("additionalContext"),
+            reason: said("permissionDecisionReason"),
         }
     }
 
@@ -790,7 +792,7 @@ fn taken(f: &Fixture, session: &str, call: &str, args: &str) -> (Value, String) 
         call,
         &format!("commit --mine -m work --json {args}"),
     );
-    assert!(done.status.success(), "{}", said(&done));
+    assert!(matches!(done.status.code(), Some(0 | 3)), "{}", said(&done));
     let report: Value = serde_json::from_slice(&done.stdout).unwrap();
     (report["paths"].clone(), f.status())
 }
@@ -825,8 +827,11 @@ fn a_parents_commit_leaves_out_the_files_a_running_subagent_changed_unless_named
 
     let done = f.langspan(ALICE, "alice-3", "commit --mine -m work");
     let text = said(&done);
-    assert!(done.status.success(), "{text}");
+    assert_eq!(done.status.code(), Some(3), "partial: {text}");
     assert_eq!(f.status(), " M b.txt\n M shared.txt\n", "{text}");
+    let none = said(&f.langspan(ALICE, "alice-none", "commit --mine -m work"));
+    let left = "Nothing was committed: the files below are left out.\n";
+    assert!(none.starts_with(left), "{none}");
     for file in ["b.txt", "shared.txt"] {
         let left = format!("{file} is left out: {worker}, a subagent that may still run");
         assert!(text.contains(&left), "{text}");
@@ -838,6 +843,31 @@ fn a_parents_commit_leaves_out_the_files_a_running_subagent_changed_unless_named
     assert_eq!(f.status(), " M shared.txt\n", "{text}");
     let along = format!("b.txt was taken because you named it, with the lines of {worker}");
     assert!(text.contains(&along), "{text}");
+}
+
+#[test]
+fn a_parents_plain_commit_of_a_running_subagents_file_is_held_once() {
+    let f = Fixture::new();
+    let sub = Some("worker-1");
+    let commit = |call: &str| f.bash(ALICE, "PreToolUse", call, "git commit -am work");
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    assert_ne!(commit("own").coverage, "denied_commit");
+    f.edit_as(ALICE, sub, "sub-1", "b.txt", "beta", "beta, half");
+    let held = commit("first");
+    assert_eq!(held.coverage, "denied_commit");
+    let reason = held.reason.unwrap();
+    let named = format!("session {}.worker-1: \"b.txt\"", id(ALICE));
+    assert!(reason.contains(&named), "{reason}");
+    assert_ne!(commit("again").coverage, "denied_commit");
+    f.edit_as(ALICE, sub, "sub-2", "b.txt", "half", "more");
+    assert_eq!(commit("changed").coverage, "denied_commit");
+    f.edit_as(ALICE, sub, "sub-3", "b.txt", "more", "done");
+    f.hook(json!({
+        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "SubagentStop",
+        "agent_id": "worker-1", "agent_type": "general-purpose",
+        "stop_hook_active": false, "transcript_path": "/dev/null",
+    }));
+    assert_ne!(commit("ended").coverage, "denied_commit");
 }
 
 #[test]

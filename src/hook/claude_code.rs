@@ -60,8 +60,8 @@ fn from_grok(event: &mut HostEvent) {
     let tool = match event.tool_name.as_deref() {
         Some("search_replace") => "Edit",
         Some("write") => "Write",
-        Some("read_file") => READ_TOOL,
-        Some("grep") => SEARCH_TOOL,
+        Some("read_file" | "hashline_read") => READ_TOOL,
+        Some("grep" | "hashline_grep") => SEARCH_TOOL,
         Some("run_terminal_command") => crate::hook::SHELL_TOOL,
         _ => return,
     };
@@ -73,7 +73,16 @@ fn from_grok(event: &mut HostEvent) {
     }
 }
 
-fn grok_worked(event: &HostEvent) -> bool {
+const GROK_FAILED: [&str; 6] = [
+    "NoMatchesFound",
+    "MultipleMatchesFound",
+    "InvalidInput",
+    "FileAlreadyExists",
+    "FileNotFound",
+    "FilenameTooLong",
+];
+
+fn grok_worked(event: &HostEvent) -> Option<bool> {
     let result = event.tool_response.as_ref();
     let holds = |key: &str| result.is_some_and(|result| result.get(key).is_some());
     let text = result
@@ -82,13 +91,15 @@ fn grok_worked(event: &HostEvent) -> bool {
     let says = |words: &str| text.is_some_and(|text| text.contains(words));
     match event.tool_name.as_deref() {
         Some("Edit" | "Write") => {
-            holds("EditsApplied")
-                || says("has been updated")
-                || says("has been created")
-                || says("Wrote file")
+            let worked = ["has been updated", "has been created", "Wrote file"];
+            let failed = ["not found", "multiple times", "are the same"];
+            if holds("EditsApplied") || worked.into_iter().any(says) {
+                return Some(true);
+            }
+            (GROK_FAILED.into_iter().any(holds) || failed.into_iter().any(says)).then_some(false)
         }
-        Some(READ_TOOL) => holds("FileContent") || text.is_some(),
-        _ => true,
+        Some(READ_TOOL) => Some(holds("FileContent") || text.is_some()),
+        _ => Some(true),
     }
 }
 
@@ -265,12 +276,14 @@ fn dispatch(
             deadline,
         );
     }
+    let worked = match config.native_grok && event.hook_event_name == "PostToolUse" {
+        true => grok_worked(&event),
+        false => Some(true),
+    };
     let phase = match event.hook_event_name.as_str() {
         "PreToolUse" => Phase::Pre,
         "PermissionDenied" if config.native_grok => Phase::Post(ToolResult::Failed),
-        "PostToolUse" if config.native_grok && !grok_worked(&event) => {
-            Phase::Post(ToolResult::Failed)
-        }
+        "PostToolUse" if worked != Some(true) => Phase::Post(ToolResult::Failed),
         "PostToolUse" => Phase::Post(ToolResult::Succeeded),
         "PostToolUseFailure" => Phase::Post(if event.is_interrupt == Some(true) {
             ToolResult::Interrupted
@@ -281,6 +294,12 @@ fn dispatch(
     };
     tool_call(&event, phase, config, deadline, started)
         .map(|reply| answered_as(&event.hook_event_name, reply))
+        .map(|reply| match reply.coverage {
+            "observed" if worked.is_none() => {
+                Reply::not_read("the result of the edit has an unknown form")
+            }
+            _ => reply,
+        })
 }
 
 fn answered_as(event_name: &str, mut reply: Reply) -> Reply {

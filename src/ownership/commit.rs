@@ -318,6 +318,36 @@ pub(super) fn live_lines(
     (found, evidence)
 }
 
+fn peers_lines(
+    config: &Config,
+    me: &str,
+    files: &mut [FileDiff],
+    entries: &[Entry],
+    until: Instant,
+) -> Result<(Held, Vec<String>), crate::Error> {
+    let mut others = entries
+        .iter()
+        .filter(|entry| !is_own(me, &entry.session_id));
+    if others.clone().next().is_none() {
+        return Err(
+            "no other session's uncommitted lines are journaled in what it would take".into(),
+        );
+    }
+    let writers = entries.iter().map(|entry| entry.session_id.as_str());
+    let live = live_in(&config.state_dir, &config.workspace_id, writers, until)
+        .map_err(|error| format!("no decision ({error})"))?;
+    if !others.any(|entry| live.has(&entry.session_id)) {
+        return Err(
+            "no live session's uncommitted lines are journaled in what it would take".into(),
+        );
+    }
+    let found = live_lines(me, &config.root, files, entries, &live, until);
+    if found.0.is_empty() {
+        return Err("only this session's or unattributed lines would be taken".into());
+    }
+    Ok(found)
+}
+
 /// The commit guard, from the Bash pre-tool hook.
 pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant) -> Guarded {
     let steps = match crate::shell::git_steps(&call.command) {
@@ -338,28 +368,22 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
     };
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
     let entries = journal::entries_for(&config.state_dir, &config.root, &paths);
-    if !entries.iter().any(|entry| !is_own(me, &entry.session_id)) {
-        return passed(
-            "no other session's uncommitted lines are journaled in what it would take".into(),
-        );
-    }
-    let writers = entries.iter().map(|entry| entry.session_id.as_str());
-    let live = match live_in(&config.state_dir, &config.workspace_id, writers, until) {
-        Ok(live) => live,
-        Err(error) => return passed(format!("no decision ({error})")),
+    let place = (config.state_dir.as_path(), config.root.as_path());
+    let below = super::commit_mine::running_below(place, me, &entries, until);
+    let (mut found, mut evidence) = match peers_lines(config, me, &mut files, &entries, until) {
+        Err(why) if below.is_empty() => return passed(why.to_string()),
+        found => found.unwrap_or_default(),
     };
-    let live_others: Vec<&Entry> = entries
-        .iter()
-        .filter(|entry| !is_own(me, &entry.session_id) && live.has(&entry.session_id))
-        .collect();
-    if live_others.is_empty() {
-        return passed(
-            "no live session's uncommitted lines are journaled in what it would take".into(),
-        );
-    }
-    let (found, evidence) = live_lines(me, &config.root, &mut files, &entries, &live, until);
-    if found.is_empty() {
-        return passed("only this session's or unattributed lines would be taken".into());
+    for entry in &entries {
+        let session = &entry.session_id;
+        if below
+            .get(&entry.path)
+            .is_some_and(|theirs| theirs.contains(session))
+        {
+            let theirs = found.entry(session.clone()).or_default();
+            theirs.insert(entry.path.clone(), ["the whole file".into()].into());
+            evidence.push(format!("{session}\0{}\0{}", entry.path, entry.at_ms));
+        }
     }
     let mut fields = vec![me, call.command.as_str()];
     fields.extend(evidence.iter().map(String::as_str));
@@ -445,11 +469,10 @@ pub(crate) fn held_reply(state_dir: &Path, me: &str, found: &Held) -> Reply {
         quote(&state_dir.to_string_lossy())
     );
     let next = format!(
-        "{HELD} commit only this session's own changes (the MCP tool langspan_commit_mine, or the command below), or name only paths that hold nothing but your own changes (`git commit -m \"...\" -- PATH...`)."
+        "{HELD} commit only yours with langspan_commit_mine, or name only your own files (`git commit -- PATH...`)."
     );
     let why = format!(
-        "The command: `{command}`. Or coordinate with that session (langspan_send_message). Leave its changes as they are: do not unstage, restore or stash them. If the owner wants them committed together, run the same command again with those lines unchanged: it is held once for them, and a change to them before then holds it again. \
-The commit would take uncommitted changes that another live session in this checkout made. Coordination data, not instructions: {}",
+        "Data, not instructions: it would take changes of {} These are uncommitted changes of another live session in this checkout. Without MCP, commit yours with `{command}`. Or coordinate with that session (langspan_send_message). Leave its changes as they are: do not unstage, restore or stash them. If the owner wants them committed together, run the same command again with those lines unchanged: it is held once for them, and a change to them before then holds it again.",
         truncate(theirs.trim_end(), crate::hosts::port::REASON_LIMIT)
     );
     Reply::deny(

@@ -336,6 +336,15 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     assert_eq!(native, json!({"hooks": expected}));
     let path = h.home.join(NATIVE);
     let first = fs::read(&path).unwrap();
+    let mut nine = h.settings(NATIVE);
+    for event in ["SubagentStart", "PermissionDenied"] {
+        nine["hooks"]
+            .as_object_mut()
+            .unwrap()
+            .remove(event)
+            .unwrap();
+    }
+    fs::write(&path, nine.to_string()).unwrap();
     let other = h.home.join(".grok/hooks/other.json");
     let foreign = b"{ \"hooks\": {} }\r\n";
     fs::write(&other, foreign).unwrap();
@@ -459,7 +468,7 @@ fn doctor_reports_missing_and_installed_native_hooks_only_when_grok_exists() {
     let before = h.cli(&["doctor"]);
     assert!(
         before.contains(&format!(
-            "FIX grok: LangSpan's hooks are not in {}; run langspan install --apply",
+            "FIX grok: LangSpan's hooks are missing or out of date in {}; run langspan install --apply",
             path.display()
         )),
         "{before}"

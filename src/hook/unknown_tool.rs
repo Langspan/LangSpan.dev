@@ -13,9 +13,12 @@ pub fn told(mut reply: Reply, event: &io::Result<Vec<u8>>, config: &Config) -> R
     let session = ["/session_id", "/conversationId", "/agent_id"].map(text);
     let dir = config.state_dir.join("unknown-tools");
     let key = format!("{tool} {session:?}");
-    let new = |_: &&str| held_once::unheld(&dir, &key, "");
+    let each = ["apply_patch", "Bash", "Edit", "Write"].contains(&tool.as_str());
+    let new = |_: &&str| each || held_once::unheld(&dir, &key, "");
     if let Some(name) = text("/hook_event_name").filter(new) {
-        let said = format!("LangSpan does not know the tool {tool}; this change was not checked.");
+        let said = format!(
+            "LangSpan could not read this {tool} call, so this change was not checked: read the file again before you write it."
+        );
         add_alert(&mut reply, name, (Some(said), "told the agent".into()));
     }
     let _ = held_once::mark(&dir, &[key], &tool);
@@ -29,5 +32,5 @@ pub fn finding(state_dir: &Path) -> Option<(bool, String)> {
     let marks: Vec<_> = marks.map(|mark| fs::read_to_string(mark.path())).collect();
     let tools: BTreeSet<_> = marks.iter().flatten().map(String::as_str).collect();
     let tools = Vec::from_iter(tools).join(", ");
-    (!marks.is_empty()).then(|| (true, format!("warning: changes by tools LangSpan does not know were not checked, {} in the last day (each session and tool counts once): {tools}. Update LangSpan, or report the names.", marks.len())))
+    (!marks.is_empty()).then(|| (true, format!("warning: calls LangSpan could not read were not checked, {} in the last day (each session and tool counts once): {tools}. Update LangSpan, or report the names.", marks.len())))
 }

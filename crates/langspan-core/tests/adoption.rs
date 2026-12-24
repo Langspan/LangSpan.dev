@@ -8,7 +8,7 @@ use langspan_core::{
     AdoptReason, Command, Event, LeftWork, LivenessStatus, Outcome, ProcessIdentity, State, apply,
     decide,
 };
-use records::{Brief, SessionEnd, SessionPrompt, run};
+use records::{Brief, SessionEnd, SessionPrompt, SessionRegister, run};
 
 fn events(state: &State, command: Command) -> Vec<Event> {
     decide(state, &command, "probe", 50).events
@@ -298,6 +298,21 @@ fn a_briefing_names_only_ended_unadopted_sessions_of_its_workspace_with_their_ta
         }]
     );
     assert!(left_work(&mut state, "bob", &[]).is_empty());
+    for child in ["bob.one", "its-own-id"] {
+        let register = SessionRegister {
+            parent: Some("bob".into()),
+            ..SessionRegister::default()
+        };
+        run(&mut state, child, register.of(child, "work"), 3);
+        end(&mut state, child);
+    }
+    let named = left_work(&mut state, "bob", &["bob.one", "its-own-id"]);
+    assert_eq!(
+        named.len(),
+        1,
+        "its commit takes bob.one's lines: {named:?}"
+    );
+    assert_eq!(named[0].session_id, "its-own-id");
     adopt(&mut state, "bob", "alice");
     assert!(left_work(&mut state, "carol", &["alice"]).is_empty());
 }

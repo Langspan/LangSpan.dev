@@ -270,11 +270,14 @@ fn missing(
         .iter()
         .find_map(|hook| install::parse_project_hook(vendor, hook))
         .filter(|_| !lacking.is_empty())
-        .map(|hook| format!(
-            " They lack {lacking}: first run `langspan hooks install codex --workspace {} --root {} --apply`.",
-            hook.workspace_id,
-            install::quote(&hook.root.to_string_lossy()),
-        ))
+        .and_then(|hook| {
+            let command = hook.command_for(vendor);
+            let command = vendor.unmark(&command, false)?;
+            let command = command.replacen(" hook codex ", " hooks install codex ", 1);
+            Some(format!(
+                " They lack {lacking}: first run `{command} --apply`."
+            ))
+        })
         .unwrap_or_default();
     let installed = install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty();
@@ -430,10 +433,10 @@ mod tests {
             state_dir: base.join("state"),
             workspace_id: "demo".into(),
             root: base.clone(),
-            share_prompt: true,
-            code_briefing: true,
+            share_prompt: false,
+            code_briefing: false,
             presence: Default::default(),
-            outline_reads: false,
+            outline_reads: true,
             usage: false,
         };
         let hooks = install::plan_for(Vendor::Codex, None, Some(&registration)).unwrap();
@@ -450,12 +453,16 @@ mod tests {
             old["hooks"].as_object_mut().unwrap().remove(event).unwrap();
         }
         let old = why(&old);
-        let command = "`langspan hooks install codex --workspace demo --root ";
+        let command = format!(
+            "`/opt/bin/langspan hooks install codex --state-dir {} --workspace demo --root {} --prompt-summary off --code-briefing off --outline-reads on --apply`",
+            install::quote(&registration.state_dir.to_string_lossy()),
+            install::quote(&base.to_string_lossy())
+        );
         assert!(
             old.contains("They lack SubagentStart, SubagentStop: first run"),
             "{old}"
         );
-        assert!(old.contains(command) && old.contains("/hooks"), "{old}");
+        assert!(old.contains(&command) && old.contains("/hooks"), "{old}");
         std::fs::remove_dir_all(base).unwrap();
     }
 }

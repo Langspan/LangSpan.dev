@@ -784,8 +784,8 @@ fn adopt_reason(
 }
 
 /// Of `left`, the sessions a briefing names as having left uncommitted
-/// work: of `session_id`'s workspace, over, not adopted, and neither the
-/// session nor one of its own subagents.
+/// work: of `session_id`'s workspace, over, not adopted, and none whose ID
+/// begins with its own: its commit takes those lines already.
 pub(crate) fn left_work(
     state: &State,
     session_id: &str,
@@ -809,8 +809,7 @@ pub(crate) fn left_work(
         let Some(session) = state.sessions.get(id) else {
             continue;
         };
-        if id == session_id
-            || session.parent.as_deref() == Some(session_id)
+        if matches!(id.strip_prefix(session_id), Some(own) if own.is_empty() || own.starts_with('.'))
             || session.workspace_id != me.workspace_id
             || !finished(state, id)
             || state.adoptions.contains_key(id)

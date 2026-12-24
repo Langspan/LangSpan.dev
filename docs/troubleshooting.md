@@ -61,10 +61,10 @@ sessions.
 a checkout. Run `doctor` with the same `--state-dir` or `LANGSPAN_STATE_DIR`
 the hooks use, or install again with the one you want.
 
-### LangSpan does not know a tool
+### LangSpan could not read a call
 
 ```text
-ok warning: changes by tools LangSpan does not know were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
+ok warning: calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
 ```
 
 **Cause:** the agent's program sent LangSpan a change it could not read,

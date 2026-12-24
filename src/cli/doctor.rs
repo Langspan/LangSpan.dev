@@ -1027,7 +1027,9 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
         }
         Ok(_) => (
             false,
-            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+            format!(
+                "grok: LangSpan's hooks are missing or out of date in {location}; run langspan install --apply"
+            ),
         ),
         Err(error) => (false, format!("grok: {error}")),
     };

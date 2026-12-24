@@ -263,7 +263,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     }
     let completed = matches!(
         operation.phase,
-        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { .. }
+        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { ran: true, .. }
     );
     if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, &mut reply);

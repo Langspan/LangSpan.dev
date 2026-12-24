@@ -71,7 +71,7 @@ const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git com
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
-    /// `committed`, `partial` (committed, with `refused` left out),
+    /// `committed`, `partial` (committed, with `refused` or `running` left out),
     /// `nothing_to_commit` or `refused`.
     pub result: &'static str,
     pub session_id: String,
@@ -140,6 +140,9 @@ impl MineReport {
                     out.push("Left out, because LangSpan could not tell whose they are:".into());
                 }
             }
+            "nothing_to_commit" if !self.running.is_empty() => {
+                out.push("Nothing was committed: the files below are left out.".into());
+            }
             "nothing_to_commit" => out.push(format!(
                 "Nothing of this session's is uncommitted ({}); nothing was committed.",
                 self.session_id
@@ -183,6 +186,9 @@ impl MineReport {
             ));
             if self.left.iter().any(|left| left.sessions.is_empty()) {
                 out.push("A file no session wrote, such as one a command of this session's generated, is committed when you name it: `langspan commit --mine -m MESSAGE PATH...`.".into());
+            }
+            if self.left.iter().any(|left| !left.sessions.is_empty()) {
+                out.push("To take the work of a session that has ended, such as a subagent's: `langspan commit --mine --adopt ID -m MESSAGE`.".into());
             }
         }
         for (path, sessions) in &self.running {
@@ -1133,7 +1139,7 @@ pub(super) fn changed_files(
     Ok(files)
 }
 
-fn running_below(
+pub(super) fn running_below(
     (state_dir, root): (&Path, &Path),
     me: &str,
     entries: &[Entry],
@@ -1292,7 +1298,8 @@ fn finalize_committed(
             .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
             .unwrap_or_else(|_| commit.to_owned()),
     );
-    report.result = if report.refused.is_empty() {
+    let left_out = |path: &String| !report.paths.contains(path);
+    report.result = if report.refused.is_empty() && !report.running.keys().any(left_out) {
         "committed"
     } else {
         "partial"
