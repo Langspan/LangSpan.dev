@@ -7,6 +7,7 @@ pub mod restricted;
 pub mod simple;
 pub mod stderr_json;
 pub mod suppressions;
+pub mod test_waits;
 
 use crate::ws::Workspace;
 use common::Outcome;
@@ -28,6 +29,7 @@ pub fn run_all(ws: &Workspace) -> Outcome {
         comments::check(root)?,
         registries::check(root)?,
         files::check(root)?,
+        test_waits::check(root)?,
     ];
     let (mut failures, mut improvements) = (Vec::new(), Vec::new());
     for (f, i) in results {
@@ -39,7 +41,7 @@ pub fn run_all(ws: &Workspace) -> Outcome {
 
 type Tighten = fn(&str) -> Result<(), String>;
 
-pub const TIGHTEN: [(&str, Tighten); 14] = [
+pub const TIGHTEN: [(&str, Tighten); 15] = [
     (simple::SRC_TOP_LEVEL, simple::tighten_src_top_level),
     (simple::LIB_ALIASES, simple::tighten_lib_aliases),
     (simple::SCRIPTS_OWNERS, simple::tighten_scripts_owners),
@@ -54,6 +56,7 @@ pub const TIGHTEN: [(&str, Tighten); 14] = [
     (comments::COMMENTS, comments::tighten),
     (registries::REGISTRIES, registries::tighten),
     (files::FILE_CEILINGS, files::tighten),
+    (test_waits::TEST_WAITS, test_waits::tighten),
 ];
 
 fn tighten_string_errors(root: &str) -> Result<(), String> {

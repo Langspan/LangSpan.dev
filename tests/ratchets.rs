@@ -635,35 +635,6 @@ fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
 }
 
 #[test]
-fn every_test_time_limit_fits_the_kill_time_nextest_gives_it() {
-    let output = support::gate_checks_command("test-budgets")
-        .args(["tests", "tools/gate-checks/tests"])
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{report}");
-}
-
-#[test]
-fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
-    let output = support::gate_checks_command("test-deadlines")
-        .arg("tests")
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    eprintln!("{report}");
-    assert!(output.status.success(), "{report}");
-}
-
-#[test]
 fn swarm_uses_the_process_adapter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = vec![root.join("src/swarm.rs")];

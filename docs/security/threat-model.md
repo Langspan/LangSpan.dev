@@ -923,7 +923,7 @@ one check its row names:
 | --- | --- |
 | `scripts/ci-test-times.tsv` | Weights only. `gate-checks ci-shards` gives every test nextest lists to one shard whatever the times say. |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
-| `gate-checks fixed-sleeps`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
+| `tools/gate-checks/src/rules/test_waits.rs`, `scripts/ratchets/test-deadlines.tsv` | A count of short waits in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
 
 `gate-checks test-integrity` separately reports a change to any workflow,

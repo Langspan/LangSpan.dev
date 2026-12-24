@@ -16,7 +16,6 @@ scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
 scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
 scripts/demo-two-developers.sh	cli	scripts/check.sh
-scripts/fixed-sleeps.tsv	checks	tools/gate-checks/src/cmd/fixed_sleeps.rs
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
 scripts/gate-checks.sh	checks	scripts/land-gate.sh
 scripts/gate-tests.sh	checks	scripts/land-gate.sh

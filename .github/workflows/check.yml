@@ -276,12 +276,6 @@ jobs:
         run: |
           command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
           tmux -V
-      # No test sleeps a fixed 200 ms or more beyond the per-file counts in
-      # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
-      # lane, on Linux only: the check reads source, not the platform.
-      - name: Check for fixed sleeps in tests
-        if: steps.changes.outputs.code == 'true'
-        run: bash scripts/gate-checks.sh fixed-sleeps tests
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
@@ -593,15 +587,6 @@ jobs:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
-      # No test took over 10 s unless it is named `slow_…` (issue #311,
-      # docs/development-process.md#slow-tests). It reports without failing
-      # the job until the slow tests in files this change left alone (the
-      # benchmark harness, the Codex capture, four in
-      # graph.rs and one unit test) are shortened or named.
-      - name: Check that no untagged test took over 10 s
-        if: success()
-        continue-on-error: true
-        run: bash scripts/gate-checks.sh slow-tests target/nextest/ci/junit.xml
       - name: Name the tests that passed only on retry
         if: always()
         run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"

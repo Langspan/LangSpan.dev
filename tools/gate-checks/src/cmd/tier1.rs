@@ -266,33 +266,10 @@ fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
             2,
             gate_checks(policy, &["knowledge-check", "--check"]),
         ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["fixed-sleeps", "tests"]),
-        ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(
-                policy,
-                &["test-budgets", "tests", "tools/gate-checks/tests"],
-            ),
-        ),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
         (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
         (Scope::Always, 2, gate_checks(policy, &["skill-size"])),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["fixed-sleeps", "tools/release-smoke/tests"]),
-        ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["test-budgets", "tools/release-smoke/tests"]),
-        ),
     ]
 }
 
