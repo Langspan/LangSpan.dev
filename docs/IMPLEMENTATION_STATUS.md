@@ -48,7 +48,7 @@ recorded the four-live refusal. [Attempt 5 evidence](https://github.com/Langspan
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, the full Linux suite in six shards on `main`, and both Linux and macOS
-in six shards on release pull requests and every night; the nightly run also builds and runs the release binary
+in six shards on one-way pull requests and every night; the nightly run also builds and runs the release binary
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on `main` pushes, once per burst of landings, on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of

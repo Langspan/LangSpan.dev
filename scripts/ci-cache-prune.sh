@@ -29,5 +29,5 @@ if ! compgen -G "$built" >/dev/null; then
   exit 0
 fi
 cargo clean --locked --workspace
-rm -rf "$target/release" "$target/nextest"
+rm -rf "$target/release" "$target/nextest" "$target/doc"
 bash "$(dirname "$0")/ci-cache-size.sh"

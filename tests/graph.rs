@@ -28,7 +28,7 @@ fn add_event_history(world: &mut World) {
         let tx = db.transaction().unwrap();
         let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
         let mut head: String = tx.query_row(latest, [], |r| r.get(0)).unwrap();
-        let loaded = "SELECT event_json FROM events WHERE json_extract(event_json, '$.type') = 'conflict_table_loaded' LIMIT 1";
+        let loaded = "SELECT event_json FROM events WHERE json_extract(event_json, '$.type') = 'booted' LIMIT 1";
         let event: String = tx.query_row(loaded, [], |r| r.get(0)).unwrap();
         let mut insert = tx
             .prepare("INSERT INTO events(event_json, digest) VALUES (?1, ?2)")

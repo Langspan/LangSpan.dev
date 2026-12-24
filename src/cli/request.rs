@@ -666,7 +666,7 @@ pub(crate) fn request(
     }
     Ok(match response.outcome {
         Outcome::Error { .. } => 1,
-        Outcome::Conflict { .. } | Outcome::SemanticConflict { .. } => 2,
+        Outcome::Conflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
         Outcome::InterfaceHeld { .. } | Outcome::LeadWrite { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,

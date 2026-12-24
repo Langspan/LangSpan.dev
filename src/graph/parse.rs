@@ -20,7 +20,6 @@ const MAX_THREADS: usize = 8;
 
 /// One file's rows, as its exact scanned version gives them.
 pub(super) struct ParsedFile {
-    pub(super) language: Language,
     pub(super) graph: FileGraph,
     pub(super) calls: Vec<Call>,
     /// The definition each of `calls` is in.
@@ -67,7 +66,6 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
         .map(|symbol| hex(bytes.get(symbol.bytes.clone()).unwrap_or_default()))
         .collect();
     Parsed::File(Box::new(ParsedFile {
-        language,
         graph,
         calls,
         callers,

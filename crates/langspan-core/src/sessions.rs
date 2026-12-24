@@ -416,7 +416,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::AdmitExpected { session_id, .. }
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
-        | Command::ReportKeys { session_id, .. }
         | Command::ObservePresence { session_id, .. }
         | Command::SetPresence { session_id, .. }
         | Command::ConfirmMessageOutput { session_id, .. }
@@ -903,17 +902,15 @@ pub(crate) fn decide_session_register(
     headless: &bool,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let previous = state
-        .sessions
-        .get(session_id)
-        .filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
-    let known_parent = || state.sessions.get(session_id)?.parent.clone();
+    let known = state.sessions.get(session_id);
+    let previous =
+        known.filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
     let anchor = state.clock_anchor;
     let session = Session {
         session_id: session_id.clone(),
         workspace_id: workspace_id.clone(),
         generation: state.generation,
-        parent: parent.clone().or_else(known_parent),
+        parent: parent.clone().or_else(|| known?.parent.clone()),
         headless: *headless,
         last_contact_wall_ms: previous.map_or_else(
             || anchor.map_or(0, |a| a.wall(now_ms.max(a.clock_ms))),

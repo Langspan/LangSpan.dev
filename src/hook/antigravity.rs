@@ -85,8 +85,6 @@ fn path_key(tool: &str) -> &'static str {
 #[serde(rename_all = "camelCase")]
 struct HostEvent {
     conversation_id: Option<String>,
-    /// The conversation the person is in, which 1.5.25 sends: another one's
-    /// in a subagent's events.
     root_conversation_id: Option<String>,
     workspace_paths: Option<Vec<String>>,
     /// The workspace the conversation runs in. The hook process's own
@@ -145,7 +143,6 @@ impl HostEvent {
             .or(first)
     }
 
-    /// The session of the person's conversation, for a subagent's event.
     fn parent(&self, workspace_id: &str) -> Option<String> {
         let root = self.root_conversation_id.as_deref()?;
         let subagent = valid_host_id(root) && self.conversation_id.as_deref() != Some(root);

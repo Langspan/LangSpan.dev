@@ -42,8 +42,6 @@ fn host_identity(value: Option<&str>) -> Result<String, Reply> {
     }
 }
 
-/// The session an event belongs to, with the parent of a subagent's: a
-/// subagent's events carry the parent's `session_id` and its own `agent_id`.
 fn event_session(event: &HostEvent) -> Result<(String, Option<String>), Reply> {
     let host = host_identity(event.session_id.as_deref())?;
     hook::own_session(SOURCE, &host, event.agent_id.as_deref())

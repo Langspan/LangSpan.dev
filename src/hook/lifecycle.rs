@@ -141,8 +141,6 @@ pub(crate) fn lifecycle_event(
 
 const OWED_STARTS: &str = "grok-starts";
 
-/// The start briefing a Grok Build session is owed, for a tool's result: Grok
-/// shows no text of `SessionStart` or `UserPromptSubmit`, so those deliver none.
 pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Reply> {
     session.config.native_grok.then_some(())?;
     let dir = session.config.state_dir.join(OWED_STARTS);
@@ -164,9 +162,6 @@ pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Repl
     Some(reply)
 }
 
-/// Registers a subagent below the session that starts it and briefs it with its
-/// own session ID first. No later event of a Grok Build subagent names its
-/// parent, and a Codex subagent is otherwise told its parent's ID alone.
 fn subagent_started(
     event: &LifecycleEvent,
     source: &str,

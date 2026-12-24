@@ -186,7 +186,7 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
         coordinator.workspace("app", &["src/a.rs"]);
         let mut client = Client::open(&coordinator, transport);
         let mut without = subscribe("s-1", "app", "bob", whole("src/a.rs"), None);
-        without["capabilities"] = json!(["versioned_keys"]);
+        without["capabilities"] = json!(["chained_events"]);
         let bad_path = subscribe("s-2", "app", "bob", whole("../a.rs"), None);
         let too_deep = {
             let mut frame = subscribe("s-3", "app", "bob", whole("src/a.rs"), None);
@@ -438,7 +438,7 @@ fn an_event_frame_carries_its_link_and_a_page_spans_the_gap_between_two() {
         let (coordinator, mut plain, _) = subscribed(transport, None);
         let mut client = Client::open(&coordinator, transport);
         let mut asked = subscribe("s-2", "app", "bob", whole("src/a.rs"), None);
-        asked["capabilities"] = json!(["subscriptions", "versioned_keys", "chained_events"]);
+        asked["capabilities"] = json!(["subscriptions", "chained_events"]);
         client.send(&asked);
         assert_eq!(client.frame()["type"], "subscribed");
         coordinator.edit("e-1", "alice", "src/a.rs");

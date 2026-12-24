@@ -93,6 +93,9 @@ default-filter = """
 | binary_id(langspan::readme_and_agent_docs) | binary_id(langspan::engineering_knowledge)
 | binary_id(langspan::claims) | binary_id(langspan::ratchets)
 | binary_id(langspan::tool_count_in_docs)
+| binary_id(langspan::versions_in_docs) | binary_id(langspan::npm_package)
+| binary_id(langspan::claude_plugin) | binary_id(langspan::binary_versions)
+| binary_id(langspan::writing_style)
 | binary_id(langspan::cli_golden) | binary_id(langspan::cli_transcript))
 - test(/(^|::)slow_/)
 """

@@ -65,8 +65,7 @@ fn events_after(coordinator: &Coordinator, after: u64) -> (Vec<Value>, u64) {
 }
 
 /// Sends `vector`'s requests over `transport`, and compares each reply and
-/// the events the log gained with the vector's. How far the index is decides
-/// a conflict's `semantic_status`, so only its presence is compared.
+/// the events the log gained with the vector's.
 fn replay(name: &str, vector: &Value, transport: Transport) {
     let coordinator = Coordinator::start(config_for(transport));
     let (boot, booted) = events_after(&coordinator, 0);
@@ -105,13 +104,9 @@ fn replay(name: &str, vector: &Value, transport: Transport) {
             panic!("{what}: {reply} does not meet the response schema: {why}");
         }
         assert_eq!(reply["replayed"], false, "{what}");
-        let mut expected = step["reply"].clone();
-        if expected["type"] == "conflict" {
-            expected["semantic_status"] = reply["outcome"]["semantic_status"].clone();
-        }
         assert_eq!(
             timeless(reply["outcome"].take()),
-            timeless(expected),
+            timeless(step["reply"].clone()),
             "{what}"
         );
     }

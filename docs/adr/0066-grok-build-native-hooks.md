@@ -149,6 +149,13 @@ answer. Grok did not make it: the file was unchanged at the next event, no
 holds those five events. Grok gave its agent only the first 256 characters of
 the reason, then `… [+122 chars]`: what to do next was in the part it left out.
 
+A third session gave the text of each event a code word of its own. Grok's
+record of what the agent was given held the words of `PreToolUse`,
+`PostToolUse`, `PostToolUseFailure` and `SubagentStart`, and not those of
+`SessionStart` and `UserPromptSubmit`: what the guide says. The agent wrote the
+first three down. Its subagent ended on an error of the service before it could
+answer. `write` answered in the hook event with `EditsApplied`.
+
 ## What is unverified
 
 - The cut tool input, the cut result and the background command: they follow
@@ -159,8 +166,8 @@ the reason, then `… [+122 chars]`: what to do next was in the part it left out
 - `PermissionDenied` for an edit: the session showed it only for the start of a
   subagent.
 - Folder trust for hooks of a project.
-- That text at a tool's result or a subagent's start reaches the agent. It is
-  in Grok's guide; neither recorded session was given any.
+- That a subagent acts on the text of its start. It was given the text, in one
+  session.
 - That Grok runs the hooks for `hashline_edit`. No session used it.
 
 ## Consequences

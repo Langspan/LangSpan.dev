@@ -43,10 +43,8 @@ struct HostEvent {
     error: Option<String>,
     /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
-    /// Grok Build cut long texts of a tool input over 128 KiB.
     #[serde(default, rename = "toolInputTruncated")]
     input_cut: bool,
-    /// Grok Build moved the command to the background: it may still run.
     #[serde(default, rename = "isBackgrounded")]
     backgrounded: bool,
     /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
@@ -58,8 +56,6 @@ fn unsupported(detail: impl Into<String>) -> Reply {
     Reply::none("unsupported", detail)
 }
 
-/// Gives a Grok Build tool call the name and fields Claude Code uses for the
-/// same tool ([ADR 0066](../../docs/adr/0066-grok-build-native-hooks.md)).
 fn from_grok(event: &mut HostEvent) {
     let tool = match event.tool_name.as_deref() {
         Some("search_replace") => "Edit",
@@ -77,8 +73,6 @@ fn from_grok(event: &mut HostEvent) {
     }
 }
 
-/// Whether a Grok Build edit or read worked. `PostToolUse` comes for one that
-/// failed too, and a result over 128 KiB comes as the text the model reads.
 fn grok_worked(event: &HostEvent) -> bool {
     let result = event.tool_response.as_ref();
     let holds = |key: &str| result.is_some_and(|result| result.get(key).is_some());
@@ -91,7 +85,7 @@ fn grok_worked(event: &HostEvent) -> bool {
             holds("EditsApplied")
                 || says("has been updated")
                 || says("has been created")
-                || says("Wrote file successfully")
+                || says("Wrote file")
         }
         Some(READ_TOOL) => holds("FileContent") || text.is_some(),
         _ => true,
@@ -317,6 +311,7 @@ fn tool_call(
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
         (Some(READ_TOOL), Phase::Pre) => return pre_read(event, config, deadline, started),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
+        (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
             return Err(Reply::not_read(

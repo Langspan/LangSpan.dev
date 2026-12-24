@@ -46,7 +46,6 @@ gen-docs`).
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
 | `collision_resolve` | the `collision_resolve` command, which marks an open collision resolved by hand, its `collision_resolved` outcome, and the `collision_resolved` event; `collisions` items carry `resolved_by` (roadmap B19) |
 | `collisions` | the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19) |
-| `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) |
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
@@ -80,7 +79,6 @@ gen-docs`).
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) |
 | `same_task` | a briefing peer's `same_task` (issue #537) |
-| `semantic_status` | the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict, and the dashboard's `semantic_conflicts` refusals (ADR 0067) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness |
@@ -100,7 +98,6 @@ gen-docs`).
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) |
-| `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
 
 <!-- end generated -->

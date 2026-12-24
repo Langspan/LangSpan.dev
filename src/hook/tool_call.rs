@@ -390,7 +390,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
             session.read(&ids, files.clone());
         }
         super::spool::Report::Shell => {
-            session.shell_post(&ids, &identity, false, false);
+            session.shell_post(&ids, &identity, false, (false, true));
         }
     }
     if session.unreachable.get() {

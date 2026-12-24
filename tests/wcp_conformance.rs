@@ -3,7 +3,6 @@
 mod support;
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -14,7 +13,6 @@ use std::{
 };
 
 const MAX_FRAME_BYTES: usize = 65_536;
-const API_SOURCE: &str = "pub struct Clock;\npub(crate) struct Local;\n";
 const ALICE: &str = "claude-code.alice";
 const BOB: &str = "codex.bob";
 
@@ -80,11 +78,6 @@ fn read_ndjson_frame(reader: &mut impl BufRead, max_bytes: Option<usize>) -> Res
     parse_ndjson_frame(&raw, max_bytes)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn init_frame(id: Value, ver: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"method":"wcp/initialize","params":{"protocolVersion":ver}})
 }
@@ -145,16 +138,6 @@ fn assert_initialize_reply<'a>(ipc: &'a Value, id: &str) -> &'a Value {
         assert_capability_state(&caps[name], name);
     }
     assert!(caps["conflicts"].is_object(), "{caps}");
-    if let Some(sem) = caps["conflicts"].get("semantic") {
-        assert!(
-            sem["maxHops"].as_u64().is_some_and(|n| n >= 1),
-            "invalid semantic maxHops: {sem}"
-        );
-        assert!(
-            sem["mode"].as_str().is_some_and(|m| !m.is_empty()),
-            "invalid semantic mode: {sem}"
-        );
-    }
     caps
 }
 
@@ -189,7 +172,6 @@ impl WcpHarness {
         let mut cmd = Command::new(target_bin());
         cmd.env("LANGSPAN_AUTOSTART", "off")
             .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
-            .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
             .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(self.state()))
@@ -344,57 +326,6 @@ impl WcpHarness {
         reply
     }
 
-    fn hold_semantic_symbol(&self, req: &str, path: &str, sym: &str, kind: &str) {
-        if let Some(cmd) = std::env::var_os("WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD") {
-            let out = Command::new(&cmd)
-                .args([
-                    "--state-dir",
-                    self.state().to_str().unwrap(),
-                    "--workspace",
-                    self.ws().to_str().unwrap(),
-                    "--session",
-                    ALICE,
-                    "--path",
-                    path,
-                    "--symbol",
-                    sym,
-                    "--kind",
-                    kind,
-                    "--request-id",
-                    req,
-                ])
-                .env("WCP_CONFORMANCE_STATE_DIR", self.state())
-                .env("WCP_CONFORMANCE_WORKSPACE", self.ws())
-                .env("WCP_CONFORMANCE_BIN", target_bin())
-                .output()
-                .unwrap_or_else(|e| {
-                    panic!("failed to run WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD {cmd:?}: {e}")
-                });
-            assert!(
-                out.status.success(),
-                "WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD failed: {}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            return;
-        }
-        assert!(
-            !is_external_target(),
-            "external server advertises conflicts.semantic blocking; set WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD to an executable accepting --state-dir --workspace --session --path --symbol --kind --request-id"
-        );
-        let digest = sha256_hex(API_SOURCE.as_bytes());
-        let reply = self.ipc(&json!({
-            "version":10,"request_id":req,"capabilities":["versioned_keys","semantic_status"],
-            "command":{
-                "op":"admit_tool","session_id":ALICE,"paths":[path],"ttl_ms":60000,
-                "operation":{"operation_id":req,"source":"wcp-conformance","tool":"Edit","input_digest":digest},
-                "base":[{"path":path,"state":{"type":"present","digest":digest,"kind":"regular"}}],
-                "keys":[{"key":{"type":"symbol","path":path,"symbol":[sym]},"kind":kind,"base_version":0,"base_hash":digest,"observed_hash":digest}]
-            }
-        }));
-        assert_eq!(reply["outcome"]["type"], "admitted", "{reply}");
-    }
-
     fn mcp_admit(&self, sess: &str, path: &str, req: &str) -> Value {
         let args = json!({"request_id":req,"session_id":sess,"paths":[path],"ttl_ms":60000});
         self.mcp(
@@ -490,30 +421,19 @@ fn wcp_initialize_negotiates_version_capabilities_and_preserves_mcp_tools() {
     drop(base);
 
     if !is_external_target() {
-        for blocking in [true, false] {
-            let mut h = WcpHarness::new();
-            if blocking {
-                h.start(&[]);
-            } else {
-                h.start(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF", "1")]);
-            }
-            let ipc = h.ipc(&req);
-            assert_eq!(h.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
-            let caps = assert_initialize_reply(&ipc, "init-1");
-            assert_eq!(
-                caps["leases"],
-                json!({"file":"built","task":"planned","build":"planned"})
-            );
-            for name in ["handoffs", "gates", "events", "skills"] {
-                assert_eq!(caps[name], "built", "{name}");
-            }
-            let conflicts = if blocking {
-                json!({"semantic":{"maxHops":1,"mode":"block"}})
-            } else {
-                json!({})
-            };
-            assert_eq!(caps["conflicts"], conflicts);
+        let mut h = WcpHarness::new();
+        h.start(&[]);
+        let ipc = h.ipc(&req);
+        assert_eq!(h.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
+        let caps = assert_initialize_reply(&ipc, "init-1");
+        assert_eq!(
+            caps["leases"],
+            json!({"file":"built","task":"planned","build":"planned"})
+        );
+        for name in ["handoffs", "gates", "events", "skills"] {
+            assert_eq!(caps[name], "built", "{name}");
         }
+        assert_eq!(caps["conflicts"], json!({}));
     }
 }
 
@@ -692,11 +612,7 @@ fn wcp_sessions_register_attach_pid_list_and_show() {
 #[test]
 fn wcp_file_leases_enforce_mutual_exclusion_idempotency_and_release() {
     let mut h = WcpHarness::new();
-    if is_external_target() {
-        h.start(&[]);
-    } else {
-        h.start(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
-    }
+    h.start(&[]);
     fs::write(h.ws().join("lib.rs"), "pub fn f() {}\n").unwrap();
     h.setup();
     let granted = h.claim(ALICE, &["lib.rs"], "c1", 0);
@@ -709,11 +625,6 @@ fn wcp_file_leases_enforce_mutual_exclusion_idempotency_and_release() {
 
     let conflict = h.claim(BOB, &["lib.rs", "free.rs"], "cf1", 2);
     assert_eq!(conflict["outcome"]["type"], "conflict");
-    if !is_external_target() {
-        assert_eq!(conflict["outcome"]["semantic_status"], "cold");
-    } else if let Some(status) = conflict["outcome"].get("semantic_status") {
-        assert!(status.is_string(), "{conflict}");
-    }
     assert_eq!(conflict["outcome"]["holders"][0]["session_id"], ALICE);
     assert_eq!(
         conflict["outcome"]["holders"][0]["paths"],
@@ -750,84 +661,6 @@ fn wcp_file_leases_enforce_mutual_exclusion_idempotency_and_release() {
         "admitted"
     );
     assert_eq!(h.cli(&["release", "lib.rs", "--session", ALICE]).0, 1);
-}
-
-#[test]
-fn wcp_semantic_conflict_blocks_1hop_importer_and_maps_to_32005() {
-    let mut h = WcpHarness::new();
-    h.init_git(&[
-        ("api.rs", API_SOURCE),
-        ("lib.rs", "mod api; mod caller;\n"),
-        (
-            "caller.rs",
-            "use crate::api::{Clock, Local};\nfn run(_: Clock, _: Local) {}\n",
-        ),
-    ]);
-    if is_external_target() {
-        h.start(&[]);
-    } else {
-        h.start(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
-    }
-    let init = h.ipc(&init_frame(json!("cap"), "0.1"));
-    let caps = assert_initialize_reply(&init, "cap");
-    let semantic = &caps["conflicts"]["semantic"];
-    if !is_external_target() {
-        assert_eq!(semantic, &json!({"maxHops":1,"mode":"block"}));
-    } else if semantic["mode"] != "block" {
-        return;
-    }
-    h.setup();
-    support::wait_until("warm semantic index", Duration::from_secs(20), || {
-        let st = &h.ok(&["status"])["outcome"]["summary"]["semantic_status"]["w"];
-        if is_external_target() && st.is_null() {
-            return true;
-        }
-        st == "warm"
-    });
-
-    for (req, sym, kind) in [
-        ("priv", "Local", "signature_change"),
-        ("body", "Clock", "body_edit"),
-    ] {
-        h.hold_semantic_symbol(req, "api.rs", sym, kind);
-        assert_eq!(
-            h.claim(BOB, &["caller.rs"], &format!("ok-{req}"), 0)["outcome"]["type"],
-            "admitted"
-        );
-        h.release(BOB, "caller.rs");
-        h.release(ALICE, "api.rs");
-    }
-
-    h.hold_semantic_symbol("pub-sig", "api.rs", "Clock", "signature_change");
-    let cli = h.claim(BOB, &["caller.rs"], "sem-cli", 2);
-    let out = &cli["outcome"];
-    assert_eq!(out["type"], "semantic_conflict");
-    assert_eq!(out["holder_session_id"], ALICE);
-    assert_eq!(out["symbol"], "Clock");
-    assert_eq!(out["holderScope"], "api.rs");
-    assert_eq!(out["requestedScope"], "caller.rs");
-    assert_eq!(out["edge"]["hops"], 1);
-    assert_eq!(out["semantic_status"], "warm");
-    assert!((1..=2000).contains(&out["retry_after_ms"].as_u64().unwrap()));
-
-    let mcp = h.mcp_admit(BOB, "caller.rs", "sem-mcp");
-    assert_eq!(mcp.get("jsonrpc"), Some(&json!("2.0")), "{mcp}");
-    assert_eq!(mcp.get("id"), Some(&json!(2)), "{mcp}");
-    assert_eq!(mcp["error"]["code"], -32005, "{mcp}");
-    assert_eq!(mcp["error"]["message"], "SEMANTIC_CONFLICT");
-    let st = &mcp["error"]["data"]["structured"];
-    assert_eq!(st["holder_session_id"], ALICE);
-    assert_eq!(st["symbol"], "Clock");
-    assert_eq!(st["holderScope"], "api.rs");
-    assert_eq!(st["requestedScope"], "caller.rs");
-    assert_eq!(st["semantic_status"], "warm");
-    assert!(!mcp["error"]["data"]["summary"].as_str().unwrap().is_empty());
-
-    h.handoff(ALICE, "Clock ready", "api.rs", "sem-ho");
-    assert_eq!(
-        h.claim(BOB, &["caller.rs"], "sem-ok", 0)["outcome"]["type"],
-        "admitted"
-    );
 }
 
 #[test]

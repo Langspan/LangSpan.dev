@@ -221,7 +221,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
 
 /// The first event page a newly started reference coordinator gives a
 /// client meets the schema: it holds
-/// `booted`, `conflict_table_loaded` and `clock_anchored`. A real store file, because what opening
+/// `booted` and `clock_anchored`. A real store file, because what opening
 /// one logs is what this verifies.
 #[test]
 fn a_new_coordinators_first_event_page_meets_the_schema() {
@@ -248,7 +248,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
         .iter()
         .map(|recorded| &recorded["event"]["type"])
         .collect();
-    assert_eq!(types, ["booted", "conflict_table_loaded", "clock_anchored"]);
+    assert_eq!(types, ["booted", "clock_anchored"]);
     meets("response.schema.json", &wire, "the first event page");
     drop(store);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -290,19 +290,18 @@ const DAEMON_ERROR_FRAMES: [&str; 7] = [
     "read-timeout",
 ];
 
-const PROTOCOL_1_COMMANDS: [&str; 10] = [
+const PROTOCOL_1_COMMANDS: [&str; 9] = [
     "workspace-register",
     "session-register",
     "observe-session-liveness",
     "admit",
     "admit-tool",
     "observe-source",
-    "report-keys",
     "observe-tool",
     "complete",
     "events",
 ];
-const PROTOCOL_1_OUTCOMES: [&str; 11] = [
+const PROTOCOL_1_OUTCOMES: [&str; 10] = [
     "workspace",
     "session",
     "session-liveness",
@@ -310,7 +309,6 @@ const PROTOCOL_1_OUTCOMES: [&str; 11] = [
     "conflict",
     "stale-base",
     "source-observed",
-    "keys-reported",
     "observed",
     "completed",
     "events",
@@ -364,24 +362,16 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     names
 }
 
-/// Protocol 1 is wire version 10 with the four capabilities of ADR 0043's
-/// "Versioning" table: the spec's status table names the same four, and a
+/// Protocol 1 is wire version 10 with the capabilities of ADR 0043's
+/// "Versioning" table: the spec's status table names the same ones, and a
 /// client that names them is granted them.
 #[test]
-fn protocol_1_is_wire_10_with_the_four_capabilities_named_alike_everywhere() {
+fn protocol_1_is_wire_10_with_the_capabilities_named_alike_everywhere() {
     let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/0043-coordination-protocol.md");
     let adr = std::fs::read_to_string(adr).unwrap();
     let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
     let protocol_1 = table_names(&adr, "### Versioning", "### Clients");
-    assert_eq!(
-        protocol_1,
-        [
-            "chained_events",
-            "composition_table",
-            "subscriptions",
-            "versioned_keys"
-        ]
-    );
+    assert_eq!(protocol_1, ["chained_events", "subscriptions"]);
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
     let named: Vec<String> = protocol_1.iter().map(|name| (*name).to_string()).collect();
     assert_eq!(Capabilities::negotiate(Some(&named)).names(), protocol_1);

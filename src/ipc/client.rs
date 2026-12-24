@@ -89,7 +89,8 @@ mod ipc {
             if code == ErrorCode::UnsupportedVersion.as_str()
                 || code == ErrorCode::InvalidRequest.as_str());
         if refused && (fewer || response.version < PROTOCOL_VERSION) {
-            return Err(ClientError::Refused(crate::protocol::older_daemon()));
+            let why = crate::protocol::unread_by_another_version(&request.command);
+            return Err(ClientError::Refused(why));
         }
         if response.version != request.version {
             return Err(corrupt(
@@ -614,7 +615,13 @@ mod ipc {
                 let (result, asked_again) = answer_once(name, reply);
                 assert!(!asked_again, "{name} asked again");
                 let error = result.unwrap_err();
-                assert!(error.contains("restart the daemon"), "{name}: {error}");
+                for part in [
+                    "cannot read the request \"dashboard\"",
+                    "different versions",
+                    "restart the daemon",
+                ] {
+                    assert!(error.contains(part), "{name}: {error}");
+                }
             }
         }
     }

@@ -110,6 +110,7 @@ pub(crate) fn sessions_with_changes(
                 let lines = match committed.get(*path) {
                     Some(before) => before
                         .as_ref()
+                        .map(|before| before.as_deref().unwrap_or_default())
                         .and_then(|before| journal::lines_since(root, path, before)),
                     None => journal::uncommitted_lines(root, path, head.as_deref(), deadline),
                 };

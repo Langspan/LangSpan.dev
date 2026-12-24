@@ -1133,8 +1133,6 @@ pub(super) fn changed_files(
     Ok(files)
 }
 
-/// Each file that a subagent of `me` changed, with those subagents, unless the
-/// subagent is known to have ended.
 fn running_below(
     (state_dir, root): (&Path, &Path),
     me: &str,

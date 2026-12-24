@@ -826,9 +826,6 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
     );
 }
 
-/// Grok Build shows its agent no text of `SessionStart` and
-/// `UserPromptSubmit`, so a message is not delivered there but with the
-/// session's next tool result, or as a subagent starts.
 #[test]
 fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     let f = Fixture::new();

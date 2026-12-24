@@ -3,8 +3,8 @@
 //! socket.
 
 use langspan_core::{
-    Event, KeyPattern, Lease, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, MISSING, PathRegions, RecordedKey,
-    Region, Subscription, UnitKey,
+    Event, KeyPattern, Lease, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, PathRegions, Region, Subscription,
+    UnitKey,
 };
 
 fn file(path: &str) -> UnitKey {
@@ -43,24 +43,22 @@ fn lease(session: &str, paths: &[&str], regions: Vec<PathRegions>) -> Event {
     Event::LeaseGranted { lease }
 }
 
-/// A write `session` reported to `key` in `workspace`, or with `refused`
-/// what a refusal told it.
-fn recorded(workspace: &str, session: &str, key: UnitKey, refused: bool) -> Event {
-    Event::KeysRecorded {
-        workspace_id: workspace.into(),
-        session_id: session.into(),
-        refused,
-        keys: vec![RecordedKey {
-            key,
-            hash: MISSING.into(),
-            version: 1,
-            kind: None,
+/// `session` admitted to `key`: a symbol's region, or a whole file.
+fn granted(session: &str, key: UnitKey) -> Event {
+    let regions = match &key {
+        UnitKey::File { .. } => Vec::new(),
+        UnitKey::Symbol { path, symbol } => vec![PathRegions {
+            path: path.clone(),
+            digest: "d".into(),
+            regions: vec![Region::Symbol {
+                key: symbol.clone(),
+                digest: "d".into(),
+                start_line: 1,
+                end_line: 2,
+            }],
         }],
-    }
-}
-
-fn reported(session: &str, key: UnitKey) -> Event {
-    recorded("app", session, key, false)
+    };
+    lease(session, &[key.path()], regions)
 }
 
 fn exact(key: UnitKey) -> KeyPattern {
@@ -80,7 +78,7 @@ fn a_peers_change_to_the_key_or_one_enclosing_it_is_delivered() {
         file("src/store.rs"),
     ] {
         assert!(
-            open.delivers(&reported("alice", changed.clone())),
+            open.delivers(&granted("alice", changed.clone())),
             "{changed}"
         );
     }
@@ -90,7 +88,7 @@ fn a_peers_change_to_the_key_or_one_enclosing_it_is_delivered() {
         file("src/other.rs"),
     ] {
         assert!(
-            !open.delivers(&reported("alice", unrelated.clone())),
+            !open.delivers(&granted("alice", unrelated.clone())),
             "{unrelated}"
         );
     }
@@ -99,31 +97,27 @@ fn a_peers_change_to_the_key_or_one_enclosing_it_is_delivered() {
 #[test]
 fn below_adds_every_key_the_pattern_encloses() {
     let store = watching(vec![below(symbol("src/store.rs", &["Store"]))]);
-    assert!(store.delivers(&reported(
+    assert!(store.delivers(&granted(
         "alice",
         symbol("src/store.rs", &["Store", "open"])
     )));
-    assert!(!store.delivers(&reported("alice", symbol("src/store.rs", &["Other"]))));
+    assert!(!store.delivers(&granted("alice", symbol("src/store.rs", &["Other"]))));
     let whole = watching(vec![below(file("src/store.rs"))]);
-    assert!(whole.delivers(&reported("alice", symbol("src/store.rs", &["Other"]))));
+    assert!(whole.delivers(&granted("alice", symbol("src/store.rs", &["Other"]))));
     let file_only = watching(vec![exact(file("src/store.rs"))]);
-    assert!(!file_only.delivers(&reported("alice", symbol("src/store.rs", &["Other"]))));
+    assert!(!file_only.delivers(&granted("alice", symbol("src/store.rs", &["Other"]))));
 }
 
 #[test]
 fn the_subscribers_own_change_and_another_workspaces_are_not_delivered() {
     let whole = watching(vec![below(file("src/a.rs"))]);
-    assert!(whole.delivers(&reported("alice", file("src/a.rs"))));
-    assert!(!whole.delivers(&reported("bob", file("src/a.rs"))));
-    assert!(!whole.delivers(&recorded("app-2", "alice", file("src/a.rs"), false)));
-}
-
-/// With `refused`, the event records what a refusal told its session: no
-/// key changed, so no subscriber is told.
-#[test]
-fn what_a_refusal_told_a_peer_is_not_delivered() {
-    let whole = watching(vec![below(file("src/a.rs"))]);
-    assert!(!whole.delivers(&recorded("app", "alice", file("src/a.rs"), true)));
+    assert!(whole.delivers(&granted("alice", file("src/a.rs"))));
+    assert!(!whole.delivers(&granted("bob", file("src/a.rs"))));
+    let mut elsewhere = granted("alice", file("src/a.rs"));
+    if let Event::LeaseGranted { lease } = &mut elsewhere {
+        lease.workspace_id = "app-2".into();
+    }
+    assert!(!whole.delivers(&elsewhere));
 }
 
 #[test]
@@ -161,7 +155,7 @@ fn an_admission_touches_its_symbols_or_else_the_whole_file() {
 fn a_dependent_file_counts_whole_and_an_event_without_keys_never() {
     let mut subscription = watching(vec![exact(symbol("src/a.rs", &["open"]))]);
     subscription.dependents.push("src/caller.rs".into());
-    assert!(subscription.delivers(&reported("alice", symbol("src/caller.rs", &["run"]))));
+    assert!(subscription.delivers(&granted("alice", symbol("src/caller.rs", &["run"]))));
     assert!(!subscription.delivers(&Event::Booted { generation: 1 }));
 }
 
