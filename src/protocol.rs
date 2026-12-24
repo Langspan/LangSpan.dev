@@ -96,8 +96,12 @@ pub(crate) fn inferred_wait(wait: langspan_core::SwarmWait) -> bool {
 }
 
 /// Why a request that the running daemon cannot read is not sent.
-pub fn older_daemon() -> String {
-    "the running daemon is an older build of LangSpan, which cannot read this request; restart the daemon after upgrading LangSpan".into()
+pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
+    let command = serde_json::to_value(command).unwrap_or_default();
+    format!(
+        "the running daemon cannot read the request {}: it and this program are different versions of LangSpan; restart the daemon, then this program",
+        command["op"]
+    )
 }
 
 pub const MAX_FRAME_BYTES: usize = 65_536;
