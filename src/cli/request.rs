@@ -29,28 +29,18 @@ pub(crate) mod owner_confirm {
         response: Response,
         send: impl FnOnce() -> Result<Response, langspan::Error>,
     ) -> Result<Response, langspan::Error> {
-        again_asking_once(state_dir, request, words, &mut false, response, send)
-    }
-
-    pub(super) fn again_asking_once(
-        state_dir: &std::path::Path,
-        request: &Request,
-        words: &[&str],
-        confirmed: &mut bool,
-        response: Response,
-        send: impl FnOnce() -> Result<Response, langspan::Error>,
-    ) -> Result<Response, langspan::Error> {
         let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
         let owner = || Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner());
-        if refused && !*confirmed && at_terminal() && owner() {
-            *confirmed = ask(
+        if refused
+            && at_terminal()
+            && owner()
+            && ask(
                 &request.command,
                 words,
                 &mut std::io::stdin().lock(),
                 &mut std::io::stderr(),
-            )?;
-        }
-        if refused && *confirmed {
+            )?
+        {
             return langspan::daemon::with_owner_confirmation(state_dir, request, send);
         }
         Ok(response)
@@ -643,76 +633,6 @@ pub(crate) fn request(
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
-}
-
-pub(crate) fn prune(
-    state_dir: &std::path::Path,
-    apply: bool,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let (state, _) = client::status_from(state_dir, &["workspaces"])?;
-    let gone = state.workspaces().values();
-    let gone = gone.filter(|workspace| !std::path::Path::new(&workspace.root).is_dir());
-    let here = std::env::current_dir()?;
-    let (mut listed, mut confirmed, mut failed) = (Vec::new(), false, false);
-    for workspace in gone {
-        let (id, root) = (&workspace.workspace_id, &workspace.root);
-        let mut refused = None;
-        if apply {
-            let request_id = format!(
-                "prune-{}-{}-{}",
-                std::process::id(),
-                langspan::shell::now_ms(),
-                listed.len()
-            );
-            let command = Command::WorkspaceRemove {
-                workspace_id: id.clone(),
-                apply,
-            };
-            let mut request = Request::new(request_id, command);
-            sign(state_dir, Some(&here), &mut request)?;
-            let send = || call(state_dir, &request);
-            let answer = send()?;
-            let answer = owner_confirm::again_asking_once(
-                state_dir,
-                &request,
-                &["workspace", "prune", "--apply"],
-                &mut confirmed,
-                answer,
-                send,
-            )?;
-            if let Outcome::Error { code, message } = answer.outcome {
-                if code == langspan_core::ErrorCode::OwnerGrantOff.as_str() {
-                    return Err(message.into());
-                }
-                refused = Some(message);
-            }
-        }
-        failed |= refused.is_some();
-        if !json {
-            match (&refused, apply) {
-                (Some(why), _) => println!("Kept {id}, {root:?}: {why}"),
-                (None, true) => println!("Removed {id}, {root:?}"),
-                (None, false) => println!("{id}, {root:?}"),
-            }
-        }
-        listed.push(serde_json::json!({"workspace_id": id, "root": root,
-            "removed": apply && refused.is_none(), "refused": refused}));
-    }
-    if json {
-        println!(
-            "{}",
-            serde_json::json!({"applied": apply, "workspaces": listed})
-        );
-    } else if listed.is_empty() {
-        println!("The folder of every workspace exists.");
-    } else if !apply {
-        println!(
-            "The folders of these {} no longer exist. `langspan workspace prune --apply` removes them all, with their sessions, notes and messages. Keep one that moved with `langspan workspace move ID NEW_ROOT --request-id NEW_ID`.",
-            listed.len()
-        );
-    }
-    Ok(u8::from(failed))
 }
 
 fn response_json(response: &langspan::protocol::Response) -> Result<String, langspan::Error> {

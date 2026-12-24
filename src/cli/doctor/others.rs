@@ -49,7 +49,7 @@ pub(super) fn finding(state: &State, shown: &[&Workspace]) -> Option<(bool, Stri
     }
     if gone > 0 {
         text.push_str(&format!(
-            " The folder of {gone} no longer exists: `langspan workspace prune` lists them, and `langspan workspace prune --apply` removes them all."
+            " The folder of {gone} was not found (deleted, moved, or on a disk that is not connected): `langspan workspace move ID NEW_ROOT` keeps a moved one with its notes, `langspan workspace remove ID` shows what removing one ends, and `langspan workspace list` names them."
         ));
     }
     Some((true, text))

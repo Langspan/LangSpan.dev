@@ -211,92 +211,81 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     );
 }
 
-/// Issue #1869: the person's own workspace first and in full, all others in one line.
-#[test]
-fn doctor_leads_with_its_own_workspace_and_one_command_removes_the_stale_ones() {
-    let base = Base::new();
-    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut daemon, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(support::socket_fits(base.state()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _daemon = support::Owned::spawn(&mut daemon);
-    support::daemon_ready(&base.state());
-    let add = |id: &str| {
-        let root = base.0.join(id);
-        fs::create_dir(&root).unwrap();
-        let request = format!("add-{id}");
-        let root_text = root.to_str().unwrap();
-        base.stdout(&["workspace", "add", id, root_text, "--request-id", &request]);
-        root
-    };
-    let own = add("own");
-    support::git(&own, &["init", "--quiet"]);
-    for n in 0..50 {
-        fs::remove_dir(add(&format!("gone-{n:02}"))).unwrap();
-    }
-    support::wait_for("the scan", std::time::Duration::from_secs(20), || {
-        let text = base.stdout_any(&["doctor", "--root", own.to_str().unwrap()]);
-        let scanned = text.contains("Workspace own: scanned");
-        scanned.then_some(()).ok_or(text)
-    });
-    let doctor = || {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        let output = support::in_home(&mut command, &base.home())
+struct Registered {
+    base: Base,
+    _daemon: support::Owned,
+}
+
+impl Registered {
+    fn start() -> Self {
+        let base = Base::new();
+        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut daemon, &base.home())
             .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_STATE_DIR", base.state())
-            .current_dir(&own)
+            .arg("daemon")
+            .arg("--state-dir")
+            .arg(support::socket_fits(base.state()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _daemon = support::Owned::spawn(&mut daemon);
+        support::daemon_ready(&base.state());
+        Self { base, _daemon }
+    }
+
+    fn add(&self, id: &str) -> PathBuf {
+        let root = self.base.0.join(id);
+        fs::create_dir(&root).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let (text, request) = (root.to_str().unwrap(), format!("add-{id}"));
+        self.base
+            .stdout(&["workspace", "add", id, text, "--request-id", &request]);
+        root
+    }
+
+    fn doctor_in(&self, folder: &Path) -> (Option<i32>, String) {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &self.base.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_STATE_DIR", self.base.state())
+            .current_dir(folder)
             .arg("doctor")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let text = doctor();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), text)
+    }
+}
+
+/// Issue #1869: the person's own workspace first and in full, all others in one line.
+#[test]
+fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
+    let f = Registered::start();
+    let own = f.add("own");
+    support::git(&own, &["init", "--quiet"]);
+    for n in 0..50 {
+        fs::remove_dir(f.add(&format!("gone-{n:02}"))).unwrap();
+    }
+    support::wait_for("the scan", std::time::Duration::from_secs(20), || {
+        let (_, text) = f.doctor_in(&own);
+        let scanned = text.contains("Workspace own: scanned");
+        scanned.then_some(()).ok_or(text)
+    });
+    let (code, text) = f.doctor_in(&own);
+    assert_eq!(code, Some(0), "{text}");
     assert!(text.starts_with("ok Workspace own: scanned"), "{text}");
     assert!(!text.contains("gone-"), "{text}");
     let others = line_with(&text, "50 other workspace(s)");
-    assert!(
-        others.contains("The folder of 50 no longer exists"),
-        "{others}"
-    );
-    assert!(
-        others.contains("`langspan workspace prune --apply`"),
-        "{others}"
-    );
+    let why = "The folder of 50 was not found (deleted, moved, or on a disk that is not connected)";
+    assert!(others.contains(why), "{others}");
+    let moved = others
+        .find("`langspan workspace move ID NEW_ROOT`")
+        .unwrap();
+    let removed = others.find("`langspan workspace remove ID`").unwrap();
+    assert!(moved < removed, "{others}");
     assert!(!others.contains("--request-id"), "{others}");
-    let every = base.stdout_any(&["doctor", "--all"]);
-    assert_eq!(
-        every
-            .matches("no longer exists, so the workspace is stale")
-            .count(),
-        50
-    );
-
-    let listed = base.stdout(&["workspace", "prune"]);
-    assert_eq!(
-        listed.matches("gone-").count(),
-        100,
-        "each ID and folder: {listed}"
-    );
-    assert!(
-        doctor().contains("50 other workspace(s)"),
-        "a dry run removes nothing"
-    );
-    let refused = base.langspan(&["workspace", "prune", "--apply"]);
-    assert!(
-        !refused.status.success(),
-        "only the owner removes: {refused:?}"
-    );
-    support::owner_grants(&base.state(), true);
-    let removed = base.stdout(&["workspace", "prune", "--apply"]);
-    assert_eq!(removed.matches("Removed gone-").count(), 50, "{removed}");
-    let left = base.stdout(&["workspace", "list"]);
-    assert!(left.contains("own") && !left.contains("gone-"), "{left}");
-    assert!(!doctor().contains("other workspace(s)"));
+    let every = f.base.stdout_any(&["doctor", "--all"]);
+    let stale = every.matches("no longer exists, so the workspace is stale");
+    assert_eq!(stale.count(), 50);
 }
 
 #[test]

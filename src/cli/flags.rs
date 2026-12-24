@@ -390,7 +390,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["workspace", "remove", _] | ["workspace", "prune"]),
+        form: |words, _| matches!(words, ["workspace", "remove", _]),
         apply: true,
         ..Flags::NONE
     },

@@ -184,7 +184,7 @@ const UNKNOWN: &str = "unknown or incomplete command; run `langspan --help`";
 /// at the edges of each command's form: an unknown host, words after `--`.
 #[test]
 fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
-    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove|prune` and `graph import`";
+    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`";
     let symbol = "option --symbol is not valid for this command";
     let tag = "option --tag is not valid for this command";
     let cases: &[(&[&str], &str)] = &[

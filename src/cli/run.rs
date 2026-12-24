@@ -303,7 +303,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     }
     if apply && !flags.apply {
         return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove|prune` and `graph import`"
+            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"
                 .into(),
         );
     }
@@ -318,10 +318,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
-        ["workspace", "prune"] => {
-            no_unused_options(&options)?;
-            crate::request::prune(&state_dir, apply, json)
-        }
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }
 }

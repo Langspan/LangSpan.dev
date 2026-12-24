@@ -108,9 +108,6 @@ Usage: langspan --help
                                  dashboard; its events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
-  workspace prune [--apply]      List every workspace whose folder no longer exists.
-                                 With --apply, remove them all at once as
-                                 `workspace remove` does
   session list [--json]          List sessions, generation and live lease counts
   session show ID [--json]       Show the session, its leases and intent
   claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]

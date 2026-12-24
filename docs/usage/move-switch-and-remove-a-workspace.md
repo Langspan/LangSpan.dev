@@ -110,10 +110,6 @@ intents, notes, pending messages and the automatic check. `workspace remove ID
 `workspace list`, briefings and the dashboard; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
 
-`workspace prune` lists every workspace whose folder no longer exists, and
-`workspace prune --apply` removes them all the same way. A folder on a disk
-that is not connected counts as gone, so read the list first.
-
 ## When moving and removing are refused
 
 | Refusal | Cause and what to do |

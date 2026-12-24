@@ -519,7 +519,7 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     assert!(
         expected
             .iter()
-            .any(|(_, detail)| detail.contains("The folder of 260 no longer exists")),
+            .any(|(_, detail)| detail.contains("The folder of 260 was not found")),
         "doctor must recover every registered root omitted from status",
     );
     assert!(
