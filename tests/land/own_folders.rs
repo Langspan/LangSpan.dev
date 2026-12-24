@@ -24,7 +24,7 @@ pub(crate) struct World {
 }
 
 impl World {
-    fn end_landers(&self) {
+    pub(crate) fn end_landers(&self) {
         let lines = fs::read_dir(self.base.join("state/line"));
         for line in lines.into_iter().flatten().flatten() {
             let Ok(mut lock) = fs::File::open(line.path().join("land.lock")) else {

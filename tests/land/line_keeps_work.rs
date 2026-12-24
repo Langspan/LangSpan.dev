@@ -506,6 +506,7 @@ fn a_piece_that_landed_under_another_commit_id_is_finished() {
     let made = ["folder", &name, &format!("claude-code.{ONE}")];
     assert!(world.line(&world.person(), &made).0);
     drop(world.coordinator());
+    world.end_landers();
     world.piece(&folder, "a.txt");
     fs::write(world.person().join("b.txt"), "b\n").unwrap();
     git(&world.person(), &["add", "b.txt"]);

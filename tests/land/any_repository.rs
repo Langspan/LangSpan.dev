@@ -54,10 +54,10 @@ impl World {
     }
 
     fn signatures(&self) -> String {
-        let person = self.person();
-        git(&person, &["fetch", "-q", "origin"]);
-        let ask = ["-c", "log.showSignature=false", "log", "--format=%s:%G?"];
-        git(&person, &[ask.as_slice(), &["origin/main"]].concat())
+        let signers = self.base.join("signers");
+        let signers = format!("gpg.ssh.allowedSignersFile={}", signers.display());
+        let ask = ["-c", &signers, "log", "--format=%s:%G?", "main"];
+        git(&self.base.join("hub"), &ask)
     }
 }
 
