@@ -446,78 +446,7 @@ fn metadata_bounds_reject_the_whole_scan() {
     }
 }
 
-fn scan_limited(repo: &Repo, limits: Limits) -> Snapshot {
-    observer::scan_with_limits(&repo.root, Instant::now() + Duration::from_secs(10), limits)
-        .unwrap()
-}
-
-/// A repository over the file-count bound,
-/// with a file over the per-file bound, scans partially and says so.
-#[test]
-fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage() {
-    let repo = Repo::new();
-    for index in 0..12 {
-        repo.write(
-            &format!("f{index:02}.txt"),
-            format!("file {index}").as_bytes(),
-        );
-    }
-    repo.write("big.bin", &[7; 64]);
-    repo.commit();
-    let limits = Limits {
-        max_files: 5,
-        max_file_bytes: 32,
-        ..Limits::default()
-    };
-    repo.write("f09.txt", b"changed");
-    repo.write("zz-new.txt", b"untracked");
-    let first = scan_limited(&repo, limits);
-    assert_eq!(first.files.len(), 5, "{:?}", first.files.keys());
-    assert!(first.files["f09.txt"].dirty);
-    assert!(first.files["zz-new.txt"].dirty);
-    assert!(!first.files.contains_key("big.bin"));
-    assert_eq!(first.coverage.too_large, 1);
-    assert_eq!(first.coverage.too_large_paths, ["big.bin"]);
-    assert_eq!(first.coverage.omitted, 8);
-    assert!(first.coverage.is_partial());
-    assert!(first.unobserved.contains("big.bin"));
-    assert_eq!(
-        changed_paths(&None, &first),
-        ["f09.txt", "zz-new.txt"],
-        "the first scan reports only what is dirty"
-    );
-
-    repo.write("f10.txt", b"changed too");
-    let second = scan_limited(&repo, limits);
-    assert!(second.files["f10.txt"].dirty);
-    let changes = observer::diff(&Some(first.clone()), &second);
-    assert_eq!(
-        changes
-            .iter()
-            .map(|change| change.path.as_str())
-            .collect::<Vec<_>>(),
-        ["f10.txt"],
-        "{changes:?}"
-    );
-    assert!(
-        changes[0].before_unknown,
-        "the previous scan did not version it"
-    );
-
-    repo.write("big.bin", &[8; 16]);
-    let third = scan_limited(&repo, limits);
-    assert!(third.files.contains_key("big.bin"));
-    assert_eq!(third.coverage.too_large, 0);
-    let changes = observer::diff(&Some(second.clone()), &third);
-    assert!(
-        changes
-            .iter()
-            .all(|change| change.path != "big.bin" || change.before_unknown),
-        "{changes:?}"
-    );
-}
-
-/// By default no number of files is too many: all are versioned but the one
+/// No number of files is too many: all are versioned but the one
 /// over 4 MiB, listed as too large. A two-minute deadline keeps the time
 /// bound, which leaves files for the next scan once half of the deadline has
 /// passed, from stopping the scan first on a slow or loaded machine. The
@@ -550,62 +479,6 @@ fn every_file_is_versioned_however_many_there_are() {
     assert_eq!(snapshot.coverage.too_large_paths, ["big.bin"], "{seen}");
     assert_eq!(snapshot.coverage.omitted, 0, "{seen}");
     assert!(snapshot.files.contains_key("d41/f4199.txt"), "{seen}");
-}
-
-#[test]
-fn the_byte_budget_leaves_clean_files_out_before_changed_ones() {
-    let repo = Repo::new();
-    for index in 0..6 {
-        repo.write(&format!("f{index}.txt"), b"0123456789");
-    }
-    repo.commit();
-    repo.write("f5.txt", b"9876543210");
-    let snapshot = scan_limited(
-        &repo,
-        Limits {
-            max_total_bytes: 25,
-            ..Limits::default()
-        },
-    );
-    assert!(snapshot.files["f5.txt"].dirty, "{:?}", snapshot.files);
-    assert!(snapshot.files.len() < 6);
-    assert_eq!(snapshot.coverage.omitted as usize, 6 - snapshot.files.len());
-}
-
-#[test]
-fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
-    let repo = Repo::new();
-    repo.write(".gitattributes", b"*.txt filter=probe\n");
-    for index in 0..4 {
-        repo.write(&format!("f{index}.txt"), b"before");
-    }
-    repo.commit();
-    let marker = repo.base.join("should-not-exist");
-    let script = repo.base.join("repository-program");
-    support::write_executable(
-        &script,
-        format!(
-            "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
-            marker.display()
-        ),
-    );
-    for key in ["filter.probe.clean", "filter.probe.process"] {
-        git(&repo.root, &["config", key, script.to_str().unwrap()]);
-    }
-    git(&repo.root, &["config", "filter.probe.required", "true"]);
-    repo.write("f3.txt", b"after!");
-    let snapshot = scan_limited(
-        &repo,
-        Limits {
-            max_files: 2,
-            ..Limits::default()
-        },
-    );
-    assert!(snapshot.files["f3.txt"].dirty);
-    assert!(
-        !marker.exists(),
-        "observer executed repository-specified code"
-    );
 }
 
 /// A submodule is opaque.

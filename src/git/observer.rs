@@ -92,17 +92,12 @@ pub struct Change {
     pub before_unknown: bool,
 }
 
-/// The first three bound what a scan versions: past them it is partial and
-/// says so. The last two bound what it lists: past them it fails. A project
-/// may have any number of files and bytes: by default a scan is bounded in
-/// time alone, and the next one goes on where it stopped.
+/// A project may have any number of files and bytes: a scan is bounded in time
+/// alone, and the next one goes on where it stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// Files versioned per scan, changed ones first.
-    pub max_files: usize,
     /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
-    pub max_total_bytes: u64,
     /// The most of an answer of Git that does not list files.
     pub max_git_output_bytes: usize,
     pub max_branches: usize,
@@ -111,9 +106,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_files: usize::MAX,
             max_file_bytes: 4 * 1024 * 1024,
-            max_total_bytes: u64::MAX,
             max_git_output_bytes: 4 * 1024 * 1024,
             max_branches: 1024,
         }
@@ -193,7 +186,7 @@ pub fn scan_with_limits(
     }
     #[cfg(unix)]
     {
-        let snapshot = scan_with_memo(root, deadline, limits, &mut memo::Memo::default())?;
+        let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits))?;
         Ok(std::sync::Arc::unwrap_or_clone(snapshot))
     }
 }
@@ -361,11 +354,9 @@ const LOOKS: usize = 3;
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
-    limits: Limits,
     memo: &mut memo::Memo,
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
-    memo.limit(limits);
     for _ in 0..LOOKS {
         if !memo.look(root, deadline)? {
             continue;

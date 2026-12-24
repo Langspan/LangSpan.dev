@@ -306,15 +306,15 @@ there at all.
 - **Limits.** Until a first pass has read a clean file, a change that leaves it
   clean (a checkout that rewrites thousands of files) is not seen in it. Tests:
   `src/git/observer/memo_tests.rs` (a remembering scan equals a fresh one after
-  every kind of change), `tests/git_observer.rs`
-  (`every_file_is_versioned_however_many_there_are`,
-  `a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage`,
-  `the_byte_budget_leaves_clean_files_out_before_changed_ones`,
-  `a_partial_scan_asks_git_for_changes_without_running_repository_filters`,
+  every kind of change,
+  `a_scan_out_of_time_reads_changed_files_first_and_reports_coverage`,
+  `a_scan_out_of_time_leaves_clean_files_out_before_changed_ones`,
+  `a_partial_scan_asks_git_for_changes_without_running_repository_filters`),
+  `tests/git_observer.rs` (`every_file_is_versioned_however_many_there_are`,
   `a_submodule_is_recorded_as_present_and_never_read_into`,
   `a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted`,
   `a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts`),
-  `tests/store_scan_integration.rs`
+  `src/store/scan.rs`
   (`a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions`)
   and, through the real daemon with its own bounds, `tests/repository_shapes.rs`
   (`a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound`: 4,202

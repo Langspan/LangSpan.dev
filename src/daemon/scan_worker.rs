@@ -78,9 +78,8 @@ impl Memos {
         });
         kept.used = Instant::now();
         kept.memo.begin(crate::store::wall_now_ms());
-        let limits = observer::Limits::default();
         let deadline = Instant::now() + kept.patience;
-        let scanned = observer::scan_with_memo(root, deadline, limits, &mut kept.memo);
+        let scanned = observer::scan_with_memo(root, deadline, &mut kept.memo);
         kept.patience = match scanned {
             Err(_) if Instant::now() >= deadline => (kept.patience * 2).min(MOST_PATIENCE),
             _ => PATIENCE,

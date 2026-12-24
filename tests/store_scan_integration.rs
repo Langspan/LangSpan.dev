@@ -399,55 +399,6 @@ fn a_clean_git_filename_outside_the_core_grammar_cannot_poison_the_baseline() {
     assert_eq!(summary.unwrap().file_count, 2);
 }
 
-/// Persisted: a partial scan is recorded
-/// with its coverage, and what it left out is never a deletion.
-#[test]
-fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions() {
-    let fixture = Fixture::new();
-    for index in 0..8 {
-        fixture.write(&format!("f{index}.txt"), format!("file {index}").as_bytes());
-    }
-    fixture.write("big.bin", &[1; 64]);
-    fixture.commit();
-    let limits = observer::Limits {
-        max_files: 3,
-        max_file_bytes: 32,
-        ..observer::Limits::default()
-    };
-    let scan = || {
-        observer::scan_with_limits(
-            &fixture.root,
-            Instant::now() + Duration::from_secs(10),
-            limits,
-        )
-        .unwrap()
-    };
-    let mut store = fixture.store();
-    store.record_scan("work", &scan(), 1).unwrap();
-    let (events, summary) = changes(&mut store, 0);
-    assert!(
-        disk_events(&events).is_empty(),
-        "a clean baseline is silent"
-    );
-    let summary = summary.unwrap();
-    assert_eq!(summary.file_count, 3);
-    let coverage = summary.coverage.expect("a partial scan says so");
-    assert_eq!(coverage.too_large_paths, ["big.bin"]);
-    assert_eq!(coverage.omitted, 5);
-
-    fixture.write("f7.txt", b"changed");
-    store.record_scan("work", &scan(), 2).unwrap();
-    let (events, _) = changes(&mut store, 0);
-    let disk = disk_events(&events);
-    assert_eq!(
-        disk.iter().map(|o| o.path.as_str()).collect::<Vec<_>>(),
-        ["f7.txt"],
-        "{disk:?}"
-    );
-    assert_eq!(disk[0].before, None, "the previous scan did not version it");
-    assert!(matches!(disk[0].after, FileState::Present { .. }));
-}
-
 /// `git stash` and `git reset --hard`
 /// change the checkout under its sessions; a commit does not.
 #[test]

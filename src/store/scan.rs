@@ -423,6 +423,74 @@ mod tests {
         (dir, store)
     }
 
+    /// What a partial scan left out is never a deletion.
+    #[cfg(unix)]
+    #[test]
+    fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions() {
+        use crate::git::observer::{Limits, memo::tests::stopped_at};
+        let (dir, mut store) = test_store("partial");
+        let root = dir.join("checkout");
+        std::fs::create_dir(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        for index in 0..8 {
+            write(&format!("f{index}.txt"), &format!("file {index}"));
+        }
+        write("big.bin", &"1".repeat(64));
+        for arguments in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "x"]] {
+            crate::git::test_support::git(&root, arguments);
+        }
+        let register = Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: root.to_str().unwrap().into(),
+        };
+        store.execute("reg", &register, &register, 0).unwrap();
+        let limits = Limits {
+            max_file_bytes: 32,
+            ..Limits::default()
+        };
+        let disk = |store: &Store| {
+            let Outcome::Changes { events, scan } = store.changes("work", 0, 1000).unwrap() else {
+                panic!("no changes");
+            };
+            let mut disk = Vec::new();
+            for record in events {
+                if let Event::DiskObserved { observation } = record.event {
+                    disk.push((observation.path, observation.before, observation.after));
+                }
+            }
+            (disk, scan.unwrap())
+        };
+        let first = stopped_at(&root, 3, limits);
+        store.record_scan("work", &first, 1).unwrap();
+        let (changes, summary) = disk(&store);
+        assert!(
+            changes.is_empty(),
+            "a clean baseline is silent: {changes:?}"
+        );
+        assert_eq!(summary.file_count, 3);
+        let coverage = summary.coverage.expect("a partial scan says so");
+        assert_eq!(coverage.too_large_paths, ["big.bin"]);
+        assert_eq!(coverage.omitted, 5);
+
+        write("f7.txt", "changed");
+        let second = stopped_at(&root, 3, limits);
+        assert!(
+            first
+                .files
+                .keys()
+                .any(|path| !second.files.contains_key(path))
+        );
+        store.record_scan("work", &second, 2).unwrap();
+        let (changes, _) = disk(&store);
+        let [(path, before, FileState::Present { .. })] = &changes[..] else {
+            panic!("{changes:?}");
+        };
+        assert_eq!(path, "f7.txt");
+        assert_eq!(*before, None, "the previous scan did not version it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Scanning a checkout that nothing touched must not make the store grow,
     /// yet when it was last scanned stays known.
     #[test]

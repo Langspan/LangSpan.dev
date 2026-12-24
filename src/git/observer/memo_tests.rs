@@ -3,13 +3,12 @@
 //! whether their stamps show the change.
 
 use super::*;
-use crate::git::observer::{Snapshot, scan_with_limits, scan_with_memo};
-use std::{fs, path::PathBuf};
+use crate::git::observer::{Snapshot, diff, scan, scan_with_memo};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 struct Repo {
     base: PathBuf,
     root: PathBuf,
-    limits: Limits,
 }
 
 impl Drop for Repo {
@@ -22,6 +21,27 @@ fn far() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
 
+/// What a scan says whose time ended once it had `files` files. Its clock is
+/// an hour ahead, so that it trusts a file however young.
+pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot {
+    let mut memo = Memo {
+        slice: Some(Duration::ZERO),
+        ..Memo::within(limits)
+    };
+    loop {
+        memo.begin(crate::store::wall_now_ms() + 3_600_000);
+        let part = scan_with_memo(root, far(), &mut memo).unwrap();
+        if part.files.len() == files {
+            return Arc::unwrap_or_clone(part);
+        }
+        assert!(
+            part.coverage.omitted > 0,
+            "it has {} files",
+            part.files.len()
+        );
+    }
+}
+
 impl Repo {
     fn new(name: &str) -> Self {
         let base = std::env::temp_dir().join(format!("ls-memo-{name}-{}", std::process::id()));
@@ -31,7 +51,6 @@ impl Repo {
         let repo = Self {
             root: base.join("r"),
             base,
-            limits: Limits::default(),
         };
         repo.git(&["init", "-q", "--initial-branch=main", "."]);
         repo.write(".gitignore", "*.log\nout/\n");
@@ -48,7 +67,6 @@ impl Repo {
         Self {
             base: self.base.join(name),
             root: self.base.join(name),
-            limits: self.limits,
         }
     }
 
@@ -103,7 +121,7 @@ impl Repo {
     }
 
     fn fresh(&self) -> Snapshot {
-        scan_with_limits(&self.root, far(), self.limits).unwrap()
+        scan(&self.root, far()).unwrap()
     }
 
     fn remembering(&self, memo: &mut Memo) -> Snapshot {
@@ -112,7 +130,7 @@ impl Repo {
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms());
-        scan_with_memo(&self.root, far(), self.limits, memo).map(Arc::unwrap_or_clone)
+        scan_with_memo(&self.root, far(), memo).map(Arc::unwrap_or_clone)
     }
 
     /// Scan until Git's listing and every file are remembered.
@@ -350,18 +368,124 @@ fn a_remembering_scan_equals_a_fresh_one_after_every_kind_of_change() {
     }
 }
 
-/// Past `max_files` a scan reads what Git reports as changed first, so what
-/// it covers follows that report, not what it read before.
+/// A scan that stops early says of a file what a fresh one says, or nothing.
 #[test]
-fn a_scan_over_its_bound_covers_what_a_fresh_one_does() {
-    let mut repo = Repo::new("bound");
+fn a_scan_that_stops_early_invents_nothing_after_every_kind_of_change() {
+    let repo = Repo::new("bound");
     let mut memo = repo.quick();
     repo.remembering(&mut memo);
-    repo.limits.max_files = 2;
     for (what, _, change) in STEPS {
         change(&repo);
-        assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{what}");
+        let fresh = repo.fresh();
+        memo.slice = Some(Duration::ZERO);
+        let part = repo.remembering(&mut memo);
+        for path in part.files.keys().chain(fresh.files.keys()) {
+            assert!(
+                part.unobserved.contains(path) || part.files.get(path) == fresh.files.get(path),
+                "{what}: {path}"
+            );
+        }
+        memo.slice = None;
+        assert_eq!(repo.remembering(&mut memo), fresh, "{what}");
     }
+}
+
+/// A scan out of time covers what changed first, and says what it left out.
+#[test]
+fn a_scan_out_of_time_reads_changed_files_first_and_reports_coverage() {
+    let repo = Repo::new("stopped");
+    for at in 0..12 {
+        repo.write(&format!("f{at:02}.txt"), &format!("file {at}"));
+    }
+    repo.write("big.bin", &"7".repeat(64));
+    repo.git(&["add", "."]);
+    repo.commit("more");
+    let limits = Limits {
+        max_file_bytes: 32,
+        ..Limits::default()
+    };
+    let changes = |before: Option<&Snapshot>, after: &Snapshot| {
+        let changes = diff(&before.cloned(), after).into_iter();
+        changes
+            .map(|change| (change.path, change.before_unknown))
+            .collect::<Vec<_>>()
+    };
+    repo.write("f09.txt", "changed");
+    repo.write("zz-new.txt", "untracked");
+    let first = stopped_at(&repo.root, 5, limits);
+    assert!(first.files["f09.txt"].dirty && first.files["zz-new.txt"].dirty);
+    assert!(!first.files.contains_key("big.bin"));
+    assert_eq!(first.coverage.too_large, 1);
+    assert_eq!(first.coverage.too_large_paths, ["big.bin"]);
+    assert_eq!(first.coverage.omitted, 13);
+    assert!(first.coverage.is_partial());
+    assert!(first.unobserved.contains("big.bin"));
+    let paths: Vec<_> = changes(None, &first).into_iter().map(|c| c.0).collect();
+    assert_eq!(paths, ["f09.txt", "zz-new.txt"], "only what is dirty");
+
+    repo.write("f10.txt", "changed too");
+    let second = stopped_at(&repo.root, 5, limits);
+    let lost = first
+        .files
+        .keys()
+        .any(|path| !second.files.contains_key(path));
+    assert!(lost, "the second scan left nothing out that the first had");
+    assert!(second.files["f10.txt"].dirty);
+    assert_eq!(
+        changes(Some(&first), &second),
+        [("f10.txt".to_owned(), true)],
+        "no scan before versioned it, and what is left out is not deleted"
+    );
+
+    repo.write("big.bin", &"8".repeat(16));
+    let third = stopped_at(&repo.root, 5, limits);
+    assert!(third.files.contains_key("big.bin"));
+    assert_eq!(third.coverage.too_large, 0);
+    let changes = changes(Some(&second), &third);
+    assert!(
+        changes
+            .iter()
+            .all(|(path, unknown)| path != "big.bin" || *unknown),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_scan_out_of_time_leaves_clean_files_out_before_changed_ones() {
+    let repo = Repo::new("clean-last");
+    repo.write("src/deep/c.rs", "pub fn d() {}\n");
+    for files in 1..=5 {
+        let part = stopped_at(&repo.root, files, Limits::default());
+        assert!(part.files["src/deep/c.rs"].dirty, "{:?}", part.files);
+        assert_eq!(part.coverage.omitted as usize, 5 - files);
+    }
+}
+
+#[test]
+fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
+    let repo = Repo::new("filters");
+    let marker = repo.base.join("should-not-exist");
+    let program = repo.base.join("program");
+    let script = format!(
+        "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
+        marker.display()
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    repo.write(".gitattributes", "*.rs filter=probe\n");
+    repo.git(&["add", "."]);
+    repo.commit("attributes");
+    for key in ["filter.probe.clean", "filter.probe.process"] {
+        repo.git(&["config", key, program.to_str().unwrap()]);
+    }
+    repo.git(&["config", "filter.probe.required", "true"]);
+    repo.write("src/deep/c.rs", "pub fn d() {}\n");
+    let part = stopped_at(&repo.root, 2, Limits::default());
+    assert!(part.files["src/deep/c.rs"].dirty);
+    assert!(
+        !marker.exists(),
+        "observer executed repository-specified code"
+    );
 }
 
 #[test]
@@ -443,7 +567,7 @@ fn a_directory_that_becomes_a_repository_is_seen() {
     let mut memo = repo.quick();
     repo.warm(&mut memo);
     repo.git(&["init", "-q", "sub"]);
-    let fresh = scan_with_limits(&repo.root, far(), repo.limits);
+    let fresh = scan(&repo.root, far());
     let remembered = repo.try_remembering(&mut memo).map_err(String::from);
     assert_eq!(remembered, fresh);
 }
@@ -456,7 +580,7 @@ fn a_repository_inside_that_loses_its_last_tracked_file_is_seen() {
     let mut memo = repo.quick();
     repo.warm(&mut memo);
     repo.git(&["rm", "-q", "--cached", "src/deep/c.rs"]);
-    let fresh = scan_with_limits(&repo.root, far(), repo.limits);
+    let fresh = scan(&repo.root, far());
     let remembered = repo.try_remembering(&mut memo).map_err(String::from);
     assert_eq!(remembered, fresh);
 }
@@ -993,12 +1117,12 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {
-        let _ = scan_with_memo(&repo.root, Instant::now() + given, repo.limits, memo);
+        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo);
         return format!("scan for {given:?}");
     }
     if way == 1 {
         memo.slice = Some(Duration::ZERO);
-        let _ = scan_with_memo(&repo.root, far(), repo.limits, memo);
+        let _ = scan_with_memo(&repo.root, far(), memo);
         memo.slice = None;
         return "scan and read one file".into();
     }
@@ -1050,7 +1174,7 @@ fn random_history(seed: u64) {
                 history.push(unfinished_scan(&main, &mut memo, &mut dice));
             }
         }
-        let fresh = scan_with_limits(&main.root, far(), main.limits);
+        let fresh = scan(&main.root, far());
         let remembered = main.try_remembering(&mut memo).map_err(String::from);
         if remembered != fresh {
             let files = |scan: &Result<Snapshot, String>| {

@@ -169,6 +169,13 @@ enum Rank {
 }
 
 impl Memo {
+    pub(super) fn within(limits: Limits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
     /// Keep a copy of the index in `folder`, and read files for at most `slice`.
     pub(crate) fn sliced(folder: &Path, slice: Duration) -> Self {
         Self {
@@ -188,22 +195,6 @@ impl Memo {
             self.found = None;
         }
         self.now_ms = now_ms;
-    }
-
-    /// Scan within `limits` from now on. What a bound on files or bytes leaves
-    /// out depends on everything else, so such a scan starts from nothing.
-    pub(super) fn limit(&mut self, limits: Limits) {
-        let bounded = limits.max_files != usize::MAX || limits.max_total_bytes != u64::MAX;
-        if bounded || self.limits != limits {
-            *self = Self {
-                limits,
-                now_ms: self.now_ms,
-                slice: self.slice,
-                settle: self.settle,
-                asker: std::mem::replace(&mut self.asker, Asker::new(None)),
-                ..Self::default()
-            };
-        }
     }
 
     fn seen(&self, stamp: Option<Stamp>) -> Seen {
@@ -305,7 +296,7 @@ impl Memo {
         let done = if waiting.is_empty() && !self.relisted && self.published.is_some() {
             Ok(None)
         } else {
-            self.read_waiting(&folder, &candidates, waiting, deadline)
+            self.read_waiting(&folder, waiting, deadline)
                 .and_then(|left| self.assemble(&candidates, &left).map(Some))
         };
         self.candidates = Some(candidates);
@@ -350,7 +341,6 @@ impl Memo {
     fn read_waiting(
         &mut self,
         folder: &OwnedFd,
-        candidates: &Candidates,
         waiting: Vec<Waiting>,
         deadline: Instant,
     ) -> Result<HashSet<String>, GitError> {
@@ -359,20 +349,12 @@ impl Memo {
         let half = deadline.saturating_duration_since(now) / 2;
         let until = now + self.slice.unwrap_or(half).min(half);
         let object_length = self.found.as_ref().map(|found| found.place.object_length);
-        let limits = self.limits;
-        let mut versioned = candidates.paths.len() - waiting.len();
-        let mut total = 0;
         let mut bytes = Vec::new();
         let mut left = HashSet::new();
         let mut ends = deadline;
         let mut over = false;
         for file in waiting {
-            let size = file.stamp.map_or(0, |stamp| stamp.size);
-            over = over
-                || Instant::now() >= ends
-                || versioned >= limits.max_files
-                || size <= limits.max_file_bytes as u64
-                    && size > limits.max_total_bytes.saturating_sub(total);
+            over = over || Instant::now() >= ends;
             ends = until;
             let content = if over {
                 None
@@ -381,7 +363,7 @@ impl Memo {
                     folder,
                     &file.path,
                     deadline,
-                    limits,
+                    self.limits,
                     object_length,
                     &mut bytes,
                 ) {
@@ -397,8 +379,6 @@ impl Memo {
                 }
                 continue;
             };
-            versioned += usize::from(!matches!(content, Content::TooLarge));
-            total += bytes.len() as u64;
             let mut seen = self.seen(file.stamp);
             seen.trusted &= stamp_below(folder, &file.path) == file.stamp;
             let kept = KeptFile {
@@ -506,4 +486,4 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
 
 #[cfg(test)]
 #[path = "memo_tests.rs"]
-mod tests;
+pub(crate) mod tests;
