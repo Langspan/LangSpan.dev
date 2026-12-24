@@ -353,39 +353,6 @@ pub(super) fn print_graph_inflight(
     }
 }
 
-pub(super) fn print_graph_imported(
-    workspace_id: &str,
-    applied: &bool,
-    loaded: &u32,
-    different: &u32,
-    kept: &u32,
-    over_limits: &u32,
-    malformed: &u32,
-) {
-    let head = if *applied {
-        format!("Loaded {loaded} files into workspace {workspace_id}")
-    } else {
-        format!(
-            "Dry run: {loaded} files have the same content here and can be loaded into workspace {workspace_id}"
-        )
-    };
-    let mut parts = vec![
-        head,
-        format!("{different} differ or are missing here and are left to the indexer"),
-    ];
-    for (n, suffix) in [
-        (*kept, "are already indexed here and are kept"),
-        (*over_limits, "lines over a parse bound were skipped"),
-        (*malformed, "malformed lines were skipped"),
-    ] {
-        if n > 0 {
-            parts.push(format!("{n} {suffix}"));
-        }
-    }
-    let tail = if *applied { "" } else { " Add --apply." };
-    println!("{}.{tail}", parts.join("; "));
-}
-
 pub(super) fn print_graph(
     symbols: &[SymbolRef],
     references: &[NameRef],

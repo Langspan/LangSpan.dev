@@ -280,9 +280,6 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
-          LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
-          LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
           LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}
           # Job linux-lint runs these beside this job.
           LANGSPAN_CHECK_LINT: "false"
@@ -500,13 +497,7 @@ jobs:
           cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
   # The full lane's tests, in shards of the archive the build job made:
-  # gate-checks ci-shards gives each test to one shard by the measured times
-  # in scripts/ci-test-times.tsv, so every test runs exactly once and each
-  # shard gets an even share of the measured test time
-  # (docs/evidence/ci/balance.md). The slowest shard's measured test time
-  # drops from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
-  # on macOS; eight shards hit the longest remaining unit on Linux (~36.6 s)
-  # for almost no further gain (docs/evidence/ci/shards.md). Each shard runs
+  # nextest's slice:K/N gives each test to exactly one shard. Each shard runs
   # on its own standard runner, under the foreign home, with retries and
   # reports as the unsharded run had.
   linux-tests:
@@ -533,9 +524,8 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it. The shard's partition
-      # (ci-shards) and the tests that run gate-checks
-      # (scripts/test-foreign-home.sh shares it with them) both use it.
+      # As in the build job, which alone saves it. The tests that run
+      # gate-checks use it (scripts/test-foreign-home.sh shares it with them).
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -585,7 +575,7 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -773,9 +763,7 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-  # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
-  # and the time:K/N filter agree across platforms; macOS still gains the
-  # larger measured cut (docs/evidence/ci/shards.md).
+  # The macOS shards, as on Linux.
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
@@ -835,7 +823,7 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()

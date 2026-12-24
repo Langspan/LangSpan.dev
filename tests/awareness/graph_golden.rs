@@ -1,10 +1,8 @@
 #![cfg(unix)]
 //! The source index's on-disk shape, pinned byte for byte in
 //! `tests/golden/graph/` (issue #328): the SQLite schema an index file
-//! holds, and the export of a fixed repository, which a fresh state
-//! directory imports to give the same answers. A change to either breaks
-//! indexes and exports users already hold, so it fails here first. To
-//! change one on purpose, see `tests/support/golden.rs`.
+//! holds, and the answers it gives about a fixed repository. To change one
+//! on purpose, see `tests/support/golden.rs`.
 
 #[path = "../support/golden.rs"]
 mod golden;
@@ -119,9 +117,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    /// `files_per_pass` 0 keeps its indexer from parsing anything, so what
-    /// it answers can only have come from an import.
-    fn start(state: PathBuf, root: &Path, files_per_pass: Option<usize>) -> Self {
+    fn start(state: PathBuf, root: &Path) -> Self {
         fs::create_dir(&state).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
         support::owner_grants(&state, true);
@@ -132,9 +128,6 @@ impl Daemon {
             .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if let Some(files) = files_per_pass {
-            command.env("LANGSPAN_TEST_INDEX_FILES_PER_PASS", files.to_string());
-        }
         let daemon = Self {
             state,
             child: command.spawn().unwrap(),
@@ -172,7 +165,7 @@ impl Daemon {
         serde_json::from_str::<Value>(json).unwrap_or_else(|_| panic!("{text}"))["outcome"].clone()
     }
 
-    /// The same questions of both indexes, coverage included.
+    /// One answer to each kind of question, coverage included.
     fn answers(&self) -> Vec<Value> {
         let mut asked: Vec<Vec<&str>> = ["upload", "gate", "main", "half", "report", "send"]
             .iter()
@@ -186,6 +179,10 @@ impl Daemon {
             "--depth",
             "2",
         ]);
+        for name in ["upload", "gate", "report"] {
+            asked.push(vec!["graph", "references", "app", name]);
+            asked.push(vec!["graph", "symbol", "app", name, "--rank"]);
+        }
         asked.push(vec!["graph", "path", "app", "main", "upload"]);
         asked.push(vec!["graph", "map", "app"]);
         asked.iter().map(|args| self.outcome(args)).collect()
@@ -199,18 +196,8 @@ impl Drop for Daemon {
     }
 }
 
-/// The export with its one time-dependent field, the header's
-/// `created_at`, set to 0.
-fn without_time(export: &str) -> String {
-    let (header, files) = export.split_once('\n').unwrap();
-    let mut header: Value = serde_json::from_str(header).unwrap();
-    assert!(header["created_at"].as_u64().unwrap() > 0, "{header}");
-    header["created_at"] = 0.into();
-    format!("{header}\n{files}")
-}
-
 #[test]
-fn the_fixed_repository_exports_the_golden_file_and_imports_to_the_same_answers() {
+fn the_fixed_repository_gives_the_golden_answers() {
     let base = Dir::new();
     let work = base.0.join("work");
     for (path, content) in FILES {
@@ -222,7 +209,7 @@ fn the_fixed_repository_exports_the_golden_file_and_imports_to_the_same_answers(
     git(&work, &["add", "."]);
     git(&work, &["commit", "--quiet", "-m", "init"]);
 
-    let first = Daemon::start(base.0.join("state"), &work, None);
+    let first = Daemon::start(base.0.join("state"), &work);
     let deadline = Instant::now() + WAIT;
     loop {
         let coverage = first.outcome(&["graph", "symbol", "app", "upload"])["coverage"].clone();
@@ -234,50 +221,10 @@ fn the_fixed_repository_exports_the_golden_file_and_imports_to_the_same_answers(
         assert!(Instant::now() < deadline, "never indexed: {coverage:#}");
         std::thread::sleep(Duration::from_millis(100));
     }
-    let file = base.0.join("index.jsonl");
-    let (code, text) = first.cli(&["graph", "export", "app", "--out", file.to_str().unwrap()]);
-    assert_eq!(code, 0, "{text}");
-    let exported = fs::read_to_string(&file).unwrap();
-    golden::check("graph/export.jsonl", &without_time(&exported));
-
-    let second = Daemon::start(base.0.join("state2"), &work, Some(0));
-    let deadline = Instant::now() + WAIT;
-    let imported = loop {
-        let imported = second.outcome(&[
-            "graph",
-            "import",
-            "app",
-            "--in",
-            file.to_str().unwrap(),
-            "--apply",
-        ]);
-        if imported["message"]
-            .as_str()
-            .is_none_or(|message| !message.contains("no complete scan yet"))
-        {
-            break imported;
-        }
-        assert!(Instant::now() < deadline, "never scanned: {imported:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert_eq!(imported["loaded"], 5, "{imported:#}");
-    let answers = first.answers();
-    assert!(
-        answers[0]["symbols"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|symbol| symbol["signature"] == "pub fn upload(path: &str) -> bool"),
-        "{:#}",
-        answers[0]
-    );
-    assert_eq!(answers[0]["coverage"]["current_files"], 5);
-    assert_eq!(second.answers(), answers);
-    let again = base.0.join("again.jsonl");
-    let (code, text) = second.cli(&["graph", "export", "app", "--out", again.to_str().unwrap()]);
-    assert_eq!(code, 0, "{text}");
-    assert_eq!(
-        without_time(&fs::read_to_string(&again).unwrap()),
-        without_time(&exported)
-    );
+    let answers: String = first
+        .answers()
+        .iter()
+        .map(|answer| format!("{answer}\n"))
+        .collect();
+    golden::check("graph/answers.jsonl", &answers);
 }

@@ -1239,14 +1239,14 @@ const STANDING_BUDGET: Duration = Duration::from_millis(250);
 /// (up to 10 s), so tests on a loaded runner do not time out Git's standing
 /// queries before the hook's own budget. Release builds ignore the variable.
 #[cfg(debug_assertions)]
-fn standing_budget() -> Duration {
+pub(super) fn standing_budget() -> Duration {
     crate::text::test_setting::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
         .map_or(STANDING_BUDGET, |ms| Duration::from_millis(ms.min(10_000)))
 }
 #[cfg(not(debug_assertions))]
-fn standing_budget() -> Duration {
+pub(super) fn standing_budget() -> Duration {
     STANDING_BUDGET
 }
 
@@ -1329,7 +1329,7 @@ fn check_calls(
     request_id: String,
     session_id: &str,
     calls: &[langspan_core::CallSite],
-    callers: Vec<langspan_core::PeerCallers>,
+    checked: RenameCallers,
     standings: &langspan_core::Standings,
 ) -> Response {
     let now = now_ms();
@@ -1349,12 +1349,8 @@ fn check_calls(
         };
     let workspace_id = store.state().sessions()[session_id].workspace_id.clone();
     let not_ready = |coverage: Option<langspan_core::GraphCoverage>| {
-        answer(Outcome::CallBreaks {
-            breaks: Vec::new(),
-            coverage: coverage.unwrap_or_default(),
-            ready: false,
-            callers: callers.clone(),
-        })
+        let checked = checked.clone();
+        answer(checked.outcome(Vec::new(), coverage.unwrap_or_default(), false))
     };
     let (Some(graph), Some(of)) = (graph, Registration::of(store.state(), &workspace_id)) else {
         return not_ready(None);
@@ -1447,12 +1443,7 @@ fn check_calls(
     {
         return failure;
     }
-    answer(Outcome::CallBreaks {
-        breaks,
-        coverage,
-        ready: true,
-        callers,
-    })
+    answer(checked.outcome(breaks, coverage, true))
 }
 
 fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
@@ -1483,7 +1474,7 @@ mod frame_tests;
 mod inflight_tests;
 
 mod rename_callers;
-pub(super) use rename_callers::{checked_calls, peer_callers};
+pub(super) use rename_callers::{RenameCallers, checked_calls, peer_callers};
 
 #[cfg(test)]
 #[path = "../../tests/properties/hosts_daemon.rs"]

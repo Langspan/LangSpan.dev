@@ -35,13 +35,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "index_import"
-path = "fuzz_targets/index_import.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "test_output"
 path = "fuzz_targets/test_output.rs"
 test = false

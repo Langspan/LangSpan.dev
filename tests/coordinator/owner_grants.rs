@@ -119,8 +119,6 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
         [
             "auto_check_enable",
             "compact",
-            "graph_export",
-            "graph_import",
             "set_policy",
             "workspace_remove",
         ],

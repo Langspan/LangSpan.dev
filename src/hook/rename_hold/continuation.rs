@@ -64,6 +64,10 @@ impl Binding {
                 }
             }
         }
+        let mut callers = callers.to_vec();
+        for caller in &mut callers {
+            caller.unconfirmed = false;
+        }
         let names: Vec<_> = held.iter().map(|r| (&r.path, &r.name, &r.to)).collect();
         let bytes = serde_json::to_vec(&(&slot, input, base, names, callers, versions)).ok()?;
         Some(Self {

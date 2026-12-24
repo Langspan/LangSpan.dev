@@ -104,14 +104,8 @@ impl Transcript {
     /// One case: `args` for the human output, then with `--json`. Returns
     /// the JSON answer's outcome.
     fn case(&mut self, title: &str, args: &[&str]) -> Value {
-        self.case_twice(title, args, args)
-    }
-
-    /// A case whose `--json` run takes other arguments, for a command that
-    /// cannot run twice the same way (`graph export` makes a new file).
-    fn case_twice(&mut self, title: &str, args: &[&str], json_args: &[&str]) -> Value {
         let (code, stdout, stderr) = self.run(args);
-        let json_args: Vec<&str> = json_args.iter().copied().chain(["--json"]).collect();
+        let json_args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
         let (json_code, json_stdout, json_stderr) = self.run(&json_args);
         let response: Value = serde_json::from_str(&json_stdout).unwrap_or_else(|error| {
             panic!(
@@ -297,8 +291,6 @@ cases! {
     GraphPath => "graph path",
     GraphMap => "graph map",
     PlanWork => "plan",
-    GraphExported => "graph export",
-    GraphImported => "graph import",
     CallBreaks => "check calls",
     GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
@@ -716,14 +708,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
     t.case("graph inflight", &["graph", "inflight", "w"]);
     support::owner_grants(&t.base.join("state"), true);
-    let index = t.base.join("index.jsonl").display().to_string();
-    let index_json = t.base.join("index-json.jsonl").display().to_string();
-    t.case_twice(
-        "graph export",
-        &["graph", "export", "w", "--out", &index],
-        &["graph", "export", "w", "--out", &index_json],
-    );
-    t.case("graph import", &["graph", "import", "w", "--in", &index]);
     t.request(
         "graph context",
         "read",

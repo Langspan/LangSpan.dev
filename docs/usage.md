@@ -126,8 +126,6 @@ time:
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
 | `event_too_large` | No | The resulting event exceeds the event-page transport budget; send a smaller request. |
 | `host_not_offered` | No | The swarm requested a harness that is not offered. |
-| `index_export_failed` | No | The index export file could not be created or written. |
-| `index_import_refused` | No | The index file could not be imported, or the workspace has no complete scan yet. |
 | `index_unavailable` | Same ID | The source index is busy or not available. |
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |

@@ -31,8 +31,7 @@ mod unix {
         graph_query, observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
-        is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
     use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
@@ -473,16 +472,13 @@ mod unix {
         scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
-        let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
-                .spawn(move || {
-                    index_worker(index_receiver, transfer_receiver, sender, index, generation)
-                })?;
+                .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
@@ -531,7 +527,6 @@ mod unix {
             database: database.clone(),
             graph_path,
             directory: owner_directory,
-            transfer_sender,
             liveness_worker,
             workspace_reader,
             check_sender,

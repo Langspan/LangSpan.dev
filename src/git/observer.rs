@@ -390,14 +390,13 @@ pub(crate) fn worktree_changes(
     root: &Path,
     expected_repository: &str,
     deadline: Instant,
-) -> Option<BTreeSet<String>> {
-    let identity = crate::git::identity(root, deadline).ok()?;
-    if !same_root(root, &identity.root)
-        || repository_id(identity.common_dir.to_str()?) != expected_repository
-    {
-        return None;
+) -> Result<Option<BTreeSet<String>>, crate::git::GitError> {
+    let identity = crate::git::identity(root, deadline)?;
+    let repository = identity.common_dir.to_str().map(repository_id);
+    if !same_root(root, &identity.root) || repository.as_deref() != Some(expected_repository) {
+        return Ok(None);
     }
-    changed_paths(&identity.root, deadline).ok()
+    changed_paths(&identity.root, deadline).map(Some)
 }
 
 /// The paths `git status` reports as changed: staged, modified in the

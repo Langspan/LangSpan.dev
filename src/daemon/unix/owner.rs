@@ -1,9 +1,9 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
-    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
-    WATCH_EVERY, auto_check_of, boundary_session, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_transfer, next_workspace, observe_elsewhere, panic_for_test, rest_after,
-    retired, scan_due, scan_timing_of, stale_report, touched_workspace,
+    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
+    auto_check_of, boundary_session, handle, indexed_workspaces, interface_message, next_workspace,
+    observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_report,
+    touched_workspace,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
@@ -23,7 +23,6 @@ pub(super) struct Parts {
     pub(super) database: PathBuf,
     pub(super) graph_path: PathBuf,
     pub(super) directory: PathBuf,
-    pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
     pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
@@ -94,7 +93,7 @@ pub(super) struct Owner {
     pending_forget: BTreeSet<String>,
     prune_pending: bool,
     prune_in_flight: bool,
-    prune_retry_at: Option<Instant>,
+    pub(super) prune_retry_at: Option<Instant>,
     prune_backoff: Duration,
     prune_results_tx: mpsc::SyncSender<PruneResult>,
     prune_results_rx: mpsc::Receiver<PruneResult>,
@@ -267,8 +266,6 @@ impl Owner {
         }
         if let Some(refused) = stale_report(parts.store.state(), &job) {
             let _ = job.reply.send(refused);
-        } else if is_transfer(&job.request.command) {
-            forward_transfer(parts.store.state(), &parts.transfer_sender, job);
         } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&mut parts.store, job)
             && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
         {

@@ -7,8 +7,6 @@ different_repository
 different_task
 event_too_large
 host_not_offered
-index_export_failed
-index_import_refused
 index_unavailable
 internal
 invalid_adoption
