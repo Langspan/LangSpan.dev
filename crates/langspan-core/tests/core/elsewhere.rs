@@ -381,7 +381,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
             defer_messages: false,
             left: Vec::new(),
             inflight: Vec::new(),
-            inflight_partial: false,
             mentioned: Default::default(),
         };
         match ok(run(state, id, command, now)) {

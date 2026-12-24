@@ -164,12 +164,6 @@ pub struct Briefing {
     /// Changes owed to this session that a later briefing tells.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_changes: u32,
-    /// The source index has not finished a first scan of this session's
-    /// workspace or of another worktree of its repository, so `inflight`
-    /// may leave out work in flight there (issue #262). Not part of the
-    /// signature: it is said beside news, and is not news by itself.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inflight_partial: bool,
     /// Remembered notes about the workspace or about files this session
     /// works on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -250,7 +244,6 @@ fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
 
 struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
-    inflight_partial: bool,
     mentioned: &'a BTreeSet<String>,
     defer_messages: bool,
     left: &'a [String],
@@ -292,7 +285,6 @@ fn brief(
 ) -> Result<(FullBriefing, Vec<String>), CoreError> {
     let BriefInputs {
         inflight,
-        inflight_partial,
         mentioned,
         defer_messages,
         left,
@@ -422,7 +414,6 @@ fn brief(
             interface_notice_ids: notice_ids,
             omitted_changes: u32::try_from(owed.len() - inflight_notices.len()).unwrap_or(u32::MAX),
             inflight: inflight_notices,
-            inflight_partial,
             notes,
             messages,
             more_messages,
@@ -794,10 +785,9 @@ pub(crate) fn decide_brief(
         ));
     }
     let none = BTreeSet::new();
-    let (inflight, inflight_partial, mentioned) = match command {
+    let (inflight, mentioned) = match command {
         Command::BriefPrepared {
             inflight,
-            inflight_partial,
             mentioned,
             ..
         } => {
@@ -807,9 +797,9 @@ pub(crate) fn decide_brief(
                     "A briefing is offered at most 32 in-flight symbols",
                 ));
             }
-            (inflight.as_slice(), *inflight_partial, mentioned)
+            (inflight.as_slice(), mentioned)
         }
-        _ => (&[][..], false, &none),
+        _ => (&[][..], &none),
     };
     let defer_messages = matches!(
         command,
@@ -827,7 +817,6 @@ pub(crate) fn decide_brief(
         now_ms,
         BriefInputs {
             inflight,
-            inflight_partial,
             mentioned,
             defer_messages,
             left,

@@ -1192,7 +1192,6 @@ fn brief_with(
             defer_messages: false,
             left: Vec::new(),
             inflight,
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         now,
@@ -1200,49 +1199,6 @@ fn brief_with(
         Outcome::Briefing { briefing } => briefing,
         other => panic!("{other:?}"),
     }
-}
-
-/// Issue #262: the daemon's word that its index had no first scan of a
-/// worktree reaches the briefing, and alone does not make a briefing new.
-#[test]
-fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
-    let mut state = ready();
-    edited(&mut state, "carol", "src/quota.rs", 1_000);
-    edited(&mut state, "alice", "src/routes.rs", 1_000);
-    let mut prepared = |id: &str, now: u64, inflight_partial: bool| match ok(run(
-        &mut state,
-        id,
-        Command::BriefPrepared {
-            session_id: "alice".into(),
-            max_peers: 8,
-            deliver: true,
-            mid_turn: false,
-            recent: false,
-            mcp: false,
-            left: Vec::new(),
-            changes_only: false,
-            confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
-            defer_messages: false,
-            inflight: Vec::new(),
-            inflight_partial,
-            mentioned: Default::default(),
-        },
-        now,
-    )) {
-        Outcome::Briefing { briefing } => briefing,
-        other => panic!("{other:?}"),
-    };
-    let first = prepared("p1", 2_000, true);
-    assert!(first.inflight_partial && first.changed, "{first:?}");
-    let complete = prepared("p2", 2_500, false);
-    assert!(
-        !complete.inflight_partial && !complete.changed,
-        "{complete:?}"
-    );
-    let again = prepared("p3", 3_000, true);
-    assert!(again.inflight_partial && !again.changed, "{again:?}");
 }
 
 /// Roadmap C7, as the core decides it: what the daemon found in flight in
@@ -1318,7 +1274,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             defer_messages: false,
             left: Vec::new(),
             inflight: found(v3),
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         7_000,
@@ -1375,7 +1330,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
             defer_messages: false,
             left: Vec::new(),
             inflight: too_many,
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         3_000,
@@ -1505,7 +1459,6 @@ fn an_in_flight_signature_is_news_once() {
             defer_messages: false,
             left: Vec::new(),
             inflight: found(v1),
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         3_500,

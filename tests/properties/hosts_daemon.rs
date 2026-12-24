@@ -165,9 +165,8 @@ proptest! {
             .collect();
         let uses = callers.iter().zip(&looked_at[1..]).any(|(calls, looked)| *calls && *looked);
         let expected = if looked_at[0] || uses { vec![name.as_str()] } else { Vec::new() };
-        let (found, partial) =
+        let found =
             brief_inflight(&index, &state, &session, "main", &concerned).unwrap();
-        prop_assert!(!partial);
         let told: Vec<&str> = found.iter().map(|symbol| symbol.name.as_str()).collect();
         prop_assert_eq!(told, expected, "{:?}", concerned);
     }

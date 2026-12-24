@@ -538,7 +538,6 @@ pub struct BriefPrepared {
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
 }
 
@@ -556,7 +555,6 @@ impl BriefPrepared {
             changes_only,
             confirm,
             inflight,
-            inflight_partial,
             mentioned,
         } = self;
         Command::BriefPrepared {
@@ -573,7 +571,6 @@ impl BriefPrepared {
             confirm_inflight: false,
             defer_messages: false,
             inflight,
-            inflight_partial,
             mentioned,
         }
     }

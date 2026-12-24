@@ -867,8 +867,7 @@ pub enum Command {
     /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
     /// receipt stores the original `Brief`. `inflight` is what the daemon's
     /// source index found other worktrees have in flight that the session's
-    /// workspace mentions (roadmap C7), and `inflight_partial` that the
-    /// index had not finished a first scan of a worktree it reads.
+    /// workspace mentions (roadmap C7).
     #[serde(skip)]
     BriefPrepared {
         session_id: String,
@@ -888,8 +887,6 @@ pub enum Command {
         #[serde(default)]
         confirm_inflight: bool,
         inflight: Vec<InflightSymbol>,
-        #[serde(default)]
-        inflight_partial: bool,
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,

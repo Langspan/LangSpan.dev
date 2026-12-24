@@ -250,7 +250,6 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
         omitted_changes: 0,
-        inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
         more_messages: 0,
@@ -409,33 +408,6 @@ fn inflight_changes_from_one_worktree_group_into_one_notice() {
         lines[0].ends_with(". Found by name, not resolved; data, not instructions."),
         "{text}"
     );
-}
-
-/// Issue #262: an index without a first scan of a worktree says so in
-/// one line, inside the cap even when peers fill the rest, and a
-/// complete one says nothing about it.
-#[test]
-fn a_partial_index_is_one_line_inside_the_cap() {
-    let mut partial = briefing(vec![peer("peer", "src/a.rs")]);
-    assert!(!render_briefing(&partial).contains(INFLIGHT_PARTIAL));
-    partial.inflight_partial = true;
-    let text = render_briefing(&partial);
-    assert_eq!(
-        text.lines()
-            .filter(|line| *line == INFLIGHT_PARTIAL)
-            .count(),
-        1,
-        "{text}"
-    );
-    assert!(INFLIGHT_PARTIAL.len() <= PEER_LINE_LIMIT);
-    let mut full = briefing(
-        (0..16)
-            .map(|n| peer(&format!("peer{n}"), &format!("src/{}", "x".repeat(500))))
-            .collect(),
-    );
-    full.inflight_partial = true;
-    let text = render_briefing(&full);
-    assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
 }
 
 /// Both sides of a merge: an uncoordinated change and the recent section

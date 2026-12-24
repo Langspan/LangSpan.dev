@@ -572,10 +572,6 @@ use super::inflight::inflight_group_lines;
 #[cfg(test)]
 pub(crate) use super::inflight::inflight_line;
 
-/// What a briefing says when the source index has not finished a first scan
-/// of a worktree it compares (issue #262).
-pub(crate) const INFLIGHT_PARTIAL: &str = "The source index has not finished scanning every worktree of this repository yet, so work in flight in another worktree may be missing here.";
-
 /// One interface change in words, its names and signatures quoted.
 pub(crate) fn interface_change_text(change: &langspan_core::InterfaceChange) -> String {
     match (&change.before, &change.after) {
@@ -797,14 +793,6 @@ pub(crate) fn render_peers_placed(
         text.push_str(&line);
     }
     skipped += briefing.omitted_changes as usize;
-    if briefing.inflight_partial {
-        if text.len() + INFLIGHT_PARTIAL.len() + 1 + footer.len() + 96 > limit {
-            skipped += 1;
-        } else {
-            text.push_str(INFLIGHT_PARTIAL);
-            text.push('\n');
-        }
-    }
     if !briefing.stale_reads.is_empty() {
         let stale: Vec<String> = briefing
             .stale_reads

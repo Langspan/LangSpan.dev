@@ -31,7 +31,7 @@ pub(in crate::daemon) fn prepare_brief(
     let indexed = graph
         .zip(concern.as_ref())
         .filter(|(_, (_, paths))| !paths.is_empty());
-    let (mut inflight, inflight_partial) = indexed
+    let mut inflight = indexed
             .and_then(|(graph, (workspace_id, concerned))| {
                 brief_inflight(graph, state, session_id, workspace_id, concerned)
                 .inspect_err(|error| {
@@ -74,7 +74,6 @@ pub(in crate::daemon) fn prepare_brief(
         confirm_inflight: *confirm_inflight,
         defer_messages: defer_legacy,
         inflight,
-        inflight_partial,
         mentioned,
     }
 }

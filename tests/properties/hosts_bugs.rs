@@ -487,7 +487,6 @@ proptest! {
             confirm_messages: true,
             confirm_inflight: true,
             inflight: symbols.clone(),
-            inflight_partial: false,
             mentioned: BTreeSet::new(),
         };
         let mut owed: BTreeSet<String> = symbols.iter().map(|s| s.name.clone()).collect();

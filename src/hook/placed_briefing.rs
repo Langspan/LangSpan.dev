@@ -42,7 +42,6 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
         omitted_changes: 0,
-        inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
         more_messages: 0,

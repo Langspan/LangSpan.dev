@@ -61,10 +61,9 @@ pub use context::{
 };
 #[cfg(test)]
 use context::{
-    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, compose_context_within,
-    definitions_text, has_peer_content, inflight_line, render_checks, render_comparison,
-    render_peers_placed,
+    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, MORE_FAILURES,
+    PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, compose_context_within, definitions_text,
+    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};

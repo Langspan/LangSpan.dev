@@ -20,7 +20,6 @@ pub const CAPABILITIES: &[&str] = &[
     "delta_briefings",
     "exclusive_files",
     "inflight_output",
-    "inflight_partial",
     "intent_frames",
     "intent_lease",
     "intent_overlaps",

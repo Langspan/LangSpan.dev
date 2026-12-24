@@ -71,8 +71,6 @@ enum AdapterInput {
         #[serde(default)]
         inflight: Vec<InflightSymbol>,
         #[serde(default)]
-        inflight_partial: bool,
-        #[serde(default)]
         mentioned: BTreeSet<String>,
     },
     RememberPrepared {
@@ -153,7 +151,6 @@ impl From<AdapterInput> for Command {
                 changes_only,
                 confirm,
                 inflight,
-                inflight_partial,
                 mentioned,
             } => Command::BriefPrepared {
                 session_id,
@@ -169,7 +166,6 @@ impl From<AdapterInput> for Command {
                 confirm_inflight: false,
                 defer_messages: false,
                 inflight,
-                inflight_partial,
                 mentioned,
             },
             AdapterInput::RememberPrepared {

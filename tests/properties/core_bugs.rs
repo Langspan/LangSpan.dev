@@ -5,8 +5,8 @@ use crate::generators as g;
 use langspan::hook::PromptLines;
 use langspan_core::{
     BRIEF_HORIZON_MS, BuildError, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, MAX_BUILD_ERRORS, MAX_WRITERS_NAMED, ObservedFile, Outcome, SourceOrigin,
-    State, ToolResult, apply, briefing_concern, briefing_keys, decide,
+    MAX_BUILD_ERRORS, MAX_WRITERS_NAMED, ObservedFile, Outcome, SourceOrigin, State, ToolResult,
+    apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -481,79 +481,6 @@ proptest! {
                 matches!(stolen_out, Outcome::Error { ref code, .. } if code == "already_adopted");
             prop_assert!(stolen_refused, "expected already_adopted, got {stolen_out:?}");
         }
-    }
-
-    /// Issue #262: `BriefPrepared::inflight_partial` rides with the briefing
-    /// without changing `changed`, any other briefing field, or any emitted
-    /// event or briefing signature.
-    #[test]
-    fn inflight_partial_never_changes_what_counts_as_news(
-        has_peer_edit in any::<bool>(),
-        has_inflight in any::<bool>(),
-        already_briefed in any::<bool>(),
-        changes_only in any::<bool>(),
-        mid_turn in any::<bool>(),
-        deliver in any::<bool>(),
-    ) {
-        let mut h = CoreHarness::new();
-        h.register("me", "work", None);
-        h.register("peer", "work", None);
-        if has_peer_edit {
-            h.touch("peer", "src/lib.rs", 100);
-        }
-        let inflight = if has_inflight {
-            vec![InflightSymbol {
-                workspace_id: "other-wt".into(),
-                path: "src/api.rs".into(),
-                name: "parse".into(),
-                kind: "fn".into(),
-                signature: "pub fn parse() -> i32".into(),
-                mentioned_in: vec!["src/main.rs".into()],
-                renamed_from: None,
-            }]
-        } else {
-            Vec::new()
-        };
-        let make_cmd = |inflight_partial: bool| Command::BriefPrepared {
-            session_id: "me".into(),
-            max_peers: 16,
-            deliver,
-            mid_turn,
-            recent: false,
-            mcp: false,
-            left: Vec::new(),
-            changes_only,
-            confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
-            defer_messages: false,
-            inflight: inflight.clone(),
-            inflight_partial,
-            mentioned: BTreeSet::new(),
-        };
-        if already_briefed {
-            let mut setup_cmd = make_cmd(false);
-            if let Command::BriefPrepared { deliver, .. } = &mut setup_cmd {
-                *deliver = true;
-            }
-            h.ok(setup_cmd, 200);
-        }
-
-        let d_false = decide(&h.state, &make_cmd(false), "r-false", 300);
-        let d_true = decide(&h.state, &make_cmd(true), "r-true", 300);
-
-        prop_assert_eq!(&d_false.events, &d_true.events);
-        let (Outcome::Briefing { briefing: mut b_false }, Outcome::Briefing { briefing: mut b_true }) =
-            (d_false.outcome, d_true.outcome)
-        else {
-            return Err(TestCaseError::fail("expected Briefing outcomes"));
-        };
-        prop_assert!(!b_false.inflight_partial);
-        prop_assert!(b_true.inflight_partial);
-        prop_assert_eq!(b_false.changed, b_true.changed);
-        b_true.inflight_partial = false;
-        b_false.inflight_partial = false;
-        prop_assert_eq!(b_false, b_true);
     }
 
     /// Issue #531: with `Brief { confirm: true }`, newly shown briefing items
