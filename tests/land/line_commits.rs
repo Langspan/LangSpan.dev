@@ -322,3 +322,21 @@ fn a_shallow_clone_is_refused_before_anything_is_fetched() {
     let refs = git(&shallow, &["for-each-ref", "refs/langspan"]);
     assert_eq!(refs, "");
 }
+
+#[test]
+fn a_landing_names_the_files_its_check_added_to_the_checkout() {
+    let world = World::new();
+    let here = world.person().join("only-here.txt");
+    fs::write(&here, "never committed\n").unwrap();
+    let bring = format!(
+        "cp '{}' . && echo built > \"$(git rev-parse --git-common-dir)/info/exclude\" && touch built && grep -q never only-here.txt\n",
+        here.display()
+    );
+    world.during(&bring);
+    let (done, said) = world.land(&[&world.made("one.txt", "1\n")]);
+    assert!(done, "{said}");
+    assert!(
+        said.contains("1 changed or new file(s) that main does not hold: \"only-here.txt\""),
+        "{said}"
+    );
+}

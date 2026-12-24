@@ -156,7 +156,9 @@ LangSpan uses one checkout for every check of a repository. It discards tracked
 edits and removes untracked and ignored files there before each run, so keep
 reusable build output outside it. A check that needs a file Git ignores must
 fail when that file is missing; one that skips passes without checking
-anything. `commit --shared` runs the same check, on top of your `HEAD`.
+anything. `commit --shared` runs the same check, on top of your `HEAD`. After a check that passed,
+`langspan line land` names the files the check changed or added that Git neither
+holds nor ignores.
 
 ## An agent's push to the default branch
 

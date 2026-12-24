@@ -307,6 +307,7 @@ impl Place {
         let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
         let env = [(NOTED, process.as_path())];
+        let mut left = String::new();
         let run = |dir: &Path| {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
@@ -316,11 +317,13 @@ impl Place {
             let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
                 packages.keep(dir)?;
+                left = checkout::left(&self.own, dir)
+                    .unwrap_or_else(|why| format!(". What it left was not looked at: {why}"));
             }
             Ok(ran)
         };
         match checkout::run(&self.own, &self.root, commit, run)? {
-            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned()))),
+            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned(), left))),
             Ran::Exited(code) if !STOPPED.contains(&code) => Ok(None),
             _ => {
                 let limit = limit.as_secs();
@@ -334,7 +337,7 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
+    fn push(&self, Passed(commit, _): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
@@ -445,7 +448,7 @@ impl Place {
     }
 }
 
-struct Passed(String);
+struct Passed(String, String);
 
 pub(super) struct Waiting {
     id: String,
@@ -782,11 +785,13 @@ impl Place {
         let by = (&agreed, main);
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
-            let commit = passed.0.clone();
+            let (commit, left) = (passed.0.clone(), passed.1.clone());
             let moved = self.push(passed, &agreed)?;
             *taken &= moved.is_none();
             say(match moved.is_some() {
-                true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),
+                true => {
+                    format!("{count} piece(s) checked and on {onto}, now at {commit:.10}{left}")
+                }
                 false => format!("{onto} moved during the check: the line is made again"),
             });
             Ok::<_, Error>(moved.map_or(Next::Again, Next::On))
