@@ -2,7 +2,6 @@ use super::owner::{Flow, Owner, Parts};
 use super::*;
 use crate::git::observer::{FileKind, FileVersion, Snapshot};
 use crate::process::ProcessTable;
-use crate::store::VerifiedBaseline;
 use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::{
@@ -60,7 +59,7 @@ struct Harness {
     clock: ManualClock,
     owner: Option<Owner>,
     owner_rx: mpsc::Receiver<Job>,
-    _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
+    scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     transfer_sender: mpsc::SyncSender<Transfer>,
     _checks: mpsc::Receiver<auto_check::Message>,
@@ -138,7 +137,7 @@ impl Harness {
                 clock,
                 owner: Some(owner),
                 owner_rx,
-                _scan_jobs: scan_jobs,
+                scan_jobs,
                 scan_results,
                 transfer_sender,
                 _checks: checks,
@@ -173,12 +172,21 @@ impl Harness {
     }
 
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
-        let baseline = VerifiedBaseline::check(&of.root, None, &snapshot).unwrap();
+        self.deliver_after(crate::store::Previous::None, of, snapshot);
+    }
+
+    fn deliver_after(
+        &mut self,
+        previous: crate::store::Previous,
+        of: Registration,
+        snapshot: Snapshot,
+    ) {
+        let scanned = scan_worker::Scanned::of(&of.root, previous, Arc::new(snapshot));
         self.scan_results
             .send(ScanResult {
                 of,
-                snapshot: Ok((snapshot, baseline)),
-                took: Duration::from_millis(5),
+                snapshot: scanned,
+                took: Duration::from_millis(20),
             })
             .unwrap();
         self.step(None);
@@ -256,6 +264,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.owner.take();
+        self.owner_rx = mpsc::sync_channel(1).1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -535,4 +544,203 @@ fn failed_prune_retry_revalidates_reregistered_workspace() {
     assert!(graph_row_count(&h.graph_path, "revived") > 0);
     assert!(h.has_cached_scan(&revived_v1));
     assert!(!h.has_cached_scan(&dropped_v0));
+}
+
+#[test]
+fn every_scan_reaches_the_index_once_a_busy_indexer_is_free_again() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["one", "two", "three", "four", "five"];
+    let (mut h, dirs) = Harness::new("q", &ids.map(|id| (id, body)));
+    let busy = rusqlite::Connection::open(&h.graph_path).unwrap();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for id in ids {
+        let of = Registration {
+            workspace_id: id.into(),
+            root: dirs[id].clone(),
+            revision: 0,
+        };
+        h.deliver_scan(of, snapshot_of(&dirs[id], body));
+    }
+    busy.execute_batch("COMMIT").unwrap();
+    let graph = h.graph_path.clone();
+    let missing = || {
+        let empty = |id: &&str| graph_row_count(&graph, id) == 0;
+        ids.into_iter().filter(empty).collect::<Vec<_>>()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !missing().is_empty() && Instant::now() < deadline {
+        let job = h.owner_rx.recv_timeout(Duration::from_millis(5)).ok();
+        h.step(job);
+    }
+    assert_eq!(missing(), Vec::<&str>::new());
+}
+
+#[test]
+fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["large", "two", "three", "four"];
+    for (tag, unread) in [("on", [9, 6, 3, 0]), ("stuck", [9, 9, 9, 9])] {
+        let (mut h, dirs) = Harness::new(tag, &ids.map(|id| (id, body)));
+        let (mut others, mut left) = (0, unread.into_iter());
+        while !left.as_slice().is_empty() {
+            h.clock.advance(100);
+            let asked = h.owner_rx.try_recv().ok();
+            h.step(asked);
+            let Ok((of, _)) = h.scan_jobs.try_recv() else {
+                continue;
+            };
+            let id = of.workspace_id.clone();
+            let mut snapshot = snapshot_of(&dirs[&id], body);
+            if id == "large" {
+                snapshot.coverage.omitted = left.next().unwrap();
+            } else {
+                others += 1;
+            }
+            h.deliver_scan(of, snapshot);
+        }
+        assert_eq!(others <= 4, tag == "on", "{tag}: {others} scans of others");
+    }
+}
+
+impl Harness {
+    fn next_job(&mut self) -> (u64, Registration) {
+        let since = self.clock.ms.load(Ordering::SeqCst);
+        for _ in 0..20_000 {
+            let asked = self.owner_rx.try_recv().ok();
+            self.step(asked);
+            if let Ok((of, _)) = self.scan_jobs.try_recv() {
+                return (self.clock.ms.load(Ordering::SeqCst) - since, of);
+            }
+            self.clock.advance(50);
+        }
+        panic!("no scan in 1000 s");
+    }
+
+    fn end(&mut self, of: Registration, took: u64, snapshot: Result<Snapshot, &str>) {
+        self.clock.advance(took);
+        let snapshot = snapshot.map_err(Into::into);
+        let snapshot = snapshot.and_then(|snapshot| {
+            scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot))
+        });
+        let took = Duration::from_millis(took);
+        let result = ScanResult { of, snapshot, took };
+        self.scan_results.send(result).unwrap();
+        self.step(None);
+    }
+}
+
+#[test]
+fn looks_of_many_seconds_leave_time_for_everything_else() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let (mut h, dirs) = Harness::new("long", &[("large", body)]);
+    let mut left = 100_000;
+    let mut share = |h: &mut Harness, seconds: u64, took: u64, reads_on: bool| {
+        let (mut spent, mut passed) = (0, 0);
+        while passed < seconds * 1000 {
+            let (rested, of) = h.next_job();
+            left -= 1;
+            let mut snapshot = snapshot_of(&dirs["large"], body);
+            snapshot.coverage.omitted = left;
+            h.end(of, took, reads_on.then_some(snapshot).ok_or("no answer"));
+            (spent, passed) = (spent + took, passed + rested + took);
+        }
+        spent * 100 / passed
+    };
+    for took in [6_000, 15_000] {
+        let reading = share(&mut h, 600, took, true);
+        share(&mut h, 150, 20, false);
+        let quiet = share(&mut h, 3_000, took, false);
+        assert!(
+            reading <= 75 && quiet <= 5,
+            "looks of {took} ms took {reading} % while a map is read and {quiet} % in quiet"
+        );
+    }
+}
+
+#[test]
+fn a_session_that_asked_for_a_look_gets_it_after_one_that_ran_out_of_time() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["asked", "two", "three", "four"];
+    for (took, again) in [(8_000, true), (32_000, false), (20, false)] {
+        let (mut h, dirs) = Harness::new(&format!("late-{took}"), &ids.map(|id| (id, body)));
+        for _ in 0..=ids.len() {
+            let (_, of) = h.next_job();
+            let snapshot = snapshot_of(&dirs[&of.workspace_id], body);
+            h.end(of, 20, Ok(snapshot));
+        }
+        let register = Command::SessionRegister {
+            session_id: "s".into(),
+            workspace_id: "asked".into(),
+            parent: None,
+            headless: false,
+        };
+        h.request("begins", register);
+        let prompt = Command::SessionPrompt {
+            session_id: "s".into(),
+            summary: "work".into(),
+            line_digests: Vec::new(),
+        };
+        h.request("asks", prompt);
+        let mut looks = Vec::new();
+        while looks.len() < 4 {
+            let (_, of) = h.next_job();
+            looks.push(of.workspace_id.clone());
+            let first = of.workspace_id == "asked" && !looks[1..].contains(&of.workspace_id);
+            let failed = if first { took } else { 1_000 };
+            h.end(of, failed, Err("no time"));
+        }
+        let asked = looks.iter().filter(|id| *id == "asked").count();
+        assert_eq!(asked >= 2, again, "after {took} ms: {looks:?}");
+    }
+}
+
+#[test]
+fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["busy", "two", "three", "four"];
+    let (mut h, dirs) = Harness::new("stirs", &ids.map(|id| (id, body)));
+    let scans = |h: &mut Harness, seconds: u64, edits: bool| {
+        let mut turns = 0;
+        for step in 0..seconds * 20 {
+            h.clock.advance(50);
+            let asked = h.owner_rx.try_recv().ok();
+            h.step(asked);
+            if let Ok((of, previous)) = h.scan_jobs.try_recv() {
+                let id = of.workspace_id.clone();
+                let edit = format!("edit {step}");
+                let text = if edits && id == "busy" { &edit } else { body };
+                h.deliver_after(previous.unwrap(), of, snapshot_of(&dirs[&id], text));
+                turns += 1;
+            }
+        }
+        turns
+    };
+    let stirring = scans(&mut h, 20, true);
+    scans(&mut h, 130, false);
+    let quiet = scans(&mut h, 20, false);
+    assert!(
+        stirring >= 60,
+        "{stirring} turns while one checkout changes"
+    );
+    assert!((15..=21).contains(&quiet), "{quiet} turns in quiet");
 }

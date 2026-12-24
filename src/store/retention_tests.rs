@@ -182,6 +182,55 @@ fn a_compaction_stopped_part_way_is_whole_and_the_next_one_finishes_it() {
 }
 
 #[test]
+fn a_slice_deletes_only_after_the_one_before() {
+    let log = Log::new("bound");
+    log.fill("store");
+    let mut store = log.open("store");
+    let basis = store.compaction_basis(7).unwrap();
+    let Ok(plan) = basis.plan_beside(&log.path("store")).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    let count = |transaction: &Transaction<'_>, through: i64| -> i64 {
+        let through = params![through, plan.cutoff, plan.anchor];
+        let sql = format!("SELECT count(*) FROM events WHERE {REMOVED}");
+        let rows = transaction.query_row(&sql, through, |row| row.get(0));
+        rows.unwrap()
+    };
+    let transaction = store.connection.transaction().unwrap();
+    let after = 100;
+    let (below, all) = (count(&transaction, after), count(&transaction, plan.target));
+    assert!(0 < below && below < all);
+    plan.delete_events(&transaction, after, plan.target)
+        .unwrap();
+    assert_eq!(count(&transaction, plan.target), below);
+}
+
+#[test]
+fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
+    let log = Log::new("overtaken");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let basis = store.compaction_basis(12).unwrap();
+    let Ok(plan) = basis.plan_beside(&path).unwrap() else {
+        panic!("the compaction was refused")
+    };
+    store.begin_compaction(plan).unwrap();
+    assert!(store.compaction_step().unwrap().is_none());
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("the manual compaction was refused")
+    };
+    assert!(report.applied && report.events > 0);
+    let manual = kept(&path, i64::MAX);
+    let workspaces = store.state().workspaces().clone();
+    finish(&mut store);
+    assert_eq!(kept(&path, i64::MAX), manual);
+    assert!(super::super::chain::verify(&path).unwrap().ok);
+    drop(store);
+    assert_eq!(log.open("store").state().workspaces(), &workspaces);
+}
+
+#[test]
 fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     let log = Log::new("day-old");
     let mut store = log.open("store");
