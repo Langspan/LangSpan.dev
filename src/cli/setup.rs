@@ -1181,7 +1181,8 @@ fn plan_and_apply(
     if files > 0 {
         user_install(true, options, Mode::ApplyInSetup)?;
     }
-    crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    let named = home.explicit().then_some(home.home.as_path());
+    crate::ipc::autostart::remember_environment(&state_dir, named)?;
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
@@ -1197,13 +1198,9 @@ fn plan_and_apply(
         }
         ServicePlan::Unchanged(_) => {}
         ServicePlan::None(_) => {
-            let outcome = crate::ipc::autostart::ensure(
-                &state_dir,
-                &executable,
-                home.explicit().then_some(home.home.as_path()),
-                false,
-                std::time::Instant::now() + std::time::Duration::from_secs(5),
-            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let outcome =
+                crate::ipc::autostart::ensure(&state_dir, &executable, named, false, deadline);
             plan::show_start(outcome, &state_dir);
         }
     }

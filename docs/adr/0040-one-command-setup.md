@@ -109,7 +109,14 @@ directory, starts `langspan daemon --state-dir DIR` itself:
   keys and tokens are not passed on. Setup with `--home DIR` starts it with
   `HOME` set to `DIR` and without those directory overrides, `XDG_STATE_HOME`,
   `XDG_CONFIG_HOME` or `LANGSPAN_STATE_DIR`, as `--home` ignores them, so its
-  host checks read `DIR`.
+  host checks read `DIR`. `PATH`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are
+  the ones setup ran with, kept in `setup-environment.json` in the state
+  directory, so the first hook to come does not choose them for all agents.
+  Without that file they are the caller's.
+- **Outside a sandbox.** A process keeps the sandbox of the one that started
+  it. A caller with `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or
+  `SANDBOX_RUNTIME` in its environment starts none; Codex runs its hooks and
+  `langspan mcp` outside its sandbox, so they still do.
 - **Logged.** The caller writes one structured line to its stderr
   (`coordinator_started` with the process ID, or `coordinator_not_started`
   with the reason), and one line to `daemon.log`. A `daemon.log` over 8 MiB

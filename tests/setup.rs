@@ -780,6 +780,58 @@ fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
 }
 
 #[test]
+fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_inside_a_sandbox() {
+    let base = Base::new();
+    let home = base.home();
+    let state_dir = home.join(".local/state/langspan");
+    let (of_setup, of_hook) = (base.0.join("setup-bin"), base.0.join("hook-bin"));
+    let set_up = base.run(
+        &["setup", "--home", &home.to_string_lossy(), "--yes"],
+        Some(&of_setup),
+    );
+    assert!(set_up.status.success(), "{}", text(&set_up));
+    let end = || {
+        for pid in daemons_for(&base.0) {
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while client::accepts(&state_dir, deadline) {
+            assert!(Instant::now() < deadline, "the coordinator did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    end();
+    for sandbox in [
+        "CODEX_SANDBOX",
+        "CODEX_SANDBOX_NETWORK_DISABLED",
+        "SANDBOX_RUNTIME",
+    ] {
+        let output = base
+            .command(&["hook", "claude-code", "--state-dir"], Some(&of_hook))
+            .arg(&state_dir)
+            .env(sandbox, "1")
+            .output()
+            .unwrap();
+        let said = text(&output);
+        assert!(said.contains("inside_a_sandbox"), "{sandbox}: {said}");
+        assert!(daemons_for(&base.0).is_empty(), "{sandbox}");
+    }
+    let said = run_hook(&base.0, &state_dir, 4000, &of_hook).1;
+    assert!(said.contains("coordinator_started"), "{said}");
+    let started = daemons_for(&base.0);
+    let shown = Process::new("ps")
+        .args(["eww", "-o", "command=", "-p", &started[0].to_string()])
+        .output()
+        .unwrap();
+    let shown = text(&shown);
+    let path = shown.split(' ').find(|word| word.starts_with("PATH="));
+    let path = path.unwrap_or_else(|| panic!("{shown}"));
+    assert!(path.contains("/setup-bin:"), "{path}");
+    assert!(!path.contains("/hook-bin"), "{path}");
+}
+
+#[test]
 fn the_on_demand_start_can_be_turned_off() {
     let base = Base::new();
     let state_dir = base.0.join("state");
