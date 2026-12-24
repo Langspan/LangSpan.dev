@@ -1,7 +1,7 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
 
-use crate::flags::{number, plan_units};
+use crate::flags::number;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
@@ -248,84 +248,16 @@ pub(crate) fn request(
                 confirm_messages: false,
                 confirm_inflight: false,
             },
-            [
-                "graph",
-                query @ ("symbol" | "references" | "impact"),
-                workspace,
-                subject,
-            ] => {
+            ["graph", "references", workspace, subject] => {
                 let workspace_id: String = (*workspace).into();
                 let limit = u32::try_from(number(&mut options, "--limit", 50)?)
                     .map_err(|_| "--limit is too large")?;
-                match *query {
-                    "symbol" => Command::GraphSymbol {
-                        workspace_id,
-                        name: (*subject).into(),
-                        limit,
-                        detail: options.remove("--detail").is_some(),
-                        blind_in_scope: true,
-                        rank: options.remove("--rank").is_some(),
-                        session_id: options.remove("--session"),
-                        renamed: options.remove("--renamed").is_some(),
-                    },
-                    "references" => Command::GraphReferences {
-                        workspace_id,
-                        name: (*subject).into(),
-                        limit,
-                        blind_in_scope: true,
-                    },
-                    _ => Command::GraphImpact {
-                        workspace_id,
-                        path: (*subject).into(),
-                        limit,
-                        blind_in_scope: true,
-                        depth: u32::try_from(number(&mut options, "--depth", 1)?)
-                            .map_err(|_| "--depth must be between 1 and 3")?,
-                    },
+                Command::GraphReferences {
+                    workspace_id,
+                    name: (*subject).into(),
+                    limit,
                 }
             }
-            ["graph", "inflight", workspace] => Command::GraphInflight {
-                workspace_id: (*workspace).into(),
-            },
-            ["graph", "path", workspace, from, to] => Command::GraphPath {
-                workspace_id: (*workspace).into(),
-                from: (*from).into(),
-                to: (*to).into(),
-                max_hops: u32::try_from(number(
-                    &mut options,
-                    "--max-hops",
-                    langspan_core::DEFAULT_PATH_HOPS.into(),
-                )?)
-                .map_err(|_| "--max-hops must be between 1 and 6")?,
-            },
-            ["graph", "map", workspace] => Command::GraphMap {
-                workspace_id: (*workspace).into(),
-                depth: u32::try_from(number(&mut options, "--depth", 1)?)
-                    .map_err(|_| "--depth must be between 1 and 3")?,
-            },
-            ["plan", workspace] => Command::PlanWork {
-                workspace_id: (*workspace).into(),
-                units: plan_units(&mut options)?,
-            },
-            ["graph", "history", workspace, name] => {
-                let path = options.remove("--path");
-                Command::History {
-                    workspace_id: (*workspace).into(),
-                    name: (*name).into(),
-                    path,
-                    limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                        .map_err(|_| "--limit is too large")?,
-                    before_seq: options
-                        .remove("--before")
-                        .map(|seq| seq.parse().map_err(|_| "--before must be an integer"))
-                        .transpose()?,
-                }
-            }
-            ["graph", "blind-spots", workspace] => Command::GraphBlindSpots {
-                workspace_id: (*workspace).into(),
-                limit: u32::try_from(number(&mut options, "--limit", 50)?)
-                    .map_err(|_| "--limit is too large")?,
-            },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
                 Command::Recall {
@@ -444,20 +376,12 @@ pub(crate) fn request(
                 | Command::StatusRecords { .. }
                 | Command::Events { .. }
                 | Command::Changes { .. }
-                | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
-                | Command::GraphImpact { .. }
-                | Command::GraphBlindSpots { .. }
-                | Command::GraphPath { .. }
-                | Command::GraphMap { .. }
-                | Command::PlanWork { .. }
-                | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
                 | Command::Compact { .. }
-                | Command::History { .. }
                 | Command::Policy { .. }
                 | Command::WorkspaceList { .. }
                 | Command::TaskList { .. }

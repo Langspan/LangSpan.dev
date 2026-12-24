@@ -214,46 +214,8 @@ Usage: langspan --help
   land-cancel WORKSPACE --onto BRANCH --request-id ID
                                  Stop the waiting landing ID; it pushes nothing.
                                  Clears a landing an earlier version left held
-  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
-                                 [--detail]: with its body digest, calls, callers
-                                 by name, notes on its file and last check;
-                                 [--rank [--session SESSION]]: the most related
-                                 first, each with the files that mention it;
-                                 [--renamed]: under the newest name a recorded
-                                 rename of NAME leads to
-  graph references WORKSPACE NAME  Where a name is mentioned
-  graph impact WORKSPACE PATH    What a file exports and which files mention those names.
-                                 [--depth N]: 1 to 3 levels, each the files that
-                                 mention an export of the level before
-                                 All three match by name and report index coverage
-  graph path WORKSPACE FROM TO [--max-hops N]
-                                 The shortest chains of calls from FROM to TO, at
-                                 most 5, each N (1 to 6, default 4) calls at most;
-                                 found by name and by import path, not type-checked
-  graph map WORKSPACE [--depth D]
-                                 Areas at depth D (1 to 3): files, exports and
-                                 languages, and the imports and calls between them
-  plan WORKSPACE --units FILE.json
-                                 Split planned work into groups that touch no
-                                 common file and no name one exports and another
-                                 mentions. FILE: a list of {"id", "paths",
-                                 "symbols"}, 1 to 32 units. Read-only; says which
-                                 files a live admission holds
-  graph blind-spots WORKSPACE [--limit N]
-                                 Files the index cannot answer for: partial, never
-                                 parsed cleanly, waiting, too large, left out of the
-                                 scan, and other languages by extension
-  graph inflight WORKSPACE       Exported names other worktrees of the repository
-                                 added or changed and not committed, that this
-                                 workspace's files mention or import
-  graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
-                                 The recorded interface changes of definitions named
-                                 NAME, newest first (--limit 1 to 50, default 10):
-                                 before and after, the last session that reported
-                                 editing the file (not proof of authorship), its task
-                                 line, notes and messages naming the file within 30
-                                 minutes, and changes back to an earlier signature.
-                                 Reads only
+  graph references WORKSPACE NAME [--limit N]
+                                 Where a name is defined and where it is mentioned
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only

@@ -202,7 +202,7 @@ impl World {
     #[track_caller]
     pub fn wait_for_index(&self, symbol: &str, files: usize) {
         wait_for("the index to be current", Duration::from_secs(60), || {
-            let reply = self.json(&["graph", "symbol", "work", symbol]);
+            let reply = self.json(&["graph", "references", "work", symbol]);
             let coverage = &reply["coverage"];
             if coverage["current_files"] == files && coverage["indexable_files"] == files {
                 return Ok(());

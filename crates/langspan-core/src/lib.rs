@@ -20,7 +20,6 @@ mod decisions;
 mod error_code;
 mod event;
 mod flaky;
-mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
@@ -30,7 +29,6 @@ mod messages;
 mod notices;
 mod observation;
 mod outcome;
-mod plan;
 mod policy;
 mod protocol;
 mod push;
@@ -86,10 +84,6 @@ pub use flaky::{
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
 };
-pub use history::{
-    HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES, History, HistoryEntry,
-    HistoryMessage, HistoryNote, HistoryQuery, history as definition_history,
-};
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
@@ -102,10 +96,6 @@ pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
-pub use plan::{
-    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
-    PlanReason, PlanUnit, WorkPlan, plan_work,
-};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
@@ -141,7 +131,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
+pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -780,7 +770,6 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::StateSummary { .. }
-        | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
         | Command::Compact { .. }
@@ -789,15 +778,8 @@ fn decide_checked(
         | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
-        | Command::GraphPath { .. }
-        | Command::GraphMap { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }

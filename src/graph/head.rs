@@ -192,17 +192,8 @@ impl Index {
             .collect())
     }
 
-    /// The workspace's in-flight symbols, in path, name, kind and signature
-    /// order, at most `limit`.
-    pub(crate) fn inflight(
-        &self,
-        workspace_id: &str,
-        limit: usize,
-    ) -> Result<Vec<InflightRow>, Failure> {
-        self.inflight_after(workspace_id, None, limit)
-    }
-
-    /// As `inflight`, from the first row after `after` in that order.
+    /// The workspace's in-flight symbols after `after`, in path, name, kind and
+    /// signature order, at most `limit`.
     pub(crate) fn inflight_after(
         &self,
         workspace_id: &str,

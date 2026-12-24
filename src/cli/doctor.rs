@@ -95,7 +95,7 @@ pub(crate) fn findings(
     note(
         true,
         format!(
-            "Source index languages: {}. Other source files are listed by `langspan graph blind-spots`.",
+            "Source index languages: {}.",
             langspan_graph::Language::ALL
                 .iter()
                 .map(|language| language.name())
@@ -523,15 +523,10 @@ fn workspace_status_findings(
         if let Ok(Outcome::Graph { coverage, .. }) = ask(
             state_dir,
             "read".into(),
-            Command::GraphSymbol {
+            Command::GraphReferences {
                 workspace_id: id.clone(),
                 name: "_".into(),
                 limit: 1,
-                detail: false,
-                blind_in_scope: true,
-                rank: false,
-                session_id: None,
-                renamed: false,
             },
         ) {
             let behind = coverage.indexable_files - coverage.current_files;
@@ -553,7 +548,7 @@ fn workspace_status_findings(
                 note(
                     false,
                     format!(
-                        "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
+                        "Workspace {id}: the index cannot read {} supported file(s) in full.",
                         coverage.blind_in_scope
                     ),
                 );

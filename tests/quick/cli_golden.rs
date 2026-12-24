@@ -257,8 +257,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["events", "--after", "start"],
     &["events", "--limit", "all"],
     &["changes", "w", "--after", "start"],
-    &["graph", "history", "w", "name", "--before", "then"],
-    &["graph", "impact", "w", "a.rs", "--depth", "99999999999"],
     &["graph", "export", "w"],
     &["graph", "import", "w"],
     &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],

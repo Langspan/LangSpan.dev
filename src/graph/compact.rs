@@ -168,14 +168,7 @@ mod tests {
         let mut index = Index::open(&path).unwrap();
         let index_one = |index: &mut Index, id: &str| {
             index
-                .update(
-                    id,
-                    &dir,
-                    0,
-                    &scan,
-                    1,
-                    Instant::now() + Duration::from_secs(30),
-                )
+                .update(id, &dir, 0, &scan, Instant::now() + Duration::from_secs(30))
                 .unwrap();
         };
         index_one(&mut index, "keep");
@@ -222,17 +215,17 @@ mod tests {
         reader
             .execute_batch("BEGIN; SELECT count(*) FROM files;")
             .unwrap();
-        index.update("one", &dir, 0, &scan, 1, far).unwrap();
-        assert!(index.update("one", &dir, 0, &scan, 1, far).is_err());
+        index.update("one", &dir, 0, &scan, far).unwrap();
+        assert!(index.update("one", &dir, 0, &scan, far).is_err());
         assert!(index.deferred(), "a reader holds the log");
         reader.execute_batch("COMMIT").unwrap();
 
         index.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let failed = index.update("one", &dir, 0, &scan, 1, far).unwrap_err();
+        let failed = index.update("one", &dir, 0, &scan, far).unwrap_err();
         assert!(!failed.to_string().contains("deferred"), "{failed}");
         assert!(!index.deferred(), "no reader holds the log: {failed}");
         index.connection.execute_batch("COMMIT").unwrap();
-        index.update("one", &dir, 0, &scan, 1, far).unwrap();
+        index.update("one", &dir, 0, &scan, far).unwrap();
         assert!(!index.checkpoint_pending);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -257,7 +250,6 @@ mod tests {
                 &dir,
                 0,
                 &scan,
-                1,
                 Instant::now() + Duration::from_secs(30),
             )
             .unwrap();

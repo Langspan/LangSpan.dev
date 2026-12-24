@@ -1,19 +1,13 @@
 use super::*;
 use crate::protocol;
-use langspan_core::{GraphCoverage, SymbolNote, SymbolRef};
+use langspan_core::{GraphCoverage, SymbolRef};
 
 #[test]
-fn a_detailed_answer_keeps_the_definitions_that_fit_one_frame() {
+fn a_long_answer_keeps_the_definitions_that_fit_one_frame() {
     let symbol = |index: usize| SymbolRef {
         path: format!("src/file{index}.rs"),
         name: "upload".into(),
-        notes: Some(vec![
-            SymbolNote {
-                id: "note".into(),
-                text: "x".repeat(300),
-            };
-            4
-        ]),
+        signature: "x".repeat(1200),
         ..SymbolRef::default()
     };
     let coverage = GraphCoverage::default();
@@ -33,11 +27,8 @@ fn a_detailed_answer_keeps_the_definitions_that_fit_one_frame() {
         outcome: Outcome::Graph {
             symbols: many,
             references: Vec::new(),
-            resolution: Some("name".into()),
             coverage,
             truncated: true,
-            levels: None,
-            renamed: None,
         },
     };
     protocol::encode(&response).expect("fits one frame");
@@ -159,96 +150,4 @@ fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     assert!(!names.is_empty() && names.len() < 12, "{}", names.len());
     assert_eq!(names[0].name, "name_0");
     encodes(names);
-}
-
-#[test]
-fn impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so() {
-    use langspan_core::{ImpactFile, ImpactLevel};
-    let file = |level: u32, n: u32| ImpactFile {
-        path: format!("src/{level}/{n:03}/{}.rs", "x".repeat(200)),
-        via: "name".into(),
-        from: format!("src/{}.rs", "y".repeat(200)),
-    };
-    let mut levels: Vec<ImpactLevel> = (1..=3)
-        .map(|level| ImpactLevel {
-            level,
-            files: (0..100).map(|n| file(level, n)).collect(),
-            truncated: false,
-        })
-        .collect();
-    let coverage = GraphCoverage::default();
-    fit_levels(&mut levels, &(&coverage,));
-    assert!(!levels[0].truncated, "the first level fits whole");
-    assert!(levels[1].truncated && levels[2].truncated);
-    assert!(levels[1].files.len() < 100);
-    assert_eq!(levels[2].files, []);
-    let response = Response {
-        version: PROTOCOL_VERSION,
-        request_id: "r".repeat(128),
-        replayed: false,
-        generation: u64::MAX,
-        lease_valid: None,
-        outcome: Outcome::Graph {
-            symbols: Vec::new(),
-            references: Vec::new(),
-            resolution: Some("name".into()),
-            coverage,
-            truncated: true,
-            levels: Some(levels),
-            renamed: None,
-        },
-    };
-    protocol::encode(&response).expect("fits one frame");
-}
-
-#[test]
-fn blind_spots_with_long_paths_keep_one_common_prefix_that_fits_one_frame() {
-    let paths = |list: &str| -> Vec<String> {
-        (0..200)
-            .map(|n| format!("{list}/{n:03}/{}", "x".repeat(200)))
-            .collect()
-    };
-    let full = langspan_core::BlindSpots {
-        partial: paths("p")
-            .into_iter()
-            .map(|path| langspan_core::PartialFile { path, since_ms: 1 })
-            .collect(),
-        never_clean: paths("n"),
-        waiting: paths("w"),
-        too_large: paths("t"),
-        unscanned: paths("u"),
-        ..Default::default()
-    };
-    let coverage = GraphCoverage::default();
-    let mut small = langspan_core::BlindSpots {
-        waiting: vec!["src/a.rs".into()],
-        ..Default::default()
-    };
-    assert!(!fit_blind_spots(&mut small, &coverage, None));
-    assert_eq!(small.waiting, ["src/a.rs"]);
-
-    let mut first = full.clone();
-    assert!(fit_blind_spots(&mut first, &coverage, None), "said so");
-    let kept = first.waiting.len();
-    assert!(kept > 10 && kept < 200, "{kept}");
-    assert_eq!(first.partial.len(), kept);
-    assert_eq!(first.unscanned.len(), kept);
-    assert_eq!(first.waiting[..], full.waiting[..kept], "a prefix");
-    let mut again = full.clone();
-    fit_blind_spots(&mut again, &coverage, None);
-    assert_eq!(again, first, "the same on every call");
-    let response = Response {
-        version: PROTOCOL_VERSION,
-        request_id: "r".repeat(128),
-        replayed: false,
-        generation: u64::MAX,
-        lease_valid: None,
-        outcome: Outcome::GraphBlindSpots {
-            blind_spots: first,
-            coverage,
-            scan_failure: None,
-            truncated: true,
-        },
-    };
-    protocol::encode(&response).expect("fits one frame");
 }

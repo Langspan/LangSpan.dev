@@ -3028,7 +3028,7 @@ impl World {
         Some(connection)
     }
     fn definitions_settled(&self) -> (bool, String) {
-        let (_, text) = self.cli(&["graph", "symbol", "app", "save", "--json"]);
+        let (_, text) = self.cli(&["graph", "references", "app", "save", "--json"]);
         let outcome = serde_json::from_str::<serde_json::Value>(&text)
             .map(|value| value["outcome"].clone())
             .unwrap_or_default();
@@ -3044,7 +3044,7 @@ impl World {
         {
             return (false, text);
         }
-        let (_, run_text) = self.cli(&["graph", "symbol", "app", "run", "--json"]);
+        let (_, run_text) = self.cli(&["graph", "references", "app", "run", "--json"]);
         let has_run = serde_json::from_str::<serde_json::Value>(&run_text)
             .ok()
             .and_then(|value| {
@@ -3351,7 +3351,7 @@ fn definitions_wait_rejects_pre_commit_and_empty_source_scans() {
     World::poll_until(
         Duration::from_secs(15),
         || {
-            let (_, text) = w.cli(&["graph", "symbol", "app", "save", "--json"]);
+            let (_, text) = w.cli(&["graph", "references", "app", "save", "--json"]);
             let coverage = serde_json::from_str::<serde_json::Value>(&text)
                 .map(|value| value["outcome"]["coverage"].clone())
                 .unwrap_or_default();
@@ -3371,7 +3371,7 @@ fn definitions_wait_rejects_pre_commit_and_empty_source_scans() {
     World::poll_until(
         Duration::from_secs(15),
         || {
-            let (_, text) = w.cli(&["graph", "symbol", "app", "run", "--json"]);
+            let (_, text) = w.cli(&["graph", "references", "app", "run", "--json"]);
             let has_run = serde_json::from_str::<serde_json::Value>(&text)
                 .ok()
                 .and_then(|value| {

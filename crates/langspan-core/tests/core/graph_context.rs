@@ -461,10 +461,6 @@ fn the_ranked_wire_form_is_strict_and_the_plain_one_unchanged() {
     ));
     assert_eq!(serde_json::to_string(&command).unwrap(), plain);
 
-    let symbol = r#"{"op":"graph_symbol","workspace_id":"work","name":"upload","limit":5,"rank":true,"session_id":"codex.bob"}"#;
-    let command: Command = serde_json::from_str(symbol).unwrap();
-    assert_eq!(serde_json::to_string(&command).unwrap(), symbol);
-
     let reason = serde_json::to_string(&RankReason::PeerEditing {
         session_id: "codex.bob".into(),
     })
