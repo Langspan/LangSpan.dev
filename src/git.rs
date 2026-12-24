@@ -604,18 +604,38 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
+    run_locking(cwd, args, env, deadline, limit, Locks::None)
+}
+
+/// Whether Git may write back what it learned, to the index it was given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Locks {
+    None,
+    #[cfg(unix)]
+    Optional,
+}
+
+pub(crate) fn run_locking(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    deadline: Instant,
+    limit: usize,
+    locks: Locks,
+) -> Result<Ran, GitError> {
     use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
     let mut command = Command::new("git");
     command
-        .arg("--no-optional-locks")
+        .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")
         .arg(plain(cwd.as_os_str()))
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
+        .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
     match bounded::run(
         &mut command,

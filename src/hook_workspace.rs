@@ -209,8 +209,9 @@ fn resolve_user_event(
 ) -> Result<Config, Reply> {
     let root = user_event_root(config.vendor, cwd, deadline.by, event, !config.native_grok)?;
     let mut resolved = config.clone();
-    resolved.workspace_id =
-        adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
+    let adopted = adopted_workspace_id(config, &root, deadline);
+    resolved.registered = adopted.is_some();
+    resolved.workspace_id = adopted.unwrap_or_else(|| user_workspace_id(&root));
     resolved.root = root;
     Ok(resolved)
 }
@@ -260,7 +261,7 @@ fn user_event_root(
     Ok(git.root)
 }
 
-/// Returns the ID this root is already registered under, if the coordinator has it under another.
+/// Returns the ID this root is registered under. The request ID is new, so no old receipt answers.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
@@ -268,7 +269,10 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) ->
         .call(
             &config.state_dir,
             &Request::new(
-                wire_id("workspace", &[&derived, &root_text]),
+                wire_id(
+                    "workspace",
+                    &[&derived, &root_text, &crate::shell::run_nonce()],
+                ),
                 Command::WorkspaceRegister {
                     workspace_id: derived,
                     root: root_text,

@@ -31,7 +31,32 @@ fn record(state_dir: &Path, root: &Path, ids: (&str, &str), deadline: Instant) {
     record_from(crate::shell::now_ms(), state_dir, root, ids, deadline);
 }
 
-pub(super) fn record_from(
+#[derive(Default)]
+pub(super) struct Recording(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.0.take().map(std::thread::JoinHandle::join);
+    }
+}
+
+pub(super) fn record_apart(
+    at_ms: u64,
+    config: &super::Config,
+    (session_id, by): (&str, &str),
+    deadline: Instant,
+) -> Recording {
+    let (state_dir, root) = (config.state_dir.clone(), config.root.clone());
+    if std::fs::symlink_metadata(path(&state_dir, session_id)).is_ok() {
+        return Recording::default();
+    }
+    let (session_id, by) = (session_id.to_owned(), by.to_owned());
+    Recording(Some(std::thread::spawn(move || {
+        record_from(at_ms, &state_dir, &root, (&session_id, &by), deadline);
+    })))
+}
+
+fn record_from(
     at_ms: u64,
     state_dir: &Path,
     root: &Path,
@@ -45,16 +70,8 @@ pub(super) fn record_from(
     {
         return;
     }
-    let head = git_out(
-        root,
-        &["rev-parse", "--verify", "--quiet", "HEAD"],
-        deadline,
-        256,
-    )
-    .map(|head| String::from_utf8_lossy(&head).trim().to_owned())
-    .filter(|head| Oid::is_valid(head));
-    let start = head.and_then(|oid| {
-        let dirty = dirty_files(root, &oid, deadline)?;
+    let start = crate::shell::differing(state_dir, root, deadline).and_then(|(oid, paths)| {
+        let dirty = versions(root, paths)?;
         let by = by.to_owned();
         serde_json::to_vec(&Start {
             oid,
@@ -70,42 +87,21 @@ pub(super) fn record_from(
     }
 }
 
-fn dirty_files(root: &Path, head: &str, deadline: Instant) -> Option<Dirty> {
-    let empty = ["hash-object", "-t", "tree", "--no-filters", "/dev/null"];
-    let empty = String::from_utf8(git_out(root, &empty, deadline, 256)?).ok()?;
-    let attrs = format!("--attr-source={}", empty.trim());
-    let limit = usize::try_from(MAX_BYTES).ok()?;
-    let changed = [
-        attrs.as_str(),
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--relative",
-        "--name-only",
-        "-z",
-        head,
-    ];
-    let changed = git_out(root, &changed, deadline, limit)?;
-    let others = ["ls-files", "-z", "--others", "--exclude-standard"];
-    let others = git_out(root, &others, deadline, limit)?;
-    let paths: Vec<&[u8]> = changed
-        .split(|&b| b == 0)
-        .chain(others.split(|&b| b == 0))
-        .filter(|path| !path.is_empty())
-        .collect();
-    if paths.len() > MAX_DIRTY {
-        return None;
-    }
+fn versions(root: &Path, paths: Vec<String>) -> Option<Dirty> {
     let max = crate::fs::file_state::MAX_VERSION_BYTES;
-    paths
-        .into_iter()
-        .map(|path| {
-            let path = String::from_utf8(path.to_vec()).ok()?;
-            let version = crate::fs::file_state::read_within(root, &path, max)
-                .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()));
-            Some((path, version))
-        })
-        .collect()
+    let version = |path: &str| {
+        crate::fs::file_state::read_within(root, path, max)
+            .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()))
+    };
+    (paths.len() <= MAX_DIRTY).then(|| {
+        paths
+            .into_iter()
+            .map(|path| {
+                let version = version(&path);
+                (path, version)
+            })
+            .collect()
+    })
 }
 
 type Dirty = std::collections::BTreeMap<String, Option<langspan_core::FileState>>;
@@ -300,6 +296,65 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn every_kind_of_checkout_records_what_differs_from_its_commit() {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        for (format, below, linked) in [
+            ("sha1", "", false),
+            ("sha1", "sub dir", false),
+            ("sha1", "sub dir", true),
+            ("sha256", "", false),
+            ("sha256", "sub dir", true),
+        ] {
+            let (dir, state) = (scratch("kinds"), scratch("kinds-state"));
+            let main = std::fs::canonicalize(&dir).unwrap().join("main");
+            std::fs::create_dir_all(main.join("sub dir")).unwrap();
+            let git = |root: &Path, args: &[&str]| {
+                crate::git::output(root, args, deadline, 1 << 16).unwrap()
+            };
+            git(&main, &["init", "--quiet", "--object-format", format]);
+            std::fs::write(main.join(".gitignore"), "ignored\n").unwrap();
+            for name in ["same", "edited", "staged", "gone"] {
+                std::fs::write(main.join("sub dir").join(name), "x\n").unwrap();
+            }
+            committed(&main, deadline);
+            let top = if linked {
+                git(&main, &["worktree", "add", "-q", "--detach", "../linked"]);
+                main.with_file_name("linked")
+            } else {
+                main.clone()
+            };
+            let sub = top.join("sub dir");
+            for name in ["edited", "staged", "new", "ignored"] {
+                std::fs::write(sub.join(name), "y\n").unwrap();
+            }
+            std::fs::write(top.join("above"), "y\n").unwrap();
+            std::fs::remove_file(sub.join("gone")).unwrap();
+            git(&top, &["add", "sub dir/staged"]);
+            let root = if below.is_empty() {
+                top
+            } else {
+                top.join(below)
+            };
+            record(&state, &root, ("s", "start"), deadline);
+            let start = recorded(&state, "s").unwrap();
+            let mut expected = ["edited", "gone", "new", "staged"]
+                .map(str::to_owned)
+                .to_vec();
+            if below.is_empty() {
+                expected = expected
+                    .iter()
+                    .map(|name| format!("sub dir/{name}"))
+                    .collect();
+                expected.insert(0, "above".to_owned());
+            }
+            let found: Vec<String> = start.dirty.keys().cloned().collect();
+            assert_eq!(found, expected, "{format} {below} {linked}");
+            let _ = std::fs::remove_dir_all(&dir);
+            let _ = std::fs::remove_dir_all(&state);
+        }
     }
 
     #[test]

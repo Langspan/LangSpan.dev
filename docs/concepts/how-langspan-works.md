@@ -45,7 +45,7 @@ coordinator, which is the only writer of the state.*
 | Hooks | `langspan hook HOST`, started by the host for each tool call | Turn the host's event into a request, and carry the answer back to the agent as a briefing, a refusal or a notice. |
 | Coordinator | `langspan daemon`, a login service that `langspan setup` installs | Decides holds, keeps sessions, messages and checks, and answers only your user, on an owner-only Unix socket. |
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
-| Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
+| Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it without writing your index: around a shell command it asks Git with its own copy of the index, kept in the state directory. It changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
 | Status line | `langspan statusline`, run by Claude Code or Grok Build | Shows how many agents are working, what needs you and the conflicts prevented today. |
 

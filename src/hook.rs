@@ -235,19 +235,21 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn attach(&self, ids: &Identities) -> Result<(), Failure> {
+    fn attach(&self, ids: &Identities) -> Result<baseline::Recording, Failure> {
         let root = self.root.to_string_lossy().into_owned();
         let registered_ms = crate::shell::now_ms();
-        self.call(
-            wire_id(
-                "workspace-op",
-                &[&self.config.workspace_id, &root, &ids.operation_id],
-            ),
-            Command::WorkspaceRegister {
-                workspace_id: self.config.workspace_id.clone(),
-                root,
-            },
-        )?;
+        if !self.config.registered {
+            self.call(
+                wire_id(
+                    "workspace-op",
+                    &[&self.config.workspace_id, &root, &ids.operation_id],
+                ),
+                Command::WorkspaceRegister {
+                    workspace_id: self.config.workspace_id.clone(),
+                    root,
+                },
+            )?;
+        }
         self.call(
             ids.register.clone(),
             Command::SessionRegister {
@@ -257,10 +259,9 @@ impl<'a> Session<'a> {
                 headless: self.headless,
             },
         )?;
-        baseline::record_from(
+        let recording = baseline::record_apart(
             registered_ms,
-            &self.config.state_dir,
-            self.root,
+            self.config,
             (&ids.session_id, &ids.operation_id),
             self.deadline,
         );
@@ -270,7 +271,7 @@ impl<'a> Session<'a> {
         if !self.default_presence() {
             self.set_presence(ids)?;
         }
-        Ok(())
+        Ok(recording)
     }
 
     fn default_presence(&self) -> bool {
