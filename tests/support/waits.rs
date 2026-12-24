@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 /// Waits for `ready` to return `Ok`, looking every 20 ms, and returns its
 /// value. After `limit` it fails, naming `what` it waited for and the last
 /// `Err` it saw. Use it, not a fixed sleep, before an assertion (issue

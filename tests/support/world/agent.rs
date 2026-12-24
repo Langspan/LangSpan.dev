@@ -5,7 +5,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{HookRun, World, hermetic, hook_command};
+use super::{super::hook_command, HookRun, World, hermetic};
 
 pub const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 pub const BOB: &str = "00000000-0000-4000-8000-00000000000b";

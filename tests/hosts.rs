@@ -2,7 +2,6 @@
 
 #[path = "support/fixture_name.rs"]
 mod fixture_name;
-#[allow(dead_code)]
 mod support;
 
 #[path = "hosts/antigravity.rs"]

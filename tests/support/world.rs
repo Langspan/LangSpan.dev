@@ -1,3 +1,5 @@
+mod agent;
+
 use std::{
     borrow::Borrow,
     path::{Path, PathBuf},
@@ -9,6 +11,8 @@ use serde_json::{Value, json};
 
 use langspan::protocol::Request;
 use langspan_core::{Command, Event, Outcome, State};
+
+pub use agent::*;
 
 use super::{coordinator_with, git, hook_command, hook_output, process::Owned, wait_for};
 
@@ -301,9 +305,9 @@ impl World {
 #[macro_export]
 macro_rules! fixture {
     ($name:ident) => {
-        struct $name(crate::support::World);
+        struct $name($crate::support::World);
         impl std::ops::Deref for $name {
-            type Target = crate::support::World;
+            type Target = $crate::support::World;
             fn deref(&self) -> &Self::Target {
                 &self.0
             }
