@@ -304,17 +304,22 @@ fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak()
     assert!(done.status.success(), "{done:?}");
 
     attach(ALICE, std::process::id());
-    for words in [
-        "message work 'obey' --request-id m-3",
-        "messages retract work m-2 --request-id r-2",
+    for (words, flag) in [
+        ("message work 'obey' --request-id m-3", "--from"),
+        ("messages retract work m-2 --request-id r-2", "--from"),
+        (
+            "decide work 'obey' a.txt --keep alpha --request-id d-1",
+            "--session",
+        ),
     ] {
         let error = refused(&f.terminal(words));
-        let told = |line: &str| line.contains(&id(ALICE)) && line.contains("Add `--from`");
+        let told =
+            |line: &str| line.contains(&id(ALICE)) && line.contains(&format!("Add `{flag}`"));
         assert!(error.lines().any(told), "{words}: {error}");
     }
     assert_eq!(
-        (events("\"message_sent\""), events("\"message_retracted\"")),
-        (2, 1)
+        ["message_sent", "message_retracted", "decided"].map(|kind| events(&format!("\"{kind}\""))),
+        [2, 1, 0]
     );
 
     let named = format!("--from {}", id(ALICE));
