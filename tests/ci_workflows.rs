@@ -2350,93 +2350,71 @@ fn assert_fast_targets_built(printed: &[String]) {
     }
 }
 
+/// Each refusal must come before any check, which would fail outside the
+/// repository with another exit code.
 #[test]
-fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
-    let dir = temp_dir("check-lane");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_LANE", "quick")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains(
+fn the_check_scripts_refuse_a_wrong_setting_before_they_run_anything() {
+    const LANE: &str = "LANGSPAN_CHECK_LANE";
+    const ARCHIVE: (&str, &str) = ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst");
+    let refuses = |script: &str, env: &[(&str, &str)], expected: &str| {
+        let dir = temp_dir("check-refusal");
+        let out = Command::new("sh")
+            .arg(root().join("scripts").join(script))
+            .current_dir(&dir)
+            .env_remove("LANGSPAN_TEST_ARCHIVE")
+            .env_remove("LANGSPAN_TEST_PARTITION")
+            .env_remove("LANGSPAN_TEST_SHARD")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.status.code(), Some(2), "{env:?}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(expected), "{env:?}: {stderr}");
+    };
+    for (env, expected) in [
+        (
+            &[(LANE, "quick")][..],
             "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard or lint",
         ),
-        "{stderr}"
-    );
-}
-
-/// Runs check.sh outside the repository with `env`; returns (exit code,
-/// stderr). A refusal must come before any check, which would fail there.
-fn check_sh_refusal(name: &str, env: &[(&str, &str)]) -> (Option<i32>, String) {
-    let dir = temp_dir(name);
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env_remove("LANGSPAN_TEST_ARCHIVE")
-        .env_remove("LANGSPAN_TEST_PARTITION")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into(),
-    )
-}
-
-#[test]
-fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
-    for lane in ["build", "shard"] {
-        let (code, stderr) = check_sh_refusal("check-archive", &[("LANGSPAN_CHECK_LANE", lane)]);
-        assert_eq!(code, Some(2), "{stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "the {lane} lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path"
-            )),
-            "{stderr}"
-        );
+        (
+            &[("LANGSPAN_CHECK_PORTABLE", "no")],
+            "LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false",
+        ),
+        (
+            &[("LANGSPAN_CHECK_LINT", "no")],
+            "LANGSPAN_CHECK_LINT is 'no'; set it to true or false",
+        ),
+        (
+            &[(LANE, "lint"), ("LANGSPAN_CHECK_LINT", "false")],
+            "the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips",
+        ),
+        (
+            &[(LANE, "build")],
+            "the build lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+        (
+            &[(LANE, "shard")],
+            "the shard lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+    ] {
+        refuses("check.sh", env, expected);
     }
     for partition in ["", "1/4", "count:1/4", "hash:1/4", "slice:0/4", "slice:1"] {
-        let (code, stderr) = check_sh_refusal(
-            "check-partition",
+        refuses(
+            "check.sh",
             &[
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst"),
+                (LANE, "shard"),
+                ARCHIVE,
                 ("LANGSPAN_TEST_PARTITION", partition),
             ],
-        );
-        assert_eq!(code, Some(2), "{partition}: {stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"
-            )),
-            "{stderr}"
+            &format!("LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"),
         );
     }
-}
-
-#[test]
-fn the_shard_stage_refuses_to_run_without_its_shard() {
-    let dir = temp_dir("foreign-home-shard");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/test-foreign-home.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_TEST_STAGE", "shard")
-        .env("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst")
-        .env_remove("LANGSPAN_TEST_SHARD")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
-        "{out:?}"
+    refuses(
+        "test-foreign-home.sh",
+        &[("LANGSPAN_TEST_STAGE", "shard"), ARCHIVE],
+        "the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N",
     );
 }
 
@@ -2655,46 +2633,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     for command in ["cargo clippy", "test-foreign-home.sh"] {
         assert!(!skipped.contains(command), "macOS skips {command}");
     }
-}
-
-#[test]
-fn check_sh_refuses_an_unknown_portable_setting_before_it_runs_anything() {
-    let dir = temp_dir("check-portable");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_PORTABLE", "no")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
-    let (code, stderr) = check_sh_refusal("check-lint", &[("LANGSPAN_CHECK_LINT", "no")]);
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_LINT is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-    let (code, stderr) = check_sh_refusal(
-        "check-lint",
-        &[
-            ("LANGSPAN_CHECK_LANE", "lint"),
-            ("LANGSPAN_CHECK_LINT", "false"),
-        ],
-    );
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips"),
-        "{stderr}"
-    );
 }
 
 /// Runs check.sh outside the repository with a `cargo` on PATH that only
