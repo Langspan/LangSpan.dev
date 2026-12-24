@@ -122,7 +122,7 @@ impl Written {
         let Some(commands) = commands else {
             return self.unknown.push(cwd.dir.clone());
         };
-        let mut here = cwd.clone();
+        let (mut here, mut moved) = (cwd.clone(), false);
         for command in &commands {
             for text in &command.substituted {
                 self.read(text, &here, nesting + 1);
@@ -131,7 +131,8 @@ impl Written {
             match command_words(&command.words) {
                 [] => {}
                 [cd, to @ ..] if ["cd", "pushd"].contains(&cd.text.as_str()) => {
-                    here = match to.last() {
+                    moved = true;
+                    here = match to.last().filter(|to| to.text != "-") {
                         Some(to) => here.place(to),
                         None => Here {
                             is_known: false,
@@ -149,6 +150,12 @@ impl Written {
                 }
                 [git, words @ ..] if git.text == "git" => self.git(words, here.clone()),
                 [program, words @ ..] => self.program(&program.text, words, &here),
+            }
+            if moved && command.ends_a_subshell {
+                here = Here {
+                    is_known: false,
+                    ..cwd.clone()
+                };
             }
         }
     }

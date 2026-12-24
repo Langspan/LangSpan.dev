@@ -31,6 +31,7 @@ impl World {
         let mut command = self.command(support::langspan_executable(), &self.base);
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
+            .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
             .stdout(Stdio::null());
         let log = fs::File::create(self.base.join("daemon.stderr")).unwrap();

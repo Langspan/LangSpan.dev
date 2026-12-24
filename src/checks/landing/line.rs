@@ -114,8 +114,47 @@ impl Place {
         })
     }
 
+    fn waits_for(&self, main: &str) -> Result<String, Error> {
+        if commit_at(&self.root, LINE).is_none() {
+            return Ok(String::new());
+        }
+        let range = format!("{main}..{LINE}^1");
+        let how = ["log", "--first-parent", "--reverse", "--format=%h \"%s\""];
+        let waits = run(&self.root, &[how.as_slice(), &[&range]].concat())?;
+        let waits: Vec<_> = waits
+            .lines()
+            .map(|one| crate::text::clean(one, 200))
+            .collect();
+        Ok(waits.join(", "))
+    }
+
+    /// The line of the old target keeps a name, so that no piece that was taken off is lost.
+    fn leaves_nothing_behind(&self) -> Result<(), Error> {
+        let Some((remote, onto)) = saved(&self.own) else {
+            return Ok(());
+        };
+        if (&remote, &onto) == (&self.remote, &self.onto) {
+            return Ok(());
+        }
+        let _lock = self.lock()?;
+        let waits = self.waits_for(&format!("refs/langspan/land/{remote}/{onto}"))?;
+        if !waits.is_empty() {
+            return Err(format!("pieces on the line still wait for {onto} of {remote}, and the branch you have checked out lands on {} of {}: {waits}. Check out a branch that lands on {onto} and run `langspan line on` there first.", self.onto, self.remote).into());
+        }
+        if let Some(line) = commit_at(&self.root, LINE) {
+            let kept = format!("refs/langspan/line-before/{line}");
+            run(&self.root, &["update-ref", &kept, &line])?;
+            run(&self.root, &["update-ref", "-d", LINE, &line])?;
+        }
+        Ok(())
+    }
+
     pub(super) fn is_off(&self) -> bool {
-        !self.own.join(ON).exists() && self.own.join(LANDS).exists()
+        let target = saved(&self.own);
+        target.is_some_and(|(remote, onto)| {
+            !self.own.join(ON).exists()
+                || (remote, onto) != (self.remote.clone(), self.onto.clone())
+        })
     }
 
     pub(super) fn fetch(&self) -> Result<String, Error> {
@@ -329,6 +368,7 @@ fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
         return Err("run this in the repository's main checkout".into());
     }
     place.fetch()?;
+    place.leaves_nothing_behind()?;
     set_hook(state_dir, &place.root)?;
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
@@ -352,6 +392,7 @@ fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
         format!("{}\n{}", place.remote, place.onto),
     )?;
     std::fs::write(place.own.join(ON), root)?;
+    place.call()?;
     let how_long = retention_days(state_dir).map_or("until you delete them".into(), |days| {
         format!("for {days} days")
     });
@@ -376,24 +417,11 @@ fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
         "Off for {}. What agents commit from now on stays in their folders.",
         root.display()
     );
-    let range = format!("{}..{LINE}^1", place.main);
-    let ask = [
-        "log",
-        "--first-parent",
-        "--reverse",
-        "--format=%h \"%s\"",
-        &range,
-    ];
-    let waits = run(&place.root, &ask).unwrap_or_default();
+    let waits = place.waits_for(&place.main).unwrap_or_default();
     if !waits.is_empty() {
-        let waits: Vec<_> = waits
-            .lines()
-            .map(|one| crate::text::clean(one, 200))
-            .collect();
         said += &format!(
-            "\nOn the line and not on {} until it is on again: {}",
-            place.onto,
-            waits.join(", ")
+            "\nOn the line and not on {} until it is on again: {waits}",
+            place.onto
         );
     }
     for folder in unfinished(made_for(&root).map(|(_, folder, _)| folder)) {
@@ -425,6 +453,9 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
         }
         let (started, called) = (Instant::now(), place.called());
         let landed = loop {
+            if is_off() {
+                break Ok(());
+            }
             match place.round(&mut taken, say) {
                 Ok(true) => {}
                 Ok(false) => break Ok(()),
@@ -435,6 +466,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             return landed;
         }
         match landed {
+            _ if is_off() => continue,
             Ok(()) if until == Until::NothingWaits => {
                 if called.is_none() {
                     return Ok(());

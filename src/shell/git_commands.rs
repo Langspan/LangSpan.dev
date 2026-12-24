@@ -498,6 +498,7 @@ pub(super) struct Command {
     /// The text its standard input is given: a heredoc or a here-string.
     pub(super) input: Option<String>,
     pub(super) writes: Vec<Word>,
+    pub(super) ends_a_subshell: bool,
 }
 
 pub(super) struct Lexer {
@@ -608,6 +609,10 @@ impl Lexer {
                 '\n' | ';' | '&' | '|' | '(' | ')' => {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
+                    let mut said = segments.iter_mut().rev();
+                    if let Some(last) = said.find(|one| !one.words.is_empty()) {
+                        last.ends_a_subshell |= c == ')';
+                    }
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
                         for (reader, body) in readers.drain(..).zip(bodies) {

@@ -3,6 +3,7 @@ use crate::{
     process::{bounded::poll_until, group::GroupCommand},
 };
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     fs,
     io::Write,
@@ -169,25 +170,73 @@ pub(crate) fn outside_git(folder: &Path) -> Result<(Vec<PathBuf>, bool), Error> 
     Ok((caches, others.iter().any(|place| holds_files(place))))
 }
 
+/// The line makes a piece again under a new commit id when main moves. Its name
+/// proves the content only for a commit that the line gave to this folder.
+fn has_landed(
+    git: &Path,
+    known: &[&str],
+    ask: impl Fn(&[&str]) -> Result<Vec<u8>, crate::git::GitError>,
+) -> Result<bool, Error> {
+    let named = |range: &[&str]| -> Result<Vec<(String, String)>, Error> {
+        let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
+        let how = [
+            "-c",
+            "log.showSignature=false",
+            "log",
+            "--ignore-missing",
+            format,
+        ];
+        let said = String::from_utf8(ask(&[how.as_slice(), range].concat())?)?;
+        let name = |line: &str| {
+            let (commit, ids) = line.split_once(' ')?;
+            let id = ids.split(' ').next_back().filter(|id| !id.is_empty());
+            Some((commit.to_owned(), id.unwrap_or(commit).to_owned()))
+        };
+        Ok(said.lines().filter_map(name).collect())
+    };
+    let left = named(&[&["HEAD", "--not"], known].concat())?;
+    if left.is_empty() {
+        return Ok(true);
+    }
+    let there: BTreeSet<_> = named(&[known, &["--not", "HEAD"]].concat())?
+        .into_iter()
+        .flat_map(<[String; 2]>::from)
+        .collect();
+    let noted = |file| fs::read_to_string(git.join(file)).unwrap_or_default();
+    let (given, sent) = (noted(GIVEN), noted(SENT));
+    let given: BTreeSet<_> = given.lines().collect();
+    let sent: Vec<_> = sent
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .collect();
+    Ok(left.iter().all(|(commit, id)| {
+        let mut copies = sent.iter().filter(|(_, own)| own == commit).peekable();
+        match copies.peek() {
+            Some(_) => copies.any(|(copy, _)| there.contains(*copy)),
+            None => given.contains(&**commit) && there.contains(id),
+        }
+    }))
+}
+
 fn is_unfinished(folder: &Path) -> Result<bool, Error> {
     let git = git_dir(folder).ok_or("not a folder of an agent")?;
     let env = [("GIT_OPTIONAL_LOCKS", "0".as_ref())];
     let ask = |args: &[&str]| crate::git::output_with_env(folder, args, &env, soon(), LISTED);
     let tip = ask(&["for-each-ref", "--format=%(parent)", "refs/langspan/line"])?;
     let tip = String::from_utf8(tip)?;
-    let elsewhere = [
-        "rev-list",
-        "-n1",
-        "HEAD",
-        "--not",
-        "--glob=refs/langspan/land",
+    let tip = tip.split_whitespace().next();
+    let known = ["--glob=refs/langspan/land", "--remotes", "--branches"];
+    let known: Vec<_> = known.into_iter().chain(tip).collect();
+    let status = [
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
     ];
-    let elsewhere = elsewhere.into_iter().chain(["--remotes", "--branches"]);
-    let elsewhere: Vec<_> = elsewhere.chain(tip.split_whitespace().next()).collect();
     let returned = ["for-each-ref", "refs/worktree/langspan/back"];
     Ok(git.join(PLAN).exists()
-        || !ask(&["status", "--porcelain"])?.is_empty()
-        || !ask(&elsewhere)?.is_empty()
+        || !ask(&status)?.is_empty()
+        || !has_landed(&git, &known, ask)?
         || !ask(&returned)?.is_empty()
         || outside_git(folder)?.1)
 }

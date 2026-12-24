@@ -143,7 +143,17 @@ pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
     }
     let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
     let common = git::identity(path, soon())?.common_dir;
-    let (status, _) = git::network(&common, &["worktree", "remove", name], soon())?;
+    let (status, _) = git::network(
+        &common,
+        &[
+            "-c",
+            "status.showUntrackedFiles=all",
+            "worktree",
+            "remove",
+            name,
+        ],
+        soon(),
+    )?;
     Ok(status.success())
 }
 
@@ -169,11 +179,13 @@ impl Folder {
     }
 
     fn is_over(&self, retention_days: Option<u32>) -> Result<bool, Error> {
-        let ended = self.git.join(ENDED);
-        if !ended.exists() {
-            fs::write(&ended, "")?;
-        }
-        let age = ended.metadata()?.modified()?.elapsed().unwrap_or_default();
+        let age = self
+            .git
+            .join(ENDED)
+            .metadata()?
+            .modified()?
+            .elapsed()
+            .unwrap_or_default();
         Ok(retention_days.is_some_and(|days| age >= DAY * days))
     }
 

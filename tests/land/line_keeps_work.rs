@@ -312,9 +312,13 @@ fn only_the_persons_own_checkout_is_the_persons() {
             "cd {path} && mkdir t && echo x > a && git add -A && git commit -m x"
         ))
         .unwrap();
+    let here = person.display();
     for command in [
         "T=$(mktemp -d); cd \"$T\" && git init -q && echo x > a && git add a && touch b",
         "cd \"$W\" && git commit -am x",
+        &format!("cd {path} && (cd {here} && git log -3) && touch x"),
+        &format!("cd {path} && cd {here} && git log -3 && cd - && touch x"),
+        "(cd /tmp && ls); rm a.txt",
     ] {
         let refused = agent.runs(command).is_err();
         assert!(!refused || agent.runs(command).is_ok(), "{command}");
@@ -330,7 +334,8 @@ fn only_the_persons_own_checkout_is_the_persons() {
     ] {
         agent.runs(&command).expect(&command);
     }
-    let here = person.display();
+    let two = world.agent(TWO);
+    two.runs("(cd /tmp && ls); rm a.txt").unwrap_err();
     for command in [
         "gh pr checkout 123".to_owned(),
         "gh pr co 123".to_owned(),
@@ -374,4 +379,154 @@ fn a_line_that_cannot_be_allowed_is_not_on() {
     fs::write(&settings, wrong.to_string()).unwrap();
     let (on, text) = world.line(&world.person(), &["on"]);
     assert!(!on && !world.is_on(), "{text}");
+}
+
+fn release_checked_out(world: &World) {
+    let person = world.person();
+    git(&person, &["checkout", "-q", "-b", "release"]);
+    let config = person.join(".langspan/land.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, text.replace("\"main\"", "\"release\"")).unwrap();
+    git(&person, &["commit", "-qam", "release"]);
+    git(&person, &["push", "-q", "origin", "release"]);
+}
+
+fn released(world: &World) -> String {
+    git(&world.base.join("hub"), &["log", "--format=%s", "release"])
+}
+
+#[test]
+fn pieces_never_go_to_another_branch_than_the_one_they_were_made_for() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    world.piece(&folder, "a.txt");
+    release_checked_out(&world);
+    for _ in 0..2 {
+        let (on, text) = world.line(&world.person(), &["on"]);
+        let names = |what: &str| text.contains(what);
+        assert!(!on && names("main") && names("release"), "{text}");
+        assert!(names("a.txt"), "{text}");
+        let (_, text) = world.line(&world.person(), &["off"]);
+        assert!(text.contains("not on main"), "{text}");
+    }
+    git(&world.person(), &["checkout", "-q", "main"]);
+    world.on();
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(
+        landed && world.on_main().contains(&"a.txt".into()),
+        "{text}"
+    );
+
+    git(&world.person(), &["checkout", "-q", "release"]);
+    world.on();
+    let folder = world.folder("two");
+    world.piece(&folder, "b.txt");
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(landed && released(&world).contains("b.txt"), "{text}");
+    assert!(!released(&world).contains("a.txt"));
+    assert!(!world.on_main().contains(&"b.txt".into()));
+}
+
+#[test]
+fn a_lander_ends_when_the_line_goes_somewhere_else() {
+    let world = World::new();
+    world.on();
+    release_checked_out(&world);
+    let folder = world.folder("one");
+    world
+        .during("echo $PPID > \"$HOME/lander\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    world.piece(&folder, "a.txt");
+    let _daemon = world.coordinator();
+    let lander = number(&world.base.join("lander"));
+    fs::write(world.place().join("lands"), "origin\nrelease").unwrap();
+    fs::remove_file(world.place().join("waiting")).unwrap();
+    fs::write(world.base.join("go"), "").unwrap();
+    support::process_gone(lander);
+    assert_eq!(world.on_main(), ["base"]);
+    assert_eq!(released(&world), "release\nbase\n");
+}
+
+#[test]
+fn new_files_that_a_setting_hides_are_unfinished_work() {
+    let world = World::new();
+    world.on();
+    let daemon = world.coordinator();
+    git(
+        &world.person(),
+        &["config", "status.showUntrackedFiles", "no"],
+    );
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    fs::write(folder.join("new.txt"), "x\n").unwrap();
+    let ended = git_dir(&folder).join("langspan-ended");
+    agent.ends();
+    support::wait_until("the end to be noted", LIMIT, || {
+        ended.exists() || !folder.exists()
+    });
+    let two = world.agent(TWO);
+    let looked_at = two.sent_away();
+    two.ends();
+    support::wait_until("the empty folder to go", LIMIT, || !looked_at.exists());
+    assert!(folder.join("new.txt").exists());
+    drop(daemon);
+    let (purged, text) = world.uninstall(true);
+    assert!(!purged && text.contains(folder.to_str().unwrap()), "{text}");
+    assert!(folder.join("new.txt").exists());
+}
+
+#[test]
+fn a_kept_folder_goes_also_when_nobody_remembers_its_session() {
+    let world = World::new();
+    world.ignores("out/\n");
+    let config = world.base.join("state/config.json");
+    fs::write(&config, r#"{"retention_days":7}"#).unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    world.on();
+    let daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    put(folder.join("out/report.csv"), "a,b\n");
+    agent.ends();
+    let ended = git_dir(&folder).join("langspan-ended");
+    support::wait_until("the end to be noted", LIMIT, || ended.exists());
+    drop(daemon);
+    let two_hours = 2 * 60 * 60 * 1000;
+    fs::write(world.base.join("clock-ahead"), two_hours.to_string()).unwrap();
+    let long_ago = SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);
+    let note = fs::File::options().write(true).open(&ended).unwrap();
+    note.set_modified(long_ago).unwrap();
+    let _daemon = world.coordinator();
+    support::wait_until("the folder to go", LIMIT, || !folder.exists());
+}
+
+#[test]
+fn a_piece_that_landed_under_another_commit_id_is_finished() {
+    let world = World::new();
+    world.on();
+    let folder = world.base.join("state/folders/person-1/claude-code-1");
+    let name = folder.to_str().unwrap().to_owned();
+    let made = ["folder", &name, &format!("claude-code.{ONE}")];
+    assert!(world.line(&world.person(), &made).0);
+    drop(world.coordinator());
+    world.piece(&folder, "a.txt");
+    fs::write(world.person().join("b.txt"), "b\n").unwrap();
+    git(&world.person(), &["add", "b.txt"]);
+    git(&world.person(), &["commit", "-qm", "b.txt"]);
+    git(&world.person(), &["push", "-q", "origin", "main"]);
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert_eq!(world.on_main(), ["a.txt", "b.txt", "base"], "{text}");
+    assert!(landed);
+    let (off, text) = world.line(&world.person(), &["off"]);
+    assert!(off && !text.contains("Unfinished"), "{text}");
+
+    git(&folder, &["config", "core.hooksPath", "/dev/null"]);
+    let landed = git(&folder, &["rev-parse", "HEAD"]);
+    fs::write(folder.join("a.txt"), "changed\n").unwrap();
+    git(&folder, &["commit", "-qa", "--amend", "--no-edit"]);
+    let (purged, text) = world.uninstall(true);
+    assert!(!purged && text.contains(&name), "{text}");
+    git(&folder, &["reset", "-q", "--hard", landed.trim()]);
+    let (purged, text) = world.uninstall(true);
+    assert!(purged, "{text}");
 }

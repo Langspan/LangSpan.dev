@@ -95,12 +95,16 @@ impl Keeper {
             return;
         };
         for ((git, folder, session), own) in folders {
-            let ended = state.activity().get(&*session).is_some_and(|one| one.ended)
-                || (state.session_liveness().get(&*session))
-                    .is_some_and(|one| one.status == LivenessStatus::Exited);
-            if !ended {
+            let known = state.activity().get(&*session).map(|one| one.ended);
+            let exited = (state.session_liveness().get(&*session))
+                .is_some_and(|one| one.status == LivenessStatus::Exited);
+            let note = git.join(ENDED);
+            if known == Some(false) && !exited {
                 self.kept.remove(&folder);
-                let _ = fs::remove_file(git.join(ENDED));
+                let _ = fs::remove_file(note);
+                continue;
+            }
+            if !note.exists() && (known.is_none() && !exited || fs::write(&note, "").is_err()) {
                 continue;
             }
             let now = stamp(&git, &folder);
