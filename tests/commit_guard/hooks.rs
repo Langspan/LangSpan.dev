@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn a_second_ref_move_tells_the_agent_to_retry_in_plain_text() {
-    let f = Fixture::new();
-    f.edit(ALICE, "edit", "a.txt", "alpha", "Alice");
+    let f = World::new();
+    f.claude_edits(ALICE, "edit", "a.txt", "alpha", "Alice");
     f.hooks(&[(
         "pre-commit",
         r#"next=$(git commit-tree 'HEAD^{tree}' -p HEAD -m peer)
@@ -22,12 +22,12 @@ git update-ref HEAD "$next" HEAD"#,
 
 #[test]
 fn a_landing_error_keeps_the_recovery_in_plain_text_unless_json_is_requested() {
-    let f = Fixture::new();
+    let f = World::new();
     for json in [false, true] {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.current_dir(f.work())
             .arg("--state-dir")
-            .arg(f.state())
+            .arg(f.state_dir())
             .args(["land", "--submit"]);
         if json {
             cmd.arg("--json");
@@ -49,7 +49,7 @@ fn a_landing_error_keeps_the_recovery_in_plain_text_unless_json_is_requested() {
     }
 }
 
-fn paused_commit(f: &Fixture, session: &str, name: &str) -> (Child, fs::File) {
+fn paused_commit(f: &World, session: &str, name: &str) -> (Child, fs::File) {
     use std::io::BufRead;
     let fifo = f.base.join(name);
     assert!(
@@ -82,7 +82,7 @@ fn paused_commit(f: &Fixture, session: &str, name: &str) -> (Child, fs::File) {
 
 #[test]
 fn a_moved_head_retires_the_peer_claim_for_an_identical_adjacent_line() {
-    let f = Fixture::new();
+    let f = World::new();
     f.hooks(&[(
         "pre-commit",
         r#"if mkdir "$READY_FIFO.once" 2>/dev/null; then
@@ -90,7 +90,7 @@ echo ready >&2
 read -r resume < "$READY_FIFO"
 fi"#,
     )]);
-    f.edit(
+    f.claude_edits(
         BOB,
         "bob-1",
         "shared.txt",
@@ -100,7 +100,7 @@ fi"#,
     let bob_text = f.read("shared.txt");
     let (bob, mut release_bob) = paused_commit(&f, BOB, "Bob");
     f.reread_and_edit(ALICE, "alice-1", "shared.txt", "same\n", "same\nsame\n");
-    f.edit(ALICE, "alice-2", "a.txt", "alpha", "Alice");
+    f.claude_edits(ALICE, "alice-2", "a.txt", "alpha", "Alice");
     let (alice, mut release_alice) = paused_commit(&f, ALICE, "Alice");
     writeln!(release_bob, "resume").unwrap();
     let bob = bob.wait_with_output().unwrap();
@@ -121,9 +121,9 @@ fi"#,
 
 #[test]
 fn retry_after_an_adjacent_peer_commit_keeps_each_writers_lines() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-edit", "shared.txt", "line 8\n", "Alice\n");
-    f.edit(BOB, "bob-edit", "shared.txt", "line 9\n", "Bob\n");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-edit", "shared.txt", "line 8\n", "Alice\n");
+    f.claude_edits(BOB, "bob-edit", "shared.txt", "line 9\n", "Bob\n");
     let peer = format!(
         "{MOVE_HEAD_ONCE}{} --session claude-code.{BOB}",
         f.commit_mine_command("Bob")
@@ -147,21 +147,21 @@ test "$(git show :a.txt)" = 'alpha, by Alice'
 test "$(git show :b.txt)" = beta
 printf '%s\n' "$GIT_INDEX_FILE" > .git/hook-index"#;
 
-fn staged_peer() -> Fixture {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+fn staged_peer() -> World {
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     fs::write(f.work().join("b.txt"), "peer\n").unwrap();
     git(&f.work(), &["add", "b.txt"]);
     f
 }
 
-fn check_indexes(f: &Fixture) {
+fn check_indexes(f: &World) {
     assert!(!Path::new(f.read(".git/hook-index").trim()).exists());
     assert_eq!(git(&f.work(), &["show", ":b.txt"]), "peer\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
 }
 
-fn git_hook_command(f: &Fixture, intercept: &str) -> Process {
+fn git_hook_command(f: &World, intercept: &str) -> Process {
     let bin = f.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let shim = bin.join("git");

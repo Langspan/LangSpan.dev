@@ -14,11 +14,11 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
+use support::World;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -80,108 +80,49 @@ fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
     found
 }
 
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<support::Owned>,
-    calls: AtomicU64,
-}
-
-impl Fixture {
+impl World {
     fn new() -> Self {
-        let base = base("statusline");
-        fs::create_dir(base.join("work")).unwrap();
-        fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();
-        let daemon = support::coordinator(&base.join("state"));
-        Self {
-            base,
-            daemon: Some(daemon),
-            calls: AtomicU64::new(0),
-        }
-    }
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
+        let text = "line 1\nline 2\nline 3\n";
+        World::files("ls-statusline", &[("a.txt", text)]).started(&[])
     }
     /// The recorded input as Claude Code would send it from this checkout.
     fn input(&self) -> String {
         INPUT.replace("__CWD__", &self.work().to_string_lossy())
     }
     fn line(&self) -> String {
-        let (output, _) = status_line(&self.state(), &[], Some(&self.input()));
+        let (output, _) = status_line(&self.state_dir(), &[], Some(&self.input()));
         text(&output)
     }
-    fn hook(&self, event: &Value) -> String {
-        let output = support::hook_call(
-            &self.state(),
-            "claude-code",
-            "work",
-            &self.work(),
-            &[],
-            event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        diagnostic["coverage"].as_str().unwrap().to_owned()
+    /// What the hook made of `event`.
+    fn coverage(&self, event: &Value) -> String {
+        self.hook("claude-code", event).coverage
     }
     fn prompt(&self, session: &str) {
-        self.hook(&json!({
-            "session_id": session, "cwd": self.work(),
-            "hook_event_name": "UserPromptSubmit", "prompt": "work on the api",
-        }));
+        self.claude_prompts(session, "work on the api");
     }
     /// A pre-tool Edit of the second line, with its own tool-use ID.
     fn edit(&self, session: &str) -> (Value, String) {
         self.edit_line(session, "line 2")
     }
     fn edit_line(&self, session: &str, old: &str) -> (Value, String) {
-        let event = json!({
-            "session_id": session, "cwd": self.work(),
-            "hook_event_name": "PreToolUse", "tool_name": "Edit",
-            "tool_use_id": format!("call-{}", self.calls.fetch_add(1, Ordering::Relaxed)),
-            "tool_input": {
-                "file_path": self.work().join("a.txt"),
-                "old_string": old, "new_string": format!("{old} {session}"),
-            },
+        let input = json!({
+            "file_path": self.work().join("a.txt"),
+            "old_string": old, "new_string": format!("{old} {session}"),
         });
-        let coverage = self.hook(&event);
+        let event = self.tool_event(session, "PreToolUse", &self.call_id(), "Edit", input);
+        let coverage = self.coverage(&event);
         (event, coverage)
     }
     fn refusals(&self) -> Vec<Event> {
-        let response = client::call(
-            &self.state(),
-            &Request::new(
-                "read",
-                Command::Events {
-                    after: 0,
-                    limit: 1000,
-                },
-            ),
-        )
-        .unwrap();
-        let Outcome::Events { events } = response.outcome else {
-            panic!("{:?}", response.outcome);
-        };
+        let mut events = self.events();
+        events.retain(|event| matches!(event, Event::WriteRefused { .. }));
         events
-            .into_iter()
-            .map(|recorded| recorded.event)
-            .filter(|event| matches!(event, Event::WriteRefused { .. }))
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.daemon = None;
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
 #[test]
 fn retries_count_once_until_the_holder_releases() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     for session in [ALICE, BOB, CAROL] {
         fixture.prompt(session);
     }
@@ -191,7 +132,7 @@ fn retries_count_once_until_the_holder_releases() {
         assert_eq!(fixture.edit(ALICE).1, "denied");
     }
     let count = || {
-        let (out, _) = status_line(&fixture.state(), &["--json"], Some(&fixture.input()));
+        let (out, _) = status_line(&fixture.state_dir(), &["--json"], Some(&fixture.input()));
         let status: Value = serde_json::from_str(&text(&out)).unwrap();
         status["summary"]["collisions_avoided_today"]
             .as_u64()
@@ -201,7 +142,7 @@ fn retries_count_once_until_the_holder_releases() {
     assert_eq!(fixture.edit(CAROL).1, "denied");
     assert_eq!(count(), 2);
     held["hook_event_name"] = json!("PostToolUse");
-    fixture.hook(&held);
+    fixture.coverage(&held);
     assert_eq!(fixture.edit(BOB).1, "admitted");
     assert_eq!(fixture.edit(ALICE).1, "denied");
     assert_eq!(count(), 3);
@@ -209,12 +150,12 @@ fn retries_count_once_until_the_holder_releases() {
 
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     assert_eq!(fixture.line(), "◆ langspan  0 working · all clear");
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
     }
-    fixture.hook(&json!({
+    fixture.coverage(&json!({
         "session_id": DAVE, "cwd": fixture.work(),
         "hook_event_name": "SessionEnd", "reason": "exit",
     }));
@@ -246,19 +187,19 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         "◆ langspan  2 working · all clear · 1 conflict prevented"
     );
     let (output, _) = status_line(
-        &fixture.state(),
+        &fixture.state_dir(),
         &["--json", "--root", &fixture.work().to_string_lossy()],
         None,
     );
     let blocked: Value = serde_json::from_str(&text(&output)).unwrap();
     assert_eq!(blocked["summary"]["waiting"], 1);
-    assert_eq!(fixture.hook(&alice_event), "unknown");
+    assert_eq!(fixture.coverage(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
     let mut bob_post = bob_event.clone();
     bob_post["hook_event_name"] = json!("PostToolUse");
     fs::write(fixture.work().join("a.txt"), "line 1\nline 2 bob\nline 3\n").unwrap();
-    fixture.hook(&bob_post);
-    fixture.hook(&json!({
+    fixture.coverage(&bob_post);
+    fixture.coverage(&json!({
         "session_id": ALICE, "cwd": fixture.work(),
         "hook_event_name": "PostToolUse", "tool_name": "Read",
         "tool_use_id": "read-alice",
@@ -274,7 +215,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     assert_eq!(fixture.refusals().len(), 1);
 
     let (output, _) = status_line(
-        &fixture.state(),
+        &fixture.state_dir(),
         &["--json", "--root", &fixture.work().to_string_lossy()],
         None,
     );
@@ -296,14 +237,14 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
 /// registered root, so the session there still counts.
 #[test]
 fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     let ask = |root: &Path| {
         let command = Command::StatusLine {
             root: root.to_string_lossy().into_owned(),
             from_ms: 0,
         };
-        match client::call(&fixture.state(), &Request::new("read", command))
+        match client::call(&fixture.state_dir(), &Request::new("read", command))
             .unwrap()
             .outcome
         {
@@ -324,7 +265,7 @@ fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
 
 #[test]
 fn the_command_writes_nothing_to_the_state_directory() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     // The daemon's own work after the prompt (its first scan of the
     // workspace) writes for a moment; wait until the directory is quiet.
@@ -332,25 +273,25 @@ fn the_command_writes_nothing_to_the_state_directory() {
         "the state directory",
         Duration::from_millis(500),
         Duration::from_secs(20),
-        || listing(&fixture.state()),
+        || listing(&fixture.state_dir()),
     );
     let events = fixture.refusals();
-    let before = listing(&fixture.state());
+    let before = listing(&fixture.state_dir());
     for _ in 0..3 {
         fixture.line();
     }
-    assert_eq!(listing(&fixture.state()), before);
+    assert_eq!(listing(&fixture.state_dir()), before);
     assert_eq!(fixture.refusals(), events);
 }
 
 #[test]
 fn statusline_outside_a_registered_workspace_keeps_the_coordinator_running() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     let input = INPUT.replace("__CWD__", &fixture.base.to_string_lossy());
-    let (out, _) = status_line(&fixture.state(), &[], Some(&input));
+    let (out, _) = status_line(&fixture.state_dir(), &[], Some(&input));
     assert_eq!(text(&out), "◆ langspan  0 working · all clear");
-    let (out, _) = status_line(&fixture.state(), &["--json"], Some(&input));
+    let (out, _) = status_line(&fixture.state_dir(), &["--json"], Some(&input));
     let answer: Value = serde_json::from_str(&text(&out)).unwrap();
     assert_eq!(answer["coordinator"], "running");
     assert!(answer["workspace_id"].is_null());
@@ -534,10 +475,10 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
 #[test]
 fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
     use std::io::{BufRead, BufReader};
-    let fixture = Fixture::new();
+    let fixture = World::new();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
-        .arg(fixture.state())
+        .arg(fixture.state_dir())
         .args(["status", "--json"])
         .output()
         .unwrap();
@@ -546,7 +487,7 @@ fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
     let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     command
         .arg("--state-dir")
-        .arg(fixture.state())
+        .arg(fixture.state_dir())
         .args(["watch", "--ndjson", "--max-lines", "2"])
         .stdout(Stdio::piped());
     let mut child = support::Owned::spawn(&mut command);
@@ -562,7 +503,7 @@ fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
         snapshot["seq"].as_u64().map(|s| s + 1)
     );
     let response = client::call(
-        &fixture.state(),
+        &fixture.state_dir(),
         &Request::new(
             "read",
             Command::Events {
@@ -660,7 +601,7 @@ fn checks_tick_needs_a_passing_check_and_no_broken_build_today() {
 
 #[test]
 fn the_line_shows_checks_only_after_a_check_passed_today() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
     fixture.pass_check();
@@ -670,10 +611,10 @@ fn the_line_shows_checks_only_after_a_check_passed_today() {
     );
 }
 
-impl Fixture {
+impl World {
     fn pass_check(&self) {
         let response = client::call(
-            &self.state(),
+            &self.state_dir(),
             &Request::new(
                 "record-check-work",
                 Command::RecordCheck {
@@ -760,11 +701,11 @@ fn the_tick_waits_for_a_failure_free_view_of_todays_checks() {
 
 #[test]
 fn watch_resolves_relative_roots_from_the_calling_checkout() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
-        .arg(fixture.state())
+        .arg(fixture.state_dir())
         .current_dir(fixture.work())
         .args(["watch", "--ndjson", "--max-lines", "1", "--root", "."])
         .output()
@@ -775,7 +716,7 @@ fn watch_resolves_relative_roots_from_the_calling_checkout() {
 
 #[test]
 fn coordinator_refuses_unnegotiated_state_summaries_at_each_wire_version() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     for version in 3..=10 {
         let mut request = Request::new(
             "read",
@@ -786,7 +727,7 @@ fn coordinator_refuses_unnegotiated_state_summaries_at_each_wire_version() {
         )
         .with_version(version);
         request.capabilities = None;
-        let response = client::call(&fixture.state(), &request).unwrap();
+        let response = client::call(&fixture.state_dir(), &request).unwrap();
         assert!(
             matches!(response.outcome,Outcome::Error{ref code,..} if code=="invalid_request"),
             "{response:?}"
@@ -842,13 +783,13 @@ fn status_line_falls_back_on_a_capability_refusal_and_preserves_legacy_counts() 
 
 #[test]
 fn statusline_honors_width_before_columns_and_ignores_color_settings() {
-    let fixture = Fixture::new();
+    let fixture = World::new();
     fixture.prompt(ALICE);
     fixture.pass_check();
     let render = |width: Option<&str>, no_color: bool| {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.arg("--state-dir")
-            .arg(fixture.state())
+            .arg(fixture.state_dir())
             .args(["statusline", "--root"])
             .arg(fixture.work())
             .env("COLUMNS", "1");
@@ -874,10 +815,10 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
 #[test]
 fn watch_exits_successfully_when_the_snapshot_reader_closes() {
     use std::io::{BufRead, BufReader};
-    let fixture = Fixture::new();
+    let fixture = World::new();
     let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
     cmd.arg("--state-dir")
-        .arg(fixture.state())
+        .arg(fixture.state_dir())
         .args(["watch", "--ndjson"])
         .stdout(Stdio::piped());
     let mut child = support::Owned::spawn(&mut cmd);

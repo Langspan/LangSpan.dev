@@ -1,10 +1,10 @@
-use super::{Fixture, LIB, fs, git, short_head};
+use super::{LIB, World, fs, git, short_head};
 
 const NOTICE: &str = "`origin/main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `origin/main` before you go on or land:";
 
 #[test]
 fn a_matching_source_still_reports_a_symbol_moved_to_a_missing_destination() {
-    let f = Fixture::new("move");
+    let f = World::new();
     let root = f.work();
     let (state, helper) = LIB.split_once("\n\n").unwrap();
     fs::write(root.join("src/lib.rs"), helper).unwrap();
@@ -22,7 +22,7 @@ fn a_matching_source_still_reports_a_symbol_moved_to_a_missing_destination() {
 
 #[test]
 fn a_direct_fix_on_the_default_branch_is_told_when_landings_go_there_too() {
-    let f = Fixture::new("direct");
+    let f = World::new();
     let root = f.work();
     fs::create_dir(root.join(".langspan")).unwrap();
     fs::write(
@@ -55,7 +55,7 @@ fn a_direct_fix_on_the_default_branch_is_told_when_landings_go_there_too() {
 
 #[test]
 fn squash_promotion_skips_content_on_head_even_with_later_worktree_edits() {
-    let f = Fixture::new("squash");
+    let f = World::new();
     let root = f.work();
     let main = f.base.join("main-tree");
     let file = "src/lib.rs";
@@ -98,7 +98,7 @@ fn cherry_picked_landing_uses_the_landing_fetch_in_a_single_branch_clone() {
 }
 
 fn cherry_picked_landing(integration_ref: &str) {
-    let f = Fixture::new("cherry");
+    let f = World::new();
     let root = f.work();
     let main = f.base.join("main-tree");
     fs::create_dir(root.join(".langspan")).unwrap();

@@ -7,139 +7,49 @@
 #[path = "main_moved/equivalent.rs"]
 mod equivalent;
 mod support;
-use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-};
-use support::{coordinator, git, private_dir};
+use serde_json::json;
+use std::{fs, path::Path};
+use support::git;
+use support::{HookRun, World};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const LIB: &str = "pub struct State {\n    pub a: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n";
 
-struct Fixture {
-    base: PathBuf,
-    _daemon: support::Owned,
-}
-
-impl Fixture {
+impl World {
     /// `work` on branch `feat`, made from `main`, and `main-tree`, a worktree
     /// on `main` where the upstream commits are made.
-    ///
-    /// The directory name stays short: under a long `TMPDIR` (the land-gate
-    /// orchestrator uses one), embedding the test name and a 9-digit pid made
-    /// `state/daemon.sock` longer than a Unix socket address, so the
-    /// coordinator exited before answering.
-    fn new(_name: &str) -> Self {
-        let base = support::scratch_dir("ls-mm");
-        private_dir(&base.join("state"));
-        let work = base.join("work");
-        fs::create_dir_all(work.join("src")).unwrap();
-        fs::write(work.join("src/lib.rs"), LIB).unwrap();
-        fs::write(work.join("src/other.rs"), "pub fn other() {}\n").unwrap();
-        git(&work, &["init", "--quiet", "--initial-branch=main"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "start"]);
-        git(&work, &["checkout", "--quiet", "-b", "feat"]);
-        let main_tree = base.join("main-tree");
+    fn new() -> Self {
+        let other = "pub fn other() {}\n";
+        let world = World::files("ls-mm", &[("src/lib.rs", LIB), ("src/other.rs", other)])
+            .committed()
+            .started(&[]);
+        let main_tree = world.base.join("main-tree");
+        let main_tree = main_tree.to_str().unwrap();
+        git(&world.work(), &["checkout", "--quiet", "-b", "feat"]);
         git(
-            &work,
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                main_tree.to_str().unwrap(),
-                "main",
-            ],
+            &world.work(),
+            &["worktree", "add", "--quiet", main_tree, "main"],
         );
-        let daemon = coordinator(&base.join("state"));
-        Self {
-            base,
-            _daemon: daemon,
-        }
+        world
     }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    /// `event` through a real hook process with `bin` first on its PATH, so a
-    /// test can put a `git` there: the hook's diagnostic and the context it
-    /// added. The budget is the largest the hook allows, so a loaded runner
-    /// does not decide what the hook says.
-    fn send(&self, event: Value) -> Value {
-        let path = std::env::var("PATH").unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .env(
-                "PATH",
-                format!("{}:{path}", self.base.join("bin").display()),
-            )
-            .args(["hook", "claude-code", "--budget-ms", "4000", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let event = event.to_string();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        json!({"diagnostic": diagnostic, "context": stdout["hookSpecificOutput"]["additionalContext"]})
-    }
-    fn tool(&self, name: &str, tool: &str, call: &str, input: Value) -> String {
-        let mut event = json!({
-            "session_id": ALICE, "cwd": self.work(), "hook_event_name": name,
-            "tool_name": tool, "tool_use_id": call, "tool_input": input,
-        });
-        if tool == "Read" {
-            event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
-        }
-        self.send(event)["diagnostic"]["coverage"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    }
-    /// Alice reads and writes `file` through the hooks, as Claude Code does.
-    fn write(&self, file: &str, content: &str) {
-        let read = json!({"file_path": self.work().join(file)});
-        assert_eq!(
-            self.tool("PostToolUse", "Read", "read-1", read),
-            "read_recorded"
-        );
-        let input = json!({"file_path": self.work().join(file), "content": content});
-        assert_eq!(
-            self.tool("PreToolUse", "Write", "write-1", input.clone()),
-            "admitted"
-        );
-        fs::write(self.work().join(file), content).unwrap();
-        assert_eq!(
-            self.tool("PostToolUse", "Write", "write-1", input),
-            "observed"
-        );
-    }
-    /// The text Alice's prompt hook adds to her context, or "".
+    /// Alice's prompt through a hook process with `BASE/bin` first on its
+    /// PATH, so a test can put a `git` there. The budget is the largest the
+    /// hook allows, so a loaded runner does not decide what the hook says.
+    /// The text it adds to her context, or "".
     fn prompt(&self) -> String {
         let event = json!({
             "session_id": ALICE, "transcript_path": "/dev/null", "cwd": self.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": "carry on",
         });
-        self.send(event)["context"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned()
+        let (state, work) = (self.state_dir(), self.work());
+        let mut command = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        let (bin, path) = (self.base.join("bin"), std::env::var("PATH").unwrap());
+        command.env("PATH", format!("{}:{path}", bin.display()));
+        HookRun::of(&mut command, &event).told()
+    }
+    /// Alice reads and writes `file` through the hooks, as Claude Code does.
+    fn write(&self, file: &str, content: &str) {
+        self.claude_writes(ALICE, "write-1", file, content);
     }
     /// The first of up to five prompts' text that says `main` moved, or the
     /// last one's: a prompt whose Git reads run out of time on a loaded
@@ -168,12 +78,6 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
 fn short_head(root: &Path) -> String {
     git(root, &["rev-parse", "--short", "HEAD"])
         .trim()
@@ -182,7 +86,7 @@ fn short_head(root: &Path) -> String {
 
 #[test]
 fn a_matching_remote_main_does_not_hide_a_change_on_the_remote_default() {
-    let f = Fixture::new("default-before-main");
+    let f = World::new();
     let file = "src/lib.rs";
     f.write(
         file,
@@ -219,7 +123,7 @@ fn a_matching_remote_main_does_not_hide_a_change_on_the_remote_default() {
 #[test]
 fn the_remote_default_must_resolve_to_a_commit_before_it_outranks_main() {
     for (kind, expect_notice) in [("blob", true), ("tag", true), ("unrelated", false)] {
-        let f = Fixture::new(kind);
+        let f = World::new();
         let file = "src/lib.rs";
         f.write(file, &LIB.replace("pub a: u32,", "pub a: u64,"));
         f.on_main(
@@ -255,7 +159,7 @@ fn the_remote_default_must_resolve_to_a_commit_before_it_outranks_main() {
 
 #[test]
 fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
-    let f = Fixture::new("m");
+    let f = World::new();
     f.write(
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
@@ -311,7 +215,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
 /// verified is the hook's handling of a Git child it stopped.
 #[test]
 fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
-    let f = Fixture::new("stall");
+    let f = World::new();
     f.write(
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
@@ -343,7 +247,7 @@ fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
 
 #[test]
 fn work_the_session_committed_with_commit_mine_is_still_its_work() {
-    let f = Fixture::new("c");
+    let f = World::new();
     f.write(
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
@@ -353,7 +257,7 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.base.join("state"))
+        .arg(f.state_dir())
         .args([
             "commit",
             "--mine",
@@ -387,7 +291,7 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
 /// content, and a later change to it is told again.
 #[test]
 fn a_file_main_renamed_is_told_again_when_main_changes_it_there() {
-    let f = Fixture::new("r");
+    let f = World::new();
     f.write(
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
@@ -410,7 +314,7 @@ fn a_file_main_renamed_is_told_again_when_main_changes_it_there() {
 
 #[test]
 fn a_file_the_session_and_main_both_added_is_told() {
-    let f = Fixture::new("a");
+    let f = World::new();
     f.write("src/new.rs", "pub fn mine() {}\n");
     f.on_main(
         &[("src/new.rs", Some("pub fn theirs() {}\n"))],
@@ -422,7 +326,7 @@ fn a_file_the_session_and_main_both_added_is_told() {
 
 #[test]
 fn upstream_changes_to_code_the_session_did_not_edit_are_not_told() {
-    let f = Fixture::new("u");
+    let f = World::new();
     f.write(
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),

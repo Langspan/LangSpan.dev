@@ -19,28 +19,10 @@ mod support;
 #[path = "commit_guard/hooks.rs"]
 mod hooks;
 
-use support::git;
-
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(150);
+use support::{DAEMON_START_HANG, HookRun, World, git};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
-
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-}
-
-#[derive(Debug)]
-struct Run {
-    coverage: String,
-    detail: String,
-    reason: Option<String>,
-    context: Option<String>,
-}
 
 /// Twenty numbered lines, so that edits near the top and near the bottom
 /// are separate hunks.
@@ -48,208 +30,58 @@ fn numbered() -> String {
     (1..=20).map(|n| format!("line {n}\n")).collect()
 }
 
-impl Fixture {
+impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-commit");
-        let work = base.join("work");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("a.txt"), "alpha\n").unwrap();
-        fs::write(work.join("b.txt"), "beta\n").unwrap();
-        fs::write(work.join("shared.txt"), numbered()).unwrap();
-        git(&work, &["init", "-q"]);
-        git(&work, &["config", "user.name", "Owner"]);
-        git(&work, &["config", "user.email", "owner@example.invalid"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "start"]);
-        let mut fixture = Self { base, child: None };
-        fixture.start_daemon();
-        fixture
-    }
-
-    fn start_daemon(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let socket = self.state().join("daemon.sock");
-        let deadline = Instant::now() + START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
+        let shared = numbered();
+        World::files(
+            "ls-commit",
+            &[
+                ("a.txt", "alpha\n"),
+                ("b.txt", "beta\n"),
+                ("shared.txt", &shared),
+            ],
+        )
+        .committed()
+        .owned()
+        .started(&[])
     }
 
     fn read(&self, file: &str) -> String {
         fs::read_to_string(self.work().join(file)).unwrap()
     }
 
-    fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .env("LANGSPAN_TEST_HOST_PID", "")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(!stdout.contains("\"allow\""), "{stdout}");
-        let reply: Option<Value> = serde_json::from_str(&stdout).ok();
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            context: reply.as_ref().and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
-            reason: reply.as_ref().and_then(|reply| {
-                reply["hookSpecificOutput"]["permissionDecisionReason"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
-        }
-    }
-
-    /// The stderr of one hook run on `event`, which must succeed.
-    fn hook_stderr(&self, event: Value) -> String {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        stderr
-    }
-
-    /// A whole Claude Code `Edit` of `file`: its pre hook, the edit as the
-    /// host would make it, and its post hook.
-    fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
-        let path = self.work().join(file);
-        let input = json!({"file_path": path, "old_string": old, "new_string": new});
-        let pre = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-        }));
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        let content = fs::read_to_string(&path).unwrap();
-        assert!(content.contains(old), "{file} lacks {old:?}");
-        fs::write(&path, content.replacen(old, new, 1)).unwrap();
-        let post = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }));
-        assert_eq!(post.coverage, "observed", "{post:?}");
-    }
-
-    /// A whole Claude Code `Write` of a new or replaced file.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn write(&self, session: &str, call: &str, file: &str, content: &str) {
-        let path = self.work().join(file);
-        let input = json!({"file_path": path, "content": content});
-        if path.is_file() {
-            let read = self.hook(json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                "tool_input": {"file_path": path},
-            }));
-            assert_eq!(read.coverage, "read_recorded", "{read:?}");
-        }
-        let pre = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call, "tool_input": input,
-        }));
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        fs::write(&path, content).unwrap();
-        let post = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Write", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }));
-        assert_eq!(post.coverage, "observed", "{post:?}");
-    }
-
-    fn bash(&self, session: &str, phase: &str, call: &str, command: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-            "tool_name": "Bash", "tool_use_id": call,
-            "tool_input": {"command": command, "description": "test command"},
-            "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-        }))
-    }
-
-    /// A whole Bash call: the pre hook, the command if it was not held, and
-    /// the post hook. The command's output is returned when it ran.
-    fn bash_call(&self, session: &str, call: &str, command: &str) -> (Run, Option<Output>) {
-        let pre = self.bash(session, "PreToolUse", call, command);
-        if pre.coverage.starts_with("denied") {
-            return (pre, None);
-        }
-        let output = Process::new("/bin/sh")
+    /// Runs `command` in the workspace, as a host's shell tool would.
+    fn shell(&self, command: &str) -> Output {
+        Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-c", command])
             .current_dir(self.work())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
-            .unwrap();
-        self.bash(session, "PostToolUse", call, command);
+            .unwrap()
+    }
+
+    /// A whole Bash call: the pre hook, the command if it was not held, and
+    /// the post hook. The command's output is returned when it ran.
+    fn bash_call(&self, session: &str, call: &str, command: &str) -> (HookRun, Option<Output>) {
+        let pre = self.claude_bash(session, "PreToolUse", call, command);
+        if pre.coverage.starts_with("denied") {
+            return (pre, None);
+        }
+        let output = self.shell(command);
+        self.claude_bash(session, "PostToolUse", call, command);
         (pre, Some(output))
     }
 
     fn end(&self, session: &str) {
-        let run = self.hook(json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": "SessionEnd", "reason": "other",
-        }));
+        let run = self.hook(
+            "claude-code",
+            json!({
+                "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
+                "hook_event_name": "SessionEnd", "reason": "other",
+            }),
+        );
         assert_eq!(run.coverage, "session_ended", "{run:?}");
     }
 
@@ -258,30 +90,15 @@ impl Fixture {
         format!(
             "'{}' --state-dir '{}' commit --mine -m '{message}'",
             env!("CARGO_BIN_EXE_langspan"),
-            self.state().display()
+            self.state_dir().display()
         )
     }
 
     /// The `WriteRefused` events the daemon recorded.
     fn refusals(&self) -> Vec<langspan_core::Event> {
-        let request = langspan::protocol::Request::new(
-            "read",
-            langspan_core::Command::Events {
-                after: 0,
-                limit: 1000,
-            },
-        );
-        match langspan::ipc::client::call(&self.state(), &request)
-            .unwrap()
-            .outcome
-        {
-            langspan_core::Outcome::Events { events } => events
-                .into_iter()
-                .map(|recorded| recorded.event)
-                .filter(|event| matches!(event, langspan_core::Event::WriteRefused { .. }))
-                .collect(),
-            other => panic!("{other:?}"),
-        }
+        let mut events = self.events();
+        events.retain(|event| matches!(event, langspan_core::Event::WriteRefused { .. }));
+        events
     }
 
     fn head_files(&self) -> String {
@@ -296,26 +113,16 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
 #[test]
 fn a_commit_all_that_would_carry_another_live_sessions_file_is_held_once_naming_it() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
 
     let (held, ran) = f.bash_call(ALICE, "alice-2", "git commit -am 'Alice: alpha'");
     assert_eq!(held.coverage, "denied_commit", "{held:?}");
     assert!(ran.is_none());
-    let reason = held.reason.unwrap();
+    let reason = held.reason();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("b.txt"), "{reason}");
     assert!(!reason.contains("a.txt"), "{reason}");
@@ -353,10 +160,10 @@ fn a_commit_all_that_would_carry_another_live_sessions_file_is_held_once_naming_
 
 #[test]
 fn every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_are_not() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.write(BOB, "bob-1", "new.txt", "Bob's new file\n");
-    f.edit(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_writes(BOB, "bob-1", "new.txt", "Bob's new file\n");
+    f.claude_edits(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
     for (call, command) in [
         ("c1", "git add -A"),
         ("c2", "git add ."),
@@ -370,9 +177,9 @@ fn every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_
         ),
     ] {
         let command = command.replace("{work}", &f.work().display().to_string());
-        let run = f.bash(ALICE, "PreToolUse", call, &command);
+        let run = f.claude_bash(ALICE, "PreToolUse", call, &command);
         assert_eq!(run.coverage, "denied_commit", "{command}: {run:?}");
-        assert!(run.reason.unwrap().contains("b.txt"), "{command}");
+        assert!(run.reason().contains("b.txt"), "{command}");
     }
     let (named, ran) = f.bash_call(ALICE, "c8", "git commit -m 'Alice' -- a.txt");
     assert!(!named.coverage.starts_with("denied"), "{named:?}");
@@ -381,17 +188,17 @@ fn every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_
     assert_eq!(f.status(), " M b.txt\n?? new.txt\n");
 
     git(&f.work(), &["add", "b.txt"]);
-    let run = f.bash(ALICE, "PreToolUse", "c9", "git commit -m 'Alice again'");
+    let run = f.claude_bash(ALICE, "PreToolUse", "c9", "git commit -m 'Alice again'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
 }
 
 #[test]
 fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstaged_and_intact() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.write(ALICE, "alice-2", "alice-new.txt", "Alice's new file\n");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    f.write(BOB, "bob-2", "bob-new.txt", "Bob's new file\n");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_writes(ALICE, "alice-2", "alice-new.txt", "Alice's new file\n");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    f.claude_writes(BOB, "bob-2", "bob-new.txt", "Bob's new file\n");
     git(&f.work(), &["add", "b.txt"]);
 
     let command = f.commit_mine_command("Alice: alpha");
@@ -426,9 +233,9 @@ fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstag
 }
 
 fn assert_commit_message(first: &str, more: &[&str], expected: &str) {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "Bob");
     let output = f.commit_command(ALICE, first).args(more).output().unwrap();
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(
@@ -461,20 +268,20 @@ fn commit_mine_single_multiline_message_keeps_its_bytes() {
 
 #[test]
 fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
         "line 2\n",
         "line 2, by Alice\n",
     );
-    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
     let both = f.read("shared.txt");
 
     let (held, _) = f.bash_call(ALICE, "alice-2", "git commit -am 'Alice'");
     assert_eq!(held.coverage, "denied_commit", "{held:?}");
-    let reason = held.reason.unwrap();
+    let reason = held.reason();
     assert!(reason.contains("shared.txt"), "{reason}");
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
 
@@ -505,23 +312,23 @@ fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
 
 #[test]
 fn its_later_hunks_are_committed_past_another_sessions_earlier_insertions_and_deletions() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         BOB,
         "bob-1",
         "shared.txt",
         "line 2\n",
         "line 2\nBob a\nBob b\n",
     );
-    f.edit(BOB, "bob-2", "shared.txt", "line 5\n", "");
-    f.edit(
+    f.claude_edits(BOB, "bob-2", "shared.txt", "line 5\n", "");
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
         "line 18\n",
         "line 18, by Alice\n",
     );
-    f.edit(
+    f.claude_edits(
         ALICE,
         "alice-2",
         "shared.txt",
@@ -552,9 +359,9 @@ fn its_later_hunks_are_committed_past_another_sessions_earlier_insertions_and_de
 
 #[test]
 fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_by_commit_mine() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob-1", "shared.txt", "line 10\n", "line 10, by Bob\n");
-    f.edit(
+    let f = World::new();
+    f.claude_edits(BOB, "bob-1", "shared.txt", "line 10\n", "line 10, by Bob\n");
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -562,9 +369,9 @@ fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_
         "line 11, by Alice\n",
     );
     let both = f.read("shared.txt");
-    let run = f.bash(ALICE, "PreToolUse", "alice-2", "git commit -am 'Alice'");
+    let run = f.claude_bash(ALICE, "PreToolUse", "alice-2", "git commit -am 'Alice'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
-    let reason = run.reason.unwrap();
+    let reason = run.reason();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("line 10"), "{reason}");
     let (_, ran) = f.bash_call(ALICE, "alice-3", &f.commit_mine_command("Alice"));
@@ -590,15 +397,15 @@ fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_
 /// block and refuses nothing (issue #141's acceptance run).
 #[test]
 fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
         "line 2\n",
         "line 2\n\nalice {\n  one\n}\n",
     );
-    f.edit(
+    f.claude_edits(
         BOB,
         "bob-1",
         "shared.txt",
@@ -628,8 +435,8 @@ fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
 /// that hunk rather than commit her block without it.
 #[test]
 fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         BOB,
         "bob-1",
         "shared.txt",
@@ -647,7 +454,7 @@ fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
     assert_eq!(git(&f.work(), &["log", "--format=%s"]), "start\n");
 }
 
-impl Fixture {
+impl World {
     /// Install `hooks` (name, script body) in a hooks directory outside the
     /// checkout, named by `core.hooksPath`.
     fn hooks(&self, hooks: &[(&str, &str)]) {
@@ -672,7 +479,7 @@ impl Fixture {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
-            .arg(self.state())
+            .arg(self.state_dir())
             .args([
                 "commit",
                 "--mine",
@@ -702,7 +509,7 @@ unset GIT_INDEX_FILE
 
 #[test]
 fn a_commit_made_on_the_branch_while_commit_mine_runs_survives_under_it() {
-    let f = Fixture::new();
+    let f = World::new();
     let other = format!(
         "{MOVE_HEAD_ONCE}echo other > other.txt\ngit add other.txt\ngit commit -q --no-verify -m other"
     );
@@ -714,8 +521,8 @@ fn a_commit_made_on_the_branch_while_commit_mine_runs_survives_under_it() {
             r#"echo post >> "$(git rev-parse --git-dir)/post-commit-ran""#,
         ),
     ]);
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
 
     let output = f.commit_mine(ALICE, "Alice");
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -737,12 +544,12 @@ fn a_commit_made_on_the_branch_while_commit_mine_runs_survives_under_it() {
 
 #[test]
 fn commit_mine_refuses_and_changes_nothing_when_its_hunks_no_longer_apply_on_a_moved_head() {
-    let f = Fixture::new();
+    let f = World::new();
     let conflicting = format!(
         "{MOVE_HEAD_ONCE}oid=$(printf 'conflict\\n' | git hash-object -w --stdin)\ngit update-index --cacheinfo 100644,$oid,a.txt\ngit commit -q --no-verify -m other"
     );
     f.hooks(&[("pre-commit", conflicting.as_str())]);
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
 
     let output = f.commit_mine(ALICE, "Alice");
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -756,9 +563,9 @@ fn commit_mine_refuses_and_changes_nothing_when_its_hunks_no_longer_apply_on_a_m
 
 #[test]
 fn a_failing_pre_commit_hook_stops_commit_mine_and_nothing_is_committed() {
-    let f = Fixture::new();
+    let f = World::new();
     f.hooks(&[("pre-commit", "echo refused >&2; exit 1")]);
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let output = f.commit_mine(ALICE, "Alice");
     assert!(!output.status.success());
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -769,8 +576,8 @@ fn a_failing_pre_commit_hook_stops_commit_mine_and_nothing_is_committed() {
 
 #[test]
 fn a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let git_dir = f.work().join(".git");
     fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o555)).unwrap();
     // Permission bits do not bind a superuser: then there is nothing to show.
@@ -802,10 +609,10 @@ fn a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix() {
 
 #[test]
 fn a_failed_git_read_in_the_commit_guard_says_what_git_said() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    let run = f.bash(BOB, "PreToolUse", "bob-2", "git add ':(nonsense)b.txt'");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let run = f.claude_bash(BOB, "PreToolUse", "bob-2", "git add ':(nonsense)b.txt'");
     assert!(run.detail.contains("commit guard: no decision"), "{run:?}");
     assert!(run.detail.contains("exit status: 128"), "{run:?}");
     assert!(run.detail.contains("Git said: fatal:"), "{run:?}");
@@ -814,9 +621,9 @@ fn a_failed_git_read_in_the_commit_guard_says_what_git_said() {
 
 #[test]
 fn a_mode_change_no_session_made_is_not_committed_with_the_sessions_hunks() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(
         ALICE,
         "alice-2",
         "shared.txt",
@@ -837,10 +644,10 @@ fn a_mode_change_no_session_made_is_not_committed_with_the_sessions_hunks() {
 
 #[test]
 fn a_session_whose_changes_are_all_its_own_commits_normally() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.write(ALICE, "alice-2", "c.txt", "Alice's\n");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_writes(ALICE, "alice-2", "c.txt", "Alice's\n");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob"));
     assert!(ran.unwrap().status.success());
     fs::write(f.work().join("owner.txt"), "the owner's\n").unwrap();
@@ -858,15 +665,13 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
 
     let deadline = 24 * 60 * 60 * 1000;
     for age in [deadline - 1, deadline] {
-        let mut f = Fixture::new();
+        let mut f = World::new();
         let path = "src/api.rs";
         fs::create_dir(f.work().join("src")).unwrap();
-        f.write(ALICE, "alice-write", path, "fn api() {}\n");
-        let mut daemon = f.child.take().unwrap();
-        daemon.kill().unwrap();
-        daemon.wait().unwrap();
+        f.claude_writes(ALICE, "alice-write", path, "fn api() {}\n");
+        f.stop();
 
-        let mut store = Store::open(&f.state().join("state.sqlite3")).unwrap();
+        let mut store = Store::open(&f.state_dir().join("state.sqlite3")).unwrap();
         let alice = format!("claude-code.{ALICE}");
         assert!(!store.state().session_liveness().contains_key(&alice));
         let start = 1_234;
@@ -898,14 +703,14 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
         }
         store.maintain(start + age).unwrap();
         drop(store);
-        f.start_daemon();
-        let run = f.bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");
+        f.start(&[]);
+        let run = f.claude_bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");
         if age < deadline {
             assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
-            let reason = run.reason.unwrap();
+            let reason = run.reason();
             assert!(reason.contains(ALICE) && reason.contains(path), "{reason}");
         } else {
-            assert!(run.reason.is_none(), "{run:?}");
+            assert!(run.decision().is_none(), "{run:?}");
             assert!(
                 run.detail.contains("no live session's uncommitted file"),
                 "{run:?}"
@@ -916,9 +721,9 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
 
 #[test]
 fn an_ended_sessions_uncommitted_changes_do_not_hold_a_commit() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     f.end(BOB);
     let (run, ran) = f.bash_call(ALICE, "alice-2", "git commit -am 'Alice and what Bob left'");
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
@@ -927,8 +732,8 @@ fn an_ended_sessions_uncommitted_changes_do_not_hold_a_commit() {
 
 #[test]
 fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothing() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -957,9 +762,9 @@ fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothin
 /// the shared index after it, and the journal it keeps for the hunk left out.
 #[test]
 fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_attribute() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(
         ALICE,
         "alice-18",
         "shared.txt",
@@ -967,7 +772,7 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
         "line 18, by Alice\n",
     );
     replace_alices_line(&f);
-    f.edit(BOB, "bob-b", "b.txt", "beta", "beta, by Bob");
+    f.claude_edits(BOB, "bob-b", "b.txt", "beta", "beta, by Bob");
     let content = f.read("shared.txt");
 
     let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_json("Alice"));
@@ -1012,9 +817,9 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
 /// rewrite.
 #[test]
 fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
-    f.edit(
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
+    f.claude_edits(
         ALICE,
         "alice-2",
         "shared.txt",
@@ -1049,9 +854,9 @@ fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_session
 /// and why, and how to commit it. Real Git: the hunk is the owner's edit.
 #[test]
 fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(
         ALICE,
         "alice-2",
         "shared.txt",
@@ -1084,12 +889,12 @@ fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
 
 #[test]
 fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_its_own() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .args([
             "commit",
             "--mine",
@@ -1115,15 +920,15 @@ fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_i
 #[tokio::test]
 async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
@@ -1159,15 +964,15 @@ async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
 #[tokio::test]
 async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     fs::write(f.work().join("gen.txt"), "generated\n").unwrap();
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
@@ -1200,15 +1005,15 @@ async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrot
 /// real journal, Git and the CLI process.
 #[test]
 fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_change() {
-    let f = Fixture::new();
-    f.write(BOB, "bob-bin-1", "bin.dat", "bob\0bytes\n");
+    let f = World::new();
+    f.claude_writes(BOB, "bob-bin-1", "bin.dat", "bob\0bytes\n");
     let mut grown = fs::read(f.work().join("bin.dat")).unwrap();
     grown.extend_from_slice(b"\0generated\n");
     fs::write(f.work().join("bin.dat"), grown).unwrap();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["commit", "--mine", "--session"])
         .arg(format!("claude-code.{ALICE}"))
         .arg("--root")
@@ -1231,9 +1036,9 @@ fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_ch
 /// real journal, Git's diff and the CLI process.
 #[test]
 fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.write(ALICE, "alice-2", "new.txt", "written\n");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_writes(ALICE, "alice-2", "new.txt", "written\n");
     for file in ["a.txt", "new.txt"] {
         let mut grown = f.read(file);
         grown.push_str("generated\n");
@@ -1242,7 +1047,7 @@ fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["commit", "--mine", "--json", "--session"])
         .arg(format!("claude-code.{ALICE}"))
         .arg("--root")
@@ -1263,13 +1068,16 @@ fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
     assert!(!f.status().contains("new.txt"), "{}", f.status());
 }
 
-impl Fixture {
+impl World {
     /// The end of a session's reply.
-    fn stop(&self, session: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": "Stop", "stop_hook_active": false,
-        }))
+    fn end_reply(&self, session: &str) -> HookRun {
+        self.hook(
+            "claude-code",
+            json!({
+                "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
+                "hook_event_name": "Stop", "stop_hook_active": false,
+            }),
+        )
     }
 }
 
@@ -1279,24 +1087,27 @@ impl Fixture {
 /// `commit --mine` is not told two sessions are running it.
 #[test]
 fn a_refused_commit_mine_call_stops_counting_once_its_reply_or_session_ends() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     for (ender, call) in [("Stop", "bob-refused-1"), ("SessionEnd", "bob-refused-2")] {
         let command = f.commit_mine_command("Bob");
-        let pre = f.bash(BOB, "PreToolUse", call, &command);
+        let pre = f.claude_bash(BOB, "PreToolUse", call, &command);
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
         let ended = if ender == "Stop" {
-            f.stop(BOB)
+            f.end_reply(BOB)
         } else {
-            let run = f.hook(json!({
-                "session_id": BOB, "transcript_path": "/dev/null", "cwd": f.work(),
-                "hook_event_name": "SessionEnd", "reason": "other",
-            }));
+            let run = f.hook(
+                "claude-code",
+                json!({
+                    "session_id": BOB, "transcript_path": "/dev/null", "cwd": f.work(),
+                    "hook_event_name": "SessionEnd", "reason": "other",
+                }),
+            );
             assert_eq!(run.coverage, "session_ended", "{run:?}");
             run
         };
         let file = format!("alice-{ender}.txt");
-        f.write(ALICE, &format!("alice-write-{ender}"), &file, "Alice's\n");
+        f.claude_writes(ALICE, &format!("alice-write-{ender}"), &file, "Alice's\n");
         let (_, ran) = f.bash_call(
             ALICE,
             &format!("alice-commit-{ender}"),
@@ -1319,7 +1130,7 @@ fn a_refused_commit_mine_call_stops_counting_once_its_reply_or_session_ends() {
     }
 }
 
-impl Fixture {
+impl World {
     /// `langspan commit --mine` run in the checkout without --state-dir, as
     /// an agent's shell would run it, with the default state directory
     /// somewhere else.
@@ -1344,7 +1155,7 @@ impl Fixture {
 /// the error names both and the command to run, not a missing session.
 #[test]
 fn commit_mine_in_the_wrong_state_directory_names_it_and_the_installed_one() {
-    let f = Fixture::new();
+    let f = World::new();
     let default = f.base.join("default-state").join("langspan");
     let said = f.commit_mine_default_state();
     assert!(said.contains(&format!("'{}'", default.display())), "{said}");
@@ -1356,62 +1167,52 @@ fn commit_mine_in_the_wrong_state_directory_names_it_and_the_installed_one() {
         .arg("--root")
         .arg(f.work())
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .arg("--apply")
         .output()
         .unwrap();
     assert!(installed.status.success(), "{installed:?}");
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let command = f.commit_mine_command("Alice");
-    let pre = f.bash(ALICE, "PreToolUse", "alice-2", &command);
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-2", &command);
     assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
     let said = f.commit_mine_default_state();
     assert!(said.contains(&format!("'{}'", default.display())), "{said}");
     assert!(
         said.contains(&format!(
             "uses the state directory '{}'",
-            f.state().display()
+            f.state_dir().display()
         )),
         "{said}"
     );
     assert!(
         said.contains(&format!(
             "langspan --state-dir '{}' commit --mine",
-            f.state().display()
+            f.state_dir().display()
         )),
         "{said}"
     );
     assert!(f.head_files().contains("start"));
 }
 
-impl Fixture {
-    /// An `Edit` whose pre-tool hook never ran (it timed out, or the hooks
-    /// were installed mid-call): the journal records the write with its
-    /// lines unknown.
+impl World {
     fn edit_unseen(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
         let path = self.work().join(file);
         let content = fs::read_to_string(&path).unwrap();
         assert!(content.contains(old), "{file} lacks {old:?}");
         fs::write(&path, content.replacen(old, new, 1)).unwrap();
         let input = json!({"file_path": path, "old_string": old, "new_string": new});
-        let post = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }));
+        let mut event = self.tool_event(session, "PostToolUse", call, "Edit", input);
+        event["tool_response"] = json!({"filePath": path});
+        let post = self.hook("claude-code", event);
         assert!(post.coverage.starts_with("observed"), "{post:?}");
     }
 
     /// A `Read` of `file`, then an `Edit` of it: what a session does in
     /// turn with another one editing the same file.
     fn reread_and_edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
-        let read = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-            "tool_input": {"file_path": self.work().join(file)},
-        }));
-        assert!(!read.coverage.starts_with("denied"), "{read:?}");
-        self.edit(session, call, file, old, new);
+        self.claude_reads(session, &format!("{call}-read"), file);
+        self.claude_edits(session, call, file, old, new);
     }
 }
 
@@ -1424,7 +1225,7 @@ fn said(output: &Output) -> String {
 }
 
 /// Forty numbered lines, `long.txt`, committed.
-fn long_file(f: &Fixture) -> String {
+fn long_file(f: &World) -> String {
     let content: String = (1..=40).map(|n| format!("line {n}\n")).collect();
     fs::write(f.work().join("long.txt"), &content).unwrap();
     git(&f.work(), &["add", "long.txt"]);
@@ -1434,12 +1235,12 @@ fn long_file(f: &Fixture) -> String {
 
 #[test]
 fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
-    let f = Fixture::new();
+    let f = World::new();
     let path = f.work().join("a.txt");
     fs::write(&path, "first\r\nsecond\r\n").unwrap();
     git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
     let hook = |phase| {
-        f.hook(json!({
+        f.hook("claude-code", json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
             "tool_name": "Edit", "tool_use_id": "a",
             "tool_input": {"file_path": path, "old_string": "first\nsecond", "new_string": "updated"},
@@ -1457,16 +1258,19 @@ fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
 
 #[test]
 fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
-    let f = Fixture::new();
+    let f = World::new();
     let path = f.work().join("a.txt");
     fs::write(&path, "first\r\nsecond\r\n").unwrap();
     git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
     let hook = |phase| {
-        f.hook(json!({
-            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
-            "tool_name": "Edit", "tool_use_id": "a",
-            "tool_input": {"file_path": path, "old_string": "first", "new_string": "a\nb"},
-        }))
+        f.hook(
+            "claude-code",
+            json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Edit", "tool_use_id": "a",
+                "tool_input": {"file_path": path, "old_string": "first", "new_string": "a\nb"},
+            }),
+        )
     };
     assert_eq!(hook("PreToolUse").coverage, "admitted");
     let after = "a\r\nb\r\nsecond\r\n";
@@ -1480,16 +1284,19 @@ fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
 
 #[test]
 fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
-    let f = Fixture::new();
+    let f = World::new();
     let path = f.work().join("a.txt");
     fs::write(&path, "x=1\n").unwrap();
     git(&f.work(), &["commit", "-qam", "formatter fixture"]);
     let hook = |phase| {
-        f.hook(json!({
-            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
-            "tool_name": "Edit", "tool_use_id": "a",
-            "tool_input": {"file_path": path, "old_string": "x=1", "new_string": "x=2"},
-        }))
+        f.hook(
+            "claude-code",
+            json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Edit", "tool_use_id": "a",
+                "tool_input": {"file_path": path, "old_string": "x=1", "new_string": "x=2"},
+            }),
+        )
     };
     assert_eq!(hook("PreToolUse").coverage, "admitted");
     fs::write(&path, "x=2\n").unwrap();
@@ -1503,26 +1310,29 @@ fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
 
 #[test]
 fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
-    let f = Fixture::new();
+    let f = World::new();
     let path = f.work().join("shared.txt");
     let edits = [
         (ALICE, "a", "line 2\n", "alice\n"),
         (BOB, "b", "line 18\n", "bob\n"),
     ];
     let hook = |phase, (session, call, old, new)| {
-        f.hook(json!({
-            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
-            "tool_name": "Edit", "tool_use_id": call,
-            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
-        }))
+        f.hook(
+            "claude-code",
+            json!({
+                "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Edit", "tool_use_id": call,
+                "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+            }),
+        )
     };
     let alice = numbered().replace(edits[0].2, edits[0].3);
     let both = alice.replace(edits[1].2, edits[1].3);
     assert_eq!(hook("PreToolUse", edits[0]).coverage, "admitted");
     std::thread::scope(|threads| {
         let bob = threads.spawn(|| hook("PreToolUse", edits[1]));
-        let db = rusqlite::Connection::open(f.state().join("state.sqlite3")).unwrap();
-        let until = Instant::now() + START_HANG;
+        let db = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
+        let until = Instant::now() + DAEMON_START_HANG;
         loop {
             let decision: Option<String> = db
                 .query_row(
@@ -1567,7 +1377,7 @@ fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
 
 #[test]
 fn sessions_editing_one_file_in_turn_each_commit_their_own_hunks_past_shifted_lines() {
-    let f = Fixture::new();
+    let f = World::new();
     let start = long_file(&f);
     let edit = |session, call, old, new| f.reread_and_edit(session, call, "long.txt", old, new);
     edit(ALICE, "a1", "line 30\n", "line 30, by Alice\n");
@@ -1601,9 +1411,9 @@ fn sessions_editing_one_file_in_turn_each_commit_their_own_hunks_past_shifted_li
 
 #[test]
 fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
-    let f = Fixture::new();
+    let f = World::new();
     let start = long_file(&f);
-    f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30, by Alice\n");
+    f.claude_edits(ALICE, "a1", "long.txt", "line 30\n", "line 30, by Alice\n");
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nBob 1\nBob 2\n");
     f.reread_and_edit(ALICE, "a2", "long.txt", "line 2\n", "line 2\nAlice 1\n");
     f.edit_unseen(BOB, "b2", "long.txt", "line 20\n", "line 20, by Bob\n");
@@ -1627,8 +1437,8 @@ fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
 
 #[test]
 fn whole_file_attribution_excludes_the_foreign_version_in_head() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
     git(&f.work(), &["commit", "-qm", "Bob", "--", "a.txt"]);
     f.edit_unseen(ALICE, "alice", "a.txt", "alpha", "by Alice");
     let output = f.commit_mine(ALICE, "Alice");
@@ -1642,8 +1452,8 @@ fn whole_file_attribution_excludes_the_foreign_version_in_head() {
 
 #[test]
 fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob", "shared.txt", "line 2\n", "by Bob\n");
+    let f = World::new();
+    f.claude_edits(BOB, "bob", "shared.txt", "line 2\n", "by Bob\n");
     git(&f.work(), &["commit", "-qm", "Bob", "--", "shared.txt"]);
     let updated = f.read("shared.txt").replace("line 9\n", "another commit\n");
     fs::write(f.work().join("shared.txt"), updated).unwrap();
@@ -1660,8 +1470,8 @@ fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
 
 #[test]
 fn a_commit_all_is_not_held_for_a_live_peers_work_already_at_head() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob", "a.txt", "alpha", "alpha\nby Bob");
     git(&f.work(), &["commit", "-qm", "Bob", "--", "a.txt"]);
     f.edit_unseen(ALICE, "alice", "a.txt", "alpha", "by Alice");
     let (run, ran) = f.bash_call(ALICE, "alice-commit", "git commit -qam Alice");
@@ -1676,9 +1486,9 @@ fn a_commit_all_is_not_held_for_a_live_peers_work_already_at_head() {
 
 #[test]
 fn a_hunk_another_sessions_unknown_write_could_share_is_refused_saying_why() {
-    let f = Fixture::new();
+    let f = World::new();
     long_file(&f);
-    f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
+    f.claude_edits(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     let content = f.read("long.txt");
     let index = fs::read(f.work().join(".git/index")).unwrap();
@@ -1696,9 +1506,9 @@ fn a_hunk_another_sessions_unknown_write_could_share_is_refused_saying_why() {
 
 #[test]
 fn a_file_only_another_session_changed_in_unknown_lines_is_left_as_its() {
-    let f = Fixture::new();
+    let f = World::new();
     long_file(&f);
-    f.edit(ALICE, "a1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "a1", "a.txt", "alpha", "alpha, by Alice");
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5, by Bob\n");
     let output = f.commit_mine(ALICE, "Alice");
     let text = said(&output);
@@ -1711,7 +1521,7 @@ fn a_file_only_another_session_changed_in_unknown_lines_is_left_as_its() {
 }
 
 /// Stage `content` as `file` in the shared index, the working tree as it is.
-fn stage_version(f: &Fixture, file: &str, content: &str) {
+fn stage_version(f: &World, file: &str, content: &str) {
     let staged = f.base.join("staged");
     fs::write(&staged, content).unwrap();
     let staged = staged.to_string_lossy().into_owned();
@@ -1722,24 +1532,24 @@ fn stage_version(f: &Fixture, file: &str, content: &str) {
 
 #[test]
 fn a_plain_commit_of_only_another_sessions_staged_copy_of_this_sessions_line_is_held() {
-    let f = Fixture::new();
+    let f = World::new();
     let start = long_file(&f);
-    f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
+    f.claude_edits(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     stage_version(&f, "long.txt", &start.replace("line 5\n", "line 5\nsame\n"));
 
-    let run = f.bash(ALICE, "PreToolUse", "a2", "git commit -m 'Alice'");
+    let run = f.claude_bash(ALICE, "PreToolUse", "a2", "git commit -m 'Alice'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
-    let reason = run.reason.unwrap();
+    let reason = run.reason();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("long.txt"), "{reason}");
 }
 
 #[test]
 fn a_line_this_session_committed_through_git_does_not_make_another_sessions_copy_its() {
-    let f = Fixture::new();
+    let f = World::new();
     long_file(&f);
-    f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
+    f.claude_edits(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
     git(&f.work(), &["commit", "-q", "-am", "Alice, through Git"]);
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     let head = git(&f.work(), &["rev-parse", "HEAD"]);
@@ -1757,9 +1567,9 @@ fn a_line_this_session_committed_through_git_does_not_make_another_sessions_copy
 
 #[test]
 fn after_a_commit_through_git_this_sessions_new_hunks_are_still_its_own() {
-    let f = Fixture::new();
+    let f = World::new();
     let start = long_file(&f);
-    f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nAlice 1\n");
+    f.claude_edits(ALICE, "a1", "long.txt", "line 30\n", "line 30\nAlice 1\n");
     git(&f.work(), &["commit", "-q", "-am", "Alice, through Git"]);
     f.reread_and_edit(ALICE, "a2", "long.txt", "line 10\n", "line 10, by Alice\n");
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5, by Bob\n");
@@ -1778,13 +1588,13 @@ fn after_a_commit_through_git_this_sessions_new_hunks_are_still_its_own() {
     );
 }
 
-impl Fixture {
+impl World {
     /// `langspan status --mine` as a session's Bash call would run it.
     fn status_mine_command(&self, json: bool) -> String {
         format!(
             "'{}' --state-dir '{}' status --mine{}",
             env!("CARGO_BIN_EXE_langspan"),
-            self.state().display(),
+            self.state_dir().display(),
             if json { " --json" } else { "" }
         )
     }
@@ -1823,20 +1633,20 @@ impl Fixture {
 
 #[test]
 fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
-    let f = Fixture::new();
+    let f = World::new();
     let alice = format!("claude-code.{ALICE}");
     let bob = format!("claude-code.{BOB}");
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(
         ALICE,
         "alice-2",
         "shared.txt",
         "line 2\n",
         "line 2, by Alice\n",
     );
-    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
-    f.edit(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
-    f.write(ALICE, "alice-3", "alice-new.txt", "one\ntwo\nthree\n");
+    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    f.claude_edits(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
+    f.claude_writes(ALICE, "alice-3", "alice-new.txt", "one\ntwo\nthree\n");
     let shared = f
         .read("shared.txt")
         .replace("line 10\n", "line 10, by nobody\n");
@@ -1931,7 +1741,7 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
 
 #[test]
 fn status_mine_marks_a_file_unknown_where_commit_mine_would_refuse() {
-    let f = Fixture::new();
+    let f = World::new();
     replace_alices_line(&f);
     let value = f.status_mine(ALICE, "alice-2");
     let files = value["files"].as_array().unwrap();
@@ -1942,8 +1752,8 @@ fn status_mine_marks_a_file_unknown_where_commit_mine_would_refuse() {
 }
 
 /// Alice changes line 2 and adds a line below it; Bob replaces her line 2.
-fn replace_alices_line(f: &Fixture) {
-    f.edit(
+fn replace_alices_line(f: &World) {
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -1961,8 +1771,8 @@ fn replace_alices_line(f: &Fixture) {
 
 #[test]
 fn each_writer_can_commit_its_own_lines_of_a_named_shared_file() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "shared.txt", "line 2\n", "authored\n");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "shared.txt", "line 2\n", "authored\n");
     f.reread_and_edit(BOB, "bob-1", "shared.txt", "line 3\n", "reviewed\n");
     let both = numbered().replace("line 2\nline 3\n", "authored\nreviewed\n");
     for (session, expected) in [
@@ -1982,7 +1792,7 @@ fn each_writer_can_commit_its_own_lines_of_a_named_shared_file() {
 
 #[test]
 fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
-    let f = Fixture::new();
+    let f = World::new();
     replace_alices_line(&f);
     let before = f.snapshot();
     let output = f.commit_mine(BOB, "review fix");
@@ -1990,11 +1800,14 @@ fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert_eq!(f.subjects(), "start\n");
     assert_eq!(f.snapshot(), before);
-    let next = f.hook(json!({
-        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "UserPromptSubmit",
-        "transcript_path": "/dev/null", "prompt": "continue",
-    }));
-    let context = next.context.unwrap_or_default();
+    let next = f.hook(
+        "claude-code",
+        json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": "UserPromptSubmit",
+            "transcript_path": "/dev/null", "prompt": "continue",
+        }),
+    );
+    let context = next.told();
     for (notice, peer) in [(&text, ALICE), (&context, BOB)] {
         assert!(
             notice.contains(peer) && notice.contains("shared.txt") && notice.contains("lines 2-3"),
@@ -2009,7 +1822,7 @@ fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
     let command = format!(
         "'{}' --state-dir '{}' adopt -- claude-code.{BOB}",
         env!("CARGO_BIN_EXE_langspan"),
-        f.state().display()
+        f.state_dir().display()
     );
     let (_, adopted) = f.bash_call(ALICE, "adopt", &command);
     let adopted = adopted.unwrap();
@@ -2023,9 +1836,9 @@ fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
 
 #[test]
 fn a_failing_git_hook_keeps_the_uncommitted_overlap_in_the_error() {
-    let f = Fixture::new();
+    let f = World::new();
     replace_alices_line(&f);
-    f.edit(BOB, "review-other", "a.txt", "alpha", "reviewed alpha");
+    f.claude_edits(BOB, "review-other", "a.txt", "alpha", "reviewed alpha");
     f.hooks(&[("pre-commit", "exit 1")]);
     let before = f.snapshot();
     let output = f.commit_mine(BOB, "review");
@@ -2045,7 +1858,7 @@ fn a_failing_git_hook_keeps_the_uncommitted_overlap_in_the_error() {
 
 #[test]
 fn status_mine_counts_another_sessions_lines_in_an_unknown_hunk() {
-    let f = Fixture::new();
+    let f = World::new();
     replace_alices_line(&f);
     let value = f.status_mine(ALICE, "alice-2");
     assert_eq!(value["files"][0]["owner"], "unknown", "{value}");
@@ -2060,11 +1873,11 @@ fn status_mine_counts_another_sessions_lines_in_an_unknown_hunk() {
 
 #[test]
 fn status_mine_without_a_running_call_names_the_state_directory() {
-    let f = Fixture::new();
+    let f = World::new();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["status", "--mine", "--root"])
         .arg(f.work())
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -2074,16 +1887,16 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
     let text = said(&output);
     assert!(!output.status.success(), "{text}");
     assert!(
-        text.contains(&format!("'{}'", f.state().display())),
+        text.contains(&format!("'{}'", f.state_dir().display())),
         "{text}"
     );
     assert!(text.contains("--session ID"), "{text}");
 
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["status", "--mine", "--json", "--session"])
         .arg(format!("claude-code.{ALICE}"))
         .arg("--root")
@@ -2100,16 +1913,16 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
 #[tokio::test]
 async fn the_mcp_tool_lists_the_sessions_own_changes() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let before = f.snapshot();
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
@@ -2139,7 +1952,7 @@ async fn the_mcp_tool_lists_the_sessions_own_changes() {
 const LIST: &str = "# Done\n- one\n- two\n- three\n";
 
 /// `list.md`, committed.
-fn list_file(f: &Fixture) {
+fn list_file(f: &World) {
     fs::write(f.work().join("list.md"), LIST).unwrap();
     git(&f.work(), &["add", "list.md"]);
     git(&f.work(), &["commit", "-q", "-m", "list"]);
@@ -2152,7 +1965,7 @@ fn entry_of(session: &str) -> String {
 
 /// Each of `sessions` in turn adds its entry directly below the one before:
 /// Git's diff joins them into one hunk.
-fn add_adjacent_entries(f: &Fixture, sessions: &[&str]) {
+fn add_adjacent_entries(f: &World, sessions: &[&str]) {
     let mut above = "- two\n".to_owned();
     for (n, session) in sessions.iter().enumerate() {
         let entry = entry_of(session);
@@ -2176,7 +1989,7 @@ fn list_with(entries: &[&str]) -> String {
 #[test]
 fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_either_order() {
     for order in [[ALICE, BOB], [BOB, ALICE]] {
-        let f = Fixture::new();
+        let f = World::new();
         list_file(&f);
         add_adjacent_entries(&f, &order);
         let all = f.read("list.md");
@@ -2211,7 +2024,7 @@ fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_
 
 #[test]
 fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
-    let f = Fixture::new();
+    let f = World::new();
     list_file(&f);
     add_adjacent_entries(&f, &[ALICE, BOB]);
     f.reread_and_edit(
@@ -2245,7 +2058,7 @@ fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
 
 #[test]
 fn status_mine_lists_each_sessions_part_of_a_hunk_as_its_own() {
-    let f = Fixture::new();
+    let f = World::new();
     list_file(&f);
     add_adjacent_entries(&f, &[BOB, ALICE]);
     let status = f.status_mine(ALICE, "alice-status");
@@ -2269,8 +2082,8 @@ fn status_mine_lists_each_sessions_part_of_a_hunk_as_its_own() {
 #[test]
 fn a_line_that_replaced_another_sessions_line_next_to_its_own_is_refused_saying_so() {
     for (first, second) in [(BOB, ALICE), (ALICE, BOB)] {
-        let f = Fixture::new();
-        f.edit(
+        let f = World::new();
+        f.claude_edits(
             first,
             "first-1",
             "shared.txt",
@@ -2323,7 +2136,7 @@ fn around_abc() -> [(&'static str, &'static str); 4] {
 fn a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_not_moved() {
     for (first, second) in [(ALICE, BOB), (BOB, ALICE)] {
         for (before, after) in around_abc() {
-            let f = Fixture::new();
+            let f = World::new();
             let start = format!("{before}{ABC}{after}");
             fs::write(f.work().join("abc.txt"), &start).unwrap();
             git(&f.work(), &["add", "abc.txt"]);
@@ -2357,7 +2170,7 @@ fn a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_no
 fn a_replaced_line_with_one_removed_run_of_its_session_is_still_split_in_place() {
     for (first, second) in [(ALICE, BOB), (BOB, ALICE)] {
         for (before, after) in around_abc() {
-            let f = Fixture::new();
+            let f = World::new();
             let start = format!("{before}{ABC}{after}");
             fs::write(f.work().join("abc.txt"), &start).unwrap();
             git(&f.work(), &["add", "abc.txt"]);
@@ -2382,7 +2195,7 @@ fn a_replaced_line_with_one_removed_run_of_its_session_is_still_split_in_place()
 
 #[test]
 fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused() {
-    let f = Fixture::new();
+    let f = World::new();
     list_file(&f);
     add_adjacent_entries(&f, &[ALICE, BOB]);
     let content = f
@@ -2403,70 +2216,14 @@ fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused
 
 const CODEX: &str = "00000000-0000-4000-8000-000000000001";
 
-/// A host's run of the hook: its coverage, its detail and, for a deny, the
-/// reason in the host's own field.
-#[derive(Debug)]
-struct HostRun {
-    coverage: String,
-    detail: String,
-    reason: Option<String>,
-}
-
-impl Fixture {
-    /// The hook as `vendor`'s configuration runs it, with `event`.
-    fn host(&self, vendor: &str, event: &Value) -> HostRun {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let reply: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        let reason = [
-            &reply["hookSpecificOutput"]["permissionDecisionReason"],
-            &reply["agent_message"],
-        ]
-        .into_iter()
-        .find_map(|field| field.as_str().map(str::to_owned));
-        HostRun {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason,
-        }
-    }
-
+impl World {
     /// Run `command` in the checkout as a host's shell tool would, between
     /// the host's pre and post events, which `event(pre)` builds.
     fn host_shell(&self, vendor: &str, event: impl Fn(bool) -> Value, command: &str) -> Output {
-        let pre = self.host(vendor, &event(true));
+        let pre = self.hook(vendor, event(true));
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
-        let output = Process::new("/bin/sh")
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["-c", command])
-            .current_dir(self.work())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap();
-        let post = self.host(vendor, &event(false));
+        let output = self.shell(command);
+        let post = self.hook(vendor, event(false));
         assert!(!post.coverage.starts_with("denied"), "{post:?}");
         output
     }
@@ -2494,13 +2251,13 @@ impl Fixture {
             }
             event
         };
-        let pre = self.host("codex", &event("PreToolUse"));
+        let pre = self.hook("codex", event("PreToolUse"));
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
         let content = self.read("shared.txt");
         let replaced = content.replacen(&format!("{old}\n"), &format!("{new}\n"), 1);
         assert_ne!(content, replaced, "shared.txt lacks {old:?}");
         fs::write(self.work().join("shared.txt"), replaced).unwrap();
-        let post = self.host("codex", &event("PostToolUse"));
+        let post = self.hook("codex", event("PostToolUse"));
         assert_eq!(post.coverage, "observed", "{post:?}");
     }
 
@@ -2537,8 +2294,8 @@ fn stdout_of(output: &Output) -> String {
 /// other session's hunk is still in the working tree and not staged.
 #[test]
 fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -2577,8 +2334,8 @@ fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
 /// the lines still uncommitted.
 #[test]
 fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -2604,8 +2361,8 @@ fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
 #[tokio::test]
 async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
@@ -2631,7 +2388,7 @@ async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("mcp")
         .arg("--state-dir")
-        .arg(f.state())
+        .arg(f.state_dir())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
@@ -2678,9 +2435,9 @@ async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
 #[test]
 fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
     for hook in ["pre-commit", "prepare-commit-msg", "commit-msg"] {
-        let f = Fixture::new();
+        let f = World::new();
         f.hooks(&[(hook, "echo 'hook said no' >&2; exit 1")]);
-        f.edit(
+        f.claude_edits(
             ALICE,
             "alice-1",
             "shared.txt",
@@ -2708,7 +2465,7 @@ fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
     }
 }
 
-impl Fixture {
+impl World {
     /// A directory holding a `git` that answers `git hook` as Git before
     /// 2.36 does, logging each such call to `old-git.log`, and passes
     /// everything else to the real Git.
@@ -2754,24 +2511,8 @@ exec '{real}' "$@"
                 .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
         )
         .unwrap();
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("PATH", path)
-            .arg("--state-dir")
-            .arg(self.state())
-            .args([
-                "commit",
-                "--mine",
-                "--session",
-                &format!("claude-code.{session}"),
-            ])
-            .arg("--root")
-            .arg(self.work())
-            .args(["-m", message])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+        let mut command = self.commit_command(session, message);
+        command.env("PATH", path).output().unwrap()
     }
 
     /// Install `hooks` in the Git directory's own `hooks`.
@@ -2792,7 +2533,7 @@ exec '{real}' "$@"
 #[test]
 fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
     for configured in [false, true] {
-        let f = Fixture::new();
+        let f = World::new();
         let seen = f.base.join("seen");
         let pre_commit = format!(
             "test -n \"$GIT_INDEX_FILE\"\ngit show :shared.txt | grep -c 'by Alice' > '{}'",
@@ -2814,14 +2555,14 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
         } else {
             f.git_dir_hooks(&hooks);
         }
-        f.edit(
+        f.claude_edits(
             ALICE,
             "alice-1",
             "shared.txt",
             "line 2\n",
             "line 2, by Alice\n",
         );
-        f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+        f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
 
         let output = f.commit_mine_with_path(ALICE, "Alice", &f.old_git());
         let case = format!("core.hooksPath set: {configured}");
@@ -2845,9 +2586,9 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
         assert_eq!(f.status(), " M shared.txt\n", "{case}");
     }
 
-    let f = Fixture::new();
+    let f = World::new();
     f.git_dir_hooks(&[("pre-commit", "echo 'old hook said no' >&2\nexit 1")]);
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let output = f.commit_mine_with_path(ALICE, "Alice", &f.old_git());
     let text = said(&output);
     assert!(!output.status.success(), "{text}");
@@ -2866,15 +2607,15 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
 /// the other session's, reformatted, unstaged.
 #[test]
 fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runners() {
-    let f = Fixture::new();
-    f.edit(
+    let f = World::new();
+    f.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
         "line 2\n",
         "fn alice(a,b) {}\n",
     );
-    f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "fn bob(c,d) {}\n");
+    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "fn bob(c,d) {}\n");
     let scratch = f.base.join("formatted");
     let command = format!(
         "sed 's/,\\([^ ]\\)/, \\1/g' shared.txt > '{0}' && cat '{0}' > shared.txt",
@@ -2922,9 +2663,9 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
 /// with lines no one wrote.
 #[test]
 fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "shared.txt", "line 10\n", "alice(a,\n");
-    f.edit(BOB, "bob-1", "shared.txt", "line 11\n", "b) // Bob\n");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "shared.txt", "line 10\n", "alice(a,\n");
+    f.claude_edits(BOB, "bob-1", "shared.txt", "line 11\n", "b) // Bob\n");
     let command = "sed -e ':a' -e '/,$/N; s/,\\n/, /; ta' shared.txt > joined.tmp && cat joined.tmp > shared.txt && rm joined.tmp";
     let (_, ran) = f.bash_call(ALICE, "alice-2", command);
     assert!(ran.unwrap().status.success());
@@ -2959,7 +2700,7 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     assert_eq!(f.status(), "");
 }
 
-impl Fixture {
+impl World {
     /// Commit `files`, each twenty numbered lines, so that a session's later
     /// edit of one is an uncommitted change.
     fn commit_files(&self, files: &[&str]) {
@@ -2971,47 +2712,13 @@ impl Fixture {
         git(&self.work(), &["add", "--", "."]);
         git(&self.work(), &["commit", "-q", "-m", "files"]);
     }
-
-    /// A Claude Code hook run with `budget_ms` as its budget.
-    fn hook_with_budget(&self, event: Value, budget_ms: u64) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", &budget_ms.to_string()])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason: None,
-            context: None,
-        }
-    }
 }
 
 /// The hold names the Claude Code session, its file and its lines, in the
 /// host's own reason field.
-fn assert_names_alices_lines(run: &HostRun) {
+fn assert_names_alices_lines(run: &HookRun) {
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
-    let reason = run.reason.as_deref().unwrap_or_default();
+    let reason = run.reason();
     assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
     assert!(reason.contains("\"src/a.rs\" (line 2)"), "{reason}");
     assert!(reason.contains("commit --mine"), "{reason}");
@@ -3023,9 +2730,9 @@ fn assert_names_alices_lines(run: &HostRun) {
 /// the file and the lines; the same command again commits.
 #[test]
 fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_commits() {
-    let f = Fixture::new();
+    let f = World::new();
     f.commit_files(&["src/a.rs"]);
-    f.edit(
+    f.claude_edits(
         ALICE,
         "alice-1",
         "src/a.rs",
@@ -3042,14 +2749,14 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
         "tool_input": {"command": command},
     });
 
-    let held = f.host("codex", &event);
+    let held = f.hook("codex", &event);
     assert_names_alices_lines(&held);
     assert_eq!(f.subjects(), "files\nstart\n");
     assert_eq!(f.status(), " M shared.txt\n M src/a.rs\n");
 
     let mut again = event.clone();
     again["tool_use_id"] = json!("codex-3");
-    let repeat = f.host("codex", &again);
+    let repeat = f.hook("codex", &again);
     assert!(!repeat.coverage.starts_with("denied"), "{repeat:?}");
     assert!(repeat.detail.contains("told so once"), "{repeat:?}");
     let ran = Process::new("/bin/sh")
@@ -3060,7 +2767,7 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
         .output()
         .unwrap();
     again["hook_event_name"] = json!("PostToolUse");
-    f.host("codex", &again);
+    f.hook("codex", &again);
     assert!(ran.status.success(), "{}", said(&ran));
     assert_eq!(f.subjects(), "x\nfiles\nstart\n");
     assert_eq!(f.status(), "");
@@ -3076,10 +2783,10 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
 /// lines in `src/a.rs`.
 #[test]
 fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
-    let f = Fixture::new();
+    let f = World::new();
     f.commit_files(&["src/a.rs", "src/b.rs"]);
-    f.edit(BOB, "bob-1", "src/a.rs", "line 2\n", "line 2, by Bob\n");
-    f.edit(
+    f.claude_edits(BOB, "bob-1", "src/a.rs", "line 2\n", "line 2, by Bob\n");
+    f.claude_edits(
         ALICE,
         "alice-1",
         "src/b.rs",
@@ -3097,11 +2804,11 @@ fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     assert!(ran.unwrap().status.success());
     assert_eq!(f.status(), " M src/a.rs\nM  src/b.rs\n");
 
-    f.edit(BOB, "bob-2", "src/b.rs", "line 18\n", "line 18, by Bob\n");
-    let run = f.bash(ALICE, "PreToolUse", "alice-3", "git add src/b.rs");
+    f.claude_edits(BOB, "bob-2", "src/b.rs", "line 18\n", "line 18, by Bob\n");
+    let run = f.claude_bash(ALICE, "PreToolUse", "alice-3", "git add src/b.rs");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
     assert!(
-        run.reason.unwrap().contains("\"src/b.rs\" (line 18)"),
+        run.reason().contains("\"src/b.rs\" (line 18)"),
         "held for Bob's line"
     );
 }
@@ -3144,25 +2851,25 @@ fn fill_noise_entries(state: &Path, paths: &[String], count: usize) {
 /// run's time is printed, one row per run; ADR 0026 records the figure.
 #[test]
 fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_journal() {
-    let f = Fixture::new();
+    let f = World::new();
     let files: Vec<String> = (0..50).map(|n| format!("src/f{n:02}.rs")).collect();
     let names: Vec<&str> = files.iter().map(String::as_str).collect();
     f.commit_files(&names);
-    f.edit(
+    f.claude_edits(
         ALICE,
         "alice-1",
         "src/f00.rs",
         "line 2\n",
         "line 2, by Alice\n",
     );
-    f.edit(BOB, "bob-1", "src/f01.rs", "line 5\n", "line 5, by Bob\n");
+    f.claude_edits(BOB, "bob-1", "src/f01.rs", "line 5\n", "line 5, by Bob\n");
     let bob = format!("claude-code.{BOB}");
     for (n, file) in files[2..].iter().enumerate() {
         let path = std::slice::from_ref(file);
         let operation = format!("bob-noise-{n}");
-        langspan::ownership::journal::before_edit(&f.state(), &operation, &f.work(), path);
+        langspan::ownership::journal::before_edit(&f.state_dir(), &operation, &f.work(), path);
         langspan::ownership::journal::record(
-            &f.state(),
+            &f.state_dir(),
             &f.work(),
             &bob,
             path,
@@ -3172,9 +2879,9 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
         )
         .unwrap();
     }
-    fill_noise_entries(&f.state(), &files[2..], 3998);
+    fill_noise_entries(&f.state_dir(), &files[2..], 3998);
     assert_eq!(
-        langspan::ownership::journal::entries(&f.state(), &f.work()).len(),
+        langspan::ownership::journal::entries(&f.state_dir(), &f.work()).len(),
         4000
     );
 
@@ -3182,13 +2889,14 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     let mut times = Vec::new();
     for run in 0..20 {
         let started = Instant::now();
-        let guarded = f.hook_with_budget(
+        let guarded = f.hook_with(
+            "claude-code",
+            &["--budget-ms", "1500"],
             json!({
                 "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PreToolUse",
                 "tool_name": "Bash", "tool_use_id": format!("alice-timed-{run}"),
                 "tool_input": {"command": command, "description": "test command"},
             }),
-            1500,
         );
         let elapsed = started.elapsed();
         if run == 0 {
@@ -3230,10 +2938,10 @@ fn rewrite_json(dir: &Path, pick: &dyn Fn(&Value) -> bool, change: &dyn Fn(&mut 
 
 #[test]
 fn commit_mine_names_a_file_whose_journal_entry_a_newer_build_wrote() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let rewritten = rewrite_json(
-        &f.state().join("journal"),
+        &f.state_dir().join("journal"),
         &|entry| entry["path"] == "b.txt",
         &|entry| entry["after"] = json!({"type": "from_the_future"}),
     );
@@ -3258,35 +2966,32 @@ fn commit_mine_names_a_file_whose_journal_entry_a_newer_build_wrote() {
 
 #[test]
 fn a_shell_run_record_a_newer_build_wrote_is_skipped_with_a_warning() {
-    let f = Fixture::new();
-    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "true");
+    let f = World::new();
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-1", "true");
     assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
     let rewritten = rewrite_json(
-        &f.state().join("shell"),
+        &f.state_dir().join("shell"),
         &|record| record.get("before").is_some(),
         &|record| record["before"] = json!({"FromTheFuture": 1}),
     );
     assert!(rewritten > 0, "no run record");
-    let stderr = f.hook_stderr(json!({
-        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
-        "tool_name": "Bash", "tool_use_id": "alice-1",
-        "tool_input": {"command": "true", "description": "test command"},
-        "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-    }));
+    let stderr = f
+        .claude_bash(ALICE, "PostToolUse", "alice-1", "true")
+        .stderr;
     assert!(
         stderr.contains("written by a newer LangSpan (`FromTheFuture` is unknown to this build)")
-            && stderr.contains(&f.state().join("shell").display().to_string()),
+            && stderr.contains(&f.state_dir().join("shell").display().to_string()),
         "{stderr}"
     );
 }
 
 #[test]
 fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
-    let f = Fixture::new();
-    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let f = World::new();
+    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let rewritten = rewrite_json(
-        &f.state().join("journal"),
+        &f.state_dir().join("journal"),
         &|entry| entry["path"] == "b.txt",
         &|entry| entry["after"] = json!({"type": "from_the_future"}),
     );
@@ -3295,7 +3000,7 @@ fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
-            .arg(f.state())
+            .arg(f.state_dir())
             .args(["commit", "--mine", "--json", "--session"])
             .arg(format!("claude-code.{ALICE}"))
             .arg("--root")
@@ -3323,34 +3028,34 @@ fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
 
 #[test]
 fn a_held_commit_says_a_change_to_the_held_lines_holds_the_retry_again() {
-    let f = Fixture::new();
-    f.edit(BOB, "bob-1", "a.txt", "alpha", "alpha, by Bob");
+    let f = World::new();
+    f.claude_edits(BOB, "bob-1", "a.txt", "alpha", "alpha, by Bob");
     let command = "git commit -am x";
-    let held = f.bash(ALICE, "PreToolUse", "alice-1", command);
+    let held = f.claude_bash(ALICE, "PreToolUse", "alice-1", command);
     assert_eq!(held.coverage, "denied_commit", "{held:?}");
-    let reason = held.reason.clone().unwrap();
+    let reason = held.reason();
     assert!(
         reason.contains("run the same command again with those lines unchanged"),
         "issue #1451: the refusal must say what resets its one allowance: {reason}"
     );
     assert!(!reason.ends_with("it is held once."), "{reason}");
 
-    f.edit(
+    f.claude_edits(
         BOB,
         "bob-2",
         "a.txt",
         "alpha, by Bob",
         "alpha, by Bob again",
     );
-    let again = f.bash(ALICE, "PreToolUse", "alice-2", command);
+    let again = f.claude_bash(ALICE, "PreToolUse", "alice-2", command);
     assert_eq!(again.coverage, "denied_commit", "{again:?}");
-    let unchanged = f.bash(ALICE, "PreToolUse", "alice-3", command);
+    let unchanged = f.claude_bash(ALICE, "PreToolUse", "alice-3", command);
     assert!(unchanged.detail.contains("told so once"), "{unchanged:?}");
 }
 
 #[test]
 fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
-    let f = Fixture::new();
+    let f = World::new();
     let labels = "shelf/labels.py";
     let start = "def label_name(name):\n    return name\n\n\
                  def label_price(price):\n    return \"%.2f\" % price\n\n\
@@ -3379,11 +3084,14 @@ fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
     let apart = line(edits[1].2).unwrap() - line(edits[0].2).unwrap();
     assert!((1..=3).contains(&apart), "{apart} lines apart");
     let hook = |phase, (session, call, old, new): (&str, &str, &str, &str)| {
-        f.hook(json!({
-            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
-            "tool_name": "Edit", "tool_use_id": call,
-            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
-        }))
+        f.hook(
+            "claude-code",
+            json!({
+                "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Edit", "tool_use_id": call,
+                "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+            }),
+        )
     };
     let applied = |upto: usize| {
         edits[..upto]
@@ -3398,7 +3106,7 @@ fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
         assert_eq!(post.coverage, "observed", "{post:?}");
         let test = format!("tests/test_label_{name}.py");
         let check = format!("def test_label_{name}():\n    pass\n");
-        f.write(session, &format!("{name}-test"), &test, &check);
+        f.claude_writes(session, &format!("{name}-test"), &test, &check);
     }
     assert_eq!(f.read(labels), applied(2));
     for (n, (session, name, _, _)) in edits.into_iter().enumerate() {
@@ -3425,7 +3133,7 @@ fn manifest_with(ids: &[&str]) -> String {
     format!("{{\n  \"models\": [\n{}\n  ]\n}}\n", entries.join(",\n"))
 }
 
-impl Fixture {
+impl World {
     fn commit_manifest(&self) {
         fs::write(self.work().join("manifest.json"), MANIFEST).unwrap();
         git(&self.work(), &["add", "manifest.json"]);
@@ -3475,7 +3183,7 @@ impl Fixture {
 /// changed, is held back from both until one of them commits.
 #[test]
 fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_waits() {
-    let f = Fixture::new();
+    let f = World::new();
     f.commit_manifest();
     f.append_entry(ALICE, "base", "alice");
     f.append_entry(BOB, "alice", "bob");
@@ -3529,7 +3237,7 @@ fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_w
 /// second's `},` and `{`).
 #[test]
 fn appends_made_in_one_edit_each_split_the_same_way_for_both_writers() {
-    let f = Fixture::new();
+    let f = World::new();
     f.commit_manifest();
     let entry = |after: &str, id: &str| {
         (
