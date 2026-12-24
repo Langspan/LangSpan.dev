@@ -381,6 +381,24 @@ impl Session<'_> {
         reply
     }
 
+    /// The files the command changed.
+    fn compared(&self, run: &mut crate::shell::Record) -> Result<Vec<String>, String> {
+        let before = run.before.as_ref().map_err(Clone::clone)?;
+        let after = self.snapshot(self.deadline)?;
+        let head = before.head.as_deref();
+        let changed = crate::shell::changed(
+            before,
+            &after,
+            |path| file_state(self.root, path),
+            |path| worktree::head_state(self.root, path, head, self.deadline),
+        );
+        if run.moves_checkout {
+            let any = changed.as_ref().is_ok_and(|files| !files.is_empty());
+            run.checkout = crate::shell::checkout_left(before, &after, any);
+        }
+        changed
+    }
+
     fn shell_decided(
         &self,
         decided: Option<Reply>,
@@ -432,25 +450,8 @@ impl Session<'_> {
                 return Reply::none("unknown", "this command's changes were already handled");
             }
             None => {
-                let mut checkout = None;
-                let result = match &record.before {
-                    Err(reason) => Err(reason.clone()),
-                    Ok(before) => self.snapshot(self.deadline).and_then(|after| {
-                        let changed = crate::shell::changed(before, &after, |path| {
-                            file_state(self.root, path)
-                        });
-                        if record.moves_checkout {
-                            checkout = crate::shell::checkout_left(
-                                before,
-                                &after,
-                                changed.as_ref().is_ok_and(|files| !files.is_empty()),
-                            );
-                        }
-                        changed
-                    }),
-                };
                 let mut run = record;
-                run.checkout = checkout;
+                let result = self.compared(&mut run);
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {

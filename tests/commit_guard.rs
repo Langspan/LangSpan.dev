@@ -18,6 +18,8 @@ mod support;
 
 #[path = "commit_guard/hooks.rs"]
 mod hooks;
+#[path = "commit_guard/moved_head.rs"]
+mod moved_head;
 
 use support::git;
 

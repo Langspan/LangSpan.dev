@@ -86,10 +86,18 @@ Recorded nothing, with coverage `shell_unobserved`, when the comparison is not
 exact: the workspace is not the top level of a Git working tree; either
 snapshot hit a bound (1,024 listed files, 64 MiB read, 4 MiB per file, 1 MiB
 of status output, a symlink or special file among the changed files) or the
-hook deadline; `HEAD` moved during the command; the index changed for a file
-in a way that leaves its content against `HEAD` unknown (`git rm --cached`,
-both status columns changed); more than 64 files changed; or no snapshot from
-before the command exists.
+hook deadline; more than 64 files changed; or no snapshot from before the
+command exists.
+
+**Amended 23 December 2026: a moved `HEAD` is no reason.** A file listed only
+after the command is compared with its content in the `HEAD` of before when
+`HEAD` moved, or when the index changed for it in a way that leaves the answer
+open (`git rm --cached`, both status columns changed). So what a command that
+also commits, merges or switches left uncommitted is its session's. A file
+listed neither before nor after is as committed on both sides. Git may have
+brought it, which the checkout run (ADR 0003) tells; it holds no uncommitted
+line, so it is credited to nobody. Tests:
+`tests/commit_guard/moved_head.rs`.
 
 **Contested changes.** Another session's shell run that overlapped this one
 in time could have written the same files. A file changed in this run is

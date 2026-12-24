@@ -1564,7 +1564,7 @@ mod diff {
         ]);
         let disk = |_: &str| None;
         assert_eq!(
-            changed(&before, &after, disk).unwrap(),
+            changed(&before, &after, disk, |_| None).unwrap(),
             [
                 "added.txt",
                 "dirty.txt",
@@ -1573,7 +1573,11 @@ mod diff {
                 "new.txt"
             ]
         );
-        assert!(changed(&before, &before, disk).unwrap().is_empty());
+        assert!(
+            changed(&before, &before, disk, |_| None)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1590,9 +1594,12 @@ mod diff {
                 present("head")
             })
         };
-        assert_eq!(changed(&before, &after, disk).unwrap(), ["reverted.txt"]);
+        assert_eq!(
+            changed(&before, &after, disk, |_| None).unwrap(),
+            ["reverted.txt"]
+        );
         assert!(
-            changed(&before, &after, |_| None).is_err(),
+            changed(&before, &after, |_| None, |_| None).is_err(),
             "unreadable now: unknown"
         );
     }
@@ -1675,21 +1682,25 @@ mod diff {
     }
 
     #[test]
-    fn a_moved_head_or_an_index_only_listing_makes_the_change_set_unknown() {
+    fn after_a_moved_head_or_index_the_content_committed_before_decides() {
         let before = snap(&[]);
-        let mut after = snap(&[]);
-        after.head = Some("other".into());
-        assert!(changed(&before, &after, |_| None).is_err());
-        let after = snap(&[("both.txt", "MM", present("1"))]);
-        assert!(changed(&before, &after, |_| None).is_err());
-        let mut after = snap(&[("kept.txt", "D ", present("1"))]);
-        after
-            .files
-            .get_mut("kept.txt")
-            .unwrap()
-            .codes
-            .push("??".into());
-        assert!(changed(&before, &after, |_| None).is_err());
+        let mut moved = snap(&[("new.txt", " M", present("1"))]);
+        moved.head = Some("other".into());
+        let mut kept = snap(&[("new.txt", "D ", present("1"))]);
+        for entry in kept.files.values_mut() {
+            entry.codes.push("??".into());
+        }
+        let both = snap(&[("new.txt", "MM", present("1"))]);
+        for after in [&moved, &kept, &both] {
+            let with = |committed: Option<FileState>| {
+                changed(&before, after, |_| None, |_| committed.clone())
+            };
+            assert!(with(None).is_err(), "not read: unknown");
+            assert!(with(Some(present("1"))).unwrap().is_empty());
+            assert_eq!(with(Some(FileState::Missing)).unwrap(), ["new.txt"]);
+        }
+        moved.files.clear();
+        assert_eq!(changed(&before, &moved, |_| None, |_| None), Ok(vec![]));
     }
 
     /// What a power loss can leave of files that are not synced: nothing,

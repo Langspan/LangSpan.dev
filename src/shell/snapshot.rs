@@ -310,20 +310,21 @@ pub fn checkout_left(
 /// - Listed in both: their content versions are compared.
 /// - Listed only before: the file is now as in `HEAD`, and `current` (the
 ///   file on disk now) is compared with the version before.
-/// - Listed only after: it was as in `HEAD` before. It changed when Git says
-///   the file on disk now differs from `HEAD`: untracked, or one status
-///   column clean. When both columns changed the index moved too, and
-///   whether the file differs from `HEAD` is not known.
+/// - Listed only after: it was as in the `HEAD` of before. When Git says that
+///   the file on disk now differs from it (untracked, or one status column
+///   clean), it changed. When `HEAD` moved or both columns changed, it is
+///   compared with `committed`, the file in the `HEAD` of before.
 ///
-/// A moved `HEAD` changes what "as in `HEAD`" means, so the set is unknown.
+/// A file listed in neither is as committed, before and after. Where `HEAD`
+/// moved, Git may have brought it: the checkout's change tells of those.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
     current: impl Fn(&str) -> Option<FileState>,
+    committed: impl Fn(&str) -> Option<FileState>,
 ) -> Result<Vec<String>, String> {
-    if before.head != after.head {
-        return Err("HEAD moved during the command".into());
-    }
+    const NOT_READ: &str = "a changed file could not be compared with the commit of before";
+    let stayed = before.head == after.head;
     let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
     let mut changed = Vec::new();
     for path in paths {
@@ -331,13 +332,12 @@ pub fn changed(
             (Some(old), Some(new)) => old.state != new.state,
             (Some(old), None) => current(path).ok_or(UNVERSIONED)? != old.state,
             (None, Some(new)) => match new.codes.as_slice() {
-                [code] if code == "??" || code.starts_with(' ') || code.ends_with(' ') => true,
-                _ => {
-                    return Err(
-                        "Git's index changed for a file during the command, so whether its content changed is not known"
-                            .into(),
-                    );
+                [code]
+                    if stayed && (code == "??" || code.starts_with(' ') || code.ends_with(' ')) =>
+                {
+                    true
                 }
+                _ => committed(path).ok_or(NOT_READ)? != new.state,
             },
             (None, None) => false,
         };

@@ -506,14 +506,18 @@ fn an_incomplete_snapshot_records_nothing_and_decides_nothing() {
 }
 
 #[test]
-fn a_command_that_moves_head_is_not_attributed() {
+fn a_command_that_moves_head_is_judged_by_what_it_left_uncommitted() {
     let f = Fixture::new();
-    let command = "printf x > b.txt && git add b.txt && git -c user.name=T -c user.email=t@example.invalid commit -q -m b";
-    let (pre, post) = f.bash_call(ALICE, "alice-1", command);
+    let commit = "git -c user.name=T -c user.email=t@example.invalid commit -q -m b";
+    let command = format!("printf x > b.txt && git add b.txt && {commit}");
+    let (pre, post) = f.bash_call(ALICE, "alice-1", &command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
-    let post = post.unwrap();
-    assert_eq!(post.coverage, "shell_unobserved", "{post:?}");
-    assert!(post.detail.contains("HEAD moved"), "{}", post.detail);
+    assert_eq!(post.unwrap().coverage, "shell_unchanged");
+    let command = format!("printf y > b.txt && git add b.txt && {commit} && printf z > c.txt");
+    let post = f.bash_call(ALICE, "alice-2", &command).1.unwrap();
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    let context = f.prompt(BOB).unwrap_or_default();
+    assert!(context.contains("c.txt"), "{context}");
 }
 
 #[test]
