@@ -365,3 +365,43 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
     }
     coordinator.stop();
 }
+
+/// A page asked with `chained` holds each event twice, as an event and as its
+/// `stored` JSON, so it takes fewer events: a full one still fits its frame.
+#[test]
+fn a_full_event_page_with_its_links_fits_the_frame() {
+    let world = World::new();
+    let mut coordinator = support::coordinator(&world.state_dir());
+    world.call(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: world.0.join("work").to_str().unwrap().into(),
+        },
+    );
+    for n in 0..60 {
+        world.call(
+            &format!("n-{n}"),
+            Command::Remember {
+                workspace_id: "work".into(),
+                author: None,
+                text: "x".repeat(400),
+                paths: Vec::new(),
+                symbol: None,
+                tags: Vec::new(),
+            },
+        );
+    }
+    let page = |chained: bool| {
+        let answer = ask_raw(
+            &world,
+            &serde_json::json!({"version": 10, "request_id": "page", "chained": chained,
+                "command": {"op": "events", "after": 0, "limit": 1000}}),
+        );
+        let events = answer["outcome"]["events"].as_array();
+        events.unwrap_or_else(|| panic!("{answer}")).len()
+    };
+    let (linked, plain) = (page(true), page(false));
+    assert!(0 < linked && linked < plain, "{linked} {plain}");
+    coordinator.stop();
+}

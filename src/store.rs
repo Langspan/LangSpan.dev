@@ -51,7 +51,7 @@ pub const MIN_PAGE_BYTES: usize = 1024;
 
 /// A history's answer stops before this many bytes: the MCP result carries
 /// it twice, once escaped again as text, inside one 64 KiB frame.
-pub const RECALL_BUDGET_BYTES: usize = 28 * 1024;
+pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;

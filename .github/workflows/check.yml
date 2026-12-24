@@ -137,10 +137,8 @@ jobs:
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
       - id: suite
         run: bash scripts/ci-changes.sh --critical-only
-      - name: Install tmux for the setup guide
-        run: command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
       - name: Build the critical flow tests
-        run: cargo test --locked --test setup --test swarm_launch --no-run
+        run: cargo test --locked --test setup --no-run
       - name: Run the critical flows
         env:
           SUITE: ${{ steps.suite.outputs.critical_flows }}
@@ -257,7 +255,7 @@ jobs:
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       # A changed test file runs its whole program, and some tests in it run a
-      # real go, pytest or tmux (LANGSPAN_REQUIRE_TOOLS).
+      # real go or pytest (LANGSPAN_REQUIRE_TOOLS).
       - name: Install Go for the changed tests
         if: steps.changes.outputs.changed_binaries != ''
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -271,11 +269,6 @@ jobs:
           "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
-      - name: Install tmux for the changed tests
-        if: steps.changes.outputs.changed_binaries != ''
-        run: |
-          command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
-          tmux -V
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
@@ -565,12 +558,6 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      # tmux for tests/swarm/tmux.rs; LANGSPAN_REQUIRE_TOOLS fails the test without
-      # tmux 3.2 or later.
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
@@ -815,10 +802,6 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard

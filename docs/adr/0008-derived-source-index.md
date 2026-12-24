@@ -437,9 +437,7 @@ cursor, so every page follows the same lineage.
 A notice's request ID includes the index pass that found it, so a move or
 content change that repeats an earlier one (`a → b → a → b`) is recorded
 again, and a redelivery of one notice is still a replay.
-`graph symbol OLD --renamed` follows recorded renames of one kind to the
-newest name. A
-rename across files other than such a move is never inferred.
+A rename across files other than such a move is never inferred.
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
@@ -623,9 +621,7 @@ within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
 signatures are capped at 160 bytes each. Without `rank`, `graph_context`
-answers exactly as before. `graph symbol --rank [--session ID]` and
-`langspan_symbol` with `rank` and `session_id` give the same order outside a
-prompt, with up to 200 definitions in one frame. Nothing is resolved: a
+answers exactly as before. Nothing is resolved: a
 dependent mentions the name and may mean another symbol of it.
 
 **Another worktree's in-flight signatures (added later, roadmap C7).** The

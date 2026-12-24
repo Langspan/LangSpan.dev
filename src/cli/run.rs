@@ -79,7 +79,7 @@ fn help_asked(input: &[String]) -> Option<String> {
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
-    use std::io::{ErrorKind, IsTerminal, Write};
+    use std::io::{ErrorKind, Write};
     if let [flag, state, action, workspace, key] = input
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
@@ -91,16 +91,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
             action == "land-supervise",
         )?;
         return Ok(Some(0));
-    }
-    if std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
-        && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
-    {
-        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
-            print!("{HELP}");
-            return Ok(Some(0));
-        }
-        return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
     if let Some(text) = help_asked(input) {
         if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
@@ -120,7 +110,25 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     Ok(None)
 }
 
-pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
+/// `langspan` alone in a terminal.
+fn bare(input: &[String]) -> bool {
+    use std::io::IsTerminal;
+    (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+}
+
+pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, langspan::Error> {
+    if bare(&input) {
+        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
+            print!("{HELP}");
+            return Ok(0);
+        }
+        let Some(status) = langspan::cli::setup::overview(input.get(1))? else {
+            return Ok(0);
+        };
+        input = status;
+    }
     if let Some(code) = entry(&input)? {
         return Ok(code);
     }
@@ -307,7 +315,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
         _ => request(state_dir, words, options, symbols, tags, apply, json),

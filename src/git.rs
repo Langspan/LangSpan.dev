@@ -736,7 +736,7 @@ fn run_fed(
             stdout,
             stderr,
         }) => Ok((status, stdout, stderr)),
-        Ok(BoundedOutput::TimedOut { .. }) => Err(GitError::TimedOut),
+        Ok(BoundedOutput::TimedOut) => Err(GitError::TimedOut),
         Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
             "cannot start read-only Git operation: {e}"
         ))),

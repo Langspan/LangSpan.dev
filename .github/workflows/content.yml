@@ -81,7 +81,7 @@ jobs:
           # Land also requires review for repository policy, settings and security code.
           one_way=(
             "${hosted_policy[@]}" .github .langspan SECURITY.md src/security
-            crates/langspan-core/src/authority.rs src/swarm/codex_sandbox.rs
+            crates/langspan-core/src/authority.rs
             src/install/settings.rs src/fs/settings_file.rs
           )
           if ! paths=$(git diff --name-only origin/main...HEAD --no-renames --ignore-submodules=none -- "${one_way[@]}"); then

@@ -172,10 +172,7 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
     let mut client = Client::open(&coordinator);
     let bad_path = subscribe("s-2", "app", "bob", whole("../a.rs"), None);
     let past = subscribe("s-0", "app", "bob", whole("src/a.rs"), Some(1_000_000));
-    for (frame, code) in [
-        (bad_path, "invalid_path"),
-        (past, "invalid_subscription"),
-    ] {
+    for (frame, code) in [(bad_path, "invalid_path"), (past, "invalid_subscription")] {
         client.send(&frame);
         let reply = client.frame();
         assert_eq!(reply["outcome"]["code"], code, "{reply}");

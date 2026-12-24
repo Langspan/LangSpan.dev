@@ -94,7 +94,7 @@ Each release is published to npm with provenance, after the release workflow has
 
 ## Use the Claude Code plugin
 
-The `langspan` plugin is another way to the start of a swarm, for people who look in a marketplace:
+The `langspan` plugin is another way to the start of a team, for people who look in a marketplace:
 
 ```text
 /plugin install langspan --marketplace Langspan/LangSpan.dev

@@ -123,9 +123,8 @@ today. Hook-only hosts keep learning at the next hook.
 
 **Add subscriptions.** A new command, `subscribe`, keeps its connection open
 after the answer. The command names a session, a set of key patterns (an
-exact key, every key below a symbol key, or every key of a file) and
-optionally dependents through the source index, at most 2 edges deep. It
-also names `after_seq`, the last event the client has. The coordinator then
+exact key, every key below a symbol key, or every key of a file). It also
+names `after_seq`, the last event the client has. The coordinator then
 writes one frame per committed event that touches a subscribed key, in log
 order, each with its `seq` and chain digest.
 
