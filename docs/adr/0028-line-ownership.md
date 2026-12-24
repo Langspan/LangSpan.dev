@@ -326,11 +326,11 @@ Tests:
   Claude Code shell tools.
 - `src/hook.rs` (`journal_lookup`): no written lines past the locating
   deadline.
-- `crates/langspan-core/tests/line_ownership.rs`: the rule and its bounds.
+- `crates/langspan-core/tests/core/line_ownership.rs`: the rule and its bounds.
 - `src/ownership/lines.rs`: the changed lines and the journal lookup.
 - `tests/commit_guard.rs` (`appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_waits`,
   `appends_made_in_one_edit_each_split_the_same_way_for_both_writers`):
   placing a hunk's lines by kept versions, with real hooks, daemon and Git.
-- `tests/adopt.rs` and `crates/langspan-core/tests/adoption.rs`: adoption,
+- `tests/adopt.rs` and `crates/langspan-core/tests/core/adoption.rs`: adoption,
   with a killed session's host, a third session's lines, a daemon restart and
   the MCP tool; `src/journal.rs`: crediting entries in place.

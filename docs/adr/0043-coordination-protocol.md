@@ -656,7 +656,7 @@ vectors and tests. The slices:
    The table file, its loader with gap and contradiction checks, a test for
    every cell, and `rebased_over` and `rekeyed` in the answers. Starts after
    #629. Built: `crates/langspan-core/conflict-table.txt`,
-   `crates/langspan-core/tests/conflict_table.rs`,
+   `crates/langspan-core/tests/core/conflict_table.rs`,
    `docs/protocol/vectors/conflict-table.json` and
    `docs/protocol/vectors/conflict-rekey.json`.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**

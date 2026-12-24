@@ -112,7 +112,7 @@ its absence keeps the earlier behavior. Codex documents no such field
 Tests: `a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one`
 and `a_headless_session_takes_a_handoff_written_by_a_headless_session` in
 `tests/messages.rs`, and `headless_handoffs` in
-`crates/langspan-core/tests/messages.rs`.
+`crates/langspan-core/tests/core/messages.rs`.
 
 **News, once.** Any message makes a briefing changed, so it is delivered at the
 next prompt, and mid-turn after the next completed Claude Code tool call. The

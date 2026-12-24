@@ -55,7 +55,7 @@ and the constraints in `AGENTS.md`.
 ## Tools
 
 - `proptest`, already a dependency, as in
-  `crates/langspan-core/tests/properties.rs`.
+  `crates/langspan-core/tests/core/properties.rs`.
 - Real processes, sockets and SQLite in tests, as `tests/landing.rs` uses them.
 - A bounded model checker such as Loom or TLA+ only after checking its fit
   and adding it through [dependencies and supply chain](../../../docs/engineering.md#dependencies-and-supply-chain).

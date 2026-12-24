@@ -2,7 +2,7 @@
 
 Each row names a rule, the implementation that relies on it, and the evidence for it. A generated test samples the sequences its strategy can produce. An exhaustive bounded check covers all inputs within its stated bounds. A manual argument covers the code and assumptions it identifies. A historical counterexample remains part of the record after a fix.
 
-The core operations strategy in `crates/langspan-core/tests/properties.rs` uses four sessions, two workspaces, three paths, two target branches and two reservation keys. Each generated sequence contains 1 to 39 steps. The suite runs 256 sequences per configured property and retains a minimized failure for replay. Other rows name their own fixtures. A recorded admission decision concerns the coordinator's state. Whether a later host edit occurred, used the same file contents, and was reported is a separate boundary.
+The core operations strategy in `crates/langspan-core/tests/core/properties.rs` uses four sessions, two workspaces, three paths, two target branches and two reservation keys. Each generated sequence contains 1 to 39 steps. The suite runs 256 sequences per configured property and retains a minimized failure for replay. Other rows name their own fixtures. A recorded admission decision concerns the coordinator's state. Whether a later host edit occurred, used the same file contents, and was reported is a separate boundary.
 
 ## The core: decide and apply
 

@@ -198,7 +198,7 @@ Waves:
 
 ## 4. Test scenarios per unit (real things)
 
-**Q2 and Q3, core** (`crates/langspan-core/tests/swarms.rs`, `task_ledger.rs`, `replay.rs`, `decision_golden.rs`, `properties.rs`):
+**Q2 and Q3, core** (`crates/langspan-core/tests/core/swarms.rs`, `task_ledger.rs`, `replay.rs`, `decision_golden.rs`, `properties.rs`):
 - The lead adds a member: `Requested`, then `Started`, then `Joined`. A member's add is refused with `not_swarm_lead`; a hand-started session's add with `not_swarm_member`.
 - Cap: with four live members a fifth add is refused; after one exits, the add succeeds. The seventeenth member over a run is refused.
 - A request older than 30 s reads as `Unstarted` in the view and appears once in the lead's notices.

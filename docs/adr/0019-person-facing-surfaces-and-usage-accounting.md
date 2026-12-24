@@ -193,7 +193,7 @@ acknowledgement. Three choices were needed:
 
 The two event kinds are read by this build only: an older build that opens a
 store holding them stops at the first, as for any event kind it does not know
-([ADR 0015](0015-version-tolerance.md)). Tests: `crates/langspan-core/tests/today.rs`
+([ADR 0015](0015-version-tolerance.md)). Tests: `crates/langspan-core/tests/core/today.rs`
 (injected clocks across a simulated midnight, a restart without an anchor and
 a reboot), `tests/today.rs` (real daemon, Git, hooks and MCP adapter).
 
@@ -257,7 +257,7 @@ holds the text against a list of words that would claim an outcome. Choices:
   `today` shows that the count could not be read; the local page says so in
   place of the line.
 
-Tests: `crates/langspan-core/tests/count.rs` (injected days and anchors,
+Tests: `crates/langspan-core/tests/core/count.rs` (injected days and anchors,
 a New York day across a UTC midnight, the month's edges to the millisecond),
 `src/person/count.rs` (a month with a clock change, the word list), and
 `tests/count.rs` (a real daemon, Git and Claude Code hook events; the first
@@ -322,7 +322,7 @@ acknowledgement. Four choices were needed:
 The new field is read by this build only where it is present; an older build
 that opens a store holding it stops at the first such event, as for any field
 it does not know ([ADR 0015](0015-version-tolerance.md)). Tests:
-`crates/langspan-core/tests/report.rs` (decided events with injected clocks)
+`crates/langspan-core/tests/core/report.rs` (decided events with injected clocks)
 and `tests/report.rs` (a real daemon, Git, hooks fed with recorded Claude Code
 and Codex events, and the MCP adapter with 40 sessions). A run of both real
 hosts over a shared task is still to be retained.
@@ -375,7 +375,7 @@ is not among the events read. An outcome not settled yet is counted as
 - *Held commits* open no outcome: no write answers them.
 Nothing reaches a model, and nothing is held or refused because of an
 outcome. The cost is bounded by the events the report already reads. Tests:
-`crates/langspan-core/tests/report.rs` (the window's edge to the
+`crates/langspan-core/tests/core/report.rs` (the window's edge to the
 millisecond, shell writes on each host kind, a restart between a conflict
 and its retry, the unknown cases, a held
 commit, a refusal before the window) and `tests/refusal_outcomes.rs` (a real
@@ -434,7 +434,7 @@ or fill in what it left open:
   a version: a client that does not name it is answered without `since`, and
   a recap asked for `since` is not sent to a daemon without it.
 
-Tests: `crates/langspan-core/tests/recap.rs` (a three-hour gap with a
+Tests: `crates/langspan-core/tests/core/recap.rs` (a three-hour gap with a
 landing and a failed check, activity in the last two hours, a restart and a
 reboot in the gap, the gap ending, a point older than the events read,
 inherited times, the range of the setting, the list bounds and the cut),

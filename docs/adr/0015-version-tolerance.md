@@ -94,7 +94,7 @@ Each store's events, folded by the core's `apply`, must also give the state
 committed beside it, `<store>.state.json`
 (`every_golden_store_replays_to_its_committed_state`, `tests/golden_stores.rs`).
 A synthetic log in the core's suite applies every event type
-(`crates/langspan-core/tests/replay.rs`, issue #317).
+(`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving
 side parses into its own structures without `deny_unknown_fields` and keeps
@@ -132,7 +132,7 @@ No wire-only mirror type is added: those core types simply no longer carry
   stored. A response holding one of them with a field this build lacks still
   fails to read.
 
-Tests (`crates/langspan-core/tests/tolerant_responses.rs`): every response
+Tests (`crates/langspan-core/tests/core/tolerant_responses.rs`): every response
 vector, with a field added to each of its objects in turn, still reads, except
 at the places its list of stored objects names; a type made strict or tolerant
 without changing that list fails it. Every request and event vector rejects a

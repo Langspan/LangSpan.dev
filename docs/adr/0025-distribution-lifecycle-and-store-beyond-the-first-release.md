@@ -231,7 +231,7 @@ older build stops at the first, as for any event kind it does not know
 ([ADR 0015](0015-version-tolerance.md); what it reports is in
 [ADR 0038](0038-store-rollback.md)). Activity recorded before
 `last_hook_ms` existed reads as zero. Tests:
-`crates/langspan-core/tests/hook_liveness.rs` (injected clocks: 40 minutes of
+`crates/langspan-core/tests/core/hook_liveness.rs` (injected clocks: 40 minutes of
 reads, 31 quiet minutes, a burst, a lease, a restart) and
 `tests/hook_liveness.rs` (real daemon and hook processes: a burst of 100 hook
 runs, a killed host process, another user's process, the status output).

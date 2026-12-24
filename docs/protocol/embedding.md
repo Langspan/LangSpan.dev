@@ -207,7 +207,7 @@ answers differently:
 An embedding holds the whole state in its own process and grants itself
 everything. It is a separate coordinator, not a client of a running daemon.
 
-[`crates/langspan-core/tests/embedding.rs`](../../crates/langspan-core/tests/embedding.rs)
+[`crates/langspan-core/tests/core/embedding.rs`](../../crates/langspan-core/tests/core/embedding.rs)
 is a minimal host. It registers a workspace and two sessions, admits a path
 for one session, refuses it to the other, logs the lease's expiry before
 admitting the second session, and replays its log to the same state.

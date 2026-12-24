@@ -43,7 +43,7 @@ import is recorded as written after `import` or `import static`, with any
 `.*`. References are identifiers and type names. Calls are method calls,
 member calls (`a.f(x)`, `this.f()`, `super.f()`) and constructor calls
 (`new T(x)`, named by the type's last identifier); `this(x)` and `super(x)`
-are not. Tests: the Java tests in `crates/langspan-graph/tests/extract.rs`
+are not. Tests: the Java tests in `crates/langspan-graph/tests/languages/extract.rs`
 and `calls.rs`, and
 `a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
 in `tests/graph.rs`.
@@ -76,7 +76,7 @@ an alias's `=`. References are identifiers. Calls are method calls, member
 calls (`a.F(x)`, `a?.F(x)`, `F<T>(x)`) and constructor calls (`new T(x)`,
 named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
-Tests: the C# tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`
+Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
 and `renames.rs`; in `tests/graph.rs`,
 `a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
 and
@@ -111,7 +111,7 @@ including file's directory; an include path (`-I`) is a build setting and is
 not read. References are identifiers, type names and field names. Calls are
 calls by name and through a struct (`s.f(x)`, `p->f(x)`, both member calls);
 a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
-the C tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`,
+the C tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`,
 `renames.rs` and `resolve.rs`, and
 `a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
 in `tests/graph.rs`.
@@ -372,7 +372,7 @@ Both queries read one snapshot with their coverage (`with_coverage`), so a
 workspace without a complete scan answers `coverage.scanned: false`. Both
 always send `blind_in_scope`. Neither type-checks, resolves a receiver, or
 sees dynamic dispatch, macros or generated code. Tests: the resolution tests
-in `crates/langspan-graph/tests/resolve.rs`;
+in `crates/langspan-graph/tests/languages/resolve.rs`;
 `more_shortest_chains_than_the_limit_are_cut_and_said_to_be`,
 `a_cycle_is_visited_once_and_the_start_can_be_the_end`,
 `a_chain_longer_than_the_hops_asked_for_is_not_found` and
@@ -456,7 +456,7 @@ tuple: Python's `(1,)` and `(1)`, or Rust's `(u32,)` and `(u32)`, differ.
 Tests:
 `a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_change_is`
 and `a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_is_not`
-in `crates/langspan-graph/tests/extract.rs`.
+in `crates/langspan-graph/tests/languages/extract.rs`.
 
 Several definitions can share a name and kind in one file, such as a `text`
 method on each of two types; the comparison takes their signatures as a set
@@ -475,9 +475,9 @@ notices have no counts and read as they did. A store holding one of these
 changes does not open in an earlier build
 ([ADR 0015](0015-version-tolerance.md)); the protocol stays at version 3.
 Tests: `a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal`
-in `crates/langspan-graph/tests/extract.rs`,
+in `crates/langspan-graph/tests/languages/extract.rs`,
 `a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed`
-in `tests/graph.rs`, and `crates/langspan-core/tests/interface_counts.rs`.
+in `tests/graph.rs`, and `crates/langspan-core/tests/core/interface_counts.rs`.
 
 **A definition's history (added 25 November 2026, roadmap D4).** The index
 keeps only a file's current version and baseline, but every notice is an
@@ -539,7 +539,7 @@ as recall does), or when the log holds older events than those read. Events
 have no retention policy; when one is set, history follows it. Body-only
 changes, changes before LangSpan watched the repository and commit messages
 are out of scope, and Git is not read. Tests: the history tests at the end
-of `crates/langspan-core/tests/recap.rs` over constructed logs, and
+of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
 (`fixtures/history-request-v10.json`) in `tests/graph.rs`, with a real daemon,
@@ -717,7 +717,7 @@ in `tests/graph.rs`, the read-outcome and starvation tests after
 in `src/graph.rs`,
 `a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_worktree`
 in `tests/briefing.rs`, the in-flight tests in
-`crates/langspan-core/tests/briefing.rs`, and for a partial index
+`crates/langspan-core/tests/core/briefing.rs`, and for a partial index
 `a_worktree_without_a_first_scan_makes_the_briefing_partial` (`src/daemon.rs`),
 `a_partial_index_is_one_line_inside_the_cap` (`src/hook.rs`) and
 `a_version_4_reply_leaves_out_a_partial_index` (`tests/protocol.rs`).
@@ -763,7 +763,7 @@ the protocol stays at version 3. Tests:
 `tests/graph.rs`, and
 `another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap`
 and `files_found_for_a_replaced_notice_change_nothing_when_replayed` in
-`crates/langspan-core/tests/elsewhere.rs`. A file written after the change
+`crates/langspan-core/tests/core/elsewhere.rs`. A file written after the change
 was committed on its worktree's branch is listed the same way (issue #217,
 `a_caller_written_after_a_committed_rename_is_listed_on_its_notice`); how
 long such a change alerts at write time is in
