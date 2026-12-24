@@ -136,19 +136,25 @@ fn hook_timeout_message_names_the_real_deadline() {
     fs::create_dir(&dir).unwrap();
     let hook = dir.join("pre-commit");
     write_script(&hook, "#!/bin/sh\nexec sleep 30\n");
-    let error = Hooks::Directory(dir.clone())
-        .run(
-            &dir,
-            ("pre-commit", &[]),
-            &dir.join("index"),
-            false,
-            Duration::from_millis(200),
-        )
-        .unwrap_err();
-    assert_eq!(
-        error,
-        "the pre-commit hook did not finish within 200 ms and was stopped"
-    );
+    for gated in [false, true] {
+        let error = Hooks::Directory(dir.clone())
+            .run(
+                &dir,
+                ("pre-commit", &[]),
+                &dir.join("index"),
+                gated,
+                Duration::from_millis(200),
+            )
+            .unwrap_err();
+        for part in [
+            "the pre-commit hook did not finish within 200 ms and was stopped",
+            "LANGSPAN_COMMIT_GATE is `declared`",
+            "commit again",
+        ] {
+            assert!(error.contains(part), "{error}");
+        }
+        assert_eq!(error.contains(".langspan/land.json"), !gated, "{error}");
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 
