@@ -104,6 +104,12 @@ left-out events are reads of LangSpan's own skills, a directory listing and
 the subagent launches, five of which Grok's own auto mode denied. Paths and
 IDs are replaced; nothing else is changed.
 
+That session also said "Hooks loaded with 1 error". Grok's guide gives an error
+for each handler that sets `asyncRewake`. The one that does is LangSpan's
+own, in `~/.claude/settings.json`: the watcher between Claude Code's steps,
+under `UserPromptSubmit`. It ends at once inside Grok, so only the notice
+remains, and it goes away when the import above is turned off.
+
 ## What is unverified
 
 - That Grok obeys the refusal: nothing was refused in that session.
