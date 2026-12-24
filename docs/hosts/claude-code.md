@@ -61,7 +61,7 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
 | `PostToolUseFailure` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Ends the hold of a tool call that failed. |
 | `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
-| `Stop`, `StopFailure` | | Ends the holds the reply still has open. |
+| `Stop`, `StopFailure`, `Interrupt` | | Ends the holds the reply still has open. |
 | `SubagentStop` | | Ends the subagent's holds and its session. |
 | `SessionEnd` | | Ends the session. |
 

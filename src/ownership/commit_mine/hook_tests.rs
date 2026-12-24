@@ -136,19 +136,21 @@ fn hook_timeout_message_names_the_real_deadline() {
     fs::create_dir(&dir).unwrap();
     let hook = dir.join("pre-commit");
     write_script(&hook, "#!/bin/sh\nexec sleep 30\n");
-    let error = Hooks::Directory(dir.clone())
-        .run(
-            &dir,
-            ("pre-commit", &[]),
-            &dir.join("index"),
-            false,
-            Duration::from_millis(200),
-        )
-        .unwrap_err();
-    assert_eq!(
-        error,
-        "the pre-commit hook did not finish within 200 ms and was stopped"
-    );
+    for gated in [false, true] {
+        let error = Hooks::Directory(dir.clone())
+            .run(
+                &dir,
+                ("pre-commit", &[]),
+                &dir.join("index"),
+                gated,
+                Duration::from_millis(200),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "the pre-commit hook did not finish within 200 ms and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again"
+        );
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 

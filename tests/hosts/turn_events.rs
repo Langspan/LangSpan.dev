@@ -636,6 +636,22 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
 }
 
 #[test]
+fn an_edit_the_person_rejects_at_the_prompt_no_longer_holds_the_file() {
+    let f = World::in_a_plain_directory();
+    let edit = |session, call| f.claude_tool(session, None, "PreToolUse", call, "a.txt");
+    assert_eq!(edit(ALICE, "call-a").coverage, "admitted");
+    assert_eq!(edit(BOB, "call-b").coverage, "denied");
+    let mut rejected = f.captured("stop", ALICE);
+    rejected["hook_event_name"] = json!("Interrupt");
+    rejected["source"] = json!("user");
+    rejected["reason"] = json!("permission_denied");
+    let rejected = f.hook("claude-code", rejected);
+    assert_eq!(rejected.coverage, "stopped", "{}", rejected.detail);
+    assert!(rejected.stdout.is_empty(), "{}", rejected.stdout);
+    assert_eq!(edit(BOB, "call-b2").coverage, "admitted");
+}
+
+#[test]
 fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
     let f = World::in_a_plain_directory();
     f.claude_tool(ALICE, None, "PreToolUse", "call-parent", "a.txt");

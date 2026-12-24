@@ -981,7 +981,13 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
     for (file, events) in [
         (
             ".claude/settings.json",
-            &["Stop", "StopFailure", "SubagentStop", "PostToolBatch"][..],
+            &[
+                "Stop",
+                "StopFailure",
+                "Interrupt",
+                "SubagentStop",
+                "PostToolBatch",
+            ][..],
         ),
         (
             ".codex/hooks.json",
@@ -3140,6 +3146,7 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
         let own = own.to_str().unwrap();
         let since: &[&str] = match *file {
             ".codex/hooks.json" => &["SubagentStart", "SubagentStop"],
+            ".claude/settings.json" => &["Interrupt"],
             _ => &[],
         };
         let watchers = before.matches("--mode between-steps").count();
