@@ -1,20 +1,26 @@
 use super::*;
 use crate::git::{observer::memo::tests::quick_in, test_support::git};
-use std::fs;
+use std::{fs, path::PathBuf};
 
-#[test]
-fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
-    let base = std::env::temp_dir().join(format!("ls-glance-{}", std::process::id()));
+fn repository(name: &str) -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("ls-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let root = base.join("r");
     fs::create_dir_all(&root).unwrap();
     let root = fs::canonicalize(root).unwrap();
+    git(&root, &["init", "-q"]);
+    (base, root)
+}
+
+#[test]
+fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
+    let (base, root) = repository("glance");
     fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
-    for arguments in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "x"]] {
+    for arguments in [&["add", "."][..], &["commit", "-qm", "x"]] {
         git(&root, arguments);
     }
     fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
-    let mut kept = Kept::new(quick_in(base.join("state")));
+    let mut kept = Kept::new(quick_in(base.join("state"), None));
     let scan = |kept: &mut Kept| {
         std::thread::sleep(Duration::from_millis(15));
         kept.scan(&root).unwrap()
@@ -39,5 +45,36 @@ fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
         scan(&mut kept).files["a.rs"].dirty,
         "an edit is seen at once"
     );
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn a_first_map_reads_on_without_asking_git_again() {
+    let (base, root) = repository("reads-on");
+    for file in 0..30 {
+        fs::write(
+            root.join(format!("f{file}.rs")),
+            format!("fn f{file}() {{}}\n"),
+        )
+        .unwrap();
+    }
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "x"]);
+    let mut kept = Kept::new(quick_in(base.join("state"), Some(Duration::ZERO)));
+    kept.scan(&root).unwrap();
+    kept.scan(&root).unwrap();
+    let asked = kept.asked;
+    let mut left = 28;
+    while left > 0 {
+        let part = kept.scan(&root).unwrap();
+        assert!(part.coverage.omitted < left, "each scan gets further");
+        left = part.coverage.omitted;
+    }
+    assert_eq!(kept.asked, asked, "Git is asked for the listing once");
+    let whole = observer::scan(&root, Instant::now() + PATIENCE).unwrap();
+    assert_eq!(*kept.scan(&root).unwrap(), whole);
+
+    fs::write(root.join("f7.rs"), "fn edited() {}\n").unwrap();
+    assert!(kept.scan(&root).unwrap().files["f7.rs"].dirty);
     fs::remove_dir_all(&base).unwrap();
 }

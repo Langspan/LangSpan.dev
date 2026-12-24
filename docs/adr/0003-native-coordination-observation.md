@@ -232,7 +232,8 @@ and asks `git status` which files differ from the index.
 
 - Before it asks Git it looks at the stamps of every file and folder it knows,
   of the index, `HEAD`, the packed refs and the folders of the branches. When
-  none moved the last answer stands, and no Git process starts. A setting, or a
+  none moved, the last answer stands or the reading goes on where it stopped,
+  and no Git process starts. A setting, or a
   file in a folder that held only ignored ones, does not show there: Git is
   asked once a minute anyway.
 - Git answers from a private copy of the index in `<state>/git-index`, which
@@ -251,7 +252,7 @@ and asks `git status` which files differ from the index.
 - Every half hour everything is asked and, as time allows, read again, for what
   no stamp shows.
 
-Git's listings may have any length. A scan reads files for at most half a second. What is left is counted
+Git's listings may have any length. A scan reads files for half a second, or as long as it took to find out which, at most four seconds. What is left is counted
 as `omitted`, the scan is partial and says so, and the next goes on from there:
 first what changed, then what was never read. When Git takes longer than the
 deadline (four seconds), what is known is kept and the next scan of that

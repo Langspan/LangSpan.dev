@@ -43,8 +43,9 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
 }
 
 /// A memo that trusts a file after 5 ms.
-pub(crate) fn quick_in(state: std::path::PathBuf) -> Memo {
+pub(crate) fn quick_in(state: std::path::PathBuf, slice: Option<Duration>) -> Memo {
     Memo {
+        slice,
         settle: Duration::from_millis(5),
         asker: Asker::new(Some(state)),
         ..Memo::default()
@@ -114,7 +115,7 @@ impl Repo {
     }
 
     fn quick(&self) -> Memo {
-        quick_in(self.root.with_extension("state"))
+        quick_in(self.root.with_extension("state"), None)
     }
 
     /// Git compares times by the second, so it sees no change made in the same
@@ -1343,6 +1344,31 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     format!("drop a scan {way}, meeting: {met}")
 }
 
+/// What a glance misses is a new file in a folder that held nothing Git lists.
+fn only_beside_ignored_files(last: &Snapshot, now: &Snapshot, step: &str) {
+    assert_eq!(
+        (&last.head, &last.branch),
+        (&now.head, &now.branch),
+        "{step}"
+    );
+    assert_eq!(last.branches, now.branches, "{step}");
+    for (path, version) in &last.files {
+        assert_eq!(now.files.get(path), Some(version), "{step}: {path}");
+    }
+    for path in now
+        .files
+        .keys()
+        .filter(|path| !last.files.contains_key(*path))
+    {
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let listed = |known: &String| known.starts_with(&format!("{folder}/"));
+        assert!(
+            !folder.is_empty() && !last.files.keys().any(listed),
+            "{step}: {path}"
+        );
+    }
+}
+
 /// After each step of a random history, and whatever scans were cut short on
 /// the way, a remembering scan answers what a fresh one does. Errors count for
 /// nothing: what causes one is taken away and the scans are compared again.
@@ -1358,7 +1384,19 @@ fn random_history(seed: u64) {
     let mut memo = main.quick();
     let mut history = Vec::new();
     let mut agreed = 0;
+    let mut last: Option<Snapshot> = None;
     while agreed < 25 {
+        if let Some(last) = last.take() {
+            let before = memo.glance();
+            let step = random_step(&main, &mut dice);
+            if !step.starts_with("rules in")
+                && memo.glance() == before
+                && let Ok(now) = scan(&main.root, far())
+            {
+                only_beside_ignored_files(&last, &now, &step);
+            }
+            history.push(step);
+        }
         for _ in 0..=dice.below(3) {
             history.push(random_step(&main, &mut dice));
             if dice.below(3) == 0 {
@@ -1382,7 +1420,7 @@ fn random_history(seed: u64) {
                 files(&fresh)
             );
         }
-        if let Err(error) = fresh {
+        if let Err(error) = &fresh {
             assert!(
                 history.len() < 400,
                 "seed {seed}: {error}, after {history:#?}"
@@ -1392,6 +1430,7 @@ fn random_history(seed: u64) {
             continue;
         }
         agreed += 1;
+        last = fresh.ok();
         history.push("-- the same".into());
     }
     let failed = history.iter().filter(|step| step.contains("same error"));

@@ -125,7 +125,8 @@ pub(crate) struct Memo {
     began: Instant,
     audit: u32,
     since: Instant,
-    /// The longest a scan reads files. Without one, half of its deadline.
+    /// The longest a scan reads files, or as long as it took to find out which,
+    /// at most eight times this. Without one, half of its deadline.
     slice: Option<Duration>,
     /// `SETTLE`, except where a test sets another.
     settle: Duration,
@@ -355,7 +356,9 @@ impl Memo {
         check_deadline(deadline)?;
         let now = Instant::now();
         let half = deadline.saturating_duration_since(now) / 2;
-        let until = now + self.slice.unwrap_or(half).min(half);
+        let spent = self.began.elapsed();
+        let slice = self.slice.map(|slice| slice.max(spent.min(slice * 8)));
+        let until = now + slice.unwrap_or(half).min(half);
         let object_length = self.found.as_ref().map(|found| found.place.object_length);
         let mut bytes = Vec::new();
         let mut left = HashSet::new();
@@ -498,6 +501,12 @@ impl Memo {
         let settled = !self.auditing && self.unsure.iter().all(trusted);
         let last = self.published.clone();
         last.filter(|last| settled && last.coverage.omitted == 0)
+    }
+
+    /// Read more of what Git listed last.
+    pub(crate) fn go_on(&mut self, deadline: Instant) -> Result<Arc<Snapshot>, GitError> {
+        let read = self.read(deadline)?;
+        Ok(self.publish(read))
     }
 
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {

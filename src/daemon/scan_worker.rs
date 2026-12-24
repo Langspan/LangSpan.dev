@@ -94,18 +94,20 @@ impl Kept {
 
     fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
         self.used = Instant::now();
-        let glance = self.memo.glance();
-        if glance.is_some()
-            && glance == self.glance
-            && self.asked.elapsed() < ASK_EVERY
-            && let Some(last) = self.memo.settled()
-        {
-            return Ok(last);
-        }
-        self.asked = Instant::now();
         self.memo.begin(crate::store::wall_now_ms());
         let deadline = Instant::now() + self.patience;
-        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo);
+        let glance = self.memo.glance();
+        let as_listed =
+            glance.is_some() && glance == self.glance && self.asked.elapsed() < ASK_EVERY;
+        if as_listed && let Some(last) = self.memo.settled() {
+            return Ok(last);
+        }
+        let scanned = if as_listed {
+            self.memo.go_on(deadline)
+        } else {
+            self.asked = Instant::now();
+            observer::scan_with_memo(root, deadline, &mut self.memo)
+        };
         self.glance = glance.filter(|_| scanned.is_ok());
         self.patience = match scanned {
             Err(_) if Instant::now() >= deadline => (self.patience * 2).min(MOST_PATIENCE),
