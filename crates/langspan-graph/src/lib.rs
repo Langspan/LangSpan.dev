@@ -14,12 +14,10 @@ mod calls;
 mod csharp;
 mod kotlin;
 mod php;
-mod resolve;
 mod ruby;
 mod rust_scope;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
-pub use resolve::resolve_import;
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
@@ -243,12 +241,6 @@ pub struct FileGraph {
 pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     let (_, tree) = calls::parsed(language, source)?;
     Ok(structure(language, &tree, source))
-}
-
-pub fn extract_with_calls(language: Language, source: &[u8]) -> Option<(FileGraph, Vec<Call>)> {
-    let (mut parser, tree) = calls::parsed(language, source).ok()?;
-    let found = calls::calls_in(language, &mut parser, &tree, source);
-    Some((structure(language, &tree, source), found))
 }
 
 fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> FileGraph {

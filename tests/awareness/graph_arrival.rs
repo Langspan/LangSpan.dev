@@ -55,7 +55,7 @@ impl World {
         let far = Instant::now() + Duration::from_secs(30);
         let snapshot = langspan::git::observer::scan(&self.root, far).unwrap();
         self.index
-            .update("w", &self.root, 0, &ScanView::of(&snapshot), 1, far)
+            .update("w", &self.root, 0, &ScanView::of(&snapshot), far)
             .unwrap()
     }
 

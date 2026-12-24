@@ -694,7 +694,7 @@ mod tests {
     #[test]
     fn every_pattern_in_the_tool_translates_and_compiles() {
         let all = patterns();
-        assert_eq!(all.len(), 101, "{all:#?}");
+        assert_eq!(all.len(), 100, "{all:#?}");
         for pattern in &all {
             translate(pattern).unwrap_or_else(|e| panic!("{pattern}: {e}"));
             compile(pattern);

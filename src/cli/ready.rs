@@ -1,7 +1,7 @@
 //! Puts right what a tool still needs: asks once, does what LangSpan can do,
 //! and takes the person to what only they can do.
+use crate::cli::codex_hooks::set::HookSet;
 use crate::install::user_install::detect::UserHome;
-use crate::swarm::requirements::codex_set::HookSet;
 use std::path::Path;
 
 pub(super) enum Codex {
@@ -88,19 +88,14 @@ fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
     Ok(number.filter(|n| (1..=choices.len()).contains(n)))
 }
 
-pub(super) use unix::{agreement, start};
-
 mod unix {
     use super::{Codex, chosen};
-    use crate::install::{self, Vendor, user_install::detect::UserHome};
-    use crate::swarm::launch::{self, Launch};
-    use crate::swarm::requirements::codex_app::{self, Approval, Review};
-    use crate::swarm::requirements::{
-        Fix, Requirement, Unmet, browse,
-        codex_set::{HookSet, plain},
+    use crate::Error;
+    use crate::cli::codex_hooks::{
+        app::{self, Approval, Review},
+        set::{HookSet, plain},
     };
-    use crate::{Error, hosts::display_name, swarm::Launched};
-    use std::collections::BTreeSet;
+    use crate::install::{self, Vendor, user_install::detect::UserHome};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
@@ -110,8 +105,19 @@ mod unix {
         pub(super) set: HookSet,
     }
 
+    /// Codex on `PATH`, then where a Mac's installers put programs: a terminal
+    /// that was open when Codex was installed still has the `PATH` of before.
     pub(super) fn codex() -> Option<PathBuf> {
-        crate::tmux::resolve_program("codex", crate::tmux::search_path().as_deref())
+        let dirs = "/opt/homebrew/bin:/usr/local/bin".to_owned();
+        #[cfg(debug_assertions)]
+        let dirs = crate::text::test_setting::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path)
+            .chain(std::env::split_paths(&dirs))
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("codex"))
+            .find(|file| (file.metadata()).is_ok_and(|meta| crate::fs::local::is_executable(&meta)))
+            .and_then(|file| std::path::absolute(file).ok())
     }
 
     pub(super) fn codex_answers() -> Duration {
@@ -200,24 +206,13 @@ mod unix {
         )
     }
 
-    /// The whole of what one yes covers: the hooks, and all else setup changes.
-    pub(in crate::cli) fn agreement(set: &HookSet) -> Result<String, Error> {
-        let home = UserHome::new(set.home.clone())?;
-        let adds = crate::cli::setup::codex_adds(&home, &set.state_dir)?;
-        Ok(format!(
-            "{}\n\nThe same yes also covers what setup writes and starts:\n- {}",
-            set.describe(),
-            adds.join("\n- ")
-        ))
-    }
-
     impl Asked {
         fn review(&self) -> Result<Review, Error> {
-            codex_app::review(&self.program, &self.set, &self.cwd, deadline())
+            app::review(&self.program, &self.set, &self.cwd, deadline())
         }
 
         fn approve(&self) -> bool {
-            match codex_app::approve(&self.program, &self.set, &self.cwd, deadline()) {
+            match app::approve(&self.program, &self.set, &self.cwd, deadline()) {
                 Ok(Approval::Recorded(count)) => {
                     println!("Codex now trusts LangSpan's hooks ({count}).");
                 }
@@ -269,121 +264,6 @@ mod unix {
                 println!("\n{}", self.set.describe());
             }
         }
-    }
-
-    pub(in crate::cli) fn start(
-        launch: &Launch,
-        asks: bool,
-        json: bool,
-    ) -> Result<Launched, Error> {
-        let mut hosts = launch.hosts.to_vec();
-        let mut tried = BTreeSet::new();
-        loop {
-            let error = match launch::start(&Launch {
-                hosts: &hosts,
-                ..launch.clone()
-            }) {
-                Ok(launched) => return Ok(launched),
-                Err(error) => error,
-            };
-            let unmet = *error.downcast::<Unmet>()?;
-            if json {
-                return Err(unmet.into());
-            }
-            if !asks {
-                for (_, need) in &unmet.0 {
-                    match &need.fix {
-                        Fix::Codex(set) => eprintln!(
-                            "{}\n{}\n{}\n",
-                            need.why,
-                            agreement(set)?,
-                            set.how_to_approve()
-                        ),
-                        _ => eprintln!("{need}\n"),
-                    }
-                }
-                return Err("No swarm was started.".into());
-            }
-            for (tool, need) in unmet.0 {
-                let host = hosts.iter().position(|(id, _)| id == tool);
-                let others = hosts.iter().find(|(id, _)| id != tool);
-                let without = match (host, others) {
-                    (Some(0), Some((lead, _))) => format!(
-                        "Start without {}, led by {}",
-                        display_name(tool),
-                        display_name(lead)
-                    ),
-                    (Some(_), Some(_)) => format!("Start without {}", display_name(tool)),
-                    _ => "Don't start".into(),
-                };
-                if put_right(need, launch, &without, &mut tried)? {
-                    continue;
-                }
-                hosts.retain(|(id, _)| id != tool);
-                if host.is_none() || hosts.is_empty() {
-                    return Err("No swarm was started.".into());
-                }
-            }
-        }
-    }
-
-    fn put_right(
-        need: Requirement,
-        launch: &Launch,
-        without: &str,
-        tried: &mut BTreeSet<String>,
-    ) -> Result<bool, Error> {
-        println!("\n{}", need.why);
-        let (yes, command) = match &need.fix {
-            Fix::Run(command) => {
-                println!("This command puts it right: {command}");
-                ("Yes, run it and start", command.clone())
-            }
-            Fix::Codex(set) => {
-                println!("{}\n", agreement(set)?);
-                ("Yes, approve and start", set.command())
-            }
-            Fix::Open(program, cwd) => {
-                let name = display_name(program);
-                println!(
-                    "LangSpan can open {name} here. It waits, and carries on when you leave {name}."
-                );
-                if chosen(&[&format!("Open {name}"), without])? != Some(1) {
-                    return Ok(false);
-                }
-                let program =
-                    crate::tmux::resolve_program(program, crate::tmux::search_path().as_deref())
-                        .ok_or_else(|| format!("{program} is not on PATH."))?;
-                crate::process::terminal::hand_over(program, |command| {
-                    command.current_dir(cwd);
-                })?;
-                return Ok(true);
-            }
-            Fix::Page(page) => ("Open the page that tells how", browse(page)),
-            Fix::Person | Fix::SignIn { .. } => ("", String::new()),
-        };
-        if command.is_empty() || !tried.insert(command.clone()) {
-            return Ok(chosen(&["I've done it, check again", without])? == Some(1));
-        }
-        if chosen(&[yes, without])? != Some(1) {
-            return Ok(false);
-        }
-        run(launch.exe, &command)?;
-        Ok(true)
-    }
-
-    fn run(exe: &Path, command: &str) -> Result<(), Error> {
-        let line = match command.strip_prefix("langspan ") {
-            Some(words) => format!("exec \"$0\" {words}"),
-            None => command.to_owned(),
-        };
-        let status = crate::process::terminal::hand_over("/bin/sh", |shell| {
-            shell.arg("-c").arg(line).arg(exe);
-        })?;
-        if !status.success() {
-            println!("`{command}` did not finish ({status}).");
-        }
-        Ok(())
     }
 }
 

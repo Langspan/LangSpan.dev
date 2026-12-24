@@ -89,8 +89,6 @@ mod mutants_kill;
 mod notices_told;
 #[path = "core/observation.rs"]
 mod observation;
-#[path = "core/plan_work.rs"]
-mod plan_work;
 #[path = "core/properties.rs"]
 mod properties;
 #[path = "core/recall.rs"]

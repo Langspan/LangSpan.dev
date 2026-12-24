@@ -26,8 +26,8 @@ After a restart:
    (MCP: `langspan_intent_set`), for the files you still intend to change.
 4. Read what peers did meanwhile: `langspan brief SESSION` (MCP: `langspan_brief`).
 5. A mutation whose reply was lost has an unknown outcome: retry it with the
-   same `--request-id` and arguments, never a new ID. A landing that waited is
-   gone: read `langspan land-queue WORKSPACE --onto BRANCH` and land again.
+   same `--request-id` and arguments, never a new ID. Run a landing
+   that ended early again: nothing lands twice.
 
 If the coordinator will not start, say so and ask the person running you. Do not
 edit the state directory or turn off LangSpan's hooks.

@@ -5,18 +5,15 @@ use std::collections::BTreeSet;
 
 use crate::*;
 
-/// The peers of a briefing and how many it leaves out.
 pub(super) struct Peers {
     pub(super) named: Vec<PeerWork>,
     pub(super) omitted: u32,
 }
 
-/// One session's current work, read in place: a crowd of agents costs one
-/// lookup per file each, and only those named are copied out.
+/// One session's current work, read in place.
 struct Work<'a> {
     session: &'a Session,
     activity: Option<&'a SessionActivity>,
-    /// It was active within the horizon and its activity says something.
     fresh: bool,
     editing: BTreeSet<&'a str>,
     recent: Vec<&'a TouchedPath>,
@@ -84,7 +81,6 @@ impl<'a> Work<'a> {
         self.activity.is_some_and(|activity| activity.ended)
     }
 
-    /// Whether there is anything to say of it.
     fn shows(&self, task_known: bool) -> bool {
         if self.ended() || task_known {
             return !self.editing.is_empty() || !self.recent.is_empty();
@@ -108,7 +104,6 @@ impl<'a> Work<'a> {
 }
 
 impl Work<'_> {
-    /// What a briefing of `me` says of this session.
     fn named(
         self,
         state: &State,

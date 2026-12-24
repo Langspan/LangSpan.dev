@@ -192,7 +192,7 @@ fn every_documented_command_is_one_the_help_has() {
     let usage = usage(&help);
     for (command, wrong) in [
         ("status --json", None),
-        ("--state-dir DIR land HEAD --onto main", None),
+        ("--state-dir DIR land HEAD", None),
         ("frobnicate x", Some("no command frobnicate")),
         ("land --bogus", Some("no option --bogus")),
         ("status --home x", Some("no option --home")),

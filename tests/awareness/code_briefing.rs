@@ -546,40 +546,6 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
         line.contains(r#"also function at "a/upload.rs":1-3, exported: "#),
         "{line}"
     );
-
-    let ranked = [
-        "graph",
-        "symbol",
-        "work",
-        "upload",
-        "--rank",
-        "--session",
-        "codex.alice",
-    ];
-    let (code, text, _) = w.cli(&[&ranked[..], &["--json"]].concat());
-    assert_eq!(code, 0, "{text}");
-    let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
-    assert_eq!(outcome["symbols"][0]["path"], "b/upload.rs", "{outcome:#}");
-    assert_eq!(
-        outcome["symbols"][0]["rank_reasons"],
-        json!([{"reason": "peer_editing", "session_id": "claude-code.bob"}])
-    );
-    let (code, text, _) = w.cli(&ranked);
-    assert_eq!(code, 0, "{text}");
-    assert!(text.starts_with("b/upload.rs:1 function upload"), "{text}");
-    assert!(
-        text.contains("ranked by: session claude-code.bob is editing it"),
-        "{text}"
-    );
-    let (code, _, _) = w.cli(&[
-        "graph",
-        "symbol",
-        "work",
-        "upload",
-        "--session",
-        "codex.alice",
-    ]);
-    assert_ne!(code, 0);
 }
 
 #[test]
@@ -638,7 +604,7 @@ fn a_prompt_is_told_when_supported_files_are_not_read() {
     let big = format!("// {}\n", "x".repeat(5 * 1024 * 1024));
     let w = Fixture::with(&[("big.rs", &big)]);
     support::wait_for("the index to name the file it did not read", WAIT, || {
-        let reply = w.json(&["graph", "symbol", "work", "upload"]);
+        let reply = w.json(&["graph", "references", "work", "upload"]);
         let coverage = &reply["coverage"];
         if coverage["current_files"] == 4 && coverage["blind_in_scope"] == 1 {
             return Ok(());
@@ -797,19 +763,6 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
         "own, then the peer's: {outcome:#}"
     );
     assert_eq!(matched["definition_count"], 303, "{outcome:#}");
-    let (code, text, _) = w.cli(&[
-        "graph",
-        "symbol",
-        "work",
-        "upload",
-        "--rank",
-        "--session",
-        "claude-code.alice",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
-    assert_eq!(outcome["symbols"][0]["path"], "z/upload.rs", "{outcome:#}");
     let run = w.prompt("claude-code", "alice", ASK, &[]);
     let line = name_line(&run.context().unwrap(), "upload");
     assert!(
@@ -958,7 +911,7 @@ fn a_grep_names_a_peer_editing_the_defining_file() {
 fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
     let w = Fixture::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
     support::wait_for("the index to be read in part", WAIT, || {
-        let coverage = &w.json(&["graph", "symbol", "work", "upload"])["coverage"];
+        let coverage = &w.json(&["graph", "references", "work", "upload"])["coverage"];
         let partial = coverage["partial_files"].as_u64().unwrap_or(0);
         if coverage["scanned"] == true && partial > 0 {
             return Ok(());

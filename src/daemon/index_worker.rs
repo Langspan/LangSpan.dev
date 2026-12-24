@@ -231,14 +231,7 @@ pub(super) fn index_worker(
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
         let again;
-        match index.update(
-            &of.workspace_id,
-            &of.root,
-            of.revision,
-            &job.scan,
-            now_ms(),
-            deadline,
-        ) {
+        match index.update(&of.workspace_id, &of.root, of.revision, &job.scan, deadline) {
             Ok(notices) => {
                 again = index.unfinished();
                 last_failure = None;
@@ -332,7 +325,7 @@ mod tests {
             .execute_batch("BEGIN; SELECT count(*) FROM files;")
             .unwrap();
         let far = Instant::now() + Duration::from_secs(30);
-        index.update("first", &dir, 0, &scan, 1, far).unwrap();
+        index.update("first", &dir, 0, &scan, far).unwrap();
         assert!(index.deferred(), "the reader holds the log");
 
         let (jobs, received) = mpsc::sync_channel(0);
@@ -386,14 +379,7 @@ mod tests {
         let mut index = crate::graph::Index::open(&path).unwrap();
         for id in ["keep", "gone"] {
             index
-                .update(
-                    id,
-                    &dir,
-                    0,
-                    &scan,
-                    1,
-                    Instant::now() + Duration::from_secs(30),
-                )
+                .update(id, &dir, 0, &scan, Instant::now() + Duration::from_secs(30))
                 .unwrap();
         }
         prune_index(

@@ -44,7 +44,6 @@ fn scan(
             root,
             0,
             &view,
-            1,
             std::time::Instant::now() + budget,
         )
         .unwrap();
@@ -103,17 +102,17 @@ fn index_checkout(
     scan(index, &folder, workspace, &checkout(versions), true);
 }
 
-/// Every answer that reads mentions or calls, for every name and path.
+/// Every answer that reads mentions, for every name and path.
 fn answers(index: &Index, workspace: &str) -> Vec<String> {
     let mut all = Vec::new();
     for name in ["f0", "f1", "f2", "shared"] {
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 50).unwrap()
+            index.references(workspace, name, 50).unwrap()
         ));
         all.push(format!(
             "{:?}",
-            index.references(workspace, name, None, 1).unwrap()
+            index.references(workspace, name, 1).unwrap()
         ));
         all.push(format!(
             "{:?}",
@@ -135,19 +134,8 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
             "{:?}",
             index.name_in_more_than(workspace, name, 1).unwrap()
         ));
-        for mut symbol in index.symbol(workspace, name, 50).unwrap() {
-            index.add_detail(workspace, &mut symbol).unwrap();
-            all.push(format!("{symbol:?}"));
-        }
-        let far = std::time::Instant::now() + Duration::from_secs(20);
-        all.push(format!(
-            "{:?}",
-            index
-                .symbol_paths(workspace, (name, "f0"), 4, 100, far)
-                .unwrap()
-        ));
+        all.push(format!("{:?}", index.symbol(workspace, name, 50).unwrap()));
     }
-    all.push(format!("{:?}", index.map(workspace, 1).unwrap()));
     all
 }
 
@@ -335,7 +323,7 @@ fn an_edit_cut_short_changes_nothing() {
         ..ScanView::default()
     };
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    let cut = index.update("one", &folder, 0, &view, 1, far).unwrap_err();
+    let cut = index.update("one", &folder, 0, &view, far).unwrap_err();
     assert!(cut.to_string().contains("cut short"), "{cut}");
     drop(index);
     let mut index = Index::open(&scratch.path().join("graph.sqlite3")).unwrap();
@@ -344,7 +332,7 @@ fn an_edit_cut_short_changes_nothing() {
         (before, held, 0)
     );
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    index.update("one", &folder, 0, &view, 1, far).unwrap();
+    index.update("one", &folder, 0, &view, far).unwrap();
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
 }
 

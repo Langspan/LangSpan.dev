@@ -23,6 +23,8 @@ fn setup_connects_after_a_yes_and_bare_langspan_says_so() {
             "{written}"
         );
     }
+    fs::create_dir_all(home.join(".local/state")).unwrap();
+    let _daemon = support::coordinator(&home.join(".local/state/langspan"));
     let bare = inline_run(&home, &base, &[], &[]);
     assert!(bare.contains("Connected: Claude Code"), "{bare}");
     assert!(!bare.contains("LangSpan is not set up yet."), "{bare}");

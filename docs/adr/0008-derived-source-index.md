@@ -4,6 +4,9 @@
 24 November 2026. The earlier build contract made symbol work conditional on
 the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
+**Removed on 24 December 2026:** every query below but `graph references`, which
+now answers with the definitions first, and every index tool in MCP. What the
+index tells a session unasked stays.
 
 ## Context
 

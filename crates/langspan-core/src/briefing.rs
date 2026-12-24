@@ -1,8 +1,4 @@
 //! Briefing: what a session is told and what it has already been told.
-//! Its record types and rules, `brief` (moved whole), and the
-//! `decide_checked` and `apply` arms of its commands and events, which
-//! call these functions. Ranking, recent changes are in `rank.rs`
-//! and `recent.rs`.
 
 // The arm functions take what the arm's pattern bound, as bound (`&String`,
 // `&Vec<_>`), so that each body moved out of the match unchanged.
@@ -610,8 +606,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     keys
 }
 
-/// Leave in `briefing` only what `told` does not hold and count the rest in
-/// `unchanged`. A safety item stays in when
+/// Keep in `briefing` what `told` does not hold; count the rest. A safety item stays in when
 /// `acted` says the session read or edited one of its files since it was
 /// last told: a peer's hold on a file this session works on, an interface
 /// change to names its files use, a file it read that a peer has since
@@ -746,7 +741,6 @@ fn keep_changes(
     briefing.delta = !told.is_empty();
 }
 
-/// Close to what `peer` takes in a response.
 fn peer_bytes(peer: &PeerWork) -> usize {
     let texts = [&peer.summary, &peer.intent, &peer.branch_ref];
     let texts = texts.into_iter().flatten().chain([&peer.workspace_root]);
@@ -755,7 +749,6 @@ fn peer_bytes(peer: &PeerWork) -> usize {
         + paths.map(|path| recent::json_len(path) + 32).sum::<usize>()
 }
 
-/// Shorten `list` to `limit` and return how many it held beyond that.
 fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
     let more = list.len().saturating_sub(limit);
     list.truncate(limit);

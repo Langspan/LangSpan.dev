@@ -22,7 +22,7 @@ arm64, Apple M6, release build of `feat/demonstration`.
 | 4 | An edit from an old read is refused once, naming the session that changed the file; after reading again it is admitted |
 | 5 | An exported signature changes; the session whose file mentions it is told, with before and after |
 | 6 | Work in another clone is never held |
-| 7 | Conflicting branches are reported before anything runs; landing without evidence is refused; two developers' branches pass together on one exact tree; evidence for both is not evidence for one; that exact result lands |
+| 7 | Two developers' commits land one after the other on the newest main; a commit that clashes is refused and names the file; one that fails the project's check stays out |
 | 8 | With no coordinator a hook prints nothing; after a restart, earlier sessions are reported as uncoordinated until they act, and are coordinated again when they do |
 | 9 | An ended session's edits stay reported, labelled |
 

@@ -1043,7 +1043,9 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
     older["hooks"]["Stop"].as_array_mut().unwrap().truncate(1);
     older["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     fs::write(&path, older.to_string()).unwrap();
+    let before = fs::read(&path).unwrap();
     let text = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before, "doctor only reads");
     assert!(
         text.contains("FIX codex: user-level hooks installed")
             && text.contains("not for Stop, SessionEnd")
@@ -1404,7 +1406,7 @@ fn the_start_skill_calls_the_program_that_wrote_it_whatever_is_first_on_path() {
     for folder in [".claude", ".agents"] {
         let file = home.home().join(folder);
         let text = fs::read_to_string(file.join("skills/langspan-start/SKILL.md")).unwrap();
-        let check = format!("`'{}' swarm check --lead", program().display());
+        let check = format!("`'{}' status`", program().display());
         assert!(text.contains(&check), "{text}");
         assert!(!text.contains("`langspan "), "{text}");
     }

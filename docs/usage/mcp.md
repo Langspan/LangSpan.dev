@@ -42,7 +42,6 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_complete` | Complete a currently valid held admission |
 | `langspan_intent_end` | End advisory work independently of admission |
 | `langspan_intent_set` | Declare/update advisory work and file scope |
-| `langspan_land` | Dry run, or with `apply` take the push turn (waiting in line for up to `wait_s`, default 240) and push a combined result that has a passing check, retrying a moved target up to 3 attempts; conflicts come with their hunks |
 | `langspan_my_changes` | List this session's own uncommitted files and hunks in a shared checkout, as `langspan_commit_mine` would split them; changes nothing |
 | `langspan_send_message` | Send a local message to one session or every other session at work in the repository |
 | `langspan_session_register` | Register or reattach a logical participant |
@@ -62,12 +61,9 @@ only. The official Rust SDK handles initialization and stdio transport.
 | Briefing | The MCP briefing tool counts as delivery; the terminal `brief` command is a peek. |
 | Limits | No tool launches agents, reads credentials, or changes workspace files. |
 
-Two tools act as you. Deny any of them in your host's permission settings if
-agents should not do this.
-
-- `langspan_land` with `apply` pushes as you, and needs your `session_id`. The
-  check it relies on is recorded first, with `langspan integrate check`.
-- `langspan_commit_mine` commits as you, running your Git hooks.
+`langspan_commit_mine` commits as you, running your Git hooks. Deny it in your
+host's permission settings if agents should not do this. Landing has no tool: an
+agent runs `langspan land COMMIT...`, as a check can outlast a tool call.
 
 ## Example calls
 

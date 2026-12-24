@@ -965,8 +965,7 @@ fn record_written_symbols(
 
 /// Shorten `list`, newest first, to what a session can still be owed: every
 /// record a briefing may name (this generation, within the horizon), and the
-/// newest `spare` whatever their age. `of` gives a record's generation and
-/// time.
+/// newest `spare`. `of` gives a record's generation and time.
 pub(crate) fn drop_unowed<T>(list: &mut Vec<T>, spare: usize, of: impl Fn(&T) -> (u64, u64)) {
     let Some((generation, now_ms)) = list.first().map(&of) else {
         return;

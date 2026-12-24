@@ -119,12 +119,14 @@ fn second() -> u64 {
     SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs()
 }
 
+/// Linux dates files by a clock that is up to one tick (10 ms) behind.
 fn next_second() {
+    const BEHIND: Duration = Duration::from_millis(20);
     let now = second();
     while second() == now {
         let passed = SystemTime::UNIX_EPOCH.elapsed().unwrap().subsec_nanos();
         let left = Duration::from_nanos(u64::from(1_000_000_000 - passed));
-        crate::process::bounded::wait_for_deadline(Instant::now() + left);
+        crate::process::bounded::wait_for_deadline(Instant::now() + left + BEHIND);
     }
 }
 

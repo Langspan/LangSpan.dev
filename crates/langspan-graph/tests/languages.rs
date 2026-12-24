@@ -4,5 +4,3 @@ mod calls;
 mod extract;
 #[path = "languages/renames.rs"]
 mod renames;
-#[path = "languages/resolve.rs"]
-mod resolve;
