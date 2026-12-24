@@ -333,3 +333,186 @@ fn large_files_go_with_their_pieces() {
     let sent = fs::read_to_string(world.base.join("lfs-hub").join(id));
     assert_eq!(sent.unwrap(), "x\n");
 }
+
+#[test]
+fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
+    let world = World::new();
+    world.set(&[("core.hooksPath", ".husky/_")]);
+    let _ = fs::remove_file(world.person().join(".git/hooks/pre-commit"));
+    world.project(&[
+        (".gitignore", ".env\nsecret\ndeps/\nlocal/\nlink\n"),
+        (".husky/pre-commit", NO_TWO),
+        (
+            "check.sh",
+            "[ \"$(cat .env)\" = key-of-the-person ] || { echo 'error: no .env'; exit 1; }\n",
+        ),
+    ]);
+    world.put(&[
+        (".env", "key-of-the-person\n"),
+        ("secret", "s\n"),
+        ("deps/one/.env", "d\n"),
+        ("local/settings.json", "{}\n"),
+        ("mine.env", "not ignored\n"),
+        (".husky/_/.gitignore", "*\n"),
+    ]);
+    world.script(
+        "person/.husky/_/pre-commit",
+        "#!/bin/sh\nexec sh .husky/pre-commit\n",
+    );
+    std::os::unix::fs::symlink("/etc/hosts", world.person().join("link")).unwrap();
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(
+        on && text.contains(".husky/_") && text.contains(".worktreeinclude"),
+        "{text}"
+    );
+
+    world.put(&[(
+        ".worktreeinclude",
+        ".env\nmine.env\nlink\nlocal/\n.husky/_/\n",
+    )]);
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(on && !text.contains(".worktreeinclude"), "{text}");
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let (folder, told) = piece(&agent, "a.txt");
+    assert!(told.contains("is on the line."), "{told}");
+    for there in [".env", "local/settings.json", ".husky/_/pre-commit"] {
+        assert!(folder.join(there).exists(), "{there}");
+    }
+    for not_there in ["secret", "deps", "mine.env", "link"] {
+        assert!(
+            folder.join(not_there).symlink_metadata().is_err(),
+            "{not_there}"
+        );
+    }
+    assert_eq!(git(&folder, &["status", "--porcelain"]), "");
+    world.lands("the piece to land", "a.txt");
+    let files = git(
+        &world.base.join("hub"),
+        &["ls-tree", "-r", "--name-only", "main"],
+    );
+    assert!(
+        !files.contains(".env") && !files.contains("local"),
+        "{files}"
+    );
+
+    fs::write(folder.join("b.txt"), "two\n").unwrap();
+    git(&folder, &["add", "b.txt"]);
+    let mut commit = world.command("git", &folder);
+    let (made, text) = said(commit.args(["commit", "-m", "b.txt"]));
+    assert!(!made && text.contains("project check: no two"), "{text}");
+    git(&folder, &["rm", "-qf", "b.txt"]);
+    let other = world.agent(TWO);
+    let changed = other.sent_away();
+    fs::write(changed.join(".env"), "an agent's own\n").unwrap();
+    other.event("SessionEnd", &world.person(), "", &serde_json::json!({}));
+    agent.event("SessionEnd", &world.person(), "", &serde_json::json!({}));
+    support::wait_until("the folder to go", LIMIT, || !folder.exists());
+    assert!(changed.join(".env").exists());
+    let env = fs::read_to_string(world.person().join(".env")).unwrap();
+    assert_eq!(env, "key-of-the-person\n");
+    let kept = std::process::Command::new("grep")
+        .args([
+            "-rl",
+            "key-of-the-person",
+            "--include=*.log",
+            "--include=*.stderr",
+        ])
+        .arg(&world.base)
+        .output();
+    assert_eq!(String::from_utf8(kept.unwrap().stdout).unwrap(), "");
+}
+
+#[test]
+fn a_project_with_submodules_is_told_so() {
+    let world = World::new();
+    let lib = world.base.join("lib");
+    git(&world.base, &["clone", "-q", "hub", "lib"]);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+    git(
+        &world.person(),
+        &[add.as_slice(), &[lib.to_str().unwrap(), "lib"]].concat(),
+    );
+    world.project(&[]);
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(
+        !on && !world.is_on() && text.contains("submodules"),
+        "{text}"
+    );
+}
+
+impl World {
+    fn without_settings(&self, files: &[(&str, &str)]) {
+        git(&self.person(), &["rm", "-rq", ".langspan"]);
+        self.project(files);
+    }
+}
+
+#[test]
+fn a_newcomer_writes_nothing_and_hears_which_check_was_found() {
+    let mut world = World::new();
+    let program = "#!/bin/sh\necho \"$*\" >> \"$HOME/npm-ran\"\ncase $1 in\nci) mkdir -p node_modules && echo installed > node_modules/.package-lock.json;;\ntest) [ -f node_modules/.package-lock.json ] && [ ! -f broken.txt ];;\nesac\n";
+    world.script("bin/npm", program);
+    world.first_on_path();
+    world.without_settings(&[
+        (".gitignore", "node_modules/\n"),
+        ("package.json", r#"{"scripts":{"test":"node test.js"}}"#),
+        ("package-lock.json", "{}"),
+        ("Makefile", "all:\n\ntest: all\n\ttrue\n"),
+    ]);
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(on, "{text}");
+    for part in [
+        "`npm test`",
+        "package.json",
+        "`make test`",
+        ".langspan/land.json",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let folder = world.folder("one");
+    let land = || {
+        let (landed, text) = world.line(&world.person(), &["land"]);
+        assert!(landed, "{text}");
+        text
+    };
+    for name in ["a.txt", "b.txt"] {
+        world.piece(&folder, name);
+        land();
+    }
+    assert_eq!(world.on_main(), ["b.txt", "a.txt", "project", "base"]);
+    let ran = || {
+        let ran = fs::read_to_string(world.base.join("npm-ran")).unwrap();
+        fs::remove_file(world.base.join("npm-ran")).unwrap();
+        ran
+    };
+    assert_eq!(ran(), "ci\ntest\ntest\n");
+    world.piece(&folder, "package-lock.json");
+    land();
+    assert_eq!(ran(), "ci\ntest\n");
+    world.piece(&folder, "broken.txt");
+    assert!(land().contains("is taken out"));
+    assert_eq!(ran(), "test\nci\ntest\ntest\n");
+
+    let own = r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#;
+    git(
+        &world.person(),
+        &["pull", "-q", "--ff-only", "origin", "main"],
+    );
+    world.project(&[(".langspan/land.json", own)]);
+    world.piece(&folder, "c.txt");
+    land();
+    assert!(!world.base.join("npm-ran").exists());
+}
+
+#[test]
+fn a_project_without_a_check_is_shown_what_to_write() {
+    let world = World::new();
+    world.without_settings(&[]);
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(!on && !world.is_on(), "{text}");
+    let text = text.replace('\\', "");
+    for part in [".langspan/land.json", r#""onto":"main""#, r#""gate":["#] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}

@@ -1,4 +1,5 @@
 use super::gate_log;
+use super::included::{copy_included, persons};
 use super::line::{LINE, Place, commit_at, named, run, soon};
 use crate::{
     Error,
@@ -92,6 +93,7 @@ pub(super) fn make(
     if !status.success() {
         return Err(format!("Git could not make the folder: {said}").into());
     }
+    copy_included(&persons(&place.root)?, &path)?;
     run(&path, &["update-ref", BASE, &tip])?;
     let folder = Folder::at(state_dir, &path)?;
     if let Some(session) = session {

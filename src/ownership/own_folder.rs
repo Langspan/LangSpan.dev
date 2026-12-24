@@ -155,12 +155,24 @@ fn is_cache(place: &Path) -> bool {
     is_dir && (place.ends_with("node_modules") || tag().starts_with(CACHE))
 }
 
-fn holds_files(place: &Path) -> bool {
+fn is_the_persons(person: &Path, folder: &Path, file: &Path) -> bool {
+    let same = || {
+        let theirs = person.join(file.strip_prefix(folder).ok()?);
+        let regular = |file: &Path| file.symlink_metadata().ok().filter(|file| file.is_file());
+        let same = regular(&theirs)?.len() == regular(file)?.len();
+        Some(same && fs::read(theirs).ok()? == fs::read(file).ok()?)
+    };
+    same().unwrap_or(false)
+}
+
+fn holds_files(place: &Path, is_known: &dyn Fn(&Path) -> bool) -> bool {
     if !place.symlink_metadata().is_ok_and(|place| place.is_dir()) {
-        return true;
+        return !is_known(place);
     }
     fs::read_dir(place).map_or(true, |mut all| {
-        all.any(|one| one.is_ok_and(|one| !is_cache(&one.path()) && holds_files(&one.path())))
+        all.any(|one| {
+            one.is_ok_and(|one| !is_cache(&one.path()) && holds_files(&one.path(), is_known))
+        })
     })
 }
 
@@ -176,7 +188,11 @@ pub(crate) fn outside_git(folder: &Path) -> Result<(Vec<PathBuf>, bool), Error> 
     let all = String::from_utf8(crate::git::output(folder, &ask, soon(), LISTED)?)?;
     let all = all.split_terminator('\0').map(|one| folder.join(one));
     let (caches, others): (Vec<_>, Vec<_>) = all.partition(|place| is_cache(place));
-    Ok((caches, others.iter().any(|place| holds_files(place))))
+    let common = crate::git::identity(folder, soon())?.common_dir;
+    let person = common.parent().ok_or("a repository without a checkout")?;
+    let known = |file: &Path| is_the_persons(person, folder, file);
+    let mut others = others.iter();
+    Ok((caches, others.any(|place| holds_files(place, &known))))
 }
 
 /// The line makes a piece again under a new commit id when main moves. Its name

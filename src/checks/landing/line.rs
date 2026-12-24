@@ -1,4 +1,6 @@
 use super::batch::TELL_BUDGET;
+use super::found_check::{self, Packages};
+use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{Check, GIT_BUDGET, Target, checkout, gate, gate_log};
 use crate::{
@@ -7,6 +9,7 @@ use crate::{
     fs::local,
     git::{
         self,
+        landing_policy::CONFIG_PATH,
         line_writer::{Answer, LineWriter},
     },
     install::user_install::{
@@ -79,6 +82,9 @@ pub(super) fn named(at: &Path, commit: &str) -> String {
 }
 
 fn from_head(root: &Path) -> Result<(String, String), Error> {
+    if !found_check::has(root, "HEAD", CONFIG_PATH) {
+        return found_check::default_target(root);
+    }
     let config = gate::read(root, "HEAD", soon())?;
     Ok((config.remote, config.onto))
 }
@@ -91,9 +97,10 @@ fn saved(own: &Path) -> Option<(String, String)> {
 
 impl Place {
     pub(super) fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
-        Self::with(state_dir, cwd, |own, root| match own.join(ON).exists() {
-            true => saved(own).map_or_else(|| from_head(root), Ok),
-            false => from_head(root),
+        Self::with(state_dir, cwd, |own, root| {
+            let on = own.join(ON).exists() || !found_check::has(root, "HEAD", CONFIG_PATH);
+            let saved = on.then(|| saved(own)).flatten();
+            saved.map_or_else(|| from_head(root), Ok)
         })
     }
 
@@ -239,7 +246,7 @@ impl Place {
     }
 
     fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
-        let config = gate::read(&self.root, main, soon())?;
+        let config = found_check::check_of(&self.root, &self.own, main)?;
         let log = self.own.join("check.log");
         let check = Check {
             argv: config.gate,
@@ -262,7 +269,14 @@ impl Place {
         let run = |dir: &Path| {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
-            checkout::run_policy(dir, main, &check.argv, limit, &log, &env)
+            copy_included(&persons(&self.root)?, dir)?;
+            let mut argv = check.argv.clone();
+            let packages = Packages::put_back(&self.own, dir, &mut argv);
+            let ran = checkout::run_policy(dir, main, &argv, limit, &log, &env)?;
+            if matches!(ran.0, Ran::Exited(0)) {
+                packages.keep(dir)?;
+            }
+            Ok(ran)
         };
         let (ran, _) = checkout::run(&self.own, &self.root, &target, commit, &check, run)?;
         match ran {
@@ -409,10 +423,16 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     if !place.root.join(".git").is_dir() {
         return Err("run this in the repository's main checkout".into());
     }
-    place.fetch()?;
+    let main = place.fetch()?;
+    if found_check::has(&place.root, &main, ".gitmodules") {
+        return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
+    }
+    let target = (&*place.remote, &*place.onto);
+    let check = found_check::look(&place.root, &place.own, &main, target)?;
     place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
     set_hook(state_dir, &place.root, &place.own)?;
+    let left_out = commit_checks_left_out(&place.root)?.unwrap_or_default();
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
     local::private_directory(&folders)?;
@@ -443,7 +463,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         format!("for {days} days")
     });
     Ok(format!(
-        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{signs}{allowed}",
+        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{check}{left_out}{signs}{allowed}",
         place.onto
     ))
 }
