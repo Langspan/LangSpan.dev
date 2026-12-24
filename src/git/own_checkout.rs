@@ -13,6 +13,7 @@ use std::{
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
+const MOVE_NO_CHECKOUT: [&str; 3] = ["GIT_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT"];
 
 pub(crate) struct Checkout {
     pub(crate) root: PathBuf,
@@ -28,8 +29,10 @@ pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
 }
 
 pub(crate) fn checkout(cwd: &Path, deadline: Instant) -> Option<Checkout> {
-    let redirected =
-        std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(GIT_PREFIX));
+    let redirected = std::env::vars_os().any(|(name, _)| {
+        name.as_encoded_bytes().starts_with(GIT_PREFIX)
+            && !MOVE_NO_CHECKOUT.iter().any(|harmless| name == *harmless)
+    });
     if redirected || Instant::now() >= deadline {
         return None;
     }
