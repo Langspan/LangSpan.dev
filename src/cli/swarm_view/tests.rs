@@ -172,7 +172,7 @@ enum Stands {
     NeverOpened,
     NotJoined,
     Working,
-    /// One tool call for minutes, which only Antigravity's own record shows.
+    /// One tool call for minutes; Antigravity's, for more than ten.
     LongCall,
     Prompt,
     /// Antigravity's pane is still during a call: it may ask, or work on.
@@ -211,6 +211,14 @@ impl Stands {
         matches!(self, Requested | Starting | Working | LongCall | MayAsk)
             || (self == Silent && host != "antigravity")
             || (self == Failed && host == "codex")
+    }
+
+    /// Told by itself, since nothing says whether it goes on.
+    fn told_alone(self, host: &str) -> bool {
+        match host {
+            "antigravity" => self == LongCall,
+            _ => matches!(self, Failed | Silent),
+        }
     }
 }
 const NOW: u64 = 1_000_000;
@@ -292,11 +300,19 @@ fn told(
     let key = (stands.map(|s| s.0), stands.map(|s| s.1), now);
     known
         .entry(key)
-        .or_insert_with(|| needs_of(base, hosts, stands, now))
+        .or_insert_with(|| {
+            let needs = needs_of(base, hosts, stands, now);
+            needs.into_iter().map(|need| need.key).collect()
+        })
         .clone()
 }
 
-fn needs_of(base: &Value, hosts: [&str; 3], stands: [(Stands, u64); 3], now: u64) -> Vec<String> {
+fn needs_of(
+    base: &Value,
+    hosts: [&str; 3],
+    stands: [(Stands, u64); 3],
+    now: u64,
+) -> Vec<wait::Need> {
     let mut snapshot = base.clone();
     for (i, (stands, at)) in stands.into_iter().enumerate() {
         placed(&mut snapshot, i + 1, hosts[i], stands, at);
@@ -306,16 +322,11 @@ fn needs_of(base: &Value, hosts: [&str; 3], stands: [(Stands, u64); 3], now: u64
     let in_a_call = |session: &str| {
         (0..3).any(|i| stands[i].0 == LongCall && session == format!("{}.agent{}", hosts[i], i + 1))
     };
-    without_open_calls(&mut dashboard, |_, session| in_a_call(session));
-    let needs = wait::needs(&dashboard.swarms[0]);
-    needs.into_iter().map(|need| need.key).collect()
+    without_open_calls(&mut dashboard, now, |_, session| in_a_call(session));
+    wait::needs(&dashboard.swarms[0])
 }
 
-/// Every state of a lead and two workers, and every step from one to the
-/// next: whenever nobody can go on, that step tells the person something
-/// new, and nothing is told a second time.
-#[test]
-fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
+fn three_joined() -> Value {
     let mut core = Core::swarm(3, 3);
     for n in 1..=3 {
         core.send(
@@ -323,7 +334,41 @@ fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
             5,
         );
     }
-    let base = serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap();
+    serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap()
+}
+
+#[test]
+fn an_open_call_is_told_after_ten_silent_minutes_and_silence_is_never_called_certain() {
+    let hosts = ["claude-code", "antigravity", "claude-code"];
+    let base = three_joined();
+    let says = |second: Stands, silent_ms: u64| -> Vec<String> {
+        let at = NOW - silent_ms;
+        let stands = [(Idle, 1_000), (second, at), (Idle, 1_000)];
+        let needs = needs_of(&base, hosts, stands, NOW);
+        needs.into_iter().map(|need| need.says).collect()
+    };
+    assert_eq!(says(LongCall, 599_999), [""; 0]);
+    let told = says(LongCall, 600_000);
+    assert!(
+        told.len() == 1 && told[0].contains("it may have stopped, or run one long command"),
+        "{told:?}"
+    );
+    assert_eq!(
+        says(Silent, 130_000),
+        ["claude-1 may be idle, and no agent seems to go on by itself."]
+    );
+    assert_eq!(
+        says(SessionEnded, 1_000)[0],
+        "claude-1 is idle, and no agent can go on by itself."
+    );
+}
+
+/// Every state of a lead and two workers, and every step from one to the
+/// next: whenever nobody can go on, that step tells the person something
+/// new, and nothing is told a second time.
+#[test]
+fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
+    let base = three_joined();
     let mut wrong = std::collections::BTreeSet::new();
     let mut check = |right: bool,
                      why: &str,
@@ -382,8 +427,7 @@ fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
                 before[i] = was;
                 let stuck = !go_on(&now);
                 let (left, had_left) = (to.gone(), from[i].gone());
-                let still = |s| matches!(s, Failed | Silent);
-                let fails = still(to) && !still(from[i]) && hosts[i] != "antigravity";
+                let fails = to.told_alone(hosts[i]) && !from[i].told_alone(hosts[i]);
                 let own = matches!(to, NeverOpened | NotJoined | Prompt | MayAsk)
                     || fails
                     || (left && !had_left);

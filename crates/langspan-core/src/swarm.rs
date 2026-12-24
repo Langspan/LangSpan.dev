@@ -20,7 +20,8 @@ const JOIN_WAIT_MS: u64 = 20_000;
 /// Every pane of a start is opened by then.
 const OPEN_WAIT_MS: u64 = 60_000;
 const SILENT_MS: u64 = 120_000;
-const STILL_MS: u64 = 600_000;
+/// After this long without a sign, a member is told as silent.
+pub const STILL_MS: u64 = 600_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

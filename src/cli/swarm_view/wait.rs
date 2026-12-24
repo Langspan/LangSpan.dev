@@ -1,7 +1,7 @@
 //! `swarm view --wait`: ends as soon as the person is needed or the run is
 //! over, so that the tool that runs it in the background can tell them where
 //! they are.
-use super::{Dashboard, SwarmMember, SwarmMemberState, SwarmView, WaitKind, why};
+use super::{Dashboard, SwarmMember, SwarmMemberState, SwarmView, WaitKind, WaitSource, why};
 use crate::install::{quote, user_install::detect};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -40,6 +40,10 @@ pub(super) fn needs(view: &SwarmView) -> Vec<Need> {
     let stuck = |m: &SwarmMember| {
         m.waiting.is_some() && (failed(m) || !super::quiet(m) && !super::inferred(m))
     };
+    let silent = (members.iter().filter(|m| idle(m))).any(|m| {
+        m.waiting
+            .is_some_and(|w| w.wait_source == WaitSource::Unknown)
+    });
     let stopped = members.iter().all(|m| gone(m) || stuck(m));
     let since = (members.iter().filter(|m| !gone(m)))
         .filter_map(|m| m.waiting)
@@ -63,7 +67,10 @@ pub(super) fn needs(view: &SwarmView) -> Vec<Need> {
             WaitKind::Idle if super::quiet(m) => (own, super::asks(m)?),
             WaitKind::Idle if stopped && (m.reservation.lead || !leads) => (
                 since?,
-                format!("{member} is idle, and no agent can go on by itself."),
+                match silent {
+                    true => format!("{member} may be idle, and no agent seems to go on by itself."),
+                    false => format!("{member} is idle, and no agent can go on by itself."),
+                },
             ),
             WaitKind::Idle => return None,
             _ => (own, super::asks(m)?),

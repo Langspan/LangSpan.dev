@@ -170,8 +170,9 @@ agent needs you or leaves, or when no agent can go on by itself, and prints the
 command that goes there and the one that waits for the next need. It says why
 an agent's reply failed, such as a usage limit. Antigravity reports no end of
 a reply, so an Antigravity agent counts as idle after two minutes without a
-sign of it, unless a tool call is open. From any other agent ten silent
-minutes are told as such: it may have stopped, or run one long command. The
+sign of it, unless a tool call is open. Ten silent minutes of an open call, or
+of any other agent, are told as such: it may have stopped, or run one long
+command. The
 Claude Code plugin runs `--wait` in the background and tells you in the
 conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
