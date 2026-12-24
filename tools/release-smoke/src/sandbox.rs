@@ -12,9 +12,11 @@ use std::time::Instant;
 
 pub const NOTE: &str = "golden note: keep the base file";
 pub const DECISION: &str = "golden decision: land through the gate";
-pub const MESSAGE: &str = "golden message to the next session";
+pub const MESSAGE: &str = "golden message to everyone";
 pub const INTENT: &str = "golden intent";
-pub const REPLAYED: &[&str] = &[NOTE, MESSAGE, INTENT];
+// Not MESSAGE: it goes to every other session at work, and `golden` is the
+// only one, so nobody is owed it. What reaches a later session is the note.
+pub const REPLAYED: &[&str] = &[NOTE, INTENT];
 
 pub struct Sandbox {
     pub base: PathBuf,
