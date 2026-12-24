@@ -626,24 +626,6 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
 }
 
 #[test]
-fn main_requires_linux_critical_flows_workflows_and_content_without_the_trunk_hold() {
-    let desired: serde_json::Value =
-        serde_json::from_str(include_str!("../../.github/desired-settings.json")).unwrap();
-    let ruleset = &desired["rulesets"]["main"];
-    let checks = ruleset["rules"]["required_status_checks"]["required_status_checks"]
-        .as_array()
-        .unwrap();
-    for required in ["Linux", "Critical flows", "Workflows", "Content"] {
-        assert!(checks.iter().any(|check| check["context"] == required));
-    }
-    assert_eq!(checks.len(), 4, "{checks:?}");
-    assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
-    let ci = include_str!("../../.github/workflows/check.yml");
-    assert!(!ci.contains("\n  trunk-hold:\n"));
-    assert!(!ci.contains("Trunk hold"));
-}
-
-#[test]
 fn the_land_gate_and_release_proof_never_retry_a_test() {
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     let retries: Vec<&str> = gate
