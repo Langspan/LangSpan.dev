@@ -5152,6 +5152,8 @@ fn leftovers(dir: &Path) -> (bool, String) {
     sweep(dir, "leftovers")
 }
 
+const NO_REST: &str = "sleep() { :; }\n";
+
 fn start_waiting_on_stdin_naming_target_coordinator(
     dir: &Path,
     script: &str,
@@ -5193,7 +5195,7 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
         "the fixture's orphan {} exited before the sweep, so the sweep proves nothing",
         pid.trim()
     );
-    let (ok, stderr) = leftovers(&dir);
+    let (ok, stderr) = sweep(&dir, &format!("{NO_REST}leftovers"));
     drop(orphan_input_held_open);
     assert!(!ok, "an orphaned leftover passed: {stderr}");
     assert!(stderr.contains(pid.trim()), "{stderr}");
@@ -5203,12 +5205,14 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
 
     let (ok, stderr) = sweep(
         &dir,
-        "sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
+        &format!(
+            "{NO_REST}sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
 kid=$!
 leftovers; status=$?
 kill $kid
 echo \"kid $kid\" >&2
-exit $status",
+exit $status"
+        ),
     );
     assert!(
         !ok,
