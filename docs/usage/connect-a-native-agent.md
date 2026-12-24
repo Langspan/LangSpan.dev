@@ -65,7 +65,7 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
 | Other settings | Other settings and hooks are preserved. |
 | A file that can't be changed | Left as it is, and never stops the others: a `langspan` MCP entry the installer does not recognize, a symlinked settings file or a folder without write access. If a tool's hooks or MCP entry are missing, the command names the tool and exits 1; if only a skill or the status line is, it says so and exits 0. |
-| What you added to our entry | In Codex's `config.toml`, keys such as `enabled`, `startup_timeout_sec` or `approval_mode` stay when you install again; so do `padding` and `refreshInterval` in Claude Code's `statusLine`. |
+| What you added to our entry | In Codex's `config.toml`, keys such as `enabled`, `startup_timeout_sec` or `approval_mode` stay when you install again; so do keys such as `disabled` or `env` in the MCP entries of Claude Code and Antigravity, and `padding` and `refreshInterval` in Claude Code's `statusLine`. |
 | Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
 | Missing `~/.claude.json` | LangSpan creates it with only its own entry; Claude Code adds its own settings when you first start it. |
 

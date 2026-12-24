@@ -338,9 +338,22 @@ impl Missing {
                 brand::literal(paths.join(", "))
             );
         }
-        for line in &self.tools {
-            eprintln!("{}", brand::literal(line));
-        }
+    }
+}
+
+fn program_to_enter(install: bool) -> Result<PathBuf, crate::Error> {
+    use crate::install::{installed_executable, user_install::check_name};
+    let executable = installed_executable(&std::env::current_exe()?)?;
+    if install {
+        check_name(&executable)?;
+    }
+    Ok(executable)
+}
+
+fn unless_without(without: &[String], code: u8) -> Result<u8, crate::Error> {
+    match without {
+        [] => Ok(code),
+        _ => Err(without.join("; ").into()),
     }
 }
 
@@ -596,7 +609,7 @@ fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<(usize, Option<serde_json::Value>, bool), crate::Error> {
+) -> Result<(usize, Option<serde_json::Value>, Vec<String>), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -637,7 +650,7 @@ fn user_install(
     if vendors.is_empty() && install && !grok_only {
         return Err(no_host(&home));
     }
-    let executable = hooks::installed_executable(&std::env::current_exe()?)?;
+    let executable = program_to_enter(install)?;
     let status_line_named = status_line.is_some();
     let status_line = match (install, status_line.as_deref()) {
         (false, _) => user_install::StatusLineChoice::Off,
@@ -846,7 +859,7 @@ fn user_install(
         );
     }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
-    Ok((changed, codex_hooks, missing.tools.is_empty()))
+    Ok((changed, codex_hooks, missing.tools))
 }
 
 fn claude_tools<'a>(
@@ -959,7 +972,8 @@ pub fn install(
     options: &mut BTreeMap<String, String>,
     mode: Mode,
 ) -> Result<u8, crate::Error> {
-    user_install(install, options, mode).map(|(_, _, whole)| u8::from(!whole))
+    let (_, _, without) = user_install(install, options, mode)?;
+    unless_without(&without, 0)
 }
 
 fn changed_json(
@@ -1093,7 +1107,10 @@ fn plan_and_apply(
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let (files, codex_hooks, mut whole) = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks, mut without) = user_install(true, &mut plan_options, mode)?;
+    for tool in &without {
+        println!("{}", brand::literal(tool));
+    }
     if takes_status_line
         && options
             .get("--statusline")
@@ -1111,7 +1128,7 @@ fn plan_and_apply(
         );
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let set_up = whole
+    let set_up = without.is_empty()
         && files == 0
         && earlier.is_none()
         && start_for(Some(&home), &state_dir, until).is_ready();
@@ -1135,7 +1152,7 @@ fn plan_and_apply(
     }
     if preview {
         println!("Nothing was changed. To set this up, run: langspan setup");
-        return Ok(u8::from(!whole));
+        return unless_without(&without, 0);
     }
     let terminal = super::ready::on_a_terminal();
     if !yes && !(set_up && terminal) {
@@ -1149,7 +1166,7 @@ fn plan_and_apply(
                 );
             }
             show_grok_import(&home);
-            return Ok(0);
+            return unless_without(&without, 0);
         }
         if !super::confirmed("Set this up? [Y/n] ", true)? {
             println!("Nothing was changed.");
@@ -1158,7 +1175,7 @@ fn plan_and_apply(
         }
     }
     if files > 0 {
-        whole = user_install(true, options, Mode::ApplyInSetup)?.2;
+        without = user_install(true, options, Mode::ApplyInSetup)?.2;
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
@@ -1177,7 +1194,7 @@ fn plan_and_apply(
             "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
         );
     }
-    Ok(u8::from(!(approved && whole)))
+    unless_without(&without, u8::from(!approved))
 }
 
 fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
