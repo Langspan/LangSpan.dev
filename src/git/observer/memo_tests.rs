@@ -430,6 +430,32 @@ fn a_directory_that_becomes_a_repository_is_seen() {
     assert_eq!(remembered, fresh);
 }
 
+/// Git looks into a repository inside another only while it tracks a file there.
+#[test]
+fn a_repository_inside_that_loses_its_last_tracked_file_is_seen() {
+    let repo = Repo::new("nested-tracked");
+    repo.git(&["init", "-q", "src/deep"]);
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    repo.git(&["rm", "-q", "--cached", "src/deep/c.rs"]);
+    let fresh = scan_with_limits(&repo.root, far(), repo.limits);
+    let remembered = repo.try_remembering(&mut memo).map_err(String::from);
+    assert_eq!(remembered, fresh);
+}
+
+#[test]
+fn a_file_added_beside_untracked_ones_in_a_repository_inside_is_seen() {
+    let repo = Repo::new("nested-added");
+    repo.write("src/more/old.rs", "fn o() {}\n");
+    repo.git(&["init", "-q", "src"]);
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    repo.write("src/more/new.rs", "fn n() {}\n");
+    let fresh = repo.fresh();
+    assert!(fresh.files.contains_key("src/more/new.rs"));
+    assert_eq!(repo.remembering(&mut memo), fresh);
+}
+
 #[test]
 fn a_checkout_whose_objects_are_gone_is_an_error_not_a_memory() {
     let repo = Repo::new("objects");
@@ -693,7 +719,7 @@ fn random_step(repo: &Repo, dice: &mut Dice) -> String {
     let file = format!("{folder}/{}", dice.of(NAMES));
     let (at, below) = (repo.root.join(&file), repo.root.join(folder));
     let other = format!("{}/{}", dice.of(FOLDERS), dice.of(NAMES));
-    match dice.below(20) {
+    match dice.below(27) {
         0..=4 => {
             let _ = fs::create_dir_all(&below);
             let _ = fs::write(&at, format!("fn f{}() {{}}\n", dice.below(90) + 10));
@@ -739,47 +765,117 @@ fn random_step(repo: &Repo, dice: &mut Dice) -> String {
             "/*",
             &format!("!/{file}"),
         ]),
-        _ => git(&["sparse-checkout", "disable"]),
+        19 => git(&["sparse-checkout", "disable"]),
+        20 | 21 => {
+            let then = fs::metadata(&at).and_then(|held| held.modified());
+            let length = fs::read(&at).map_or(0, |text| text.len());
+            let text = format!("fn g{}() {{}}\n", dice.below(90) + 10);
+            if let Ok(then) = then
+                && length == text.len()
+            {
+                fs::write(&at, text).unwrap();
+                let held = fs::File::options().write(true).open(&at).unwrap();
+                held.set_modified(then).unwrap();
+            }
+            format!("write {file}, its old times put back")
+        }
+        22 | 23 => git(&["switch", "-q", "-f", dice.of(&["one", "two"])]),
+        24 => elsewhere(repo, dice),
+        _ => {
+            let _ = fs::create_dir_all(&below);
+            git(&["init", "-q", folder])
+        }
     }
 }
 
-/// A scan that ends early: out of time somewhere, or dropped once it had read.
+/// A step in the other worktree of the same repository.
+fn elsewhere(repo: &Repo, dice: &mut Dice) -> String {
+    let steps: &[&[&str]] = &[
+        &["commit", "-q", "--allow-empty", "-m", "elsewhere"],
+        &["branch", "-f", "moved", "HEAD"],
+        &["sparse-checkout", "set", "--no-cone", "/*", "!/src/b.rs"],
+        &["sparse-checkout", "disable"],
+    ];
+    let step = steps[dice.below(steps.len())];
+    let mut other = std::process::Command::new("git");
+    other.args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"]);
+    other.arg("-C").arg(repo.base.join("w"));
+    let _ = other.args(step).output().unwrap();
+    format!("elsewhere {step:?}")
+}
+
+/// Git refuses to look past a repository inside another that it cannot read.
+fn no_repository_inside(repo: &Repo) {
+    for folder in FOLDERS {
+        let _ = fs::remove_dir_all(repo.root.join(folder).join(".git"));
+    }
+}
+
+/// A scan that ends early, or meets a change half way.
 fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     memo.begin(crate::store::wall_now_ms());
     let given = Duration::from_micros(dice.below(120_000) as u64);
-    if dice.below(2) == 0 {
+    let way = dice.below(5);
+    if way == 0 {
         let _ = scan_with_memo(&repo.root, Instant::now() + given, repo.limits, memo);
         return format!("scan for {given:?}");
     }
-    if memo.look(&repo.root, far()).is_ok_and(|looked| looked) {
-        let _ = memo.read(far());
+    if way == 1 {
+        memo.slice = Some(Duration::ZERO);
+        let _ = scan_with_memo(&repo.root, far(), repo.limits, memo);
+        memo.slice = None;
+        return "scan and read one file".into();
     }
-    "drop a scan".into()
+    let mut met = String::new();
+    if way == 2 {
+        met = random_step(repo, dice);
+    }
+    if memo.look(&repo.root, far()).is_ok_and(|looked| looked) {
+        if way == 3 {
+            met = random_step(repo, dice);
+        }
+        let read = memo.read(far());
+        if way == 4 {
+            met = random_step(repo, dice);
+        }
+        if let Ok(read) = read
+            && dice.below(2) == 0
+            && memo.still(far()).is_ok_and(|still| still)
+        {
+            memo.publish(read);
+            return format!("scan {way}, meeting: {met}");
+        }
+    }
+    format!("drop a scan {way}, meeting: {met}")
 }
 
 /// After each step of a random history, and whatever scans were cut short on
-/// the way, a remembering scan answers what a fresh one does.
+/// the way, a remembering scan answers what a fresh one does. Errors count for
+/// nothing: what causes one is taken away and the scans are compared again.
 /// `LANGSPAN_SCAN_SEED` runs another history.
-#[test]
-fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
+fn random_history(seed: u64) {
     let given = std::env::var("LANGSPAN_SCAN_SEED").ok();
-    let seed = given.map_or(2, |seed| seed.parse().unwrap());
-    let repo = Repo::new(&format!("history-{seed}"));
+    let seed = given.map_or(seed, |seed| seed.parse().unwrap());
+    let main = Repo::new(&format!("history-{seed}"));
+    main.git(&["branch", "one"]);
+    main.git(&["branch", "two"]);
+    main.git(&["worktree", "add", "-q", "-b", "other", "../w"]);
     let mut dice = Dice(seed);
     let mut memo = quick();
     let mut history = Vec::new();
-    for _ in 0..40 {
+    let mut agreed = 0;
+    while agreed < 25 {
         for _ in 0..=dice.below(3) {
-            history.push(random_step(&repo, &mut dice));
+            history.push(random_step(&main, &mut dice));
             if dice.below(3) == 0 {
                 std::thread::sleep(Duration::from_millis(12));
             }
             if dice.below(3) == 0 {
-                history.push(unfinished_scan(&repo, &mut memo, &mut dice));
+                history.push(unfinished_scan(&main, &mut memo, &mut dice));
             }
         }
-        let fresh = scan_with_limits(&repo.root, far(), repo.limits);
-        let remembered = repo.try_remembering(&mut memo).map_err(String::from);
+        let fresh = scan_with_limits(&main.root, far(), main.limits);
+        let remembered = main.try_remembering(&mut memo).map_err(String::from);
         if remembered != fresh {
             let files = |scan: &Result<Snapshot, String>| {
                 scan.as_ref()
@@ -792,7 +888,32 @@ fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
                 files(&fresh)
             );
         }
+        if let Err(error) = fresh {
+            assert!(
+                history.len() < 400,
+                "seed {seed}: {error}, after {history:#?}"
+            );
+            history.push(format!("-- the same error: {error}"));
+            no_repository_inside(&main);
+            continue;
+        }
+        agreed += 1;
         history.push("-- the same".into());
     }
-    println!("seed {seed}: {} steps", history.len());
+    let failed = history.iter().filter(|step| step.contains("same error"));
+    println!(
+        "seed {seed}: {} steps, {} errors",
+        history.len(),
+        failed.count()
+    );
+}
+
+#[test]
+fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
+    random_history(2);
+}
+
+#[test]
+fn a_remembering_scan_equals_a_fresh_one_through_another_random_history() {
+    random_history(0x5ca9_0001);
 }

@@ -20,6 +20,8 @@ const MANY_NAMES: usize = 2048;
 pub(super) struct Tree {
     pub(super) directories: BTreeMap<String, Seen>,
     decisive: Watched,
+    /// Folders with a `.git` of their own, each with a `/` at its end.
+    inner: Vec<String>,
     pub(super) untracked: BTreeSet<String>,
     /// Whether this is one answer of Git, with nothing put in or taken out.
     pub(super) whole: bool,
@@ -147,6 +149,7 @@ impl Tree {
                     if !directory.is_empty() {
                         let paths = nested(&entry.path()).into();
                         self.decisive.extend(memo.watch(paths));
+                        self.inner.push(format!("{directory}/"));
                     }
                 } else if name == ".gitignore" {
                     self.decisive.extend(memo.watch(vec![entry.path()]));
@@ -161,6 +164,12 @@ impl Tree {
             walked.insert(directory, seen);
         }
         Ok(())
+    }
+
+    /// Whether `path` is below a repository inside this one. Git answers about
+    /// single paths there otherwise than about the whole tree.
+    fn in_another(&self, path: &str) -> bool {
+        self.inner.iter().any(|inner| path.starts_with(inner))
     }
 
     fn distrust(&mut self, directory: &str) {
@@ -179,6 +188,13 @@ impl Tree {
                     || indexed.skip_worktree && path.ends_with(".gitignore")
             })
         };
+        let moved = |from: &Listing, to: &Listing| {
+            let mut paths = from.index.keys();
+            paths.any(|path| self.in_another(path) && !to.index.contains_key(path))
+        };
+        if !self.inner.is_empty() && (moved(old, new) || moved(new, old)) {
+            return false;
+        }
         for (path, indexed) in &new.index {
             let before = old.index.get(path);
             if before.is_none() && !self.untracked.remove(path) {
@@ -217,7 +233,8 @@ impl Tree {
         if moved.is_empty() {
             return Ok(Some(false));
         }
-        if moved.len() > MANY_DIRECTORIES || self.respelled {
+        let another = |(path, _): &(String, _)| self.in_another(&format!("{path}/"));
+        if moved.len() > MANY_DIRECTORIES || self.respelled || moved.iter().any(another) {
             return Ok(None);
         }
         self.whole = false;
