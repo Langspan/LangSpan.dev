@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::Example;
 use crate::HeldRename;
 use crate::TokenCounts;
+use crate::{WakeEnded, WakeRun, WakeSetting};
 
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
@@ -721,16 +722,37 @@ pub enum Event {
         workspace_id: String,
         example_id: String,
     },
-    /// An event of a feature that was removed: a log that holds one still
-    /// loads, and it changes nothing.
-    #[serde(
-        alias = "wake_enabled",
-        alias = "wake_disabled",
-        alias = "wake_started"
-    )]
-    #[serde(alias = "wake_bound", alias = "wake_answered", alias = "wake_finished")]
-    #[serde(alias = "wake_failed")]
-    Removed,
+    /// Wake is removed: this event and the next six are read from an earlier
+    /// build's log and change nothing.
+    WakeEnabled {
+        workspace_id: String,
+        setting: WakeSetting,
+    },
+    WakeDisabled {
+        workspace_id: String,
+    },
+    WakeStarted {
+        workspace_id: String,
+        run: WakeRun,
+    },
+    WakeBound {
+        workspace_id: String,
+        wake_id: String,
+        session_id: String,
+    },
+    WakeAnswered {
+        workspace_id: String,
+        wake_id: String,
+        text: String,
+    },
+    WakeFinished {
+        workspace_id: String,
+        ended: WakeEnded,
+    },
+    WakeFailed {
+        workspace_id: String,
+        ended: WakeEnded,
+    },
     /// An event of a type this build cannot read, kept as its type name
     /// (issue #413, ADR 0015). Only a client reading a page of events makes
     /// one (`RecordedEvent`'s reader); the store never reads or applies it.

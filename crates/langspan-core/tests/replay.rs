@@ -286,17 +286,12 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     let missing: Vec<String> = every_type()
         .into_iter()
         .chain(frozen_types())
-        .filter(|name| !is_removed(name) && !log.iter().any(|event| type_of(event) == *name))
+        .filter(|name| !log.iter().any(|event| type_of(event) == *name))
         .collect();
     assert!(
         missing.is_empty(),
         "the log applies no {missing:?}: add a command to commands.jsonl that writes it"
     );
-}
-
-fn is_removed(name: &str) -> bool {
-    let event = serde_json::from_value(serde_json::json!({"type": name}));
-    matches!(event, Ok(Event::Removed))
 }
 
 /// Every event type a release reads, from each frozen list.
@@ -388,7 +383,7 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::WorkspaceRemoved { .. } => 103,
         Event::SessionRegistered { .. } => 8,
         Event::SessionLivenessObserved { .. } => 12,
-        Event::SessionResumed { .. } => 146,
+        Event::SessionResumed { .. } => 154,
         Event::SessionSeen { .. } => 13,
         Event::IntentSet { .. } => 17,
         Event::IntentEnded { .. } => 94,
@@ -429,22 +424,29 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::CheckRecorded { .. } => 65,
         Event::AutoCheckEnabled { .. } => 67,
         Event::AutoCheckDisabled { .. } => 75,
-        Event::HeadlessMemberJoined { .. } => 163,
-        Event::SwarmStarted { .. } => 135,
-        Event::SwarmMemberRequested { .. } => 156,
-        Event::SwarmMemberUnstarted { .. } => 157,
-        Event::SwarmMemberStarted { .. } => 136,
-        Event::SwarmMemberJoined { .. } => 138,
-        Event::TaskAdded { .. } => 140,
-        Event::TaskChanged { .. } => 141,
-        Event::SwarmMemberExited { .. } => 142,
-        Event::SwarmPaneClosed { .. } => 161,
-        Event::SwarmStopped { .. } => 144,
-        Event::SwarmOpened { .. } => 148,
-        Event::SwarmEnded { .. } => 150,
-        Event::SwarmMemberRebound { .. } => 154,
-        Event::SwarmJoinObserved { .. } => 155,
-        Event::SessionWaitingObserved { .. } => 139,
+        Event::HeadlessMemberJoined { .. } => 171,
+        Event::SwarmStarted { .. } => 143,
+        Event::SwarmMemberRequested { .. } => 164,
+        Event::SwarmMemberUnstarted { .. } => 165,
+        Event::SwarmMemberStarted { .. } => 144,
+        Event::SwarmMemberJoined { .. } => 146,
+        Event::TaskAdded { .. } => 148,
+        Event::TaskChanged { .. } => 149,
+        Event::SwarmMemberExited { .. } => 150,
+        Event::SwarmPaneClosed { .. } => 169,
+        Event::SwarmStopped { .. } => 152,
+        Event::SwarmOpened { .. } => 156,
+        Event::SwarmEnded { .. } => 158,
+        Event::SwarmMemberRebound { .. } => 162,
+        Event::SwarmJoinObserved { .. } => 163,
+        Event::SessionWaitingObserved { .. } => 147,
+        Event::WakeEnabled { .. } => 129,
+        Event::WakeStarted { .. } => 132,
+        Event::WakeBound { .. } => 134,
+        Event::WakeAnswered { .. } => 135,
+        Event::WakeFinished { .. } => 136,
+        Event::WakeFailed { .. } => 138,
+        Event::WakeDisabled { .. } => 139,
         Event::CheckReported { .. } => 71,
         Event::CheckDelivered { .. } => 74,
         Event::TestsRecorded { .. } => 66,
@@ -463,10 +465,10 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::Forgotten { .. } => 58,
         Event::Decided { .. } => 125,
         Event::DecisionForgotten { .. } => 127,
-        Event::CollisionResolved { .. } => 132,
+        Event::CollisionResolved { .. } => 140,
         Event::NoteAnchorChanged { .. } => 56,
         Event::MessageSent { .. } => 49,
-        Event::HandoffOffered { .. } => 134,
+        Event::HandoffOffered { .. } => 142,
         Event::MessageAcknowledged { .. } => 50,
         Event::MessageRetracted { .. } => 53,
         Event::RetractionDelivered { .. } => 54,
@@ -484,7 +486,7 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::ExampleShown { .. } => 117,
         Event::ExampleRetired { .. } => 118,
         Event::RemoteMessageDelivered { .. } => 114,
-        Event::Opaque { .. } | Event::Removed => return None,
+        Event::Opaque { .. } => return None,
     })
 }
 

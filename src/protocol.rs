@@ -574,7 +574,14 @@ fn event_needs(event: &Event) -> Needs {
             ..
         } => Needs::Capability("rename_held"),
         // Made by a client's reader, never sent: no daemon holds one.
-        E::Opaque { .. } | E::Removed => Needs::Capability("opaque_events"),
+        E::Opaque { .. }
+        | E::WakeEnabled { .. }
+        | E::WakeDisabled { .. }
+        | E::WakeStarted { .. }
+        | E::WakeBound { .. }
+        | E::WakeAnswered { .. }
+        | E::WakeFinished { .. }
+        | E::WakeFailed { .. } => Needs::Capability("opaque_events"),
         E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),

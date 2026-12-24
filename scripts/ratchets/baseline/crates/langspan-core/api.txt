@@ -573,6 +573,10 @@ WRITE_CHECK_SYMBOLS
 WRITE_CHECK_WRITERS
 WaitKind
 WaitResult
+WakeEnded
+WakeRun
+WakeSetting
+WakeStep
 WiderCheck
 WorkPlan
 Workspace

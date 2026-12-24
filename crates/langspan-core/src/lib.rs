@@ -50,6 +50,7 @@ mod records;
 mod refusal_outcome;
 mod refused;
 mod remote;
+mod removed;
 mod rename_holds;
 mod replying;
 mod report;
@@ -178,6 +179,7 @@ pub use recent::{
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
+pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
     OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
@@ -1085,7 +1087,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::SwarmPaneClosed { .. }
         | Event::SwarmStopped { .. }
         | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
-        Event::Removed => {}
+        Event::WakeEnabled { .. }
+        | Event::WakeDisabled { .. }
+        | Event::WakeStarted { .. }
+        | Event::WakeBound { .. }
+        | Event::WakeAnswered { .. }
+        | Event::WakeFinished { .. }
+        | Event::WakeFailed { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,

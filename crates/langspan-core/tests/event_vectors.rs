@@ -14,7 +14,7 @@ macro_rules! vectors {
         fn fixture(event: &Event) -> &'static str {
             match event {
                 $(Event::$variant { .. } => $file,)*
-                Event::Opaque { .. } | Event::Removed => "none",
+                Event::Opaque { .. } => "opaque",
             }
         }
 
@@ -95,6 +95,13 @@ vectors! {
     SwarmEnded => "swarm-ended-event-v10.json",
     SwarmStopped => "swarm-stopped-event-v10.json",
     SessionWaitingObserved => "session-waiting-observed-event-v10.json",
+    WakeEnabled => "wake-enabled-event-v10.json",
+    WakeDisabled => "wake-disabled-event-v10.json",
+    WakeStarted => "wake-started-event-v10.json",
+    WakeBound => "wake-bound-event-v10.json",
+    WakeAnswered => "wake-answered-event-v10.json",
+    WakeFinished => "wake-finished-event-v10.json",
+    WakeFailed => "wake-failed-event-v10.json",
     CheckReported => "check-reported-event-v10.json",
     CheckDelivered => "check-delivered-event-v10.json",
     TestsRecorded => "tests-recorded-event-v10.json",

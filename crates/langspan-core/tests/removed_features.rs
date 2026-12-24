@@ -1,11 +1,11 @@
-//! A log or snapshot that holds what a removed feature recorded still loads,
-//! and what it recorded changes nothing.
+//! A log or snapshot that holds what a removed feature recorded still loads
+//! and is read back whole, and what it recorded changes nothing.
 
 use langspan_core::{Event, State, apply};
 use serde_json::{Value, json};
 
 #[test]
-fn events_of_a_removed_feature_load_and_change_nothing() {
+fn events_of_a_removed_feature_are_read_back_whole_and_change_nothing() {
     let mut state = State::default();
     for line in [
         r#"{"type":"booted","generation":1}"#,
@@ -15,12 +15,16 @@ fn events_of_a_removed_feature_load_and_change_nothing() {
     }
     let before = state.clone();
     for line in [
-        r#"{"type":"wake_enabled","workspace_id":"app","setting":{"host":"claude-code","path":"/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}"#,
-        r#"{"type":"wake_bound","workspace_id":"app","wake_id":"wake-1","session_id":"s"}"#,
-        r#"{"type":"wake_disabled","workspace_id":"app"}"#,
+        include_str!("../../../fixtures/wake-enabled-event-v10.json"),
+        include_str!("../../../fixtures/wake-started-event-v10.json"),
+        include_str!("../../../fixtures/wake-bound-event-v10.json"),
+        include_str!("../../../fixtures/wake-answered-event-v10.json"),
+        include_str!("../../../fixtures/wake-finished-event-v10.json"),
+        include_str!("../../../fixtures/wake-failed-event-v10.json"),
+        include_str!("../../../fixtures/wake-disabled-event-v10.json"),
     ] {
         let event: Event = serde_json::from_str(line).unwrap();
-        assert_eq!(event, Event::Removed, "{line}");
+        assert_eq!(serde_json::to_string(&event).unwrap(), line.trim_end());
         apply(&mut state, &event).unwrap();
     }
     assert_eq!(state, before);
