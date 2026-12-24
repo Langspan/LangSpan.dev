@@ -1172,12 +1172,17 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
+        let writer = if bad_version > 6 {
+            "a newer"
+        } else {
+            "an older"
+        };
         assert!(
             err.to_string()
                 .contains("unsupported SQLite schema version")
                 && err
                     .to_string()
-                    .contains(&format!("a newer LangSpan wrote {}", bad_db.display())),
+                    .contains(&format!("{writer} LangSpan wrote this store")),
             "version {bad_version}: unexpected error {err}"
         );
         assert_eq!(

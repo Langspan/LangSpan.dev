@@ -14,7 +14,15 @@ mod others;
 mod stale_copy;
 mod state_split;
 
-const REQUIRED_STATUS_PARTS: &[&str] = &["workspaces", "scan_failures", "adoptions", "activity"];
+const REQUIRED_STATUS_PARTS: &[&str] = &[
+    "workspaces",
+    "sessions",
+    "session_liveness",
+    "scan_failures",
+    "scan_coverage",
+    "adoptions",
+    "activity",
+];
 
 /// Each fault that keeps this checkout from being coordinated, with the
 /// command that fixes it. Exit 0 only when nothing needs attention.
@@ -89,7 +97,7 @@ pub fn findings(
             old.into_iter().for_each(|text| note(false, text));
             running = answered;
             let shown = others::shown(&state, root);
-            first.extend(scan_findings(&state, &shown).map(|text| (false, text)));
+            first.extend(scan_findings(state_dir, &state, &shown));
             first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
             first.extend(others::findings(&state, &shown, root));
             Some(state)
@@ -340,22 +348,133 @@ fn a_coordinator_older_than_this_command_is_a_fix_with_its_restart() {
     );
 }
 
-/// The workspaces in `shown` whose files the coordinator cannot read.
-fn scan_findings<'a>(
-    state: &'a langspan_core::State,
-    shown: &'a [&langspan_core::Workspace],
-) -> impl Iterator<Item = String> + 'a {
-    shown.iter().filter_map(|workspace| {
+fn scan_findings(
+    state_dir: &std::path::Path,
+    state: &langspan_core::State,
+    shown: &[&langspan_core::Workspace],
+) -> Vec<(bool, String)> {
+    let failed = |workspace: &&langspan_core::Workspace| {
         let id = &workspace.workspace_id;
         let failure = state.scan_failures().get(id)?;
-        Some(format!(
-            "Workspace {id} at {:?}: the last scan failed ({}). What LangSpan knows of its files is from the last scan that completed. Run `git -C {} status` to see Git's own error; if you no longer use that checkout, remove the workspace with `langspan workspace remove {} --apply`.",
-            workspace.root,
-            failure.detail,
-            crate::install::quote(&workspace.root),
-            crate::install::quote(id)
+        Some((
+            false,
+            format!(
+                "Workspace {id} at {:?}: the last scan failed ({}). What LangSpan knows of its files is from the last scan that completed. Run `git -C {} status` to see Git's own error; if you no longer use that checkout, remove the workspace with `langspan workspace remove {} --apply`.",
+                workspace.root,
+                failure.detail,
+                crate::install::quote(&workspace.root),
+                crate::install::quote(id)
+            ),
         ))
-    })
+    };
+    let mut findings = Vec::from_iter(shown.iter().filter_map(failed));
+    for workspace in shown {
+        findings.extend(index_findings(state_dir, state, &workspace.workspace_id));
+    }
+    findings
+}
+
+fn index_findings(
+    state_dir: &std::path::Path,
+    state: &langspan_core::State,
+    id: &str,
+) -> Vec<(bool, String)> {
+    let mut findings = Vec::new();
+    if let Some(coverage) = state.scan_coverage().get(id).filter(|one| one.is_partial()) {
+        let count = coverage.omitted + coverage.too_large + coverage.unreadable;
+        let named = coverage
+            .too_large_paths
+            .iter()
+            .chain(&coverage.unreadable_paths);
+        let named: Vec<String> = named.take(3).map(|path| format!("{path:?}")).collect();
+        let text = format!(
+            "Workspace {id}: {count} file(s) are not versioned (over 4 MiB, not readable, or not reached yet)"
+        );
+        findings.push((
+            true,
+            [text, named.join(", ")].join(if named.is_empty() { "" } else { ": " }),
+        ));
+    }
+    if state.scan_failures().contains_key(id) {
+        return findings;
+    }
+    let question = Command::GraphReferences {
+        workspace_id: id.to_owned(),
+        name: "_".into(),
+        limit: 1,
+    };
+    if let Ok(Outcome::Graph { coverage, .. }) = ask(state_dir, "read".into(), question)
+        && let Some(fault) = index_fault(&coverage, works_there_since(state, id, scan_wait()))
+    {
+        findings.push((false, format!(
+            "Workspace {id}: {fault}. If that stays, restart the coordinator: {}. Its log is {}.",
+            restart_hint(None),
+            state_dir.join("daemon.log").display()
+        )));
+    }
+    findings
+}
+
+/// `at_work`: a session has been there long enough for the index to be ready.
+fn index_fault(coverage: &langspan_core::GraphCoverage, at_work: bool) -> Option<String> {
+    let (current, all) = (coverage.current_files, coverage.indexable_files);
+    if coverage.scan_running || !coverage.scanned {
+        at_work.then(|| {
+            "a session works there, but no scan has reached the source index, so changed interfaces are not told".into()
+        })
+    } else if current < all {
+        at_work.then(|| {
+            format!("the source index holds {current} of {all} source files as they are now")
+        })
+    } else {
+        let blind = coverage.blind_in_scope;
+        (blind > 0).then(|| format!("the source index cannot read {blind} source file(s) in full, mostly for a syntax error, so names in them can be missing"))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_index_that_is_late_behind_or_blind_is_a_fault_and_one_nobody_waits_for_is_not() {
+    let coverage = |scanned, current_files, blind_in_scope| langspan_core::GraphCoverage {
+        indexable_files: 3,
+        current_files,
+        scanned,
+        scan_running: !scanned,
+        blind_in_scope,
+        ..Default::default()
+    };
+    for (seen, at_work, fault) in [
+        (coverage(false, 0, 0), true, Some("no scan has reached")),
+        (coverage(false, 0, 0), false, None),
+        (coverage(true, 2, 1), true, Some("holds 2 of 3")),
+        (coverage(true, 2, 1), false, None),
+        (
+            coverage(true, 3, 1),
+            false,
+            Some("cannot read 1 source file(s)"),
+        ),
+        (coverage(true, 3, 0), true, None),
+    ] {
+        let said = index_fault(&seen, at_work);
+        let right = match (&said, fault) {
+            (Some(said), Some(fault)) => said.contains(fault),
+            (said, fault) => said.is_none() && fault.is_none(),
+        };
+        assert!(right, "{seen:?} {at_work}: {said:?}");
+    }
+}
+
+fn scan_wait() -> std::time::Duration {
+    let real = std::time::Duration::from_secs(60);
+    crate::text::test_setting::at_most("LANGSPAN_TEST_SCAN_WAIT_MS", real)
+}
+
+fn works_there_since(state: &langspan_core::State, id: &str, wait: std::time::Duration) -> bool {
+    let since = u128::from(crate::store::wall_now_ms()).saturating_sub(wait.as_millis());
+    langspan_core::live_sessions(state, id)
+        .iter()
+        .filter_map(|session| state.sessions().get(session))
+        .any(|session| u128::from(session.last_contact_wall_ms) <= since)
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1

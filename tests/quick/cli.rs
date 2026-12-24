@@ -129,17 +129,6 @@ fn all_skill_options_must_appear_in_one_help_entry() {
     assert!(!help_has_command(help, "langspan sail BRANCH --verbose"));
 }
 
-#[test]
-fn mutation_requires_an_explicit_request_identity_before_connecting() {
-    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["admit", "alice", "src/api.rs"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--request-id"));
-}
-
 /// Issue #129: Codex trusts project hooks at the exact path it was started
 /// in, so a session resumed under another path for the same directory runs
 /// none of them. The install names the resolved root to start Codex in.

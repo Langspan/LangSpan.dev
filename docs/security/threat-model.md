@@ -686,8 +686,6 @@ A message is text one session or the owner addresses to another session of the s
 | Denial of service | A message is held until each session it is for has it, so a sender cannot push out others' messages before 10,000 wait in one list; then the oldest is dropped and its reader is told. A session that never reads holds back that many at most, and none to everyone after it ends. At most four messages, within 1,500 rendered bytes (796 beside an uncoordinated-change notice), per briefing; the rest wait and are counted. |
 | Elevation of privilege | A message grants nothing: no lease, intent or admission changes, and a handoff transfers no lease. Acknowledgement only stops delivery. |
 
-## Withdrawn messages
-
 ## Moving and removing a workspace
 
 `workspace move` rebinds a workspace ID to another root and `workspace remove` takes it out of the derived state ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md), row G6). They are CLI commands over the existing owner-only socket; no MCP tool offers them, so an agent following repository or peer text has no tool that moves or removes a workspace (a shell command can still run the CLI).

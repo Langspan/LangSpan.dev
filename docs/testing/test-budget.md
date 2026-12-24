@@ -112,12 +112,6 @@ profile), the six tests #459 names took 27.2, 23.3, 23.8, 7.8, 4.4 and
 capture, the two status tests, Codex replies, retention, versions); the
 five files took 28.8 s before and 5.1 s after.
 
-### Process starts where an in-process check would do (#458)
-
-`cli_golden::every_option_against_every_command_matches_the_table` starts
-the binary 6,156 times: 12.4 / 62.9, and 20.0 in the fast lane. It is the
-slowest test on macOS.
-
 ### Slow for a stated reason (keep)
 
 These tests' subject is the time or the size, and they are already named

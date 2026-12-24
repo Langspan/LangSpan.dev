@@ -82,7 +82,7 @@ limits, and the cooperative boundary.
 
 ## Commands that need the owner's own action
 
-Six commands make the coordinator act with your own authority beyond
+Two commands make the coordinator act with your own authority beyond
 coordination state ([ADR 0039](../adr/0039-caller-authority.md)). It carries
 them out only while `"owner_grants": true` is in `config.json`, and otherwise
 refuses each one with `owner_grant_off`, an error that says what the command

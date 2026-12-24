@@ -28,13 +28,13 @@ Usage: langspan --help
                                  with --yes it needs --release-branch
   daemon                         Run the local coordinator in the foreground
   mcp                            Serve MCP over stdin/stdout using the coordinator
-  workspace add ID ROOT --request-id ID
+  workspace add ID ROOT [--request-id ID]
                                  Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records;
                                  a page at a time, in ID order, naming the next
                                  page's command
-  workspace move ID NEW_ROOT [--switch] --request-id ID
+  workspace move ID NEW_ROOT [--switch] [--request-id ID]
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
                                  the same repository. Notes, messages, checks,
@@ -46,22 +46,22 @@ Usage: langspan --help
                                  events stay. Refused while a session holds an
                                  admission there or a landing holds or waits for
                                  its push turn
-  session start ID WORKSPACE [--headless] --request-id ID
+  session start ID WORKSPACE [--headless] [--request-id ID]
                                  Register or reattach a logical session; --headless
                                  marks it as run without a person
-  session end ID [--session CALLER] --request-id ID
+  session end ID [--session CALLER] [--request-id ID]
                                  End an idle session with no live process or lease
-  session attach-pid SESSION PID --request-id ID
+  session attach-pid SESSION PID [--request-id ID]
                                  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH... [--summary TEXT] [--ttl-ms N] --request-id ID
+  intent set SESSION PATH... [--summary TEXT] [--ttl-ms N] [--request-id ID]
                                  Declare work
-  intent end SESSION --request-id ID
+  intent end SESSION [--request-id ID]
                                  End a work intention
-  admit SESSION PATH... [--ttl-ms N] --request-id ID
+  admit SESSION PATH... [--ttl-ms N] [--request-id ID]
                                  Request a whole file set; --ttl-ms defaults to 5000
-  complete SESSION LEASE --request-id ID
+  complete SESSION LEASE [--request-id ID]
                                  Complete a current admission
-  brief SESSION [--recent] [--max-peers N]
+  brief SESSION [--recent] [--max-peers N] [--request-id ID]
                                  Look at the peer work a session would be told about;
                                  --max-peers 1 to 16; --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
@@ -79,6 +79,16 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
+  line on [unsigned]             In the main checkout: agents work in folders of their
+                                 own, and each commit they make is checked and lands by
+                                 itself. unsigned: when your signing key would ask you.
+                                 Only from your own terminal, as is off
+  line off                       End that
+  line folder PATH [SESSION]     Make a folder that lands by itself
+  line follow                    Bring this folder up to the newest state
+  line back COMMIT               Have a commit that did not land in this folder again
+  line land [waiting|watch]      Check and push what waits: once, until nothing
+                                 waits, or until stopped
   catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
@@ -97,13 +107,13 @@ Usage: langspan --help
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only
-  policy set WORKSPACE conflict refuse|wait [--wait-ms N] --request-id ID
+  policy set WORKSPACE conflict refuse|wait [--wait-ms N] [--request-id ID]
                                  What a write meets when another session holds its file
                                  now: refuse at once (the default) or wait for the
                                  holder, up to N ms (0 to 2000, default 2000; 0 is
                                  refuse), never past half the hook's remaining budget,
                                  then compare the file again. Every other kind is fixed
-  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire] --request-id ID
+  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire] [--request-id ID]
                                  Keep a one-line note for the repository or for files;
                                  sessions working there are told. Survives restarts.
                                  --symbol anchors it to the one indexed definition of
@@ -112,9 +122,9 @@ Usage: langspan --help
                                  1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
                                  "tripwire") tells it in the tool result of another
                                  session's first write of PATH, once, not at a prompt
-  forget WORKSPACE ID --request-id ID
+  forget WORKSPACE ID [--request-id ID]
                                  Remove a note or a standing decision
-  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] --request-id ID
+  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] [--request-id ID]
                                  Record a standing decision about lines of 1 to 8 files:
                                  each --keep line must stay and each --avoid line must
                                  not come back, up to 4 of each, 200 bytes a line,
@@ -158,7 +168,7 @@ Usage: langspan --help
                                  .langspan/land.json declares runs on exactly the
                                  commit before the branch moves; a failure commits
                                  nothing
-  adopt SESSION [--session ID] [--root DIR]
+  adopt SESSION [--session ID] [--root DIR] [--request-id ID]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then
                                  treat them as this session's; lines another session
@@ -184,7 +194,7 @@ Usage: langspan --help
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--to-path]
-          --request-id ID
+          [--request-id ID]
                                  Send one line to a session, or without --to to every
                                  other session at work in the repository. Without
                                  --from it is
@@ -194,7 +204,7 @@ Usage: langspan --help
                                  --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
-  handoff SESSION TEXT [PATH...] --request-id ID
+  handoff SESSION TEXT [PATH...] [--request-id ID]
                                  Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   messages show WORKSPACE MESSAGE
@@ -316,8 +326,9 @@ A hook, `mcp` or a command that finds no coordinator starts `langspan daemon` in
 background and logs it to daemon.log in the state directory. It ends five minutes
 after nobody needs it. LANGSPAN_AUTOSTART=off turns both off.
 
-Every mutation requires --request-id ID. Retry the identical ID and command after an unknown outcome;
-a new operation needs a new ID. Old grants never become fresh on retry.
+A command that takes --request-id makes an ID itself when none is given. After an unknown
+outcome, repeat the command with the ID the error names: it is done once. Give a new
+operation a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.
 
 State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langspan

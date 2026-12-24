@@ -1450,19 +1450,11 @@ fn a_skill_file_langspan_did_not_write_is_kept_and_the_rest_is_installed() {
         assert!(shown.contains(&note), "{shown}");
     }
     let text = home.doctor_lines();
-    let own = format!(
-        "ok claude-code: {} was not written by LangSpan",
-        mine.display()
-    );
-    assert!(text.contains(&own), "{text}");
-    assert!(
-        text.contains("ok claude-code: user-level hooks installed"),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
+    assert!(text.contains(&codex.display().to_string()), "{text}");
     fs::remove_file(&codex).unwrap();
     let text = home.doctor_lines();
-    let none = "ok codex: the LangSpan skill is not installed";
-    assert!(text.contains(none), "{text}");
+    assert!(!text.contains("skill"), "{text}");
     fs::write(&codex, "<!-- langspan-managed:skill:v1 end -->\n").unwrap();
     let removed = home.ok(&["uninstall", "--apply"]);
     let stays = format!("{} holds a damaged LangSpan section", codex.display());

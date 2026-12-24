@@ -74,9 +74,8 @@ fn perhaps_renamed(
     Some((
         false,
         format!(
-            "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to} --request-id move-{}`.",
-            folder.display(),
-            crate::time::clock::now_ms()
+            "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to}`.",
+            folder.display()
         ),
     ))
 }
@@ -90,7 +89,7 @@ fn finding(state: &State, shown: &[&Workspace]) -> Option<(bool, String)> {
     (gone > 0).then(|| (
         true,
         format!(
-            "The folder of {gone} other workspace(s) was not found (deleted, moved, or on a disk that is not connected): `langspan workspace move ID NEW_ROOT --request-id NEW_ID` keeps a moved one with its notes, `langspan workspace remove ID` shows what removing one ends, and `langspan workspace list` names them."
+            "The folder of {gone} other workspace(s) was not found (deleted, moved, or on a disk that is not connected): `langspan workspace move ID NEW_ROOT` keeps a moved one with its notes, `langspan workspace remove ID` shows what removing one ends, and `langspan workspace list` names them."
         ),
     ))
 }

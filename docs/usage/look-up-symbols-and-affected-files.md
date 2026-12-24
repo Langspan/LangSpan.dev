@@ -159,7 +159,7 @@ not told this way: they already see the index.
 | Rule | Value |
 | --- | --- |
 | Lines per briefing | at most 3, in 600 bytes, within the briefing's 2,400-byte cap |
-| Briefing that carries a message, a withdrawal, an uncoordinated change or a check result | holds none |
+| Briefing that carries a message or an uncoordinated change | holds none |
 | Lines that do not fit | counted with the other notices left out; they come with a later briefing |
 | What is relayed | only the signature line, at most 240 bytes as indexed; no other file content |
 | Effect | nothing is held or refused |

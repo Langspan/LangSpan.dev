@@ -294,7 +294,6 @@ pub fn run_command(dir: &Path, argv: &[String], limit: Duration) -> Result<(Ran,
         let shared = std::io::stderr().as_fd().try_clone_to_owned();
         shared.map_err(|e| format!("cannot show the check's output: {e}"))
     };
-    // Ctrl-C reaches this process, not the command's own group.
     let signals = crate::process::exit_signals::ExitSignals::install()
         .map_err(|e| format!("cannot handle termination: {e}"))?;
     let started = Instant::now();

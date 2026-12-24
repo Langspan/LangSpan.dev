@@ -172,7 +172,6 @@ fn help_on_one_command_prints_only_that_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
-    &["task", "add", "title", "--session", "s1"],
     &["task", "list"],
     &["task", "block", "t1", "--session", "s1"],
     &["task", "verify", "t1", "--session", "s1"],
@@ -194,8 +193,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["setup", "--apply"],
     &["setup", "--json"],
     &["mcp", "--host", "elsewhere"],
-    &["admit", "s1", "a.rs"],
-    &["workspace", "remove", "w", "--apply"],
     &[
         "admit",
         "s1",

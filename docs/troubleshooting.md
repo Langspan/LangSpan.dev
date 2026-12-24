@@ -199,7 +199,7 @@ owner_grant_off: "this command changes the policy every session's admission meet
 ```
 
 **Cause:** the command changes what every session meets, or deletes
-records, such as `policy set` or `compact`. An agent mustn't do that by
+records, such as `policy set` or `workspace remove`. An agent mustn't do that by
 itself.
 
 **Fix:** if you mean it, run the command at your own terminal. `langspan` asks

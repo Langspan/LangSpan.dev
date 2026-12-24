@@ -186,7 +186,7 @@ time:
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |
-| `sender_not_in_workspace` | No | The sending or withdrawing session belongs to another workspace. |
+| `sender_not_in_workspace` | No | The sending session belongs to another workspace. |
 | `session_conflict` | No | The session ID is bound to another workspace. |
 | `session_ended` | No | The session has ended. |
 | `session_live` | New ID | That session has not ended yet. |
