@@ -570,13 +570,18 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
     let mut statement = read.prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")?;
     let mut rows = statement.query([])?;
     let (mut after, mut head, mut events) = (0u64, GENESIS.to_string(), 0u64);
+    let mut expected = String::new();
     while let Some(row) = rows.next()? {
         let seq = u64::try_from(row.get::<_, i64>(0)?)?;
-        let (json, stored): (String, Option<String>) = (row.get(1)?, row.get(2)?);
-        let expected = previous(&gaps, after, seq, &head).map(|from| link(from, &json));
-        match expected {
-            Some(expected) if stored.as_deref() == Some(expected.as_str()) => {
-                (after, head, events) = (seq, expected, events + 1);
+        let (json, stored) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str_or_null()?);
+        let from = previous(&gaps, after, seq, &head);
+        if let Some(from) = from {
+            sha256::write_hex_of([from.as_bytes(), json.as_bytes()], &mut expected);
+        }
+        match from {
+            Some(_) if stored == Some(expected.as_str()) => {
+                std::mem::swap(&mut head, &mut expected);
+                (after, events) = (seq, events + 1);
             }
             _ if stored.is_none() => {
                 let (rows, chained): (i64, i64) = read.query_row(
