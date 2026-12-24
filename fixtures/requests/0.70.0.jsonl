@@ -54,7 +54,6 @@
 {"version":10,"request_id":"leave-turn-queue-1","command":{"op":"leave_turn_queue","workspace_id":"app","onto":"main","ticket":"ticket-1","reason":"cancelled"}}
 {"version":10,"request_id":"m-20","command":{"op":"send_message","workspace_id":"app","from":"codex.bob","to":null,"text":"Changing the upload API in the next hour.","paths":["src/api/upload.rs"],"remote":true}}
 {"version":10,"request_id":"m-7","command":{"op":"send_message","workspace_id":"demo","from":null,"to":"claude-code.b1","text":"Stop editing src/schema.rs; the migration is changing.","paths":["src/schema.rs"],"now":true}}
-{"version":10,"request_id":"message-status-1","command":{"op":"message_status","workspace_id":"app"}}
 {"version":10,"request_id":"observe-1","command":{"op":"observe","session_id":"claude-code.alice","operation_id":"operation-1","source":"codex","tool":"Edit","paths":["src/api.rs"],"result":"succeeded","lease_id":"lease-1"}}
 {"version":10,"request_id":"observe-branch-1","command":{"op":"observe_branch","workspace_id":"app","branch_ref":"refs/heads/main","head_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}}
 {"version":10,"request_id":"observe-checkout-1","command":{"op":"observe_checkout","workspace_id":"app","from_branch":"example","to_branch":"example","from_head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","to_head":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","files":1}}
@@ -105,7 +104,6 @@
 {"version":10,"request_id":"reserve-1","command":{"op":"reserve","session_id":"claude-code.alice","key":"adr","after":39}}
 {"version":10,"request_id":"resume-1","command":{"op":"session_resume","session_id":"claude-code.alice","process":{"pid":42,"start_token":"new"}}}
 {"version":10,"request_id":"retire-example-1","command":{"op":"retire_example","workspace_id":"app","example_id":"example-1"}}
-{"version":10,"request_id":"retract-message-1","command":{"op":"retract_message","workspace_id":"app","from":"codex.bob","message_id":"message-1"}}
 {"version":10,"request_id":"send-message-1","command":{"op":"send_message","workspace_id":"app","from":"codex.bob","to":"codex.bob","text":"Rework the session handler","paths":["src/api.rs"]}}
 {"version":10,"request_id":"session-end-1","command":{"op":"session_end","session_id":"claude-code.alice","trail":{"edited":[{"path":"src/upload.rs","lines":[{"start_line":40,"end_line":72}]},{"path":"tests/upload.rs","lines":[{"start_line":10,"end_line":31}]}],"uncommitted":["src/upload.rs","tests/upload.rs"]}}}
 {"version":10,"request_id":"session-end-1","command":{"op":"session_end","session_id":"claude-code.alice"}}

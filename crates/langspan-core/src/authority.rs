@@ -75,9 +75,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ConfirmMessageOutput { .. }
         | Command::AckMessage { .. }
         | Command::ShowMessage { .. }
-        | Command::MessageStatus { .. }
         | Command::Handoff { .. }
-        | Command::RetractMessage { .. }
         | Command::ObserveScan { .. }
         | Command::ObserveCheckout { .. }
         | Command::ObserveCheckoutRun { .. }

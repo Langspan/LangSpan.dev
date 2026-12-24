@@ -442,7 +442,6 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
             .flatten()
             .find(|m| {
                 m.from.as_deref() == Some(lead.reservation.session_id.as_str())
-                    && !m.retracted
                     && matches!(&m.to, Recipient::Session { session_id } if session_id == session)
             })
         {
@@ -453,9 +452,7 @@ pub fn wait_for_assignment(state: &Path, session: &str, json: bool) -> Result<u8
                     message_id: message.message_id.clone(),
                 },
             ))?;
-            if let Outcome::MessageShown { message } = &reply.outcome
-                && !message.retracted
-            {
+            if let Outcome::MessageShown { message } = &reply.outcome {
                 if json {
                     println!("{}", serde_json::to_string(&reply)?);
                 } else {

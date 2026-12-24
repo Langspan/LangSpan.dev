@@ -430,14 +430,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| {
-            words.starts_with(&["messages", "status"])
-                || words.starts_with(&["messages", "retract"])
-        },
-        values: &["--from"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["replay"],
         values: &["--at", "--session"],
         ..Flags::NONE

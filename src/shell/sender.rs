@@ -112,11 +112,6 @@ pub fn sign(
             from,
             sender_source,
             ..
-        }
-        | Command::RetractMessage {
-            from,
-            sender_source,
-            ..
         } => ("--from", from, sender_source),
         Command::Decide {
             author,
@@ -524,7 +519,6 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
         ("message" | "remember" | "decide" | "handoff" | "land" | "adopt", _) => first,
         ("commit", _) if mine || shared => first,
         ("status" | "check", _) if mine => first,
-        ("messages", Some("retract")) => "messages retract",
         ("session", Some("end")) => "session end",
         ("swarm", Some("message")) => "swarm message",
         _ => return None,
@@ -979,7 +973,6 @@ mod tests {
             "langspan commit --mine --handoff claude-code.lead --report r.md -m done",
             "langspan land 1234abcd --session claude-code.alice",
             "cd /repo && langspan --json land",
-            "langspan messages retract work last",
             "langspan session end claude-code.bob",
         ] {
             assert_eq!(

@@ -628,8 +628,8 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
         panic!("{shown:?}");
     };
     assert_eq!(
-        (message.text, message.paths, message.from, message.retracted),
-        (text, paths, None, false)
+        (message.text, message.paths, message.from),
+        (text, paths, None)
     );
     let unknown = call_tool(
         &client,
@@ -714,26 +714,19 @@ async fn the_brief_tool_delivers_a_message_and_records_how() {
         matches!(sent.outcome, Outcome::MessageSent { .. }),
         "{sent:?}"
     );
-    let ask = |from: &str| {
-        let command = Operation::MessageStatus {
-            workspace_id: "workspace".into(),
-            from: Some(from.into()),
-            message_id: None,
-        };
+    let held = || {
         let state_dir = state_dir.clone();
-        async move { call_ipc(&state_dir, "ask", command).await.outcome }
+        async move {
+            let Outcome::Status { state, .. } = call_ipc(&state_dir, "read", Operation::Status)
+                .await
+                .outcome
+            else {
+                panic!("not a status");
+            };
+            state.messages().into_values().flatten().count()
+        }
     };
-    let Outcome::MessageStatus { status } = ask("agent-a").await else {
-        panic!("not a status");
-    };
-    assert_eq!(status.message_id, "m-1");
-    assert_eq!(status.state, langspan_core::MessageState::Pending);
-    assert_eq!(status.recipients.len(), 1);
-    assert_eq!(status.recipients[0].session_id, "agent-b");
-    assert_eq!(
-        status.recipients[0].status,
-        langspan_core::RecipientState::Pending
-    );
+    assert_eq!(held().await, 1);
 
     let briefed = response(
         call_tool(
@@ -744,21 +737,21 @@ async fn the_brief_tool_delivers_a_message_and_records_how() {
         .await,
     );
     assert!(matches!(briefed.outcome, Outcome::Briefing { .. }));
-    let Outcome::MessageStatus { status } = ask("agent-a").await else {
-        panic!("not a status");
+    assert_eq!(held().await, 0);
+    let events = Operation::Events {
+        after: 0,
+        limit: 100,
     };
-    assert_eq!(status.state, langspan_core::MessageState::Done);
-    let recipient = &status.recipients[0];
-    assert_eq!(
-        (recipient.status, recipient.via),
-        (
-            langspan_core::RecipientState::Delivered,
-            Some(langspan_core::Delivery::McpBrief)
-        )
-    );
-    assert!(recipient.age_ms.is_some());
-
-    assert!(matches!(ask("agent-b").await, Outcome::Error { .. }));
+    let Outcome::Events { events } = call_ipc(&state_dir, "read", events).await.outcome else {
+        panic!("not events");
+    };
+    assert!(events.iter().any(|recorded| matches!(
+        &recorded.event,
+        langspan_core::Event::MessagesRead { session_id, messages, via, .. }
+            if session_id == "agent-b"
+                && messages == &["m-1"]
+                && *via == langspan_core::Delivery::McpBrief
+    )));
     disconnect(client).await;
 }
 

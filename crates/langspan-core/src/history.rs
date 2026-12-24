@@ -144,7 +144,7 @@ pub struct HistoryQuery<'a> {
     /// Only changes recorded before this sequence number.
     pub before_seq: Option<u64>,
     /// Logged events, in any order: interface changes, prompts, notes,
-    /// forgettings, messages and withdrawals. Others are ignored.
+    /// forgettings and messages. Others are ignored.
     pub events: &'a [RecordedEvent],
     /// The workspace's files moved whole (`file_moved` notices), read
     /// whatever `before_seq` is, so that every page follows a file to the
@@ -349,14 +349,13 @@ impl<'a> Paths<'a> {
 }
 
 /// Notes and messages in `events` that name the file around `at`, excluding
-/// forgotten notes and withdrawn messages.
+/// forgotten notes.
 fn collect_related(
     events: &[&RecordedEvent],
     query: &HistoryQuery<'_>,
     file: &[Span<'_>],
     at: Stamp,
     forgotten: &BTreeSet<&str>,
-    retracted: &BTreeSet<&str>,
 ) -> (Vec<HistoryNote>, Vec<HistoryMessage>) {
     let near = |stamp: Option<Stamp>| {
         stamp
@@ -387,7 +386,6 @@ fn collect_related(
                 generation,
             } if message.workspace_id == query.workspace_id
                 && messages.len() < HISTORY_RELATED
-                && !retracted.contains(message.message_id.as_str())
                 && !messages.iter().any(|h| h.message_id == message.message_id)
                 && names_file(&message.paths, &message.text, recorded.seq, file)
                 && near(
@@ -438,8 +436,8 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
     validate_query(state, query)?;
     let mut events: Vec<&RecordedEvent> = query.events.iter().collect();
     events.sort_by_key(|recorded| recorded.seq);
-    let (mut workspace_notices, mut prompts, mut forgotten, mut retracted) =
-        (Vec::new(), Vec::new(), BTreeSet::new(), BTreeSet::new());
+    let (mut workspace_notices, mut prompts, mut forgotten) =
+        (Vec::new(), Vec::new(), BTreeSet::new());
     for recorded in &events {
         match &recorded.event {
             Event::InterfaceChanged { notice } if notice.workspace_id == query.workspace_id => {
@@ -455,13 +453,6 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
                 note_id,
             } if workspace_id == query.workspace_id => {
                 forgotten.insert(note_id.as_str());
-            }
-            Event::MessageRetracted {
-                workspace_id,
-                message_id,
-                ..
-            } if workspace_id == query.workspace_id => {
-                retracted.insert(message_id.as_str());
             }
             _ => {}
         }
@@ -529,7 +520,7 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
                 .map(|(_, _, summary)| (*summary).to_owned())
         });
         let file = paths.lifetime(&notice.path, *seq);
-        let (notes, messages) = collect_related(&events, query, &file, at, &forgotten, &retracted);
+        let (notes, messages) = collect_related(&events, query, &file, at, &forgotten);
         entries.push(HistoryEntry {
             seq: *seq,
             notice_id: notice.notice_id.clone(),

@@ -32,7 +32,6 @@ lease_completed
 lease_expired
 lease_granted
 message_acknowledged
-message_retracted
 message_sent
 note_anchor_changed
 operation_observed
@@ -51,7 +50,6 @@ remote_observed
 remote_published
 remote_withdrawn
 reserved
-retraction_delivered
 scan_coverage_observed
 scan_failed
 scan_recovered

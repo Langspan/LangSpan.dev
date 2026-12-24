@@ -119,8 +119,6 @@ vectors! {
     HandoffOffered => "handoff-offered-event-v10.json",
     MessagesRead => "messages-read-event-v10.json",
     MessageAcknowledged => "message-acknowledged-event-v10.json",
-    MessageRetracted => "message-retracted-event-v10.json",
-    RetractionDelivered => "retraction-delivered-event-v10.json",
     ScanFailed => "scan-failed-event-v10.json",
     ScanRecovered => "scan-recovered-event-v10.json",
     ScanCoverageObserved => "scan-coverage-observed-event-v10.json",

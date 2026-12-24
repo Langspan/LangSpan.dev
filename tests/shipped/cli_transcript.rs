@@ -261,8 +261,6 @@ cases! {
     MessageSent => "message",
     MessageAcknowledged => "ack",
     MessageShown => "messages show",
-    MessageStatus => "messages status",
-    MessageRetracted => "messages retract",
     ScanObserved => "observe scan",
     HostsObserved => "observe hosts",
     CheckoutObserved => "observe checkout",
@@ -605,7 +603,6 @@ fn transcript_of_the_coordination_commands() {
     );
     let message = string(&message, &["message", "message_id"]).to_owned();
     t.case("messages show", &["messages", "show", "w", &message]);
-    t.case("messages status", &["messages", "status", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
     t.request("offer message for hook output", "r-b-out",
         json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
@@ -620,19 +617,6 @@ fn transcript_of_the_coordination_commands() {
             "take over the parser",
             "--request-id",
             "r-m3",
-        ],
-    );
-    t.case(
-        "messages retract",
-        &[
-            "messages",
-            "retract",
-            "w",
-            "last",
-            "--from",
-            "s1",
-            "--request-id",
-            "r-m4",
         ],
     );
     t.request(

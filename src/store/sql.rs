@@ -32,9 +32,6 @@ macro_rules! pred {
     (forgotten) => {
         event_type!("= 'forgotten'")
     };
-    (retracted) => {
-        event_type!("= 'message_retracted'")
-    };
 }
 
 macro_rules! generation_marker {
@@ -51,7 +48,8 @@ pub(super) const GENERATION_MARKER_INDEX: &str = concat!(
 pub(super) const DROP_INDEXES_OF_REMOVED: &str =
     "DROP INDEX IF EXISTS events_report_state; DROP INDEX IF EXISTS events_write_refused;
      DROP INDEX IF EXISTS events_grant_session; DROP INDEX IF EXISTS events_usage;
-     DROP INDEX IF EXISTS events_git_trouble; DROP INDEX IF EXISTS receipts_conflict_seq;";
+     DROP INDEX IF EXISTS events_git_trouble; DROP INDEX IF EXISTS receipts_conflict_seq;
+     DROP INDEX IF EXISTS events_retracted;";
 
 pub(super) const ANCHORS: &str = concat!(
     "SELECT event_json FROM events WHERE ",
@@ -118,13 +116,6 @@ pub(super) const SENT_WHERE: &str = concat!(
         ORDER BY seq DESC"#
 );
 
-pub(super) const RETRACTED_AFTER: &str = concat!(
-    "SELECT EXISTS (SELECT 1 FROM events WHERE ",
-    pred!(retracted),
-    " AND json_extract(event_json, '$.message_id') = ?3
-      AND seq > ?1 AND json_extract(event_json, '$.workspace_id') = ?2)"
-);
-
 pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
      WHERE seq > ?1
        AND (event_json LIKE '{"type":"messages_read",%'
@@ -136,14 +127,3 @@ pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
            ELSE json_extract(event_json, '$.workspace_id') = ?2
                AND json_extract(event_json, '$.message_id') = ?3 END
      ORDER BY seq LIMIT ?4"#;
-
-pub(super) const RETRACTED_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_retracted ON events(json_extract(event_json, '$.message_id')) WHERE ",
-    pred!(retracted)
-);
-
-pub(super) const RETRACTION_LOOKUP: &str = concat!(
-    "SELECT seq, event_json FROM events WHERE ",
-    pred!(retracted),
-    " AND json_extract(event_json, '$.message_id') = ?1"
-);

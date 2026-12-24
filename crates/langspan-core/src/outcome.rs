@@ -8,12 +8,12 @@ use crate::{
     Adoption, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, GraphCoverage, History, ImpactLevel, InflightNotice, Intent, IntentOverlaps,
-    InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message, MessageStatus,
-    NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow,
-    PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary,
-    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
-    StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
-    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
+    InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message, NameContext,
+    NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow, PresenceSetting,
+    QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary, Session,
+    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
+    SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -337,16 +337,6 @@ pub enum Outcome {
     },
     MessageShown {
         message: ShownMessage,
-    },
-    MessageStatus {
-        status: MessageStatus,
-    },
-    /// Sessions that were still owed it and now are not, and sessions that
-    /// had received it and will be told to disregard it.
-    MessageRetracted {
-        message_id: String,
-        withdrawn_unread: Vec<String>,
-        told_to_disregard: Vec<String>,
     },
     ScanObserved {
         workspace_id: String,

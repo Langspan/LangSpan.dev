@@ -148,8 +148,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/notes-and-messages.md) |
-| `langspan messages status WORKSPACE MESSAGE` | Which sessions a message was delivered to. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/notes-and-messages.md#notes-about-a-definition) |
 | `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/notes-and-messages.md#standing-decisions) |

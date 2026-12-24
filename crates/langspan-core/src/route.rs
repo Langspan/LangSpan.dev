@@ -60,9 +60,7 @@ impl Command {
             | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
-            | Command::RetractMessage { .. }
-            | Command::ShowMessage { .. }
-            | Command::MessageStatus { .. } => Route::Store,
+            | Command::ShowMessage { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::TaskList { .. }

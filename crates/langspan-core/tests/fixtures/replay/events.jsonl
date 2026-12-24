@@ -50,8 +50,6 @@
 {"type":"message_acknowledged","workspace_id":"work","message_id":"msg-1","session_id":"bob","via":"ack","at_ms":101,"generation":1}
 {"type":"message_sent","message":{"message_id":"msg-2","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"ignore the last one","paths":[]},"at_ms":102,"generation":1}
 {"type":"message_acknowledged","workspace_id":"work","message_id":"msg-2","session_id":"bob","via":"ack","at_ms":103,"generation":1}
-{"type":"message_retracted","workspace_id":"work","message_id":"msg-2","by":"alice"}
-{"type":"retraction_delivered","session_id":"bob","message_id":"msg-2"}
 {"type":"remembered","note":{"note_id":"note-1","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"anchor":{"name":"upload"},"anchor_state":"unknown"},"at":{"at_ms":110,"generation":1}}
 {"type":"note_anchor_changed","workspace_id":"work","note_id":"note-1","anchor":{"name":"upload","path":"src/api.rs","kind":"function","line":10,"body_digest":"6666666666666666666666666666666666666666666666666666666666666666"},"state":"current"}
 {"type":"remembered","note":{"note_id":"note-2","workspace_id":"work","author":"bob","text":"temporary note","paths":[]},"at":{"at_ms":111,"generation":1}}

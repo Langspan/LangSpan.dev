@@ -348,19 +348,6 @@ Usage: langspan --help
                                  One message in full, as it was sent, also after it
                                  was acknowledged: what a briefing line marked
                                  "(cut; ...)" left out. Read-only
-  messages status WORKSPACE MESSAGE|last [--from SESSION]
-                                 Which sessions were given a message, and how; `last`
-                                 is the newest one SESSION (or the owner) sent.
-                                 Delivered means LangSpan recorded an acknowledgement.
-                                 Whether the model read it is unknown. Read-only
-  messages retract WORKSPACE MESSAGE|last [--from SESSION]
-                                 Withdraw a message or handoff: copies not yet
-                                 delivered are removed, and each session that received
-                                 it is told once, at its next briefing, to disregard
-                                 it. `last` is the sender's newest message. Without
-                                 --from it is the owner, in a terminal of their own,
-                                 who may withdraw any message;
-                                 a session may withdraw only its own
   doctor [--root DIR] [--home DIR] [--all]
                                  Say what is and is not working, first for the
                                  workspace of DIR or of the current folder; the others

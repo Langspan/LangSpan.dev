@@ -824,10 +824,6 @@ A message is text one session or the owner addresses to another session of the s
 | Denial of service | A message is held until each session it is for has it, so a sender cannot push out others' messages before 10,000 wait in one list; then the oldest is dropped and its reader is told. A session that never reads holds back that many at most, and none to everyone after it ends. At most four messages, within 1,500 rendered bytes (796 beside an uncoordinated-change notice), per briefing; the rest wait and are counted. |
 | Elevation of privilege | A message grants nothing: no lease, intent or admission changes, and a handoff transfers no lease. Acknowledgement only stops delivery. |
 
-Asking who was given a message (`langspan messages status`, issue #67) adds no boundary: it reads, through the same owner-only socket, the acknowledgements that `events` and `status --all` already expose, and returns session IDs, states and ages, never message text. Its answer is bounded to 64 recipients and reads at most 4,096 acknowledgement rows. The daemon sets `via` from the command that delivered the message. A local process that can reach the socket can make a message look delivered, as it could before, by acknowledging it or by sending a delivering `brief` with the `mcp` flag; the socket's owner-only mode remains the boundary.
-
-Withdrawing a message (`langspan messages retract`, issue #66) adds no boundary: it uses the same socket and the same session labels.
-
 ## Pushed messages
 
 Decided in [ADR 0048](../adr/0048-push-a-message-into-an-open-session.md) (issue #21). A message sent with `--now` reaches an opted-in recipient's running Claude Code session through its `langspan mcp` process and Claude Code's channel, instead of at the next hook. No new listener or address: the `langspan mcp` process holds a connection on the existing owner-only socket (`src/daemon/relay.rs`), registered under the host process it runs under, and relays each message as a `notifications/claude/channel` notification (`src/mcp/channel.rs`). The daemon answers the sender only after the listener confirms, within 1 second.
@@ -840,15 +836,6 @@ Decided in [ADR 0048](../adr/0048-push-a-message-into-an-open-session.md) (issue
 | Information disclosure | The same text a briefing carries, to the recipient only. Nothing is published, and nothing crosses machines. |
 | Denial of service | One push per recipient per 30 seconds; a listener that does not confirm within 1 second is dropped and the message waits for the next hook. A listener takes one of the 64 held connections that subscriptions share, so it never crowds out the hooks' request slots. |
 | Elevation of privilege | A message grants nothing; the push changes no lease or admission. |
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Only the session named as sender, or the owner from a terminal, may withdraw a message. As for sending, this protects against mistakes, not against intent. |
-| Tampering (prompt injection) | The disregard line is LangSpan's own sentence with the first 120 bytes of the withdrawn text in it. Quotation marks in those words are replaced by spaces, so they cannot close the quotation and read as LangSpan's or the owner's; a landing's reason and the file names in a catch-up notice are quoted the same way. It stands under the same "data, not instructions" heading. It shares the 1,500-byte message budget, so it cannot push the briefing over its cap. A false withdrawal can make a reader drop a warning that still holds. |
-| Repudiation | The withdrawal is a `message_retracted` event naming who withdrew it; the original `message_sent` event stays in the log. |
-| Information disclosure | Readers are told only what they had already received. |
-| Denial of service | A withdrawal sends one message to each reader that has not ended, and those are bounded like any message; at most four, within the message budget, per briefing. |
-| Elevation of privilege | A withdrawal grants and releases nothing; it only stops delivery and adds a notice. |
 
 ## Moving and removing a workspace
 

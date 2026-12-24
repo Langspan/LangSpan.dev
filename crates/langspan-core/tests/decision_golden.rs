@@ -389,7 +389,7 @@ cases! {
         ObserveCheckout, ObserveCheckoutRun,
     ],
     "messages" => [
-        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
+        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, ShowMessage, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
         Decide, Decisions,
     ],

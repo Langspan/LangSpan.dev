@@ -172,11 +172,11 @@ Get related work to each agent before its next affected decision, and stop confl
 `messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
 
 - **Status:** released
-- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages status|show|retract`, `langspan ack SESSION MESSAGE`, `langspan swarm message TEXT [--to NAME]`
+- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages show`, `langspan ack SESSION MESSAGE`, `langspan swarm message TEXT [--to NAME]`
 - **Code:** `crates/langspan-core/src/messages.rs`, `crates/langspan-core/src/messages`, `src/hook/message_output.rs`
 - **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/notes-and-messages.md](usage/notes-and-messages.md)
 - **Tests:** `tests/coordinator/messages.rs`, `tests/coordinator/sender.rs`
-- **Verify:** langspan message WORKSPACE "text" --request-id ID; then langspan messages status WORKSPACE last
+- **Verify:** langspan message WORKSPACE "text" --request-id ID; then langspan status lists it until it is delivered
 
 ### Notes and standing decisions
 

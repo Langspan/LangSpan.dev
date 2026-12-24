@@ -78,9 +78,7 @@ vectors! {
         AckMessage => "ack-message-command-v10.json",
         ConfirmMessageOutput => "confirm-message-output-command-v10.json",
         ShowMessage => "show-message-command-v10.json",
-        MessageStatus => "message-status-command-v10.json",
         Handoff => "handoff-command-v10.json",
-        RetractMessage => "retract-message-command-v10.json",
         ObserveScan => "observe-scan-command-v10.json",
         ObserveCheckout => "observe-checkout-command-v10.json",
         ObserveCheckoutRun => "observe-checkout-run-command-v10.json",
@@ -203,8 +201,6 @@ fn recorded_route(op: &str) -> Route {
         | "changes"
         | "compact"
         | "show_message"
-        | "message_status"
-        | "retract_message"
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "landing_readiness"
         | "turn_queue" | "workspace_list" | "policy" | "holders" | "recall" | "recap"

@@ -3,12 +3,12 @@
 # fold to. refused.txt holds the error each one gets.
 {"line": 13, "set": {"/generation": 2}}
 {"line": 17, "set": {"/intent/workspace_id": "tree"}}
-{"line": 86, "set": {"/session_id": "bob"}}
+{"line": 84, "set": {"/session_id": "bob"}}
 {"line": 18, "set": {"/generation": 2}}
 {"line": 19, "set": {"/paths": ["src/b.rs", "src/a.rs"]}}
 {"line": 19, "set": {"/generation": 2}}
 {"line": 23, "set": {"/generation": 2}}
-{"line": 89, "set": {"/adoption/from": "bob"}}
+{"line": 87, "set": {"/adoption/from": "bob"}}
 {"line": 34, "set": {"/generation": 2}}
 {"line": 48, "set": {"/bytes": 2000000}}
 {"line": 46, "set": {"/signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
@@ -22,17 +22,16 @@
 {"line": 14, "set": {"/policy": "advisory"}}
 {"line": 28, "set": {"/observation/workspace_id": "tree"}}
 {"line": 39, "set": {"/observation/lease_id": "lease-alice"}}
-{"line": 82, "set": {"/change/delivered": ["alice"]}}
-{"line": 84, "set": {"/workspace_id": "tree"}}
-{"line": 65, "set": {"/check/tree_oid": "not-a-tree"}}
-{"line": 68, "set": {"/turn/generation": 2}}
-{"line": 69, "set": {"/waiter/deadline_ms": 141}}
-{"line": 70, "set": {"/seen_until_ms": 1}}
-{"line": 71, "set": {"/expires_at_ms": 1}}
-{"line": 74, "set": {"/ticket": "no-such-ticket"}}
-{"line": 76, "set": {"/turn_id": "no-such-turn"}}
+{"line": 80, "set": {"/change/delivered": ["alice"]}}
+{"line": 82, "set": {"/workspace_id": "tree"}}
+{"line": 63, "set": {"/check/tree_oid": "not-a-tree"}}
+{"line": 66, "set": {"/turn/generation": 2}}
+{"line": 67, "set": {"/waiter/deadline_ms": 141}}
+{"line": 68, "set": {"/seen_until_ms": 1}}
+{"line": 69, "set": {"/expires_at_ms": 1}}
+{"line": 72, "set": {"/ticket": "no-such-ticket"}}
+{"line": 74, "set": {"/turn_id": "no-such-turn"}}
 {"line": 47, "set": {"/keys": []}}
-{"line": 49, "set": {"/message/retracted": true}}
-{"line": 94, "set": {"/from_root": "/repos/elsewhere"}}
-{"line":133,"set":{"/session_id":"woken"}}
-{"line":133,"set":{"/workspace_id":"quiet"}}
+{"line": 92, "set": {"/from_root": "/repos/elsewhere"}}
+{"line":131,"set":{"/session_id":"woken"}}
+{"line":131,"set":{"/workspace_id":"quiet"}}

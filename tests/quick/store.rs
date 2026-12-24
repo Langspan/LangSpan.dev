@@ -1956,7 +1956,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "changes",
         "compact",
         "show_message",
-        "message_status",
         "session_seen",
         "observe_note_anchors",
     ];

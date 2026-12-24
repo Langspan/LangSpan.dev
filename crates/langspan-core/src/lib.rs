@@ -742,9 +742,7 @@ fn decide_checked(
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
-        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
-        | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
@@ -795,15 +793,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HandoffOffered { .. }
         | Event::MessagesRead { .. }
         | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
-        Event::MessageRetracted {
-            workspace_id,
-            message_id,
-            by,
-        } => messages::apply_message_retracted(state, workspace_id, message_id, by)?,
-        Event::RetractionDelivered {
-            session_id,
-            message_id,
-        } => messages::apply_retraction_delivered(state, session_id, message_id)?,
         Event::RemoteEnabled { .. }
         | Event::RemoteDisabled { .. }
         | Event::RemotePublished { .. }

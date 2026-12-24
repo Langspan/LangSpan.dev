@@ -62,7 +62,6 @@ DECISION_LINE_BYTES
 DECISION_PATHS
 DEFAULT_PATH_HOPS
 DEFAULT_WAIT_MS
-DELIVERED_MEANS
 DENIAL_WINDOW
 Dashboard
 Decision
@@ -206,8 +205,6 @@ MIN_RETENTION_DAYS
 MapArea
 MapEdge
 Message
-MessageState
-MessageStatus
 NOTE_BYTES
 NOTICE_CHANGES
 NOTICE_DEPENDENTS
@@ -262,7 +259,6 @@ RECENT_NOTICE_CHANGES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
 REFUSAL_RETENTION_MS
-RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
 Rebased
@@ -274,8 +270,6 @@ RecentInterfaceChange
 RecentPath
 RecentRefusal
 Recipient
-RecipientState
-RecipientStatus
 RecordedDecision
 RecordedEvent
 RecordedKey
@@ -294,7 +288,6 @@ Route
 SESSION_SEEN_INTERVAL_MS
 SHELL_TOOL
 STATUS_RECENT_MS
-STATUS_RECIPIENTS
 STILL_MS
 SWARM_HOSTS
 SYMBOL_BYTES
@@ -401,11 +394,11 @@ in_flight_delivered
 inflight_cost
 inflight_notice
 inflight_told
+inside_quotes
 is_graph_name
 is_qualifier
 live_lease
 live_sessions
-message_status
 owed_messages
 owner_grant_effect
 plan_work
@@ -427,7 +420,6 @@ status_records
 status_view
 validate_calls
 validate_graph_context
-validate_message_query
 validate_observed_file
 validate_rank
 validate_renamed

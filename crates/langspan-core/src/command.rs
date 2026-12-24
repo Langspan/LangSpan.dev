@@ -479,16 +479,6 @@ pub enum Command {
         workspace_id: String,
         message_id: String,
     },
-    /// Read-only: who was given a sent message (roadmap E12).
-    /// `message_id` absent means the newest message `from` sent, or the
-    /// owner's newest when `from` is absent too.
-    MessageStatus {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        message_id: Option<String>,
-    },
     /// Leave one line for the next other session that starts or is
     /// prompted in this session's workspace. Leases, intents and activity
     /// are unchanged.
@@ -496,16 +486,6 @@ pub enum Command {
         session_id: String,
         text: String,
         paths: Vec<String>,
-    },
-    /// Withdraw a sent message or handoff: `message_id` absent means the
-    /// newest message `from` sent. `from` is the sender, or absent for the
-    /// owner, who may withdraw any message.
-    RetractMessage {
-        workspace_id: String,
-        from: Option<String>,
-        message_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        sender_source: Option<String>,
     },
     /// The observer's latest attempt: a failure with its reason, or `None`
     /// for a completed scan.

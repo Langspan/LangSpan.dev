@@ -623,18 +623,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
     },
-    /// The message was withdrawn by `by` (its sender; `None` for the
-    /// owner). The `MessageSent` event stays in the log.
-    MessageRetracted {
-        workspace_id: String,
-        message_id: String,
-        by: Option<String>,
-    },
-    /// The session was told to disregard a withdrawn message.
-    RetractionDelivered {
-        session_id: String,
-        message_id: String,
-    },
     ScanFailed {
         failure: ScanFailure,
     },

@@ -2,9 +2,7 @@
 //! of who works now, a definition's history and a workspace's changes.
 
 use super::fit::fits;
-use super::sql::{
-    ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP, RETRACTION_LOOKUP,
-};
+use super::sql::{ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP};
 use super::{HISTORY_BUDGET_BYTES, Store, StoreResult};
 use langspan_core::{
     Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event, HISTORY_EVENTS,
@@ -153,11 +151,9 @@ impl Store {
     /// A definition's history (roadmap D4): the newest `HISTORY_EVENTS`
     /// events of the kinds it reads before `before_seq`, the notes and
     /// messages after that point, and every generation's anchor, decided by
-    /// the core. Reads only, through the `events_history` index, the
-    /// forgettings of the notes read through `events_forgotten` and the
-    /// withdrawals of the messages read through `events_retracted`, by note
-    /// or message and not within a capped window; it writes nothing and
-    /// delivers nothing.
+    /// the core. Reads only, through the `events_history` index, and the
+    /// forgettings of the notes read through `events_forgotten`, by note and
+    /// not within a capped window; it writes nothing and delivers nothing.
     /// When the log holds older events than those read, the answer says
     /// `truncated` with a `next_seq` that reads on from there.
     pub fn history(
@@ -210,20 +206,6 @@ impl Store {
                     .into_iter()
                     .filter(|recorded| !read_seqs.contains(&recorded.seq)),
             );
-        }
-        drop(statement);
-        let messages: std::collections::BTreeSet<String> = events
-            .iter()
-            .filter_map(|recorded| match &recorded.event {
-                Event::MessageSent { message, .. } if message.workspace_id == workspace_id => {
-                    Some(message.message_id.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        let mut statement = self.connection.prepare_cached(RETRACTION_LOOKUP)?;
-        for message_id in &messages {
-            events.extend(rows_of(statement.query([message_id])?)?);
         }
         drop(statement);
         let mut statement = self.connection.prepare_cached(MOVES_LOOKUP)?;

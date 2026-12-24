@@ -107,8 +107,6 @@ presence-request-v10.json            "paths":["src/auth"]    ,"command":"x"
 presence-request-v10.json            "paths":["src/auth"]    ,"glob":"x"
 ack-message-request-v10.json         "op":"ack_message"      ,"all":true
 show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
-message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
-retract-message-request-v10.json     "message_id":null       ,"all":true
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
@@ -431,49 +429,13 @@ fn the_message_request_vectors_keep_their_meaning() {
         Command::ShowMessage { workspace_id, message_id }
             if workspace_id == "app" && message_id == "msg-1"
     ));
-    assert!(matches!(
-        command("message-status-request-v10.json"),
-        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
-            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
-    ));
-    let last: Request = read(
-        r#"{"version":10,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
-    );
-    assert!(matches!(
-        last.command,
-        Command::MessageStatus {
-            from: None,
-            message_id: None,
-            ..
-        }
-    ));
-    assert!(matches!(
-        command("retract-message-request-v10.json"),
-        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
-    ));
-    assert!(matches!(
-        command("retract-message-by-id-request-v10.json"),
-        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
-    ));
 }
 
 #[test]
 fn the_message_answer_vectors_keep_their_meaning() {
-    use langspan_core::{Delivery, MessageState, RecipientState};
     assert!(matches!(
         outcome("show-message-response-v10.json"),
-        Outcome::MessageShown { message } if message.paths == ["src/api.rs"] && !message.retracted
-    ));
-    let Outcome::MessageStatus { status } = outcome("message-status-response-v10.json") else {
-        panic!("a message status");
-    };
-    assert_eq!(status.state, MessageState::Pending);
-    assert_eq!(status.recipients[0].via, Some(Delivery::Briefing));
-    assert_eq!(status.recipients[2].status, RecipientState::Ended);
-    assert!(matches!(
-        outcome("retract-message-response-v10.json"),
-        Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
-            if withdrawn_unread == ["codex.carol"] && told_to_disregard == ["claude-code.alice"]
+        Outcome::MessageShown { message } if message.paths == ["src/api.rs"]
     ));
 }
 

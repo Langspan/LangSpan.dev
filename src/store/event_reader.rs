@@ -1,6 +1,6 @@
 //! Read-only committed event reader for subscription fan-out (ADR 0043).
 
-use super::messages::{find_sent, retracted_after};
+use super::messages::find_sent;
 use super::{StoreResult, shown_event};
 use crate::protocol::Link;
 use langspan_core::{Event, Intent, Message};
@@ -81,11 +81,8 @@ impl EventReader {
     ) -> StoreResult<Vec<Message>> {
         let to = ("$.message.to.session_id", Some(session_id));
         let mut sent = Vec::new();
-        find_sent(&self.connection, workspace_id, to, |seq, message| {
-            let id = &message.message_id;
-            if !retracted_after(&self.connection, seq, workspace_id, id)? {
-                sent.push(message);
-            }
+        find_sent(&self.connection, workspace_id, to, |_, message| {
+            sent.push(message);
             Ok(None::<()>)
         })?;
         sent.reverse();

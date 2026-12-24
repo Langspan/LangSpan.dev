@@ -66,8 +66,6 @@
 {"id":"ack-1","at_ms":101,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-1"}}
 {"id":"msg-2","at_ms":102,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"ignore the last one","paths":[]}}
 {"id":"ack-2","at_ms":103,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-2"}}
-{"event":{"type":"message_retracted","workspace_id":"work","message_id":"msg-2","by":"alice"}}
-{"event":{"type":"retraction_delivered","session_id":"bob","message_id":"msg-2"}}
 #
 # Notes.
 {"id":"note-1","at_ms":110,"command":{"op":"remember","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"symbol":"upload"}}

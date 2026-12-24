@@ -107,7 +107,6 @@ time:
 | `adoption_chain` | No | Too many earlier adoptions or subagents lead to that session; commit part of the work first. |
 | `adoption_changed` | No | The adoption's record no longer matches the coordinator's state; adopt again with a new request ID. |
 | `already_adopted` | No | Another session already adopted that session's work. |
-| `already_retracted` | No | The message was already withdrawn. |
 | `coordination_unavailable` | Same ID | The coordinator did not answer in time, or its queue is unavailable; the outcome is unknown. |
 | `different_repository` | No | The new root is a checkout of another repository. |
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
@@ -183,7 +182,6 @@ time:
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
-| `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
 | `not_swarm_lead` | New ID | Ask the joined lead to add the member. |
 | `not_swarm_member` | New ID | Join a running swarm before using its task ledger. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |

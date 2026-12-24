@@ -84,8 +84,6 @@ vectors! {
     MessageAcknowledged => "message-acknowledged-outcome-v10.json",
     MessageOutputConfirmed => "message-output-confirmed-outcome-v10.json",
     MessageShown => "message-shown-outcome-v10.json",
-    MessageStatus => "message-status-outcome-v10.json",
-    MessageRetracted => "message-retracted-outcome-v10.json",
     ScanObserved => "scan-observed-outcome-v10.json",
     HostsObserved => "hosts-observed-outcome-v10.json",
     CheckoutObserved => "checkout-observed-outcome-v10.json",

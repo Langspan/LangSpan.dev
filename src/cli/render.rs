@@ -20,7 +20,7 @@ pub use landing::{
     print_renames, print_replay_conflict,
 };
 use langspan_core::Outcome;
-use messages::{print_message_sent, print_message_shown, print_message_status};
+use messages::{print_message_sent, print_message_shown};
 use recall::{print_history, print_recall};
 use retention::print_compaction;
 use state::print_status;
@@ -429,25 +429,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             messages::print_acknowledgement(&response.outcome)
         }
         Outcome::MessageShown { message } => print_message_shown(message)?,
-        Outcome::MessageStatus { status } => print_message_status(status),
-        Outcome::MessageRetracted {
-            message_id,
-            withdrawn_unread,
-            told_to_disregard,
-        } => {
-            let sessions = |sessions: &[String]| {
-                if sessions.is_empty() {
-                    "none".to_owned()
-                } else {
-                    sessions.join(", ")
-                }
-            };
-            println!(
-                "Withdrew {message_id}. Not delivered to: {}. Told to disregard it at their next briefing: {}.",
-                sessions(withdrawn_unread),
-                sessions(told_to_disregard)
-            );
-        }
         Outcome::ScanObserved {
             workspace_id,
             failed,

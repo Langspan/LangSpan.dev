@@ -82,7 +82,7 @@ pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::bound_scan_coverage;
-use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX, RETRACTED_INDEX};
+use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX};
 
 /// The SQLite schema marker this build writes.
 const SCHEMA_VERSION: i64 = 5;
@@ -289,7 +289,6 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     transaction.execute_batch(collisions::COLLISION_INDEX)?;
     transaction.execute_batch(HISTORY_INDEX)?;
     transaction.execute_batch(FORGOTTEN_INDEX)?;
-    transaction.execute_batch(RETRACTED_INDEX)?;
     transaction.execute_batch(MOVES_INDEX)?;
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
@@ -719,21 +718,6 @@ impl Store {
                 )?;
                 decision.outcome
             }
-            Command::RetractMessage { .. } => {
-                let decision = self.retract_decision(command, request_id, now_ms)?;
-                self.commit(
-                    &decision.events,
-                    Some((request_id, command, &decision.outcome)),
-                )?;
-                decision.outcome
-            }
-            Command::MessageStatus {
-                workspace_id,
-                from,
-                message_id,
-            } => {
-                self.message_status(workspace_id, from.as_deref(), message_id.as_deref(), now_ms)?
-            }
             Command::Changes {
                 workspace_id,
                 after,
@@ -1027,14 +1011,9 @@ mod tests {
         };
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
         let newest = plan(SENT_WHERE, &[&"work", &"$.message.from", &"alice"]);
-        let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [
-            (&sent, "events_history"),
-            (&newest, "events_history"),
-            (&retracted, "events_retracted"),
-        ] {
+        for (steps, index) in [(&sent, "events_history"), (&newest, "events_history")] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }
@@ -1077,18 +1056,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let retraction: Vec<String> = store
-            .connection
-            .prepare(&format!("EXPLAIN QUERY PLAN {RETRACTION_LOOKUP}"))
-            .unwrap()
-            .query_map(["message-1"], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        let plans = plans.into_iter().chain([
-            (forgetting, "events_forgotten"),
-            (retraction, "events_retracted"),
-        ]);
+        let plans = (plans.into_iter()).chain([(forgetting, "events_forgotten")]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         for (steps, index) in plans {
@@ -1187,7 +1155,6 @@ mod tests {
                     text: "unrelated".into(),
                     paths: Vec::new(),
                     acknowledged: Vec::new(),
-                    retracted: false,
                     remote: Default::default(),
                     sender_source: None,
                 },
@@ -1315,135 +1282,6 @@ mod tests {
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(seen, ["n-3", "n-2", "n-1"]);
-    }
-
-    /// A withdrawn message's text never comes back in a history, whether
-    /// its withdrawal is within the events one answer reads or behind more
-    /// following events than that.
-    #[test]
-    fn history_never_shows_a_withdrawn_message() {
-        use langspan_core::{InterfaceChange, InterfaceNotice, Message, Recipient, Stamp};
-        for filler in [0, HISTORY_EVENTS] {
-            let directory = std::env::temp_dir().join(format!(
-                "langspan-history-retracted-{}-{}-{filler}",
-                std::process::id(),
-                wall_now_ms()
-            ));
-            std::fs::create_dir(&directory).unwrap();
-            let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-            let register = Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: directory.to_string_lossy().into_owned(),
-            };
-            store.execute("w", &register, &register, 0).unwrap();
-            let at = Stamp {
-                at_ms: 1_000,
-                generation: store.state.generation(),
-            };
-            let withdrawn = "save now takes the retry count";
-            let kept = "callers of save pass three";
-            let sent = |message_id: &str, text: &str, paths: Vec<String>| Event::MessageSent {
-                message: Message {
-                    message_id: message_id.into(),
-                    workspace_id: "work".into(),
-                    from: None,
-                    to: Recipient::Everyone {},
-                    text: text.into(),
-                    paths,
-                    acknowledged: Vec::new(),
-                    retracted: false,
-                    remote: Default::default(),
-                    sender_source: None,
-                },
-                at_ms: Some(at.at_ms),
-                generation: Some(at.generation),
-            };
-            store
-                .commit(
-                    &[
-                        sent("m-withdrawn", withdrawn, vec!["src/save.rs".into()]),
-                        sent("m-kept", kept, vec!["src/save.rs".into()]),
-                        Event::InterfaceChanged {
-                            notice: InterfaceNotice {
-                                notice_id: "n-1".into(),
-                                workspace_id: "work".into(),
-                                path: "src/save.rs".into(),
-                                changes: vec![InterfaceChange {
-                                    name: "save".into(),
-                                    kind: "function".into(),
-                                    change: "signature_changed".into(),
-                                    before: Some("fn save()".into()),
-                                    after: Some("fn save(retries: u32)".into()),
-                                    before_arity: None,
-                                    after_arity: None,
-                                    before_count: None,
-                                    after_count: None,
-                                    after_name: None,
-                                    before_name: None,
-                                    evidence: None,
-                                    before_path: None,
-                                    private: false,
-                                }],
-                                dependents: Vec::new(),
-                                elsewhere: Vec::new(),
-                                by_session: None,
-                                at_ms: at.at_ms,
-                                generation: at.generation,
-                            },
-                        },
-                    ],
-                    None,
-                )
-                .unwrap();
-            let changed: i64 = store
-                .connection
-                .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
-                .unwrap();
-            let unrelated: Vec<Event> = (0..filler)
-                .map(|index| sent(&format!("m-{index}"), "unrelated", Vec::new()))
-                .collect();
-            if !unrelated.is_empty() {
-                store.commit(&unrelated, None).unwrap();
-            }
-            store
-                .commit(
-                    &[Event::MessageRetracted {
-                        workspace_id: "work".into(),
-                        message_id: "m-withdrawn".into(),
-                        by: None,
-                    }],
-                    None,
-                )
-                .unwrap();
-
-            let before = u64::try_from(changed).unwrap() + 1;
-            let paged = store
-                .history(("work", "save", None), 10, Some(before), at.at_ms)
-                .unwrap();
-            let newest = (filler == 0).then(|| {
-                store
-                    .history(("work", "save", None), 10, None, at.at_ms)
-                    .unwrap()
-            });
-            drop(store);
-            std::fs::remove_dir_all(&directory).unwrap();
-            for outcome in std::iter::once(paged).chain(newest) {
-                let Outcome::History { history } = outcome else {
-                    panic!("{outcome:?}");
-                };
-                assert_eq!(history.entries.len(), 1, "{filler}: {history:?}");
-                let messages: Vec<&str> = history.entries[0]
-                    .messages
-                    .iter()
-                    .map(|message| message.message_id.as_str())
-                    .collect();
-                assert_eq!(messages, ["m-kept"], "{filler}: {history:?}");
-                assert!(
-                    !serde_json::to_string(&history).unwrap().contains(withdrawn),
-                    "{filler}: {history:?}"
-                );
-            }
-        }
     }
 
     #[test]

@@ -395,17 +395,6 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 message_id: (*message).into(),
             },
-            ["messages", "status", workspace, message] => Command::MessageStatus {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                message_id: (*message != "last").then(|| (*message).into()),
-            },
-            ["messages", "retract", workspace, message] => Command::RetractMessage {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                message_id: (*message != "last").then(|| (*message).into()),
-                sender_source: None,
-            },
             ["status"] if options.remove("--all").is_some() => Command::StatusRecords {
                 after: options.remove("--after"),
                 page_bytes: None,
@@ -453,7 +442,6 @@ pub(crate) fn request(
                 | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }
-                | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
                 | Command::Compact { .. }

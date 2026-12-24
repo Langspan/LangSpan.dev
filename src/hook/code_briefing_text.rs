@@ -291,7 +291,6 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             text: format!("{n} {}", "m".repeat(390)),
             paths: vec![format!("src/{}.rs", "p".repeat(120))],
             acknowledged: Vec::new(),
-            retracted: false,
             remote: Default::default(),
             sender_source: None,
         })

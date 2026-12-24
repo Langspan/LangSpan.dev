@@ -149,12 +149,12 @@
           "name": "Messages and handoffs",
           "status": "released",
           "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.",
-          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
+          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages show`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
           "commands": ["message", "handoff", "ack", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
           "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
           "tests": ["tests/coordinator/messages.rs", "tests/coordinator/sender.rs"],
-          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan messages status WORKSPACE last"
+          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan status lists it until it is delivered"
         },
         {
           "id": "notes-and-decisions",

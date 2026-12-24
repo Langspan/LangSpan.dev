@@ -188,13 +188,30 @@ impl Fixture {
             held => held.clone(),
         }
     }
-    /// `messages status WORKSPACE MESSAGE --json`: the status it reports.
-    fn status(&self, message: &str) -> Value {
-        let (code, text) = self.cli(&["messages", "status", "work", message, "--json"]);
-        assert_eq!(code, 0, "{text}");
-        let reply: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(reply["outcome"]["type"], "message_status", "{reply}");
-        reply["outcome"]["status"].clone()
+    /// Whether `message` is still owed to a session.
+    fn held(&self, message: &str) -> bool {
+        let held = self.pending();
+        (held.as_array().unwrap().iter()).any(|held| held["message_id"] == message)
+    }
+    /// The sessions the log says were given `message`, and how.
+    fn given(&self, message: &str) -> Vec<(String, String)> {
+        let database = rusqlite::Connection::open(self.state_dir().join("state.sqlite3")).unwrap();
+        database.busy_timeout(Duration::from_secs(5)).unwrap();
+        let mut rows = database
+            .prepare(
+                r#"SELECT json_extract(event_json, '$.session_id'), json_extract(event_json, '$.via')
+                   FROM events
+                   WHERE json_extract(event_json, '$.type') = 'messages_read'
+                     AND EXISTS (SELECT 1 FROM json_each(event_json, '$.messages') WHERE value = ?1)
+                      OR json_extract(event_json, '$.type') = 'message_acknowledged'
+                     AND json_extract(event_json, '$.message_id') = ?1
+                   ORDER BY seq"#,
+            )
+            .unwrap();
+        rows.query_map([message], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
     fn send(&self, args: &[&str]) -> String {
         let (code, text) = self.cli(args);
@@ -416,11 +433,7 @@ fn a_message_sent_now_is_pushed_into_an_accepting_session_once_and_then_rate_lim
         "{pushed}"
     );
     assert_eq!(pushed["params"]["meta"]["message_id"], "m1", "{pushed}");
-    assert_eq!(
-        recipient_statuses(&f.status("m1")),
-        vec![(alice.clone(), "delivered".to_owned())]
-    );
-    assert_eq!(f.status("m1")["recipients"][0]["via"], "push");
+    assert_eq!(f.given("m1"), [(alice.clone(), "push".to_owned())]);
 
     let (again, _) = send_now(&f, &alice, "And b.txt too", "m2");
     assert_eq!(
@@ -456,10 +469,7 @@ fn a_message_sent_now_without_a_listener_waits_for_the_next_prompt_and_says_why(
             (&json!(false), &json!(reason)),
             "{sent}"
         );
-        assert_eq!(
-            recipient_statuses(&f.status(id)),
-            vec![(session.clone(), "pending".to_owned())]
-        );
+        assert!(f.held(id) && f.given(id).is_empty(), "{id}");
     }
     for session in [ALICE, BOB] {
         assert!(mentions(
@@ -577,7 +587,7 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
         json!({
             "message_id": "m-9", "from": null, "sender_source": "terminal",
             "to": {"kind": "session", "session_id": alice},
-            "text": text, "paths": paths, "retracted": false,
+            "text": text, "paths": paths,
         })
     );
     let (code, plain) = f.cli(&["messages", "show", "work", "m-9"]);
@@ -656,58 +666,6 @@ fn the_command_a_cut_line_names_runs_for_an_id_beginning_with_a_hyphen() {
         shown.contains(&serde_json::to_string(&text).unwrap()),
         "{shown}"
     );
-}
-
-/// `messages show` reads the message from its `message_sent` event; once it
-/// is withdrawn the answer says so, also across a restart, while a message
-/// never withdrawn still answers `retracted: false`.
-#[test]
-fn a_shown_message_says_when_it_was_withdrawn() {
-    let mut f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    for id in ["m-kept", "m-gone"] {
-        f.send(&[
-            "message",
-            "work",
-            "hello",
-            "--to",
-            &alice,
-            "--request-id",
-            id,
-        ]);
-    }
-    f.send(&[
-        "messages",
-        "retract",
-        "work",
-        "m-gone",
-        "--request-id",
-        "r-1",
-    ]);
-    let show = |id: &str| {
-        let (code, shown) = f.cli(&["messages", "show", "work", id, "--json"]);
-        assert_eq!(code, 0, "{shown}");
-        serde_json::from_str::<Value>(&shown).unwrap()["outcome"]["message"]["retracted"].clone()
-    };
-    assert_eq!(show("m-gone"), json!(true));
-    assert_eq!(show("m-kept"), json!(false));
-    let (code, human) = f.cli(&["messages", "show", "work", "m-gone"]);
-    assert_eq!(code, 0, "{human}");
-    assert!(human.contains("withdrawn"), "{human}");
-    let (code, human) = f.cli(&["messages", "show", "work", "m-kept"]);
-    assert_eq!(code, 0, "{human}");
-    assert!(!human.contains("withdrawn"), "{human}");
-
-    if let Some(mut child) = f.child.take() {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-    f.start();
-    let (code, shown) = f.cli(&["messages", "show", "work", "m-gone", "--json"]);
-    assert_eq!(code, 0, "{shown}");
-    let shown: Value = serde_json::from_str(&shown).unwrap();
-    assert_eq!(shown["outcome"]["message"]["retracted"], json!(true));
 }
 
 /// Retention (roadmap J7) deletes the oldest events. Once the `message_sent`
@@ -871,8 +829,7 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     f.send(&stop);
     let prompt = grok(&lifecycle("UserPromptSubmit", ALICE, &f.root()));
     assert!(!mentions(&prompt, "Stop before"), "{:?}", prompt.context);
-    let pending = [(alice.clone(), "pending".to_owned())];
-    assert_eq!(recipient_statuses(&f.status("m1")), pending);
+    assert!(f.held("m1") && f.given("m1").is_empty());
 
     let mut subagent = lifecycle("SubagentStart", ALICE, &f.root());
     subagent["agent_id"] = json!(CAROL);
@@ -888,14 +845,13 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
         "tool_input": {"command": "python3 check.py"},
     }));
     assert_eq!(denied.stdout, "", "Grok shows no text of a denial");
-    assert_eq!(recipient_statuses(&f.status("m1")), pending);
+    assert!(f.held("m1") && f.given("m1").is_empty());
 
     let told = read("r1");
     assert_eq!(told.event_name.as_deref(), Some("PostToolUse"));
     assert!(mentions(&told, note), "{:?}", told.context);
     assert!(mentions(&told, "Stop before b.txt"), "{:?}", told.context);
-    let delivered = [(alice.clone(), "delivered".to_owned())];
-    assert_eq!(recipient_statuses(&f.status("m1")), delivered);
+    assert_eq!(f.given("m1"), [(alice.clone(), "briefing".to_owned())]);
     assert_eq!(read("r2").stdout, "", "once");
     f.send(&[
         "message",
@@ -1046,292 +1002,12 @@ fn a_headless_session_takes_a_handoff_written_by_a_headless_session() {
 }
 
 #[test]
-fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_disregard_it() {
+fn a_look_or_an_ended_session_leaves_a_message_owed_to_the_others() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
     f.start_session("codex", CAROL);
-    let (alice, bob, carol) = (
-        format!("claude-code.{ALICE}"),
-        format!("codex.{BOB}"),
-        format!("codex.{CAROL}"),
-    );
-    f.send(&[
-        "message",
-        "work",
-        "do not touch b.txt, I am migrating it",
-        "--from",
-        &bob,
-        "--request-id",
-        "m-9",
-    ]);
-    assert!(mentions(
-        &f.prompt("claude-code", ALICE),
-        "I am migrating it"
-    ));
-
-    let retract = [
-        "messages",
-        "retract",
-        "work",
-        "last",
-        "--from",
-        &bob,
-        "--request-id",
-        "r-1",
-        "--json",
-    ];
-    let first: Value = serde_json::from_str(&f.send(&retract)).unwrap();
-    assert_eq!(
-        first["outcome"],
-        json!({"type": "message_retracted", "message_id": "m-9",
-               "withdrawn_unread": [carol], "told_to_disregard": [alice]}),
-        "{first}"
-    );
-    let again: Value = serde_json::from_str(&f.send(&retract)).unwrap();
-    assert_eq!(
-        again["outcome"], first["outcome"],
-        "a retry returns the first result"
-    );
-    assert_eq!(again["replayed"], true);
-
-    let told = f.prompt("claude-code", ALICE);
-    assert!(
-        mentions(
-            &told,
-            &format!(
-                r#"- From LangSpan: "Session {bob} withdrew its message 'do not touch b.txt, I am migrating it': disregard it.""#
-            )
-        ),
-        "{:?}",
-        told.context
-    );
-    assert!(
-        !mentions(&f.prompt("claude-code", ALICE), "withdrew"),
-        "told once"
-    );
-    let carol_prompt = f.prompt("codex", CAROL);
-    assert!(
-        !mentions(&carol_prompt, "migrating"),
-        "never delivered to a session that had not received it: {:?}",
-        carol_prompt.context
-    );
-
-    f.send(&[
-        "message",
-        "work",
-        "rebasing",
-        "--from",
-        &bob,
-        "--request-id",
-        "m-10",
-    ]);
-    let (code, text) = f.cli(&[
-        "messages",
-        "retract",
-        "work",
-        "m-10",
-        "--from",
-        &alice,
-        "--request-id",
-        "r-2",
-    ]);
-    assert_eq!(code, 1);
-    assert!(text.contains("not_sender"), "{text}");
-    let (code, text) = f.cli(&[
-        "messages",
-        "retract",
-        "work",
-        "m-404",
-        "--request-id",
-        "r-3",
-    ]);
-    assert_eq!(code, 1);
-    assert!(text.contains("unknown_message"), "{text}");
-    let owner = f.send(&["messages", "retract", "work", "m-10", "--request-id", "r-4"]);
-    assert!(owner.starts_with("Withdrew m-10."), "{owner}");
-}
-
-#[test]
-fn a_withdrawn_handoff_is_not_taken_by_the_next_session() {
-    let f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "handoff",
-        &alice,
-        "Migration half done in a.txt",
-        "--request-id",
-        "h1",
-    ]);
-    f.send(&[
-        "messages",
-        "retract",
-        "work",
-        "h1",
-        "--from",
-        &alice,
-        "--request-id",
-        "r1",
-    ]);
-    let bob = f.start_session("codex", BOB);
-    assert!(!mentions(&bob, "Migration half done"), "{:?}", bob.context);
-    assert!(!mentions(&f.prompt("codex", BOB), "Migration half done"));
-}
-
-#[test]
-fn a_codex_session_that_received_a_withdrawn_message_is_told_at_its_next_prompt() {
-    let f = Fixture::new();
-    f.start_session("codex", BOB);
-    let bob = format!("codex.{BOB}");
-    f.send(&[
-        "message",
-        "work",
-        "freeze a.txt",
-        "--to",
-        &bob,
-        "--request-id",
-        "m1",
-    ]);
-    assert!(mentions(&f.prompt("codex", BOB), "freeze a.txt"));
-    let out = f.send(&["messages", "retract", "work", "last", "--request-id", "r1"]);
-    assert!(
-        out.contains(&format!("disregard it at their next briefing: {bob}.")),
-        "{out}"
-    );
-    let told = f.prompt("codex", BOB);
-    assert!(
-        mentions(
-            &told,
-            r#"- From LangSpan: "The owner withdrew the message 'freeze a.txt': disregard it.""#
-        ),
-        "{:?}",
-        told.context
-    );
-    assert!(!mentions(&f.prompt("codex", BOB), "withdrew"), "once");
-}
-
-/// The status of each recipient of a status reply, by session ID.
-fn recipient_statuses(status: &Value) -> Vec<(String, String)> {
-    status["recipients"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|recipient| {
-            (
-                recipient["session_id"].as_str().unwrap().to_owned(),
-                recipient["status"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect()
-}
-
-#[test]
-fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_does_not_deliver_it() {
-    let mut f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
-        "stop editing a.txt",
-        "a.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "m1",
-    ]);
-    let pending = f.status("m1");
-    assert_eq!(pending["message_id"], "m1");
-    assert_eq!(pending["from"], Value::Null, "from the owner");
-    assert_eq!(
-        pending["to"],
-        json!({"kind": "session", "session_id": alice})
-    );
-    assert_eq!(pending["state"], "pending", "{pending}");
-    assert!(pending["sent_age_ms"].as_u64().is_some(), "{pending}");
-    assert_eq!(
-        pending["recipients"],
-        json!([{"session_id": alice, "status": "pending", "age_ms": null, "via": null}])
-    );
-    assert!(
-        pending["delivered_means"]
-            .as_str()
-            .unwrap()
-            .contains("Whether the model read it is unknown"),
-        "{pending}"
-    );
-
-    let (code, peek) = f.cli(&["brief", &alice, "--request-id", "peek-1"]);
-    assert_eq!(code, 0);
-    assert!(peek.contains("stop editing a.txt"), "{peek}");
-    assert_eq!(f.status("m1")["recipients"][0]["status"], "pending");
-    assert_eq!(f.status("last")["message_id"], "m1", "the owner's newest");
-
-    assert!(mentions(
-        &f.prompt("claude-code", ALICE),
-        "stop editing a.txt"
-    ));
-    let delivered = f.status("m1");
-    assert_eq!(delivered["state"], "done", "{delivered}");
-    let recipient = &delivered["recipients"][0];
-    assert_eq!(recipient["session_id"], alice.as_str());
-    assert_eq!(recipient["status"], "delivered");
-    assert_eq!(recipient["via"], "briefing");
-    assert!(recipient["age_ms"].as_u64().is_some(), "{recipient}");
-    assert_eq!(delivered.get("partial"), None, "{delivered}");
-
-    let (code, human) = f.cli(&["messages", "status", "work", "m1"]);
-    assert_eq!(code, 0, "{human}");
-    assert!(
-        human.starts_with(&format!("m1 from the owner to {alice}, sent ")),
-        "{human}"
-    );
-    assert!(
-        human.contains(&format!("- {alice}  delivered ")) && human.contains("(briefing)"),
-        "{human}"
-    );
-    assert!(
-        human.contains("Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown."),
-        "{human}"
-    );
-
-    if let Some(mut child) = f.child.take() {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-    f.start();
-    let restarted = f.status("m1");
-    assert_eq!(restarted["state"], "done", "{restarted}");
-    assert_eq!(restarted["sent_age_ms"], Value::Null, "{restarted}");
-    assert_eq!(
-        restarted["recipients"],
-        json!([{"session_id": alice, "status": "delivered", "age_ms": null, "via": "briefing"}])
-    );
-    let (_, human) = f.cli(&["messages", "status", "work", "m1"]);
-    assert!(
-        human.contains("sent before the daemon last started")
-            && human.contains("delivered (briefing)"),
-        "{human}"
-    );
-
-    let (code, unknown) = f.cli(&["messages", "status", "work", "m-404"]);
-    assert_eq!(code, 1);
-    assert!(unknown.contains("unknown_message"), "{unknown}");
-    let (code, unknown) = f.cli(&["messages", "status", "nowhere", "m1"]);
-    assert_eq!(code, 1);
-    assert!(unknown.contains("unknown_workspace"), "{unknown}");
-}
-
-#[test]
-fn a_message_to_everyone_lists_each_session_and_is_done_when_the_last_one_ends() {
-    let f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    f.start_session("codex", BOB);
-    f.start_session("codex", CAROL);
-    let alice = format!("claude-code.{ALICE}");
-    let bob = format!("codex.{BOB}");
-    let carol = format!("codex.{CAROL}");
+    let (alice, bob) = (format!("claude-code.{ALICE}"), format!("codex.{BOB}"));
     f.send(&[
         "message",
         "work",
@@ -1341,50 +1017,14 @@ fn a_message_to_everyone_lists_each_session_and_is_done_when_the_last_one_ends()
         "--request-id",
         "all-1",
     ]);
-    let (code, none) = f.cli(&["messages", "status", "work", "last"]);
-    assert_eq!(code, 1, "the owner sent none: {none}");
-    assert!(none.contains("unknown_message"), "{none}");
-    let (code, last) = f.cli(&[
-        "messages", "status", "work", "last", "--from", &alice, "--json",
-    ]);
-    assert_eq!(code, 0, "{last}");
-    assert!(last.contains(r#""message_id":"all-1""#), "{last}");
-    let sent = f.status("all-1");
-    assert_eq!(sent["state"], "pending");
-    assert_eq!(
-        recipient_statuses(&sent),
-        [
-            (bob.clone(), "pending".to_owned()),
-            (carol.clone(), "pending".to_owned())
-        ],
-        "every current session but its sender: {sent}"
-    );
-
-    assert!(mentions(&f.prompt("codex", BOB), "Rebasing main"));
+    let peek = f.send(&["brief", &bob, "--request-id", "peek-1"]);
+    assert!(peek.contains("Rebasing main at noon"), "{peek}");
+    assert!(f.held("all-1") && f.given("all-1").is_empty());
     f.run("codex", &lifecycle("SessionEnd", CAROL, &f.root()));
-    let status = f.status("all-1");
-    assert_eq!(status["state"], "done", "{status}");
-    assert_eq!(
-        recipient_statuses(&status),
-        [(bob.clone(), "delivered".to_owned())],
-        "{status}"
-    );
-    assert_eq!(status["recipients"][0]["via"], "briefing");
-
-    f.send(&[
-        "message",
-        "work",
-        "hi",
-        "--to",
-        &bob,
-        "--request-id",
-        "direct-1",
-    ]);
-    f.send(&["ack", &bob, "direct-1", "--request-id", "a1"]);
-    let acked = f.status("direct-1");
-    assert_eq!(acked["state"], "done", "{acked}");
-    assert_eq!(acked["recipients"][0]["status"], "delivered");
-    assert_eq!(acked["recipients"][0]["via"], "ack");
+    assert!(f.held("all-1"));
+    assert!(mentions(&f.prompt("codex", BOB), "Rebasing main"));
+    assert!(!f.held("all-1"));
+    assert_eq!(f.given("all-1"), [(bob, "briefing".to_owned())]);
 }
 
 #[test]
@@ -1406,9 +1046,7 @@ fn a_message_delivered_mid_turn_says_so() {
         &f.write(ALICE, "w1", "PostToolUse"),
         "Stop before"
     ));
-    let status = f.status("mid-1");
-    assert_eq!(status["recipients"][0]["status"], "delivered");
-    assert_eq!(status["recipients"][0]["via"], "mid_turn");
+    assert_eq!(f.given("mid-1"), [(alice, "mid_turn".to_owned())]);
 }
 
 #[test]
@@ -1423,20 +1061,17 @@ fn a_handoff_is_pending_until_a_session_takes_it() {
         "--request-id",
         "h1",
     ]);
-    let waiting = f.status("h1");
-    assert_eq!(waiting["state"], "pending");
-    assert_eq!(waiting["recipients"], json!([]), "no session has taken it");
+    assert!(f.held("h1") && f.given("h1").is_empty());
     f.start_session("codex", BOB);
-    let taken = f.status("h1");
-    assert_eq!(taken["state"], "done");
+    assert!(!f.held("h1"));
     assert_eq!(
-        recipient_statuses(&taken),
-        [(format!("codex.{BOB}"), "delivered".to_owned())]
+        f.given("h1"),
+        [(format!("codex.{BOB}"), "briefing".to_owned())]
     );
 }
 
 #[test]
-fn no_message_is_pushed_out_by_newer_ones_and_a_withdrawn_one_is_retracted() {
+fn no_message_is_pushed_out_by_newer_ones() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
@@ -1444,7 +1079,7 @@ fn no_message_is_pushed_out_by_newer_ones_and_a_withdrawn_one_is_retracted() {
     f.send(&["message", "work", "noon rebase", "--request-id", "e-done"]);
     assert!(mentions(&f.prompt("claude-code", ALICE), "noon rebase"));
     assert!(mentions(&f.prompt("codex", BOB), "noon rebase"));
-    assert_eq!(f.status("e-done")["state"], "done");
+    assert!(!f.held("e-done"));
     f.send(&["message", "work", "freeze", "--request-id", "e-old"]);
     for n in 0..64 {
         let id = format!("m{n}");
@@ -1459,18 +1094,13 @@ fn no_message_is_pushed_out_by_newer_ones_and_a_withdrawn_one_is_retracted() {
         ]);
     }
     for id in ["e-old", "m0", "m63"] {
-        assert_eq!(f.status(id)["state"], "pending", "{id}");
+        assert!(f.held(id), "{id}");
     }
-    let done = f.status("e-done");
-    assert_eq!(done["state"], "done", "{done}");
-    assert_eq!(done.get("partial"), None, "{done}");
-    assert_eq!(recipient_statuses(&done).len(), 2, "{done}");
-    f.send(&["messages", "retract", "work", "m2", "--request-id", "r1"]);
-    assert_eq!(f.status("m2")["state"], "retracted");
+    assert_eq!(f.given("e-done").len(), 2);
 }
 
 #[test]
-fn a_held_message_whose_sent_event_was_removed_is_answered_in_part() {
+fn a_held_message_whose_sent_event_was_removed_is_still_shown() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
@@ -1499,12 +1129,7 @@ fn a_held_message_whose_sent_event_was_removed_is_answered_in_part() {
     drop(database);
     let (code, shown) = f.cli(&["messages", "show", "work", "m-old"]);
     assert!(code == 0 && shown.contains("hello"), "{shown}");
-    let status = f.status("m-old");
-    assert_eq!(status["state"], "pending", "{status}");
-    assert_eq!(status["partial"], true, "{status}");
-    assert_eq!(status["sent_age_ms"], Value::Null);
-    assert_eq!(status["recipients"][0]["status"], "pending");
-    let (code, gone) = f.cli(&["messages", "status", "work", "m-never"]);
+    let (code, gone) = f.cli(&["messages", "show", "work", "m-never"]);
     assert_eq!(code, 1);
     assert!(gone.contains("message_not_kept"), "{gone}");
 }
