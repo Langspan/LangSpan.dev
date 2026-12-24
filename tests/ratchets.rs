@@ -240,7 +240,7 @@ impl Builder {
         fs::create_dir_all(dir.join("fake")).unwrap();
         support::write_prewarmed_executable(
             dir.join("fake/cargo"),
-            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
+            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nif [ -n \"${FAKE_CARGO_EDITS:-}\" ]; then cp \"$FAKE_CARGO_EDITS\" was; echo >> \"$FAKE_CARGO_EDITS\"; ${FAKE_CARGO_UNDOES:-:} was \"$FAKE_CARGO_EDITS\"; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
         );
         let main = tool.join("src/main.rs");
         let source = fs::read_to_string(&main).unwrap();
@@ -351,14 +351,13 @@ fn usage(binary: &Path) -> String {
 }
 
 #[cfg(unix)]
-fn held_lock(builder: &Builder, marker: &str) -> std::path::PathBuf {
+fn held_lock(builder: &Builder, marker: &str) -> fs::File {
     builder.variant(marker);
     // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let dir = builder.built(600, true).parent().unwrap().to_path_buf();
     fs::remove_file(dir.join("gate-checks")).unwrap();
-    let lock = dir.join("build.lock");
-    fs::create_dir(&lock).unwrap();
-    fs::write(lock.join("pid"), std::process::id().to_string()).unwrap();
+    let lock = fs::File::open(dir).unwrap();
+    lock.lock().unwrap();
     lock
 }
 
@@ -550,6 +549,32 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
     assert_no_cargo(&builder);
     let key = entries(&builder.cache());
     assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
+    // INVARIANT: never reached: the killed build holds no lock and this one's fake cargo exits at once
+    let binary = builder.built(600, true);
+    assert_eq!(entries(binary.parent().unwrap()), ["gate-checks"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_folder_left_by_a_killed_run_holds_no_build_up() {
+    let builder = Builder::new();
+    let lock = held_lock(&builder, "left");
+    drop(lock);
+    let key = entries(&builder.cache());
+    fs::create_dir(builder.cache().join(&key[0]).join("build.lock")).unwrap();
+    assert!(builder.built(20, true).is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_cannot_lock_says_so_and_stops_only_itself() {
+    let builder = Builder::new();
+    support::write_prewarmed_executable(builder.dir.join("fake/perl"), "#!/bin/sh\nexit 127\n");
+    let output = builder.command(20, true).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gate-checks: could not lock "), "{said}");
+    assert_eq!(builder.cargo_pid(), None);
 }
 
 #[cfg(unix)]
@@ -568,7 +593,7 @@ fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
         waiting.try_wait().unwrap().is_none(),
         "the build did not wait for the lock"
     );
-    fs::remove_dir_all(&lock).unwrap();
+    drop(lock);
     let output = waiting.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let binary = String::from_utf8_lossy(&output.stdout);
@@ -588,6 +613,25 @@ fn gate_checks_build_holds_only_its_own_key() {
     // INVARIANT: never reached: the build runs a fake cargo that exits at once
     assert_eq!(builder.built(600, true), ready);
     assert!(ready.is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
+    let builder = Builder::new();
+    builder.variant("edited");
+    for undo in [":", "mv"] {
+        // INVARIANT: never reached: the build runs a fake cargo that exits at once
+        let mut build = builder.command(600, true);
+        build.env("FAKE_CARGO_EDITS", &builder.main);
+        let output = build.env("FAKE_CARGO_UNDOES", undo).output().unwrap();
+        assert!(!output.status.success(), "{undo}: {output:?}");
+        let told = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(told.contains("changed while it was built; run it again"));
+        for key in entries(&builder.cache()) {
+            assert_eq!(entries(&builder.cache().join(&key)), [""; 0], "{undo}");
+        }
+    }
 }
 
 #[test]
@@ -1191,7 +1235,7 @@ fn tests_link_programs_instead_of_copying_them() {
     assert_eq!(
         copies,
         ["binary_versions.rs"],
-        "use support::link_program. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
+        "use support::link_program: macOS checks a copy or a clone again at its first run, a link not. binary_versions.rs copies because an upgrade is a new file. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
     );
 }
 
@@ -1235,79 +1279,218 @@ fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
     )));
 }
 
-fn in_a_release_build(source: &str) -> String {
-    let mut kept = String::new();
-    let mut lines = source.lines().map(str::trim);
-    while let Some(line) = lines.next() {
-        let debug_only = line.starts_with("#[cfg(")
-            && !line.contains("not(debug_assertions)")
-            && (line.contains("debug_assertions") || line.contains("(test"));
-        if !debug_only {
-            if !line.starts_with("//") {
-                kept.push_str(line);
-                kept.push('\n');
-            }
-            continue;
-        }
-        let mut depth = 0i64;
-        for line in lines.by_ref() {
-            let code: String = line.split('"').step_by(2).collect();
-            for c in code.chars() {
-                depth += i64::from("([{".contains(c)) - i64::from(")]}".contains(c));
-            }
-            if depth <= 0 && !line.starts_with("#[") && line.ends_with(['}', ';', ',']) {
-                break;
-            }
+fn test_settings_a_release_might_read(source: &str) -> Vec<String> {
+    let setting = concat!("\"LANGSPAN", "_TEST_");
+    let tests = concat!("#[cfg(test)]", "\nmod tests {");
+    let (before_tests, tests) = source.split_once(tests).unwrap_or((source, ""));
+    let after_tests = tests.split_once("\n}\n").map_or("", |(_, after)| after);
+    let program: String = [before_tests, "\n", after_tests]
+        .iter()
+        .flat_map(|part| part.lines())
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let mut found = Vec::new();
+    for (at, _) in program.match_indices(setting) {
+        let rest = &program[at + 1..];
+        let end = rest.find(|c: char| !c.is_ascii_uppercase() && c != '_');
+        let (name, after) = rest.split_at(end.unwrap());
+        let assigned_in_a_sample_command = after.starts_with('=');
+        let before = program[..at].trim_end();
+        let read_in_debug_only = ["var(", "var_os(", "at_most("]
+            .iter()
+            .any(|call| before.ends_with(&format!("test_setting::{call}")));
+        if !assigned_in_a_sample_command && !read_in_debug_only {
+            found.push(name.into());
         }
     }
-    kept
+    found
 }
 
-const TEST_SETTINGS_A_RELEASE_STILL_READS: [&str; 15] = [
-    "CHECK_MINE_TREE",
-    "COMMIT_STEP_MS",
-    "COMPACT_GATE",
-    "HOOK_QUIET_MS",
-    "HOST_PID",
-    "INDEX_FILES_PER_PASS",
-    "INDEX_OPEN_GATE",
-    "INDEX_REPORT_GATE",
-    "MANUAL_LIVENESS",
-    "PUSH_BUDGET_MS",
-    "REFUSAL_WINDOW_MS",
-    "SCAN_EVERY_MS",
-    "SYMBOL_BUDGET_MS",
-    "TURN_TTL_MS",
-    "WORKSPACE_READER_GATE",
+#[test]
+fn a_release_build_reads_no_test_setting() {
+    let name = concat!("\"LANGSPAN", "_TEST_A\"");
+    for read in [
+        format!("fn f() {{ std::env::var({name}) }}"),
+        format!("fn f() {{ std::env::var_os(\n    {name},\n) }}"),
+        format!("const A: &str = {name};\nfn f() {{ env::var(A) }}"),
+        format!("fn f(x: char) {{ x == '{{'; }}\nfn g() {{ env::var({name}) }}"),
+        format!("#[cfg(any(debug_assertions, unix))]\nfn f() {{ env::var({name}) }}"),
+        format!("const A: &str = {name};\nfn f() {{ limit(A, 3) }}"),
+        format!("use std::env::var;\nconst A: &str = {name};\nfn f() {{ var(A) }}"),
+        format!("const A: &str = {name};\nfn f() {{\n    std::env::var(\n        A,\n    )\n}}"),
+        format!("const A: &str = {name};\nfn f() {{ env::vars_os().any(|(n, _)| n == A) }}"),
+        format!("pub const A: &str = {name};"),
+        format!("fn f() {{ x(crate::text::test_setting::var(\"B\"), std::env::var({name})) }}"),
+        format!("fn f() {{ configured_limit(std::env::var({name})) }}"),
+        format!("#[cfg(test)]\nmod tests {{\n    use a;\n}}\nfn f() {{ env::var({name}) }}"),
+    ] {
+        assert_eq!(test_settings_a_release_might_read(&read).len(), 1, "{read}");
+    }
+    let only_in_debug = format!("fn f() {{ crate::text::test_setting::var({name}) }}");
+    assert!(test_settings_a_release_might_read(&only_in_debug).is_empty());
+    let sample = format!(
+        "fn f() {{ judge({}= git push\") }}",
+        name.trim_end_matches('"')
+    );
+    assert!(test_settings_a_release_might_read(&sample).is_empty());
+    let reader = fs::read_to_string("src/text/test_setting.rs").unwrap();
+    assert_eq!(reader.matches("env::var").count(), 1);
+    assert!(reader.contains("if cfg!(debug_assertions) {\n        std::env::var_os(name)"));
+
+    let mut files = Vec::new();
+    for sources in ["src", "crates"] {
+        test_sources(Path::new(sources), &mut files);
+    }
+    let mut found: Vec<_> = files
+        .iter()
+        .filter(|path| !path.to_str().unwrap().ends_with("_tests.rs"))
+        .filter(|path| !path.ends_with("option_matrix.rs"))
+        .flat_map(|path| {
+            test_settings_a_release_might_read(&fs::read_to_string(path).unwrap())
+                .into_iter()
+                .map(|name| format!("{}: {name}", path.display()))
+        })
+        .collect();
+    let gated: [(&str, &str, &[&str]); 8] = [
+        (
+            "src/cli/hook.rs",
+            "#[cfg(debug_assertions)]\nfn effective_budget(",
+            &["CONFLICT_WAIT_MS", "HOOK_BUDGET_MS"],
+        ),
+        (
+            "src/daemon.rs",
+            "            panic!(",
+            &["PANIC_ON_REQUEST"],
+        ),
+        (
+            "src/daemon/index_worker.rs",
+            "fixture_gate::configured(path, \"LANGSPAN",
+            &["INDEX_OPEN_GATE"],
+        ),
+        (
+            "src/daemon/remote_worker.rs",
+            "        panic!(",
+            &["PANIC_IN_THREAD"],
+        ),
+        (
+            "src/daemon/workspace_reader.rs",
+            "let mut gate = crate::store::fixture_gate::configured(",
+            &["WORKSPACE_READER_GATE"],
+        ),
+        (
+            "src/store.rs",
+            "compaction_gate: configured_gate(path, ",
+            &["COMPACT_GATE"],
+        ),
+        (
+            "src/time/clock.rs",
+            "#[cfg(all(unix, debug_assertions))]\nfn test_ahead_ms(",
+            &["CLOCK_AHEAD"],
+        ),
+        (
+            "src/tmux.rs",
+            "test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)",
+            &["SWARM_CALL_MS"],
+        ),
+    ];
+    let mut known = Vec::new();
+    for (path, gate, names) in gated {
+        assert!(fs::read_to_string(path).unwrap().contains(gate), "{path}");
+        let prefix = concat!("LANGSPAN", "_TEST_");
+        known.extend(names.iter().map(|name| format!("{path}: {prefix}{name}")));
+    }
+    found.sort();
+    assert_eq!(
+        found, known,
+        "read it with crate::text::test_setting, which answers nothing in a release build"
+    );
+}
+
+fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
+    let module = file.trim_end_matches(".rs");
+    let line = format!("\n#[path = \"{folder}/{file}\"]\nmod {module}");
+    format!("\n{program}").contains(&line)
+}
+
+const JOINED: [&str; 9] = [
+    "awareness",
+    "coordinator",
+    "hosts",
+    "land",
+    "live",
+    "ownership",
+    "quick",
+    "shipped",
+    "swarm",
+];
+
+const ALONE: [&str; 15] = [
+    "adr_numbers",
+    "ci_workflows",
+    "claims",
+    "demo",
+    "engineering_knowledge",
+    "formal_model_sources",
+    "install_script",
+    "protocol_conformance",
+    "ratchets",
+    "readme_and_agent_docs",
+    "setup",
+    "swarm_launch",
+    "tool_count_in_docs",
+    "versions_in_docs",
+    "windows_coordinator",
 ];
 
 #[test]
-fn a_release_build_reads_no_new_test_setting() {
-    let setting = concat!("LANGSPAN", "_TEST_");
-    let gated = format!(
-        "#[cfg(debug_assertions)]\nif let Some(x) = var(\"{setting}A\") {{\n return x;\n}}\nlet y = var(\"{setting}B\");"
-    );
-    let left = in_a_release_build(&gated);
-    assert!(!left.contains(&format!("{setting}A")) && left.contains(&format!("{setting}B")));
-    let mut found = Vec::new();
-    test_sources(Path::new("src"), &mut found);
-    let mut read = BTreeSet::new();
-    for path in found {
-        if path.ends_with("option_matrix.rs") || path.to_str().unwrap().ends_with("_tests.rs") {
-            continue;
-        }
-        let source = in_a_release_build(&fs::read_to_string(&path).unwrap());
-        for name in source.split(setting).skip(1) {
-            let end = name.find(|c: char| !c.is_ascii_uppercase() && c != '_');
-            read.insert(name[..end.unwrap()].to_owned());
-        }
-    }
-    let known: BTreeSet<_> = TEST_SETTINGS_A_RELEASE_STILL_READS
-        .iter()
-        .map(ToString::to_string)
+fn a_new_test_file_joins_a_program_that_exists() {
+    let mut found: Vec<String> = fs::read_dir("tests")
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".rs").map(str::to_owned)
+        })
         .collect();
+    found.sort();
+    let mut known = [&JOINED[..], &ALONE].concat();
+    known.sort_unstable();
     assert_eq!(
-        read, known,
-        "put `#[cfg(debug_assertions)]` on what reads a new setting, and drop from the list one that has gone"
+        found, known,
+        "each program in tests/ links the whole library again: put a new file in the folder of the program on its subject, and name it there"
+    );
+}
+
+#[test]
+fn every_file_of_a_joined_test_program_is_a_module_of_it() {
+    let program = "#[path = \"core/a.rs\"]\nmod a;\n// #[path = \"core/b.rs\"]\nmod b;\n";
+    assert!(names_its_file(program, "core", "a.rs"));
+    assert!(!names_its_file(program, "core", "b.rs"));
+    let renamed = "#[path = \"core/a.rs\"]\nmod z;\n";
+    assert!(!names_its_file(renamed, "core", "a.rs"));
+    let mut files = Vec::new();
+    for tests in [
+        "crates/langspan-core/tests/core",
+        "crates/langspan-graph/tests/languages",
+    ] {
+        test_sources(Path::new(tests), &mut files);
+    }
+    for folder in JOINED {
+        let entries = fs::read_dir(Path::new("tests").join(folder)).unwrap();
+        let direct = entries.map(|entry| entry.unwrap().path());
+        files.extend(direct.filter(|path| path.extension().is_some_and(|ext| ext == "rs")));
+    }
+    files.extend(
+        ["event_vectors.rs", "tolerant_responses.rs"]
+            .map(|read_by_tier1| Path::new("crates/langspan-core/tests/core").join(read_by_tier1)),
+    );
+    files.retain(|file| {
+        let folder = file.parent().unwrap();
+        let program = fs::read_to_string(folder.with_extension("rs")).unwrap();
+        let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
+        !names_its_file(&program, &name(folder), &name(file))
+    });
+    assert!(
+        files.is_empty(),
+        "the .rs file beside its folder needs `#[path = \"FOLDER/FILE.rs\"] mod FILE;` for {files:?}, or its tests never run"
     );
 }

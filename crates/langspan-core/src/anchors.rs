@@ -125,7 +125,7 @@ pub fn validate_tags(tags: &[String]) -> Result<Vec<String>, CoreError> {
 }
 
 /// One tag: 1..=`TAG_BYTES` bytes of ASCII lowercase, digits, and `-`.
-pub fn validate_tag(tag: &str) -> Result<(), CoreError> {
+fn validate_tag(tag: &str) -> Result<(), CoreError> {
     if tag.is_empty()
         || tag.len() > TAG_BYTES
         || !tag

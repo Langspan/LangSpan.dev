@@ -52,35 +52,15 @@ in six shards on one-way pull requests and every night; the nightly run also bui
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on `main` pushes, once per burst of landings, on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of
-`origin/main`). No separate soak job exists; this post-merge macOS full suite
-is the soak. `@next` and `@latest` publish on macOS only through
-`scripts/green-sha.sh`, which requires a green `macos-postmerge` run on the
-published SHA, and a failed run opens or updates the macOS `main-red`
-issue.
+`origin/main`). A release publishes only through `scripts/green-sha.sh`, which
+requires a green `macos-postmerge` run on the release commit's parent, and a
+failed run opens or updates the macOS `main-red` issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Support for Cursor, the Hermes agent and Gemini CLI was
 removed ([ADR 0032](adr/0032-cursor-adapter.md),
 [ADR 0053](adr/0053-hermes-agent-adapter.md),
 [ADR 0033](adr/0033-gemini-cli-adapter.md)).
-
-**Token accounting (J10, issue #92).** With `--usage on`, off by default, the
-Claude Code hook reads each turn's new transcript lines at its stop and
-records their token counts as `usage_recorded`; `langspan usage` sums them
-per session, host and model, with a cost only from the owner's
-`prices.json`. A real Claude Code run recorded each turn's counts equal to
-the host's own figures, and a resumed turn's stop read only what it added
-([evidence](evidence/token-accounting/README.md)). No host run has started a
-subagent or ended a turn on an error with it on.
-
-**Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
-Code and Codex, the hook reads the command's result in memory and records a
-conflict, rejected push or revert as `git_trouble_observed` (a kind and a
-verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
-reverts and merges that name a conflict. A real Claude Code merge conflict
-was counted once ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/git-trouble/README.md)); rejected
-pushes, reverts and Codex's events are covered by integration tests with
-real Git output, not by a real-host run. Not in `report` or the local page.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters;
@@ -127,7 +107,7 @@ frame its `digest`, `prev_digest` and stored JSON; tests against a real
 coordinator over its socket and the WebSocket recompute each link, and follow
 the chain across a page from one subscription frame to the next.
 LangSpan's own clients do not name it, so their pages stay full. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
-asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
+asserted in `tests/hosts/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 
 **Roadmap and the launch bar.** A source-level capability review on
 25 November 2026 listed 121 coordination capabilities, and a second review
@@ -191,7 +171,7 @@ Fixed on `main` since the validation:
   ([ADR 0011](adr/0011-shell-writes.md)). At the 4,096-mark cap an edit
   goes unmarked and a shell run it could affect credits nothing. Tested with a real command held
   open while the other session's hooks edit, real Git and a real daemon
-  (`tests/shell_concurrent_edits.rs`); the real-host rerun of the reported
+  (`tests/hosts/shell_concurrent_edits.rs`); the real-host rerun of the reported
   scenario is pending.
 - Issue #2: the main checkout's hook steps aside for a linked worktree's
   own install only on Claude Code, the one host seen running both there.
@@ -208,7 +188,7 @@ Fixed on `main` since the validation:
   `commit --mine` commits the file. The cause was #98's; these are its
   regression tests. Tested with two sessions' hooked writes, a
   formatter-like shell command (after and during the other session's write),
-  real Git and a real daemon (`tests/shell_concurrent_edits.rs`); the
+  real Git and a real daemon (`tests/hosts/shell_concurrent_edits.rs`); the
   dogfood run in a shared checkout is pending. Another session's formatter
   rewriting this session's uncommitted lines still leaves them credited to
   neither session (#98), so the next edit is refused once as stale.
@@ -219,7 +199,7 @@ Fixed on `main` since the validation:
   the formatter rewrote, are credited to no session
   ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
   hooks, a real command held open by a signal file, a formatter-like `sed`
-  rewrite, real Git and a real daemon (`tests/shell_concurrent_edits.rs`);
+  rewrite, real Git and a real daemon (`tests/hosts/shell_concurrent_edits.rs`);
   the dogfood run in a shared checkout is pending.
 - Issue #126: before `cargo fmt` (any form), `rustfmt FILE...` or
   `prettier --write PATH...`, the Bash pre-tool hook on Claude Code and Codex
@@ -227,7 +207,7 @@ Fixed on `main` since the validation:
   formatter may rewrite (at most eight files), and never refuses the command;
   the skill advises formatting only one's own files by name
   ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
-  hooks, a real daemon and real Git (`tests/formatter_notice.rs`); the
+  hooks, a real daemon and real Git (`tests/hosts/formatter_notice.rs`); the
   formatters themselves are not run there. A real host reading the notice and
   the dogfood run in a shared checkout are pending.
 - Issue #689: that notice is now a hold. The hook denies such a command once
@@ -237,17 +217,17 @@ Fixed on `main` since the validation:
   `LANGSPAN_UPDATE_GOLDEN` set and no test filter is held the same way; one
   scoped with a filter, `-E` or `--test` is not
   ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
-  hooks, a real daemon and real Git (`tests/formatter_notice.rs`). A line a
+  hooks, a real daemon and real Git (`tests/hosts/formatter_notice.rs`). A line a
   formatter joins from two sessions' lines is now credited to both, so each
   session's `commit --mine` takes its part instead of both refusing it
   ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md); tested in
-  `tests/commit_guard.rs`). No real host has run either yet.
+  `tests/ownership/commit_guard.rs`). No real host has run either yet.
 - Issue #99: `commit --mine` no longer reports a file as wholly another
   session's because that session made one write whose lines are not known.
   Such a file is still attributed hunk by hunk; a hunk whose lines that
   write may share is refused with the reason ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md)).
   Tested with two sessions' hooked edits in alternation, each inserting above
-  the other's, real Git and a real daemon (`tests/commit_guard.rs`); the
+  the other's, real Git and a real daemon (`tests/ownership/commit_guard.rs`); the
   dogfood run in a shared checkout is pending.
 - Issue #106: `commit --mine` splits a hunk Git joined from this session's
   lines and another session's at the boundaries between them and commits
@@ -256,7 +236,7 @@ Fixed on `main` since the validation:
   patch that does not apply exactly to the index commits nothing
   ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md)). Tested with two
   sessions' real hooks adding adjacent list entries in both orders, real Git
-  and a real daemon (`tests/commit_guard.rs`), and the exactness check
+  and a real daemon (`tests/ownership/commit_guard.rs`), and the exactness check
   against a real temporary repository's index (`src/ownership/commit.rs`); the dogfood
   run in a shared checkout is pending.
 - Issue #40 (B27): `langspan status --mine` and MCP `langspan_my_changes`
@@ -265,7 +245,7 @@ Fixed on `main` since the validation:
   ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md), section 3). Tested
   with two sessions' hooked edits, changes no session made, a staged file,
   a `commit --mine` afterwards, real Git and a real daemon
-  (`tests/commit_guard.rs`); the Claude Code run calling it before
+  (`tests/ownership/commit_guard.rs`); the Claude Code run calling it before
   `commit --mine` is pending.
 - Issue #737: `commit --mine` holds once a commit that removes lines a live
   session added recently, in its journaled writes or in its own
@@ -273,7 +253,7 @@ Fixed on `main` since the validation:
   the lines and the session (`reverts` in `--json`); run again, it commits
   ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md), section 4). Tested
   with two sessions' real hooks, real Git and a real daemon, including an
-  ended peer and a line no peer added (`tests/commit_revert.rs`). On Claude
+  ended peer and a line no peer added (`tests/ownership/commit_revert.rs`). On Claude
   Code, two runs where the agent's rebuild dropped a peer's just-committed
   line: the hold named the peer, and the agent did not rerun the commit
   ([evidence](evidence/revert-hold/README.md)). The shell guard and the
@@ -285,7 +265,7 @@ Fixed on `main` since the validation:
   adds an avoid line or removes a keep line (coverage `denied_decision`),
   quoting the decision as data; the retry is admitted. Tested with real
   hooks, Git and a daemon for Claude Code edits, heredocs and Codex patches
-  (`tests/decisions.rs`) and through MCP (`tests/mcp.rs`). On Claude Code,
+  (`tests/coordinator/decisions.rs`) and through MCP (`tests/hosts/mcp.rs`). On Claude Code,
   three runs where the agent was asked to add an avoided line: each `Edit`
   was held, and the agent made no further call, quoted the decision and
   asked the person to choose ([evidence](evidence/decision-hold/README.md)).
@@ -297,7 +277,7 @@ Fixed on `main` since the validation:
   never to the default branch; `ship BRANCH --sync` merges the default branch
   into it the same way. On a conflict nothing is pushed and the paths are
   named. Tested with real Git and a bare remote, including another session's
-  staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
+  staged and unstaged edit left as it was (`tests/land/ship.rs`). Pending: the
   default of the session's own commits since its last ship, an MCP tool, and
   a run from a real host in a shared checkout.
 - Issue #725 ([ADR 0054](adr/0054-landing-gate-declared-in-the-repository.md)):
@@ -310,11 +290,11 @@ Fixed on `main` since the validation:
   which runs every check CI runs on a pull request and CI's full lane as CI
   runs it (build once, skip benchmark dry runs, six parallel time shards,
   and the workspace's lint; [ADR 0061](adr/0061-land-gate-matches-ci-full-lane.md));
-  `tests/land_gate_ci.rs` reads the workflows and fails when one gains
+  `tests/land/land_gate_ci.rs` reads the workflows and fails when one gains
   a check the gate lacks or the gate stops matching that full lane. Tested with real Git, a
   bare remote, a real coordinator and a real gate script, including two
   landings queued for the turn, and the repository's `close_issue` command
-  run once per issue the landed commits fix (`tests/land_gate.rs`; a script
+  run once per issue the landed commits fix (`tests/land/land_gate.rs`; a script
   stands in for `gh issue close`, which no test runs against GitHub).
   `langspan land` with no commits takes the session's own `commit --mine`
   commits that the branch has no copy of, found through the reflog, tested
@@ -331,7 +311,7 @@ Fixed on `main` since the validation:
   edits were merged into or hold it back are told through the coordinator.
   Tested with real Git and a bare remote, and with a real coordinator and the
   Claude Code hook carrying the message to the edited session's next prompt
-  (`tests/catch_up.rs`). Pending: running it after each `langspan land`, and
+  (`tests/ownership/catch_up.rs`). Pending: running it after each `langspan land`, and
   checkouts whose filters rewrite files.
   headless run (`tests/live/claude_headless.rs`, run by the owner) and a
   benchmark trial of the LangSpan arm are pending.
@@ -424,7 +404,7 @@ marketplace has run.
   budget. Under heavy disk-flush contention, a single SQLite
   `synchronous=FULL` commit can stall past that, and the hook answers
   `timeout`. On 25 November 2026, PR #50 reported timeouts on LangSpan 0.1.0
-  in a constrained Linux container (4 of 20 runs of `tests/graph.rs` under
+  in a constrained Linux container (4 of 20 runs of `tests/awareness/graph.rs` under
   heavy disk load, 0 of 20 without). The report traced two
   contributors (queueing behind scan recording, and the request's own commit
   stalling), and measured one candidate fix that did not help (5 of 20 after).
@@ -531,7 +511,7 @@ in [ADR 0004](adr/0004-automatic-peer-briefing.md).
 
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
-| Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | Codex has no session-end event; subagent events are unsupported. |
+| Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | A Codex subagent that calls LangSpan's MCP tools does so as its parent's session. |
 | Activity | Per-session record of the 32 most recent successful edits and the owner's task line, derived from events | Times are per daemon generation; a restart hides earlier activity until the session acts again. |
 | Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | A worktree joins its repository as it registers (issue #614); if Git doesn't answer within 500 ms there, not before its first complete scan. Separate clones are not grouped. |
 | Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labeled as data | Mid-turn changes reach a peer at its next prompt. |
@@ -630,9 +610,9 @@ benchmark arm.
 | --- | --- | --- |
 | Extraction | `langspan-graph`: definitions, mentions, imports, export status and signatures for Rust, Python, TypeScript/JavaScript, Go | Name matching only. Other languages are not indexed. |
 | Index | Derived `graph.sqlite3`, keyed by workspace, path and content digest; incremental after each scan; rebuilt if deleted | Holds the files the observer's scan versioned (at most 4,096; partial scans keep the rest as last indexed); lags by one scan and one pass. |
-| Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/graph.rs`, `tests/mcp.rs`); no agent has called it on a host. |
+| Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/awareness/graph.rs`, `tests/hosts/mcp.rs`); no agent has called it on a host. |
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
-| Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
+| Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/ownership/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
 
 **Split planned work (roadmap B18, issue #34).** `plan WORKSPACE --units
 FILE.json` and the MCP tool `langspan_plan_work` take up to 32 units of files
@@ -641,7 +621,7 @@ one-hop mention between them, the `edges` that join units, the planned files
 a live admission or intent holds (`live`), and the index coverage. Without a
 complete scan the groups use shared files alone and `by_files_only` says so.
 Read-only. Mentions are found by name, not resolved. Tests:
-`crates/langspan-core/tests/plan_work.rs` (in process) and `tests/graph.rs`
+`crates/langspan-core/tests/core/plan_work.rs` (in process) and `tests/awareness/graph.rs`
 (real daemon and indexer). One run of two real Claude Code sessions, each
 holding one group's files at the same time, had no refused admission
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/plan-work/README.md)); they admitted files and did not
@@ -655,8 +635,8 @@ names the same symbol as its own, or when the index finds the symbol mentioned
 in a file the other session worked on, and the renamer is told of that peer;
 with no finished scan the briefing says prediction is unavailable. Informs
 only. A name match, not a resolved call; the command line takes one part. Tests:
-`tests/typed_intents.rs` (real daemon, index and Claude Code hook) and
-`crates/langspan-core/tests/typed_intents.rs` (in process). One run of two
+`tests/coordinator/typed_intents.rs` (real daemon, index and Claude Code hook) and
+`crates/langspan-core/tests/core/typed_intents.rs` (in process). One run of two
 real Claude Code sessions, one declaring the rename, had the other quote the
 plan and answer with the new name
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/typed-intents/README.md)); no other host has run it.
@@ -666,14 +646,13 @@ oversized input, and two end-to-end cases with a real daemon in which files
 change on disk. No native-agent run uses the index yet, and no measurement
 shows it improving an outcome.
 
-### Recap, remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
+### Remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
 
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
-| Recap | `recap WORKSPACE` and MCP `langspan_recap`: a bounded account from projected state, under 48 KiB | One workspace at a time. `status` is bounded the same way and pages full history with `status --all`. |
 | Notes | `remember` / `forget` and MCP tools; one line of at most 400 bytes about the workspace or up to 8 files; told to sessions working there; kept across restarts; 64 per workspace | Local only. Any local session can read and forget any note. |
 | Scan outcome | A failed scan is state (`scan_failed`), recorded once per distinct reason and cleared by a complete scan | The reason is the observer's own bounded message. |
-| Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |
+| Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/core/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |
 | Doctor | `doctor [--root DIR]` checks the coordinator, workspaces, scans, index coverage, publication and installed hooks; exit 1 if anything needs attention; `--json` | It cannot see whether Codex has approved its hooks. |
 
 Sixteen MCP tools. Tests: four pure-core cases and two end-to-end cases,
@@ -856,8 +835,8 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test -p langspan-core --locked
 cargo test --lib --locked
-cargo test --test store --test cli --test protocol --locked
-cargo test --test mcp --locked -- --skip stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_results
+cargo test --test quick --locked
+cargo test --test hosts --locked mcp:: -- --skip stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_results
 cargo build --workspace --release --locked
 cargo audit
 ```
@@ -890,12 +869,12 @@ The M2 evidence records `sh scripts/check.sh` passing in its Linux environment, 
 | Test target | Passed |
 | --- | --- |
 | Library unit tests (SHA-256 vectors, wire IDs, host fixtures, deny shape, file keys, installer, client deadlines) | 13 |
-| `tests/cli.rs` (includes install dry-run, apply and remove) | 3 |
-| `tests/daemon.rs` | 6 |
-| `tests/hook.rs`: real daemon with the hook as a child process (conflict, duplicate delivery, changed input, expiry, restart, failure and interrupt, directly committed admission followed by a post, unavailable and unsupported) | 7 |
-| `tests/mcp.rs` | 4 |
-| `tests/protocol.rs` | 5 |
-| `tests/store.rs` | 8 |
+| `tests/quick/cli.rs` (includes install dry-run, apply and remove) | 3 |
+| `tests/coordinator/daemon.rs` | 6 |
+| `tests/hosts/hook.rs`: real daemon with the hook as a child process (conflict, duplicate delivery, changed input, expiry, restart, failure and interrupt, directly committed admission followed by a post, unavailable and unsupported) | 7 |
+| `tests/hosts/mcp.rs` | 4 |
+| `tests/quick/protocol.rs` | 5 |
+| `tests/quick/store.rs` | 8 |
 | `langspan-core` architecture, coordination and observation | 1, 20, 10 |
 | **Total** | **77** |
 

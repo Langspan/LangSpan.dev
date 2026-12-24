@@ -25,7 +25,7 @@ const REMOTE_HEARTBEAT: Duration = Duration::from_secs(120);
 pub(super) fn panic_in_thread_for_test() {
     let thread = std::thread::current();
     if let Some(name) = thread.name()
-        && std::env::var("LANGSPAN_TEST_PANIC_IN_THREAD").as_deref() == Ok(name)
+        && crate::text::test_setting::var("LANGSPAN_TEST_PANIC_IN_THREAD").as_deref() == Ok(name)
     {
         panic!("LANGSPAN_TEST_PANIC_IN_THREAD named thread {name}");
     }
@@ -481,8 +481,10 @@ impl LinkEpochs {
 
 fn attempt_due(backoff: &crate::git::remote::Backoff) -> bool {
     #[cfg(debug_assertions)]
-    if let Some(hold) = std::env::var_os("LANGSPAN_TEST_REMOTE_HOLD") {
-        return !Path::new(&hold).exists();
+    if let Some(file) =
+        crate::text::test_setting::var_os("LANGSPAN_TEST_BACK_OFF_ONLY_WHILE_THIS_FILE_EXISTS")
+    {
+        return !Path::new(&file).exists();
     }
     backoff.due(Instant::now())
 }

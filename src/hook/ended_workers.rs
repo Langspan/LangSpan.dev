@@ -87,10 +87,7 @@ pub(super) fn end_worker(session: &Session<'_>, plain: &str) -> bool {
         ));
         let ended = gone(session.call(
             super::wire_id("worker-end", &[source, &id]),
-            Command::SessionEnd {
-                session_id: id,
-                trail: None,
-            },
+            Command::SessionEnd { session_id: id },
         ));
         all &= stopped && ended;
     }

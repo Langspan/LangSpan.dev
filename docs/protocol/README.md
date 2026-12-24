@@ -428,7 +428,7 @@ A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 ### `state_summary` (reference coordinator extension)
 
 Clients request the `state_summary` capability to read current session counts
-and counts of prevented conflicts, landings and failed checks since `from_ms`
+and the count of refused writes and held commits since `from_ms`
 (Unix milliseconds). An optional `root` scopes both to the repository and its
 linked worktrees. Omit it to include all workspaces. The coordinator returns a
 `state_summary` outcome with the counts in `summary`.
@@ -623,13 +623,13 @@ The vectors:
 
 The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
-request, outcome and event against the schemas. `tests/transport_conformance.rs`
+request, outcome and event against the schemas. `tests/coordinator/transport_conformance.rs`
 sends each vector's requests to a running reference coordinator over the
 socket and over the WebSocket, checks every reply against the response
 schema, and requires the two transports to answer each step alike; a running
 coordinator reads its own clock, so that suite compares times by presence.
 Neither covers the `events` command against the vectors; the daemon's own
-tests (`tests/daemon_contract.rs`) cover it through a real socket.
+tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
 [The conformance suite](#conformance-suite) replays the vectors against any
 coordinator, with their times, and checks the envelope's `replayed`,
 `generation` and `lease_valid`.
@@ -692,7 +692,7 @@ is not `events`, the suite checks [retries](#requests):
 `langspan-core` held by a host that keeps the
 [embedding rules](embedding.md#embed-the-reference-engine), with no store
 and no clock. An implementer can send it the same lines and compare.
-`tests/conformance_suite.rs` runs the suite against it, and against a second
+`tests/coordinator/conformance_suite.rs` runs the suite against it, and against a second
 coordinator written in Python from this document
 (`tests/fixtures/conformance/sessions_coordinator.py`), which has
 registration and liveness only: it passes `sessions.json` and fails

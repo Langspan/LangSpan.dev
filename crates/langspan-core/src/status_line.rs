@@ -70,18 +70,6 @@ pub enum RefusalKind {
 }
 
 impl RefusalKind {
-    /// The kind as its wire name, the key `langspan today` counts it under.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Conflict => "conflict",
-            Self::StaleBase => "stale_base",
-            Self::UnreadLines => "unread_lines",
-            Self::CommitHeld => "commit_held",
-            Self::LandingHeld => "landing_held",
-            Self::RenameHeld => "rename_held",
-        }
-    }
-
     /// A refusal decided outside the coordinator and reported to it: of a
     /// commit, a landing or a rename held once, so no later admission
     /// settles it.
@@ -182,6 +170,16 @@ pub(crate) fn repository_of<'a>(state: &'a State, workspace_id: &'a str) -> BTre
     }
 }
 
+/// The refusals at or after `from_ms` (wall clock) of the workspaces `ours`
+/// names.
+pub(crate) fn refusals_since(state: &State, from_ms: u64, ours: impl Fn(&str) -> bool) -> u32 {
+    let found = state
+        .refusals
+        .iter()
+        .filter(|refusal| refusal.wall_ms >= from_ms && ours(&refusal.workspace_id));
+    u32::try_from(found.count()).unwrap_or(u32::MAX)
+}
+
 /// The status line for the directory `root`, counting refusals at or after
 /// `from_ms` (wall clock). A session counts when it is of this daemon run,
 /// a conversation rather than a host subagent, not ended or known to have
@@ -216,16 +214,9 @@ pub fn status_line(state: &State, root: &str, from_ms: u64, now_ms: u64) -> Stat
                     })
         })
         .count();
-    let refusals = state
-        .refusals
-        .iter()
-        .filter(|refusal| {
-            refusal.wall_ms >= from_ms && here.contains(refusal.workspace_id.as_str())
-        })
-        .count();
     StatusLine {
         workspace_id: Some(workspace_id.to_owned()),
         sessions_here: u32::try_from(sessions).unwrap_or(u32::MAX),
-        refusals_today: u32::try_from(refusals).unwrap_or(u32::MAX),
+        refusals_today: refusals_since(state, from_ms, |id| here.contains(id)),
     }
 }

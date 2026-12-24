@@ -189,14 +189,7 @@ const OVER: &str = "The swarm is over: it was stopped, or its tmux was closed. W
 
 /// `AWAY`, or for tests only `LANGSPAN_TEST_AWAY_MS`, which can only shorten it.
 fn grace() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("LANGSPAN_TEST_AWAY_MS")
-        .ok()
-        .and_then(|ms| ms.parse().ok())
-    {
-        return Duration::from_millis(ms).min(AWAY);
-    }
-    AWAY
+    crate::text::test_setting::at_most("LANGSPAN_TEST_AWAY_MS", AWAY)
 }
 
 /// Ends with something to tell the person, whatever happened. A need counts

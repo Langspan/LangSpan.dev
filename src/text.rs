@@ -5,6 +5,7 @@ pub(crate) mod log_line;
 pub mod redact;
 pub(crate) mod signature;
 pub(crate) mod source_tokens;
+pub(crate) mod test_setting;
 
 pub use bounded_line::{BoundedLine, read_bounded_line};
 pub use log_line::write_log_line;
@@ -118,8 +119,8 @@ pub(crate) fn clean(text: &str, limit: usize) -> String {
 /// `session_id` as a reason names it: `claude-code session <id>`.
 pub(crate) fn session_label(session_id: &str) -> String {
     match session_id.split_once('.') {
-        Some((host, id)) => format!("{} session {}", clean(host, 32), clean(id, 64)),
-        None => format!("session {}", clean(session_id, 64)),
+        Some((host, id)) => format!("{} session {}", clean(host, 32), clean(id, 128)),
+        None => format!("session {}", clean(session_id, 128)),
     }
 }
 

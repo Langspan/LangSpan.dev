@@ -7,7 +7,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_land_skill --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_land_skill::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The task skills are written by
@@ -20,8 +20,7 @@
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 fn run(command: &mut Command) -> String {
     let output = command.output().unwrap();

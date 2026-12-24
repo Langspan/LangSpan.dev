@@ -9,10 +9,9 @@ name: Windows
 # lists them all as passing or gated.
 # Not a required check: the main ruleset does not list Windows
 # (.github/desired-settings.json). It runs after the merge only: a
-# break on main opens an issue but stops no landing, and @next and @latest
-# publish only a commit it passed (scripts/green-sha.sh). Keep the full
-# workspace report below as signal until #837
-# gates or greens every test.
+# break on main opens an issue but stops no landing, and a release
+# publishes only a commit it passed (scripts/green-sha.sh). Keep the full
+# workspace report below as signal until #837 gates or greens every test.
 on:
   push:
     branches: [main]

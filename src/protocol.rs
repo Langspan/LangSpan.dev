@@ -110,6 +110,19 @@ pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, crate::Error> {
     Ok(bytes)
 }
 
+/// The request one frame holds, without the `trail` 0.70.0 ends a session with.
+pub fn read_request(frame: &[u8]) -> serde_json::Result<Request> {
+    serde_json::from_slice(frame).or_else(|error| {
+        let mut request: Value = serde_json::from_slice(frame)?;
+        let command = request.get_mut("command").and_then(Value::as_object_mut);
+        let ends = command.filter(|command| command.get("op") == Some(&"session_end".into()));
+        match ends.and_then(|command| command.remove("trail")) {
+            Some(_) => serde_json::from_value(request),
+            None => Err(error),
+        }
+    })
+}
+
 pub fn read_frame(reader: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     BufReader::new(reader.take((MAX_FRAME_BYTES + 1) as u64)).read_until(b'\n', &mut bytes)?;

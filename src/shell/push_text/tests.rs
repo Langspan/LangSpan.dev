@@ -286,7 +286,7 @@ fn a_push_by_jj_is_refused() {
     ];
     for command in commands {
         let why = push_text(command).round.unwrap_or_default();
-        assert!(why.starts_with("`jj git push` skips"), "{command}: {why}");
+        assert!(why.contains("`jj git push` skips"), "{command}: {why}");
     }
     round(
         None,

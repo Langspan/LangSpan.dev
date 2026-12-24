@@ -25,19 +25,13 @@ pub(crate) struct LifecycleEvent {
     pub(crate) error: Option<Value>,
     /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
     pub(crate) tool_calls: Option<Value>,
-    /// A stop's transcript, opened only with `--usage on` (issue #92).
-    transcript_path: Option<String>,
-    agent_transcript_path: Option<String>,
 }
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TurnKind {
     /// Stop, or StopFailure with the host's error type.
-    Stop {
-        failure: Option<String>,
-        read_usage: bool,
-    },
+    Stop { failure: Option<String> },
     /// The subagent finished: its reply ends, and so does its session.
     SubagentStop,
     /// PostToolBatch, with the tool-call IDs it names, in order.
@@ -67,6 +61,7 @@ pub(crate) fn lifecycle_event(
                 Err(reply) => reply,
             });
         }
+        "SubagentStart" => return Some(subagent_started(&event, source, config, deadline)),
         _ => return None,
     };
     if event.agent_id.is_some() {
@@ -94,15 +89,20 @@ pub(crate) fn lifecycle_event(
         .source
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
+    let owes = config.native_grok && kind == LifecycleKind::Start;
     let mut reply = lifecycle(
         source,
-        &host_session,
+        (&host_session, derived_parent(source, &host_session)),
         kind,
         (&event.hook_event_name, event_id.as_deref(), start_source),
         &config,
         deadline,
-        BRIEFING_LIMIT,
+        BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
+    if owes {
+        let session = format!("{source}.{host_session}");
+        let _ = held_once::mark(&config.state_dir.join(OWED_STARTS), &[session], "");
+    }
     if prompted {
         super::swarm::observe_for_reply(
             &config.state_dir,
@@ -115,6 +115,61 @@ pub(crate) fn lifecycle_event(
         );
     }
     Some(reply)
+}
+
+const OWED_STARTS: &str = "grok-starts";
+
+pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Reply> {
+    session.config.native_grok.then_some(())?;
+    let dir = session.config.state_dir.join(OWED_STARTS);
+    std::fs::remove_file(held_once::mark_path(&dir, &ids.session_id)).ok()?;
+    let (_, host_session) = ids.session_id.split_once('.')?;
+    let reply = lifecycle(
+        session.source,
+        (host_session, session.parent.map(str::to_owned)),
+        LifecycleKind::Start,
+        ("PostToolUse", None, None),
+        session.config,
+        session.deadline,
+        BRIEFING_LIMIT,
+    );
+    if reply.stdout.is_empty() {
+        let _ = held_once::mark(&dir, std::slice::from_ref(&ids.session_id), "");
+        return None;
+    }
+    Some(reply)
+}
+
+fn subagent_started(
+    event: &LifecycleEvent,
+    source: &str,
+    config: &Config,
+    deadline: Instant,
+) -> Reply {
+    let usable = |id: &Option<String>| id.clone().filter(|id| valid_host_id(id));
+    let own = usable(&event.session_id)
+        .zip(usable(&event.agent_id))
+        .and_then(|(host, agent)| match config.native_grok {
+            true => Some((agent, Some(format!("{source}.{host}")))),
+            false => own_session(source, &host, Some(&agent)),
+        });
+    let Some((own, parent)) = own else {
+        return Reply::none("unsupported", "subagent start lacks a usable identity");
+    };
+    let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
+        Ok(config) => config,
+        Err(reply) => return reply,
+    };
+    let (own, parent) = enter_session(&config, source, own, parent, deadline);
+    lifecycle(
+        source,
+        (&own, parent),
+        LifecycleKind::Start,
+        (&event.hook_event_name, None, None),
+        &config,
+        deadline,
+        BRIEFING_LIMIT,
+    )
 }
 
 /// What a submitted prompt contributes, within the settings of the workspace
@@ -177,8 +232,8 @@ fn record_prompt(
 
 /// A lifecycle event an adapter has already parsed, for a host whose
 /// envelope differs from the one `lifecycle_event` reads, in a workspace it
-/// has already resolved (`resolve_workspace`). `event_id` makes a
-/// redelivered prompt the same request. The reply's context is in the shape
+/// has already resolved (`resolve_workspace`), and with the session's parent
+/// if it is a subagent. The reply's context is in the shape
 /// `lifecycle_event` writes; the adapter translates it.
 /// `room` is what is left of the briefing limit for this workspace's
 /// context when one reply joins several (at most `BRIEFING_LIMIT`). With
@@ -187,9 +242,9 @@ fn record_prompt(
 /// delivered, and its messages and check results wait for the next event.
 pub fn lifecycle_resolved(
     source: &str,
-    host_session: &str,
+    (host_session, parent): (&str, Option<String>),
     kind: LifecycleKind,
-    (event_name, event_id): (&str, Option<&str>),
+    event_name: &str,
     config: &Config,
     deadline: Instant,
     room: usize,
@@ -197,13 +252,11 @@ pub fn lifecycle_resolved(
     if !valid_host_id(host_session) {
         return no_session_identity();
     }
-    let event_id =
-        prompt_event_id(event_id).filter(|_| matches!(kind, LifecycleKind::Prompt { .. }));
     lifecycle(
         source,
-        host_session,
+        (host_session, parent),
         kind,
-        (event_name, event_id, Some("startup")),
+        (event_name, None, Some("startup")),
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
@@ -231,7 +284,7 @@ fn left_apart(
 
 fn lifecycle(
     source: &str,
-    host_session: &str,
+    (host_session, parent): (&str, Option<String>),
     kind: LifecycleKind,
     (event_name, event_id, start_source): (&str, Option<&str>, Option<&str>),
     config: &Config,
@@ -262,8 +315,7 @@ fn lifecycle(
     } else {
         String::new()
     };
-    let derived_parent = derived_parent(source, host_session);
-    let session = Session::new(config, deadline, source, derived_parent.as_deref(), false);
+    let session = Session::new(config, deadline, source, parent.as_deref(), false);
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);
@@ -298,20 +350,10 @@ fn lifecycle(
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
-            let now = Instant::now();
-            let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = context::trail_facts(
-                &config.state_dir,
-                &config.root,
-                &ids.session_id,
-                config.share_prompt,
-                until,
-            );
             return match step(
                 "session-end",
                 Command::SessionEnd {
                     session_id: ids.session_id.clone(),
-                    trail: Some(trail),
                 },
             ) {
                 Ok(_) => end_host_sessions(&session, &ids.session_id, &closed),
@@ -330,18 +372,10 @@ fn lifecycle(
         }
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
-    session.count_turn(&ids);
-    let mut away_note = String::new();
+    session.count_turn(&ids, event_name != "PostToolUse");
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
-    let since_section = starting
-        .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
-        .flatten();
-    let room = since_section
-        .as_ref()
-        .map_or(room, |text| room.saturating_sub(text.len() + 2));
-    let (upstream, since_section, room) =
-        super::main_moved::after(since_section, config, &ids.session_id, room, upstream);
+    let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
@@ -445,9 +479,8 @@ fn lifecycle(
     let deliver = briefing.is_some();
     let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
         .map_or((None, None), |(text, placed)| (Some(text), placed));
-    targets_note.push_str(&away_note);
-    let told_since = since_section.is_some();
-    let context = joined(since_section, context);
+    let told_upstream = upstream.is_some();
+    let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
     let roster = || match &delivered {
         Some(briefing) => briefing.swarm.clone(),
         None => brief("swarm-roster", false).ok()?.swarm,
@@ -462,7 +495,7 @@ fn lifecycle(
             placed.as_ref().filter(|_| deliver),
         );
     }
-    session.count_placed(&ids, context.as_deref());
+    session.count_placed(&ids, context.as_deref().filter(|_| !config.native_grok));
     let Some(context) = context.clone().filter(|_| briefed) else {
         return nothing_new(context, event_name, &targets_note);
     };
@@ -479,7 +512,7 @@ fn lifecycle(
         placed: placed.filter(|_| deliver),
         upstream,
         output,
-        coverage: if deliver || told_since || told_swarm {
+        coverage: if deliver || told_upstream || told_swarm {
             "briefed"
         } else {
             "code_briefed"
@@ -519,15 +552,8 @@ impl PendingReply<'_> {
         if let Some(up) = self.upstream {
             up.told(self.state_dir);
         }
-        let stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": self.event_name,
-                "additionalContext": self.context,
-            }
-        })
-        .to_string();
         Reply {
-            stdout,
+            stdout: Reply::told(self.event_name, &self.context),
             message_output: self
                 .output
                 .map_or_else(Vec::new, |guard| guard.placed(self.placed.as_ref())),
@@ -564,73 +590,22 @@ pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<Stri
 fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     let mut reply = Reply::none("no_briefing", format!("no new relevant peer work{note}"));
     if let Some(context) = context {
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": event_name,
-                "additionalContext": context,
-            }
-        })
-        .to_string();
+        reply.stdout = Reply::told(event_name, &context);
     }
     reply
-}
-
-/// The "since the last session here" section for a starting session
-/// (roadmap C10): only while the workspace has been away, with no
-/// interactive session at work since, and only when something happened.
-/// A failure to ask is noted and leaves the briefing as it would have been.
-/// The section and the separator after it fit `room`; with too little room
-/// for even its shortest form, it is left out and the note says so.
-fn since_section(
-    step: &dyn Fn(&str, Command) -> Result<Response, Failure>,
-    workspace_id: &str,
-    room: usize,
-    note: &mut String,
-) -> Option<String> {
-    let after_ms = match context::away_after_ms() {
-        Ok(after_ms) => after_ms,
-        Err(message) => {
-            note.push_str(&format!("; since-away section left out: {message}"));
-            return None;
-        }
-    };
-    let asked = Command::Recap {
-        workspace_id: workspace_id.into(),
-        tag: None,
-        since: Some(langspan_core::SinceFrom::Away { after_ms }),
-    };
-    let since = match step("since-away", asked) {
-        Ok(Response {
-            outcome: Outcome::Recap { recap },
-            ..
-        }) => recap.since?,
-        Ok(_) => {
-            note.push_str(
-                "; since-away section left out: the daemon answered with another outcome",
-            );
-            return None;
-        }
-        Err(failure) => {
-            note.push_str(&format!(
-                "; since-away section left out: {}",
-                failure_reply(failure).detail
-            ));
-            return None;
-        }
-    };
-    context::away_section(&since, workspace_id, room, note)
 }
 
 /// The LangSpan host identity an event belongs to, and the parent's
 /// LangSpan session ID for a subagent. A Claude Code subagent's events carry
 /// the parent's `session_id` and the subagent's own `agent_id`; each
-/// subagent is a session of its own. `None` when the agent ID cannot make one.
+/// subagent is a session of its own. A Grok Build subagent already has its own
+/// `session_id`, which its stop repeats as `agent_id`. `None` when the agent ID cannot make one.
 pub fn own_session(
     source: &str,
     host_session: &str,
     agent: Option<&str>,
 ) -> Option<(String, Option<String>)> {
-    match agent {
+    match agent.filter(|agent| *agent != host_session) {
         None => Some((host_session.to_owned(), None)),
         Some(agent) => subagent_session(host_session, agent)
             .map(|own| (own, Some(format!("{source}.{host_session}")))),
@@ -673,10 +648,7 @@ fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
     {
         let result = session.call(
             wire_id("session-end-derived", &[session.source, &id]),
-            Command::SessionEnd {
-                session_id: id,
-                trail: None,
-            },
+            Command::SessionEnd { session_id: id },
         );
         ended += usize::from(result.is_ok());
     }
@@ -753,17 +725,6 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    let transcript = match &kind {
-        TurnKind::Stop {
-            read_usage: true, ..
-        } => Some(event.transcript_path),
-        TurnKind::SubagentStop => Some(event.agent_transcript_path),
-        TurnKind::Batch { .. }
-        | TurnKind::Stop {
-            read_usage: false, ..
-        } => None,
-    }
-    .filter(|_| config.usage);
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, false),
@@ -771,10 +732,6 @@ fn turn_event(
     };
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
-    }
-    if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
-        let recorded = session.record_usage(&own, transcript.as_deref());
-        reply.detail.push_str(&recorded);
     }
     super::swarm::observe_for_reply(
         &config.state_dir,
@@ -846,7 +803,6 @@ impl Session<'_> {
             wire_id("session-end", &[self.source, &ids.operation_id]),
             Command::SessionEnd {
                 session_id: ids.session_id.clone(),
-                trail: None,
             },
         ) {
             Ok(_) => Reply::none(
@@ -905,13 +861,7 @@ impl Session<'_> {
         match news {
             Some((context, message_output)) => Reply {
                 message_output,
-                stdout: json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PostToolBatch",
-                        "additionalContext": context,
-                    }
-                })
-                .to_string(),
+                stdout: Reply::told("PostToolBatch", &context),
                 coverage: "batch_briefed",
                 detail: format!("{detail}; briefing delivered mid-turn"),
             },
@@ -1109,12 +1059,12 @@ impl Session<'_> {
     /// budget once its briefing is asked for has still counted the turn
     /// (issue #753). The briefing call after it has the same deadline, so a
     /// hook out of time before it counted the turn gets no briefing either.
-    pub(super) fn count_turn(&self, ids: &Identities) {
+    pub(super) fn count_turn(&self, ids: &Identities, turn: bool) {
         self.record_context(
             wire_id("context", &[self.source, &ids.operation_id]),
             &ids.session_id,
             0,
-            true,
+            turn,
         );
     }
 

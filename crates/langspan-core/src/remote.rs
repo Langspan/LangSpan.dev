@@ -682,12 +682,11 @@ pub(crate) struct BriefRoom<'a> {
     pub(crate) has_uncoordinated: bool,
     pub(crate) retracted: &'a [RetractedMessage],
     pub(crate) messages: &'a [Message],
-    pub(crate) has_trail: bool,
 }
 
 /// The remote messages a briefing carries beside its local ones: at most
 /// `BRIEF_REMOTE_MESSAGES`, never more than `BRIEF_MESSAGES` in all, in the
-/// room the local messages, withdrawals, trail and uncoordinated line left
+/// room the local messages, withdrawals and uncoordinated line left
 /// (ADR 0041). Local messages are chosen first, so a flood from another
 /// machine never pushes them out; the rest wait for later briefings.
 /// Only a request whose client shows them (`Brief::remote_messages`) is
@@ -709,8 +708,7 @@ pub(crate) fn brief_remote(
             .iter()
             .map(retracted_cost)
             .sum::<usize>()
-        + used_room.messages.iter().map(message_cost).sum::<usize>()
-        + if used_room.has_trail { TRAIL_BYTES } else { 0 };
+        + used_room.messages.iter().map(message_cost).sum::<usize>();
     let mut room = MESSAGE_BRIEF_BYTES.saturating_sub(used);
     remote_owed(state, me, now_ms)
         .take(BRIEF_REMOTE_MESSAGES.min(BRIEF_MESSAGES.saturating_sub(used_room.messages.len())))

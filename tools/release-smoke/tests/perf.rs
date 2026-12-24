@@ -1,5 +1,3 @@
-use release_smoke::summary;
-
 #[cfg(unix)]
 use release_smoke::perf::{self, Ceiling};
 
@@ -28,7 +26,7 @@ fn a_metric_over_an_enforced_ceiling_fails_and_a_record_only_one_never_does() {
 
 #[cfg(unix)]
 #[test]
-fn the_perf_report_is_the_format_the_summary_reads() {
+fn the_perf_report_has_one_line_per_metric() {
     let limits = vec![Ceiling {
         metric: "startup".into(),
         ceiling_ms: Some(40),
@@ -43,7 +41,6 @@ fn the_perf_report_is_the_format_the_summary_reads() {
         text,
         "startup\t12\t40\tenforced\nreplay\t300\t-\trecord-only\n"
     );
-    assert_eq!(summary::perf(&text).unwrap(), rows);
 }
 
 #[cfg(unix)]

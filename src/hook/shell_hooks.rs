@@ -60,7 +60,13 @@ pub(crate) fn shell_operation(
             ),
         }
     } else {
-        (Vec::new(), Phase::ShellPost)
+        (
+            Vec::new(),
+            Phase::ShellPost {
+                background,
+                ran: true,
+            },
+        )
     };
     Operation {
         source: source.into(),
@@ -122,22 +128,6 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
         ),
     };
     reply
-}
-
-fn held_rewrite(reason: String, detail: String) -> Reply {
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_rewrite",
-        detail,
-    }
 }
 
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
@@ -210,6 +200,7 @@ fn new_shell_record(
         pending: false,
         named,
         writes_only_named: false,
+        process_unseen: false,
         background,
         commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
@@ -294,8 +285,8 @@ impl Session<'_> {
                 self.deadline,
             )
         {
-            if let Some(reason) = hold.reason {
-                return held_rewrite(reason, hold.detail);
+            if let Some((next, why)) = &hold.reason {
+                return Reply::deny("denied_rewrite", (next, why), hold.detail);
             }
             rewrite = Some(hold.detail);
         }
@@ -313,6 +304,7 @@ impl Session<'_> {
             call,
         );
         record.writes_only_named = unknown.is_none();
+        record.process_unseen = self.config.native_grok;
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
@@ -373,15 +365,30 @@ impl Session<'_> {
         reply
     }
 
-    fn compared(&self, run: &mut crate::shell::Record) -> Result<Vec<String>, crate::Error> {
+    fn compared(
+        &self,
+        run: &mut crate::shell::Record,
+        (background, ran): (bool, bool),
+    ) -> Result<(Vec<String>, usize), crate::Error> {
+        run.background = ran && (run.background || background);
+        if !ran {
+            run.named.clear();
+            return Ok((Vec::new(), 0));
+        }
         let before = run.before.as_ref().map_err(Clone::clone)?;
         let after = self.snapshot(self.deadline)?;
         let head = before.head.as_deref();
+        let at = (self.config.state_dir.as_path(), self.root);
+        let not_compared = std::cell::Cell::new(0);
         let changed = crate::shell::changed(
             before,
             &after,
-            |path| file_state(self.root, path),
-            |paths| worktree::head_states(self.root, paths, head, self.deadline),
+            |path| crate::shell::version(self.root, path),
+            |files| {
+                let same = worktree::unchanged_since(at, files, head, self.deadline);
+                not_compared.set(same.as_ref().map_or(files.len(), |_| 0));
+                same.unwrap_or_default()
+            },
         );
         if before.head != after.head {
             run.unobserved = Some("HEAD moved".into());
@@ -392,7 +399,7 @@ impl Session<'_> {
         }
         let (changed, unsure) = changed?;
         run.contested = unsure;
-        Ok(changed)
+        Ok((changed, not_compared.get()))
     }
 
     fn shell_decided(
@@ -430,7 +437,7 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
-        context: bool,
+        (context, background, ran): (bool, bool, bool),
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -439,7 +446,7 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
-        let mut replaced = None;
+        let (mut replaced, mut not_compared) = (None, 0);
         let (run, kept) = match record.finished_ms {
             Some(_) if record.pending => (record, Ok(())),
             Some(_) => {
@@ -447,11 +454,12 @@ impl Session<'_> {
             }
             None => {
                 let mut run = record;
-                let result = self.compared(&mut run);
+                let result = self.compared(&mut run, (background, ran));
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
-                    Ok(changed) => {
+                    Ok((changed, unknown)) => {
+                        not_compared = unknown;
                         let unsure = std::mem::take(&mut run.contested);
                         let mut running = live_runs(state_dir, self.deadline);
                         run.contested = crate::shell::contested(
@@ -571,10 +579,17 @@ impl Session<'_> {
                 (run, kept)
             }
         };
-        let reply = match self.publish_shell(ids, operation, &run) {
+        let mut reply = match self.publish_shell(ids, operation, &run) {
             Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),
             Err(failure) => return unrecorded(failure, kept.err()),
         };
+        if not_compared > 0 {
+            let told = format!(
+                "LangSpan could not compare {not_compared} file(s) with the commit from before this command, so it records them as nobody's changes. Check them before you commit."
+            );
+            let note = format!("{not_compared} file(s) not compared");
+            add_alert(&mut reply, "PostToolUse", (context.then_some(told), note));
+        }
         match crate::shell::finish(state_dir, &ids.operation_id, &run) {
             Ok(()) => reply,
             Err(error) => Reply {

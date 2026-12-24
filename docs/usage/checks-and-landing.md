@@ -789,7 +789,7 @@ names it, with its open issue and its last day (UTC):
 
 ```json
 {"version": 1, "tests": [
-  {"test": "langspan::graph a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
+  {"test": "langspan::awareness graph::a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
 ]}
 ```
 
@@ -911,8 +911,7 @@ An agent's `git push` that would update the remote's default branch (the branch
 time, with the landing command to run instead:
 
 ```text
-LangSpan: push routed to landing. main is the default branch of the remote, and a push to it goes through landing: ...
-Run `langspan --state-dir DIR land WORKSPACE --onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND` ...
+LangSpan: push routed to landing. Run `langspan --state-dir DIR land WORKSPACE --onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND` ... main is the default branch of the remote, and a push to it goes through landing: ...
 ```
 
 ```mermaid
@@ -1189,4 +1188,3 @@ REMOTE/BRANCH`.
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Collisions to reconcile](collisions.md)
-- [Refusals this month](refusals-this-month.md)

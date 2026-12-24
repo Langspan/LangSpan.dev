@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 pub(super) fn stop_lock_wait() -> Duration {
     #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("LANGSPAN_TEST_STOP_LOCK_WAIT_MS")
+    if let Some(ms) = crate::text::test_setting::var("LANGSPAN_TEST_STOP_LOCK_WAIT_MS")
         .ok()
         .and_then(|value| value.trim().parse().ok())
     {
@@ -100,7 +100,7 @@ fn holder_while_locked(path: &Path) -> String {
 
 fn announce_wait_to_test() {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("LANGSPAN_TEST_PANE_LOCK_WAITING") {
+    if let Some(path) = crate::text::test_setting::var_os("LANGSPAN_TEST_PANE_LOCK_WAITING") {
         let _ = std::fs::write(path, b"");
     }
 }

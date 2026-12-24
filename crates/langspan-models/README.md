@@ -46,7 +46,7 @@ The full lane builds and runs it with two landings. `.github/workflows/dst-night
 
 ## Not modeled
 
-- Batching. `BatchRun.submissions` writes the pending write into every receipt of a batch (`src/checks/landing/submission_batch_run.rs:150-158`), and `batch::settle` (`src/checks/landing/batch.rs:337`) makes several runs under one turn. The model has one receipt per landing; the Rust clears every receipt of the batch, which `tests/land_gate/refused.rs` checks.
+- Batching. `BatchRun.submissions` writes the pending write into every receipt of a batch (`src/checks/landing/submission_batch_run.rs:150-158`), and `batch::settle` (`src/checks/landing/batch.rs:337`) makes several runs under one turn. The model has one receipt per landing; the Rust clears every receipt of the batch, which `tests/land/land_gate/refused.rs` checks.
 - Daemon restarts. A restart clears every turn, which is a second route to #1385: the next renewal fails with `turn_lost` after a `Moved` write. The fix covers it, because it clears the pending write at the rejection, whatever ends the turn afterwards.
 - A failed write whose candidate is on the remote anyway. The Rust records it landed (`src/checks/landing.rs:1451`) and keeps the pending write; the model's writes either apply or are rejected.
 - A write that applies after the settling query saw the remote at the base. So the `RenewStart` branch for a change already on the remote (nothing to land) is unreachable here.

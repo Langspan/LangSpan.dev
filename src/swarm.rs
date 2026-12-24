@@ -232,6 +232,7 @@ mod unix {
         pub look: bool,
         /// Tools that said a moment ago that they are signed in.
         pub signed_in: Vec<String>,
+        pub version_answers: std::time::Duration,
     }
 
     impl Env {
@@ -242,6 +243,7 @@ mod unix {
                 home: None,
                 look: false,
                 signed_in: Vec::new(),
+                version_answers: std::time::Duration::from_secs(15),
             }
         }
     }
@@ -367,7 +369,7 @@ mod unix {
                 }
             };
             if !env.look {
-                notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
+                notices.extend(host.notices(Some(&program.path), env));
             }
             programs.insert(host.id, program);
         }

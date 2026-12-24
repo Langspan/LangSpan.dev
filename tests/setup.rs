@@ -53,6 +53,9 @@ impl Base {
     /// `langspan ARGS` in this home (`HOME`, not `--home`), with `PATH`
     /// starting at `bin` when given, and stdin not a terminal.
     fn run(&self, args: &[&str], bin: Option<&Path>) -> Output {
+        self.command(args, bin).output().unwrap()
+    }
+    fn command(&self, args: &[&str], bin: Option<&Path>) -> Process {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &self.home())
             .args(args)
@@ -65,7 +68,7 @@ impl Base {
             paths.extend(std::env::split_paths(&path));
             command.env("PATH", std::env::join_paths(paths).unwrap());
         }
-        command.output().unwrap()
+        command
     }
     /// Every file under the home, with its content.
     fn snapshot(&self) -> Vec<(PathBuf, Vec<u8>)> {

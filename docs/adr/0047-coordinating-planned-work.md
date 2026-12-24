@@ -56,7 +56,7 @@ on the owner's machine, and aren't published.
 - **Blocking.** The scheduler logged 618 decisions to hold a ready task:
   356 for a file overlap, 166 for the limit on concurrent tasks, 79 behind
   another held task and 12 for a contract (5 more behind one). The files that
-  held tasks most were `tests/protocol.rs` (57), `src/main.rs` (47) and
+  held tasks most were `tests/quick/protocol.rs` (57), `src/main.rs` (47) and
   `crates/langspan-core/src/` (40). Of 65 tasks that were held while ready,
   38 were held by a file or contract conflict, for a median of 1.54 hours and
   116.5 hours in total. The 27 held only by the limit waited a median of

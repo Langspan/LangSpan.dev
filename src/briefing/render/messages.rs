@@ -41,20 +41,6 @@ pub(super) fn place(
     text: &mut String,
     footer: &str,
 ) -> usize {
-    let handed_off = |message: &langspan_core::Message| {
-        briefing.trail.as_ref().is_some_and(|view| {
-            message.from.as_deref() == Some(view.trail.session_id.as_str())
-                && matches!(message.to, langspan_core::Recipient::NextSession { .. })
-        })
-    };
-    if let Some(view) = &briefing.trail {
-        for message in briefing.messages.iter().filter(|m| handed_off(m)) {
-            text.push_str(&message_line(message));
-            text.push('\n');
-        }
-        text.push_str(&super::super::trail::text(view));
-        text.push('\n');
-    }
     for change in &briefing.uncoordinated {
         text.push_str(&uncoordinated_text(change));
         text.push('\n');
@@ -77,7 +63,6 @@ pub(super) fn place(
                 briefing
                     .messages
                     .iter()
-                    .filter(|m| !handed_off(m))
                     .map(|m| (Some(&m.message_id), message_line(m))),
             )
             .chain(

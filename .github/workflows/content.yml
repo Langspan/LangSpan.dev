@@ -40,7 +40,6 @@ jobs:
           fi
           # Mirrors .langspan/promotion.json hosted_policy. Update both lists together.
           hosted_policy=(
-            .github/workflows/next.yml
             .github/workflows/release.yml
             .github/workflows/npm-publish.yml
             .github/workflows/release-build.yml
@@ -75,9 +74,7 @@ jobs:
             scripts/verify-promotion.sh
             scripts/land-gate.sh
             scripts/green-sha.sh
-            .github/workflows/latest-train.yml
             .github/workflows/incident-guard.yml
-            .github/latest-train/gates.sh
             .github/workflows/prune-landed-branches.yml
           )
           # Land also requires review for repository policy, settings and security code.

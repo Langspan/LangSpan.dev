@@ -227,14 +227,14 @@ impl Store {
                 return Ok(Outcome::Error {
                     code: "message_not_kept".into(),
                     message: format!(
-                        "message {message_id:?} is not in the event log of workspace {workspace_id:?}, which keeps events from sequence {first_kept} on; if it was sent before then, its full text is no longer kept. `langspan recap {workspace_id}` lists the messages still pending"
+                        "message {message_id:?} is not in the event log of workspace {workspace_id:?}, which keeps events from sequence {first_kept} on; if it was sent before then, its full text is no longer kept. `langspan status --json` lists the messages still pending"
                     ),
                 });
             }
             return Ok(Outcome::Error {
                 code: "unknown_message".into(),
                 message: format!(
-                    "no message {message_id:?} was sent in workspace {workspace_id:?}; `langspan recap {workspace_id}` lists the messages still pending"
+                    "no message {message_id:?} was sent in workspace {workspace_id:?}; `langspan status --json` lists the messages still pending"
                 ),
             });
         };
@@ -403,7 +403,7 @@ impl Store {
             Outcome::Error {
                 code: "unknown_message".into(),
                 message: format!(
-                    "no message {message_id:?} was sent in workspace {workspace_id:?}; `langspan recap {workspace_id}` lists the messages still pending"
+                    "no message {message_id:?} was sent in workspace {workspace_id:?}; `langspan status --json` lists the messages still pending"
                 ),
             }
         })

@@ -6,7 +6,6 @@
 pub mod conformance;
 pub(crate) mod demo;
 pub mod doctor;
-mod ledger;
 pub mod options;
 mod ready;
 pub mod render;
@@ -16,26 +15,12 @@ pub mod skill;
 mod swarm;
 mod swarm_view;
 pub mod task_skills;
-mod touches;
 
 pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};
 use langspan_core::{Command, Outcome};
 use std::path::Path;
-
-pub fn report(
-    kind: &str,
-    options: &mut std::collections::BTreeMap<String, String>,
-    json: bool,
-    now_s: i64,
-) -> Result<String, crate::Error> {
-    if kind == "ledger" {
-        ledger::command(options, json, now_s)
-    } else {
-        touches::command(options, json)
-    }
-}
 
 pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
     crate::cli::demo::run(executable, out, |input, config| {

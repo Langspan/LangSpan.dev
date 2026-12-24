@@ -9,7 +9,7 @@
 //! suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_plan_work --run-ignored only --no-capture
+//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_plan_work::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in
@@ -27,8 +27,7 @@ use std::{
     time::Duration,
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

@@ -5,7 +5,7 @@
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
 ceiling	25
-scripts/capture-codex.sh	hook	tests/capture_codex.rs
+scripts/capture-codex.sh	hook	tests/hosts/capture_codex.rs
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
 scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
@@ -22,7 +22,7 @@ scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
 scripts/gate-checks.sh	checks	scripts/land-gate.sh
 scripts/gate-tests.sh	checks	scripts/land-gate.sh
 scripts/golden-stores.sh	store	manual	docs/development-process.md
-scripts/green-sha.sh	checks	.github/workflows/next.yml
+scripts/green-sha.sh	checks	.github/workflows/release.yml
 scripts/homebrew-formula.sh	install	.github/workflows/release.yml
 scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml

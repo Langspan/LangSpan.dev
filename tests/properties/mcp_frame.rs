@@ -182,13 +182,6 @@ enum Case {
         kind: TextKind,
         with_summary: bool,
     },
-    Recap {
-        sessions: usize,
-        intent_bytes: usize,
-        notes: usize,
-        note_bytes: usize,
-        kind: TextKind,
-    },
     NonCuttableError {
         kind: TextKind,
         bytes: usize,
@@ -235,22 +228,6 @@ fn case_strategy() -> impl Strategy<Value = Case> {
                     note_bytes,
                     kind,
                     with_summary,
-                }
-            ),
-        2 => (
-            1_usize..=16,
-            100_usize..=1_800,
-            0_usize..=24,
-            60_usize..=360,
-            text_kind(),
-        )
-            .prop_map(
-                |(sessions, intent_bytes, notes, note_bytes, kind)| Case::Recap {
-                    sessions,
-                    intent_bytes,
-                    notes,
-                    note_bytes,
-                    kind,
                 }
             ),
         1 => (text_kind(), 20_usize..=24_000)
@@ -322,26 +299,6 @@ fn build_case_response(case: &Case, request_id: String) -> Response {
                     summary: None,
                 }
             }
-        }
-        Case::Recap {
-            sessions,
-            intent_bytes,
-            notes,
-            note_bytes,
-            kind,
-        } => {
-            let state = build_state(*sessions, *intent_bytes, *notes, *note_bytes, *kind);
-            decide(
-                &state,
-                &Command::Recap {
-                    workspace_id: "app".into(),
-                    tag: None,
-                    since: None,
-                },
-                "rc",
-                50_000,
-            )
-            .outcome
         }
         Case::NonCuttableError { kind, bytes } => Outcome::Error {
             code: "test_error".into(),
@@ -530,7 +487,7 @@ proptest! {
                 prop_assert_eq!(result.is_error, Some(true));
                 prop_assert_eq!(val["code"].as_str(), Some("reply_too_large"));
             }
-            Outcome::Status { summary: Some(_), .. } | Outcome::Recap { .. } => {}
+            Outcome::Status { summary: Some(_), .. } => {}
             _ => {}
         }
     }

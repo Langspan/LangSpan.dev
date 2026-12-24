@@ -2,15 +2,15 @@
 # The cargo targets a pull request's fast lane builds, one argument per line,
 # for scripts/check.sh to pass to nextest, which builds every target it is
 # given before filtering: without these it built every test binary to run 67
-# of 148. It prints `--lib`, `--bins`, a `--test` for each integration test of
+# of 148. It prints `--lib`, `--bins`, a `--test` for each test program of
 # langspan-core and langspan-graph, and one for each binary_id(langspan::NAME)
 # in the `ci-fast` filter (.config/nextest.toml). A `--test` name applies to
-# every package, so tests/briefing.rs is built, then left out by the filter.
+# every package, so those programs share no name with one in tests/.
 #
 # On a pull request (GITHUB_EVENT_NAME) whose HEAD^1..HEAD, the range
-# scripts/ci-changes.sh reads, touches the bare command or `langspan watch`, it
-# adds the binaries that run them and widens the filter (--ignore-default-filter
-# -E), or the merge queue is the first to run them (#1653). Not under ci-changes.sh
+# scripts/ci-changes.sh reads, touches the bare command, it adds the binary that
+# runs it and widens the filter (--ignore-default-filter -E), or the merge queue
+# is the first to run it (#1653). Not under ci-changes.sh
 # (EVENT set): its setup lane adds --ignore-default-filter too, which nextest
 # refuses twice.
 set -eu
@@ -30,14 +30,7 @@ for name in $names; do
 done
 [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ -z "${EVENT:-}" ] || exit 0
 changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-bins= tests=
-if printf '%s\n' "$changed" | grep -q '^src/person/watch\.rs$'; then
-  bins=daemon tests='|binary_id(langspan::daemon)&test(/waiting::/)'
-fi
-if printf '%s\n' "$changed" | grep -q '^src/cli/setup/overview\.rs$'; then
-  bins="$bins setup" tests="$tests|binary_id(langspan::setup)"
-fi
-[ -n "$bins" ] || exit 0
+printf '%s\n' "$changed" | grep -q '^src/cli/setup/overview\.rs$' || exit 0
 filter=$(awk '/^\[profile\.ci-fast\]$/ { on = 1; next } /^\[/ { on = 0 }
   on && grab && /^"""/ { exit } on && grab { printf "%s", $0 } on && /^default-filter = """$/ { grab = 1 }' .config/nextest.toml | tr -d ' ')
 case $filter in
@@ -48,7 +41,4 @@ case $filter in
     ;;
 esac
 head=${filter%%")-test("*}
-for name in $bins; do
-  printf -- '--test\n%s\n' "$name"
-done
-printf -- '--ignore-default-filter\n-E\n%s\n' "$head$tests${filter#"$head"}"
+printf -- '--test\nsetup\n--ignore-default-filter\n-E\n%s\n' "$head|binary_id(langspan::setup)${filter#"$head"}"

@@ -39,7 +39,7 @@ pub struct FileId {
 }
 
 /// Returns the identity of the file `file` is open on.
-pub fn file_id(file: &File) -> io::Result<FileId> {
+fn file_id(file: &File) -> io::Result<FileId> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: `file` is open and `info` is a valid, writable output struct.
     check(unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) })?;

@@ -10,7 +10,6 @@ use crate::{
     ownership::worktree::push_hook::{self as setup, PushFile},
     shell::PushText,
 };
-use serde_json::json;
 use std::{
     path::Path,
     sync::{
@@ -158,7 +157,7 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
     let judged = match settings {
         Ok(settings) if settings.mirror => {
             return Some(refused(&format!(
-                "`remote.{}.mirror` is set, so this push deletes every branch the remote has and this repository does not; ask the owner to push it",
+                "Ask the owner to push it: `remote.{}.mirror` is set, so this push deletes every branch the remote has and this repository does not",
                 if plain(remote) { remote } else { "REMOTE" }
             )));
         }
@@ -179,10 +178,10 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
             denied((state_dir, &workspace, root), &hit, until)
         }
         Ok(Some(Hit::Deletes(name))) => refused(&format!(
-            "it deletes {name} on the remote, where others may still use it; ask the owner to delete it"
+            "Ask the owner to delete {name} on the remote: this push deletes it, and others may still use it"
         )),
         Ok(Some(Hit::Overwrites(name))) => refused(&format!(
-            "the remote's {name} has commits this push would drop, or that were never fetched here. Run `git fetch`, rebase or merge onto them and push without a force; ask the owner when it must be overwritten"
+            "Run `git fetch`, rebase or merge onto the remote's {name} and push without a force; ask the owner when it must be overwritten. It has commits this push would drop, or that were never fetched here"
         )),
         Err(why) => refused(&format!("LangSpan could not check where it goes: {why}")),
     })
@@ -365,28 +364,16 @@ pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Opt
         Some(why) => why.to_owned(),
         None => unjudged((dir, &config.state_dir), &found, deadline)?,
     };
-    (!is_set(dir, DIRECT_SETTING, "direct", deadline)).then(|| {
-        deny(
-            refused(&why),
-            "a push Git's hook would not judge, refused".into(),
-        )
-    })
+    (!is_set(dir, DIRECT_SETTING, "direct", deadline)).then(|| not_judged(&why))
 }
 
-fn deny(reason: String, detail: String) -> Reply {
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_push",
-        detail,
-    }
+pub(super) fn not_judged(why: &str) -> Reply {
+    let (next, because) = why.split_once(". ").unwrap_or((why, ""));
+    Reply::deny(
+        "denied_push",
+        (&refused(next), because),
+        "a push Git's hook would not judge, refused",
+    )
 }
 
 fn refused(why: &str) -> String {
@@ -414,7 +401,7 @@ fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) 
     dirs.into_iter().find_map(|at| {
         let known = at.filter(|at| at.is_dir());
         if known.as_deref().is_some_and(|at| turned_off(at, until)) {
-            return Some("the setting `hook.langspan.enabled` turns Git's check of a push off here. `git config --show-origin hook.langspan.enabled` shows the file it is in; remove it there, then push again".into());
+            return Some("Remove the setting `hook.langspan.enabled`, then push again. It turns Git's check of a push off here; `git config --show-origin hook.langspan.enabled` shows the file it is in.".into());
         }
         let file = known.as_deref().map(|at| setup::push_file(at, until));
         let written = |at: &Path| setup::complete(at, state_dir, until);
@@ -435,15 +422,15 @@ fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) 
         };
         (!judged).then(|| match (known, file) {
             (Some(at), Some(PushFile::Theirs)) if !found.other_git => format!(
-                "Git's check of a push is not set up here, beside this repository's own hook. Run {} once and do what it says, then push again",
+                "Run this command once and do what it says, then push again. {} sets up Git's check of a push, which is not here beside this repository's own hook.",
                 command(&at)
             ),
             (Some(at), Some(PushFile::Missing)) => format!(
-                "Git's check of a push is not set up here, so nothing would look at where this one goes. Run {} once, then push again",
+                "Run this command once, then push again. {} sets up Git's check of a push, which is not here, so nothing would look at where this one goes.",
                 command(&at)
             ),
-            (Some(_), _) => "it may run another Git (`PATH=`, `command -p`, `xcrun` or a path), which skips the check of a push here; call `git` with `PATH` as it is".to_owned(),
-            (None, _) => "it goes to a directory that is not there yet or not in the text, so the check of a push cannot be looked up; run `git push` there as a command of its own".to_owned(),
+            (Some(_), _) => "Call `git` with `PATH` as it is. This line may run another Git (`PATH=`, `command -p`, `xcrun` or a path), which skips the check of a push here.".to_owned(),
+            (None, _) => "Run `git push` in its directory as a command of its own. That directory is not there yet or not in the text, so the check of a push cannot be looked up.".to_owned(),
         })
     })
 }
@@ -496,7 +483,7 @@ fn denied(
     };
     if hit.source.is_none() {
         format!(
-            "{PUSH_ROUTED} This push would delete {onto}, the default branch of the remote. LangSpan does not delete it; ask the owner."
+            "{PUSH_ROUTED} Ask the owner. This push would delete {onto}, the default branch of the remote, and LangSpan does not delete it."
         )
     } else if let Some(policy) = policy.filter(|p| p.remote() == hit.remote && p.onto != hit.onto) {
         format!(
@@ -515,7 +502,7 @@ fn denied(
             ""
         };
         format!(
-            "{PUSH_ROUTED} {onto} is the default branch of the remote, and a push to it goes through landing: it fetches {onto}, rebases your commits onto it, runs the check on that exact combined tree and pushes only when it passes. A failing check pushes nothing and says why.{force}{others} Run `{command}`, with CHECK a name for the check and TEST_COMMAND the project's test command (MCP: langspan_integrate_check, then langspan_land, both with rebase). Push other branches with `git push` as before."
+            "{PUSH_ROUTED} Run `{command}`, with CHECK a name for the check and TEST_COMMAND the project's test command (MCP: langspan_integrate_check, then langspan_land, both with rebase). {onto} is the default branch of the remote, and a push to it goes through landing: it fetches {onto}, rebases your commits onto it, runs the check on that exact combined tree and pushes only when it passes. A failing check pushes nothing and says why.{force}{others} Push other branches with `git push` as before."
         )
     }
 }
