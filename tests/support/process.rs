@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 /// A child process a test started, such as a coordinator, killed and reaped
 /// when this is dropped: on success, a failed assertion or any other panic
 /// (issue #239). `std::process::Child` alone does neither, so a test that

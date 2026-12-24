@@ -83,7 +83,8 @@ pub(crate) fn write_bytes(
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    crate::fs::local::private_directories(parent)?;
+    let named = |error| format!("cannot write in {}: {error}", parent.display());
+    crate::fs::local::private_directories(parent).map_err(named)?;
     let temporary = parent.join(format!(
         ".{}.langspan-{}",
         path.file_name()
@@ -105,7 +106,7 @@ pub(crate) fn write_bytes(
         }
     }
 
-    let mut file = crate::fs::local::new_private_file(&temporary)?;
+    let mut file = crate::fs::local::new_private_file(&temporary).map_err(named)?;
     let mut guard = TempFileGuard(Some(temporary.clone()));
     file.write_all(bytes)?;
     file.set_permissions(fs::Permissions::from_mode(mode))?;

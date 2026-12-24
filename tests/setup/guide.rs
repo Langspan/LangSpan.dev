@@ -304,6 +304,24 @@ fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
 }
 
 #[test]
+fn bare_langspan_starts_the_coordinator_when_none_runs() {
+    let base = Base::new();
+    let home = base.home();
+    let args = ["install", "--hosts", "claude-code", "--apply", "--home"];
+    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert_eq!(super::daemons_for(&base.0), Vec::<i32>::new());
+    let program = env!("CARGO_BIN_EXE_langspan");
+    let mut command = inline_terminal(&home, &base.0, program, "xterm-256color");
+    command
+        .env_remove(langspan::ipc::autostart::ENV)
+        .env_remove("CLAUDE_CONFIG_DIR");
+    let shown = drive_inline(command, 32, &[]);
+    assert!(shown.contains("LangSpan generation 1"), "{shown}");
+    assert_eq!(super::daemons_for(&base.0).len(), 1, "{shown}");
+}
+
+#[test]
 fn setup_keeps_a_status_line_the_person_already_has() {
     let base = Base::new();
     let settings = base.home().join(".claude/settings.json");

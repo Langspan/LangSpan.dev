@@ -55,7 +55,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Setup
 
-`setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
+`setup`: Go from nothing to coordinated sessions: one plan of the hosts and files, asked once and applied, then `doctor`.
 
 - **Status:** released
 - **Where you meet it:** `langspan setup`, `langspan setup repository`, bare `langspan` (shows the plan before setup)
@@ -132,11 +132,11 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Coordinator
 
-`coordinator`: The local process every hook, CLI call and MCP client of a checkout talks to; it starts on demand or as a login service.
+`coordinator`: The local process every hook, CLI call and MCP client of a checkout talks to; a hook starts it when it finds none, and it ends when nobody needs it.
 
 - **Status:** released
-- **Where you meet it:** `langspan daemon`, the login service `setup` installs, `daemon.log` in the state directory
-- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`, `src/install/service.rs`
+- **Where you meet it:** `langspan daemon`, `daemon.log` in the state directory
+- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`
 - **Docs:** [docs/usage/start-the-coordinator.md](usage/start-the-coordinator.md)
 - **Tests:** `tests/coordinator/daemon.rs`, `tests/coordinator/coordinator_lifetime.rs`
 - **Verify:** langspan status answers; langspan doctor reports the coordinator ok

@@ -85,7 +85,6 @@ coordinator, and only a genuinely different directory is reported.
 | --- | --- |
 | Entries | Removes the user-level entries it recognizes. |
 | Git's push check | Removes `hook.langspan` from your Git settings and every `pre-push` file LangSpan wrote in a repository, by command or at a session's start. With `--hosts`, only once no other host has LangSpan. |
-| Login service | Stops and removes the coordinator's login service if `setup` installed one. |
 | Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 5 seconds fails the uninstall with nothing removed. |
 | Skill | Removes the `~/.claude/skills` folder when the skill was all it held. |
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |

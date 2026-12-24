@@ -16,7 +16,7 @@ own lines. `langspan status` lists them all.
 | --- | --- |
 | Claude Code | Subagents in the background. You keep talking to the lead. |
 | Codex | Codex's own subagents. The lead waits for them. |
-| Antigravity | Antigravity's own subagents. In its unattended mode, work that needs your approval is cancelled. |
+| Antigravity | Antigravity's own subagents. In its unattended mode, work that needs your approval is canceled. |
 | Grok Build | Open one window for each agent in the same checkout and give each its part. |
 
 To mix tools, open a second tool in the same checkout.

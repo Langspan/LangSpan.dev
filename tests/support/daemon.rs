@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::io::Write;
 
 use super::{process::Owned, scratch::socket_fits, waits::wait_for};

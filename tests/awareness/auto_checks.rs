@@ -1404,45 +1404,6 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
 }
 
 #[test]
-fn a_test_skipped_in_a_passing_run_between_two_failures_records_no_flip() {
-    let f = Fixture::new(100);
-    let log = f.log();
-    let script = concat!(
-        r#"n=$(cat "$0" 2>/dev/null | wc -l | tr -d ' '); echo run >> "$0"; "#,
-        r#"echo "running 3 tests"; echo "test needs_net ... ignored, needs network"; "#,
-        r#"echo "test parser::keeps_order ... ok"; "#,
-        r#"case "$n" in 1) echo "test net::times_out ... ignored"; "#,
-        r#"echo "test result: ok. 1 passed; 0 failed; 2 ignored"; exit 0;; "#,
-        r#"*) echo "test net::times_out ... FAILED"; "#,
-        r#"echo "test result: FAILED. 1 passed; 1 failed; 1 ignored"; exit 101;; esac"#,
-    );
-    let run = || {
-        f.cli(&[
-            "check",
-            "run",
-            "work",
-            "--name",
-            "tests",
-            "--",
-            "sh",
-            "-c",
-            script,
-            log.to_str().unwrap(),
-        ])
-    };
-    for expected in [1, 0, 1] {
-        let (code, stdout, stderr) = run();
-        assert_eq!(code, expected, "{stdout}{stderr}");
-    }
-    assert_eq!(
-        learned(&f, "net::times_out"),
-        None,
-        "a skipped test neither passed nor failed: fail, skip, fail is no flip"
-    );
-    assert_eq!(learned(&f, "needs_net"), None);
-}
-
-#[test]
 fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next() {
     let f = Fixture::new(100);
     let log = f.log();

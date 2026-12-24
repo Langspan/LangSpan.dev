@@ -512,11 +512,20 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     use std::os::unix::process::ExitStatusExt;
     let builder = Builder::new();
     builder.variant("slow");
+    // The deadline passes as soon as the fake cargo runs, however busy the
+    // machine is; the seconds the script would have waited are kept.
+    support::write_prewarmed_executable(
+        builder.dir.join("fake/sleep"),
+        "#!/bin/sh\nuntil [ -s \"$FAKE_CARGO_DIR/pid\" ]; do /bin/sleep 0.01; done\necho \"$1\" > \"$FAKE_CARGO_DIR/slept\"\n",
+    );
     let output = builder
-        .command(1, true)
+        .command(500, true)
         .env("FAKE_CARGO_HANGS", "1")
         .output()
         .unwrap();
+    let slept = fs::read_to_string(builder.dir.join("slept")).unwrap();
+    let slept: u64 = slept.trim().parse().unwrap();
+    assert!((1..=500).contains(&slept), "{slept}");
     assert_eq!(output.status.signal(), Some(9), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains(

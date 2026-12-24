@@ -48,33 +48,6 @@ fn versioned_executable_install_upgrade_and_remove_are_idempotent() {
 }
 
 #[test]
-fn legacy_generated_commands_migrate_without_claiming_arbitrary_commands() {
-    let legacy = "'/opt/bin/langspan' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'";
-    let old_hook = json!({"type": "command", "command": legacy, "timeout": 5});
-    assert!(is_managed(&old_hook));
-    for command in [
-        "'/opt/bin/langspan' hook claude-code && '/other/guard'",
-        "'/opt/bin/langspan-0.1.0' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'",
-        "'/other/tool' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'",
-    ] {
-        assert!(
-            !is_managed(&json!({"type": "command", "command": command})),
-            "unmarked command must remain user-owned: {command}"
-        );
-    }
-    assert!(!is_managed(&json!({"type": "prompt", "command": legacy})));
-
-    let old = json!({"hooks": {"PreToolUse": [{"matcher": "Edit|Write", "hooks": [old_hook]}]}});
-    let updated = install::plan(
-        Some(old),
-        Some(&registration("/opt/langspan-0.2.0", "/root")),
-    )
-    .unwrap();
-    assert_eq!(updated["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
-    assert!(is_managed(&updated["hooks"]["PreToolUse"][0]["hooks"][0]));
-}
-
-#[test]
 fn removal_preserves_unrelated_empty_groups_and_event_keys() {
     for original in [
         json!({"hooks": {}}),

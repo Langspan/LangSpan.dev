@@ -11,7 +11,7 @@ pub(crate) const CODEX_SOURCE: &str = langspan_core::CODEX_HOST;
 /// The session namespace: a conversation is `antigravity.<conversationId>`.
 pub(crate) const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
 
-/// The host directory overrides a service keeps from setup's environment,
+/// The host directory overrides a coordinator keeps from setup's environment,
 /// the ones `UserHome::files` reads. Directory names only, never a secret.
 /// A coordinator started on demand makes the same ones absolute.
 pub(crate) const HOST_DIRS: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];

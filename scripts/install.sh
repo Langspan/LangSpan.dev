@@ -125,8 +125,7 @@ if [ -n "$yes" ]; then
 	cat <<'EOF'
 This installs LangSpan in ~/.local/bin and connects it to every supported
 coding tool it finds: Claude Code, Codex, Grok Build and Antigravity get its
-hooks, its tools and its skills. It adds a login service, and a status line
-where there is none. Codex asks you itself before it runs the hooks.
+hooks, its tools and its skills. It adds a status line where there is none. Codex asks you itself before it runs the hooks.
 To undo all of it: ~/.local/bin/langspan uninstall --purge --apply
 
 EOF

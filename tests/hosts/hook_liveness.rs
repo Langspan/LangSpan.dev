@@ -12,8 +12,8 @@ use langspan::{
     protocol::{Request, Response},
 };
 use langspan_core::{
-    Briefing, Command, Event, LivenessStatus, Outcome, ProcessIdentity, SESSION_SEEN_INTERVAL_MS,
-    State, StatusSummary,
+    Briefing, Command, Event, LivenessStatus, Outcome, SESSION_SEEN_INTERVAL_MS, State,
+    StatusSummary,
 };
 use records::Brief;
 use serde_json::{Value, json};
@@ -641,10 +641,7 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
         "theirs",
         Command::ObserveSessionLiveness {
             session_id: alice.clone(),
-            process: ProcessIdentity {
-                pid: 1,
-                start_token: "0".repeat(64),
-            },
+            process: super::the_first_process(),
             status: LivenessStatus::Alive,
         },
     );

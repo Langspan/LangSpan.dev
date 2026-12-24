@@ -41,7 +41,7 @@ tests/ownership/regions.rs	1
 tests/ownership/repository_shapes.rs	2
 tests/coordinator/retention.rs	2
 tests/coordinator/sender.rs	1
-tests/setup.rs	4
+tests/setup.rs	3
 tests/hosts/shell_concurrent_edits.rs	3
 tests/hosts/shell_writes.rs	1
 tests/hosts/spool.rs	1

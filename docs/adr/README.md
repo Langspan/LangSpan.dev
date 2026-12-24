@@ -65,7 +65,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0037](0037-protocol-capabilities.md): Named protocol capabilities instead of one version per feature
 - [ADR 0038](0038-store-rollback.md): Rolling back a build, and the compatibility policy
 - [ADR 0039](0039-caller-authority.md): What authority each command needs
-- [ADR 0040](0040-one-command-setup.md): One command to set up, a login service and an on-demand coordinator
+- [ADR 0040](0040-one-command-setup.md): One command to set up and an on-demand coordinator
 - [ADR 0041](0041-cross-machine-messages.md): Messages to sessions on other machines (removed)
 - [ADR 0042](0042-semantic-layer.md): The semantic layer: deterministic awareness of how changes relate
 - [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1 (conformance suite and WCP removed)

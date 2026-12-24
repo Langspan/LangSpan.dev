@@ -130,8 +130,7 @@ read-write open:
 
 **Amended 23 December 2026 (floor at 0.70.0).** LangSpan has no users to
 carry along yet, so a build opens only stores last written by `0.70.0` or
-later. A store of `0.53.0` or later is carried by starting `0.70.0` once on it,
-and the refusal says so. An unfinished `0.53` upgrade and a store without `oldest_writer`,
+later. An unfinished `0.53` upgrade and a store without `oldest_writer`,
 `events.digest` or `chain_gaps` can no longer occur, and their checks are
 removed. Events that older releases wrote stay in an upgraded store as they
 are, so a field added to an event since then stays optional.

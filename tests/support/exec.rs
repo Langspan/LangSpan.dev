@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::io::Write;
 
 #[cfg(unix)]
@@ -15,13 +13,8 @@ pub mod terminal;
 /// Cuts `command` off from the tool the tests may run in: without this a hook
 /// binds the session of a test to the real `claude` above it, and then takes
 /// what the test does as the person for that session.
-pub const WHAT_AN_AGENT_SETS: [&str; 5] = [
-    "CLAUDECODE",
-    "CODEX_THREAD_ID",
-    "GROK_AGENT",
-    "AI_AGENT",
-    "LANGSPAN_SWARM_MEMBER",
-];
+pub const WHAT_AN_AGENT_SETS: [&str; 4] =
+    ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
 pub fn no_real_host(command: &mut std::process::Command) -> &mut std::process::Command {
     for name in WHAT_AN_AGENT_SETS {
@@ -70,17 +63,6 @@ pub fn launch_path(bin: &std::path::Path) -> std::ffi::OsString {
     .unwrap()
 }
 
-#[cfg(unix)]
-pub fn fake_services(bin: &std::path::Path) {
-    std::fs::create_dir_all(bin).unwrap();
-    for tool in ["launchctl", "systemctl"] {
-        write_executable(
-            bin.join(tool),
-            "#!/bin/sh\ncase \"$1 $2\" in 'print '*|'--user is-active') exit 1;; esac\nexit 0\n",
-        );
-    }
-}
-
 #[track_caller]
 pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
@@ -115,7 +97,6 @@ pub fn output_once_not_busy(
 
 pub fn gate_command() -> std::process::Command {
     let mut command = std::process::Command::new(langspan_executable());
-    command.env_remove("LANGSPAN_SWARM_MEMBER");
     command.env("LANGSPAN_STATE_FLOOR_BYTES", "0");
     command
 }

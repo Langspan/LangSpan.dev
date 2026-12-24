@@ -356,7 +356,7 @@ fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
         for fact in [
             "~/.local/bin",
             "Claude Code, Codex, Grok Build and Antigravity",
-            "a login service, and a status line",
+            "a status line",
             "Codex asks you itself",
             "~/.local/bin/langspan uninstall --purge --apply",
         ] {

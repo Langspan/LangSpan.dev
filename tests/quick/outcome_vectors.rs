@@ -96,7 +96,6 @@ vectors! {
     CheckoutRunObserved => "checkout-run-observed-outcome-v10.json",
     UncoordinatedObserved => "uncoordinated-observed-outcome-v10.json",
     Recall => "recall-outcome-v10.json",
-    Recap => "recap-outcome-v10.json",
     History => "history-outcome-v10.json",
     StateSummary => "state-summary-outcome-v10.json",
     StatusLine => "status-line-outcome-v10.json",

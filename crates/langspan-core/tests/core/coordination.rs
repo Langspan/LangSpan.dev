@@ -265,6 +265,38 @@ fn complete_requires_holder_and_active_unexpired_generation() {
 }
 
 #[test]
+fn a_finished_hold_leaves_the_state_once_nothing_can_ask_for_it() {
+    let mut state = ready();
+    for edit in 0..500_u64 {
+        let session = ["alice", "bob"][usize::from(edit % 2 == 1)];
+        let (lease, now) = (format!("lease-{edit}"), edit * 1_000);
+        run(&mut state, admit(session, &["a.rs"], 60_000), &lease, now);
+        if edit % 10 == 9 {
+            for event in expiry_events(&state, now + 60_000) {
+                apply(&mut state, &event).unwrap();
+            }
+        } else {
+            run(
+                &mut state,
+                complete(session, &lease),
+                &format!("done-{edit}"),
+                now,
+            );
+        }
+        assert!(state.leases().contains_key(&lease), "a second try finds it");
+    }
+    assert!(state.leases().len() <= 70, "{} holds", state.leases().len());
+    run(
+        &mut state,
+        admit("alice", &["b.rs"], 60_000),
+        "open",
+        600_000,
+    );
+    let left: Vec<_> = state.leases().keys().cloned().collect();
+    assert_eq!(left, ["open"]);
+}
+
+#[test]
 fn restart_invalidates_authority_and_retains_stale_intentions() {
     let mut state = ready();
     run(
@@ -320,6 +352,30 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
         run(&mut state, admit("alice", &["a.rs"], 10), "lease-new", 0).outcome,
         Outcome::Admitted { .. }
     ));
+}
+
+#[test]
+fn a_restart_leaves_an_exited_agent_exited() {
+    use langspan_core::{LivenessStatus, ProcessIdentity};
+    let mut state = ready();
+    for (pid, session, status) in [
+        (7, "alice", LivenessStatus::Exited),
+        (8, "bob", LivenessStatus::Alive),
+    ] {
+        let observed = Command::ObserveSessionLiveness {
+            session_id: session.into(),
+            process: ProcessIdentity {
+                pid,
+                start_token: "a".repeat(64),
+            },
+            status,
+        };
+        run(&mut state, observed, session, 1);
+    }
+    apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+    let status = |session: &str| state.session_liveness()[session].status;
+    assert_eq!(status("alice"), LivenessStatus::Exited);
+    assert_eq!(status("bob"), LivenessStatus::Unknown);
 }
 
 #[test]

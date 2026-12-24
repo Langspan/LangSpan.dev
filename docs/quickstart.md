@@ -151,7 +151,7 @@ draws the exchange.
 ## Remove LangSpan
 
 The first command shows what would change. The second removes the hooks, MCP
-entries, skill and login service, stops the coordinator, and deletes its state
+entries and skill, stops the coordinator, and deletes its state
 directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
