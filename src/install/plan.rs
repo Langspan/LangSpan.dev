@@ -196,7 +196,10 @@ pub(super) fn plan_hooks(
             .or_insert_with(|| Value::Object(Map::new()))
             .as_object_mut()
             .ok_or_else(|| format!("settings `{table}` must be a JSON object"))?;
-        let tool_events = vendor.events().len();
+        let tool_events = match file {
+            HookFile::Grok => super::grok::TOOL_EVENTS,
+            _ => vendor.events().len(),
+        };
         for (index, event) in events.into_iter().enumerate() {
             let groups = hooks
                 .entry(event)

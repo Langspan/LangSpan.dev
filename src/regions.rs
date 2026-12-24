@@ -35,6 +35,8 @@ pub enum Edit {
     /// Claude Code `Write`: the file's whole new content. Never placed in a
     /// region; its changed lines are found by comparison.
     Write(String),
+    /// A `Write` whose content the host cut: the whole file, text unknown.
+    CutWrite,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,7 +95,7 @@ pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegion
     let ranges = match edit {
         Edit::Replace(replacements) => replacement_ranges(content, replacements, false)?,
         Edit::Hunks(hunks) => hunk_ranges(content, hunks)?,
-        Edit::Write(_) => return None,
+        Edit::Write(_) | Edit::CutWrite => return None,
     };
     if ranges.is_empty() {
         return None;
@@ -273,7 +275,7 @@ pub(crate) fn survives_wait(before: &str, after: &str, edit: &Edit) -> bool {
             }
             hunk_ranges(text, items)
         }
-        Edit::Write(_) => None,
+        Edit::Write(_) | Edit::CutWrite => None,
     };
     let (Some(old), Some(new), Some(changes)) = (
         ranges(before),

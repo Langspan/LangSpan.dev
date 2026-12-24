@@ -39,7 +39,7 @@ pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChan
             compared(content, &crate::regions::replaced(content, replacements)?)?
         }
         Edit::Write(after) if after.len() <= MAX_LOCATED_BYTES => compared(content, after)?,
-        Edit::Write(_) => return None,
+        Edit::Write(_) | Edit::CutWrite => return None,
         Edit::Hunks(hunks) => {
             let mut changes = Vec::new();
             for (hunk, (at, placed)) in hunks.iter().zip(hunk_places(content, hunks)?) {

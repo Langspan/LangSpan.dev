@@ -30,7 +30,7 @@ pub(crate) fn execute_shell(
     result: Option<ShellResult>,
 ) -> Reply {
     let trouble = match (&operation.phase, &operation.shell, &result) {
-        (Phase::ShellPost, Some(call), Some(result)) => {
+        (Phase::ShellPost { .. }, Some(call), Some(result)) => {
             crate::shell::git_trouble(&call.command, result.exit, &result.output)
         }
         _ => None,

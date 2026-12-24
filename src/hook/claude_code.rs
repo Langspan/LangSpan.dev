@@ -46,6 +46,9 @@ struct HostEvent {
     /// Grok Build cut long texts of a tool input over 128 KiB.
     #[serde(default, rename = "toolInputTruncated")]
     input_cut: bool,
+    /// Grok Build moved the command to the background: it may still run.
+    #[serde(default, rename = "isBackgrounded")]
+    backgrounded: bool,
     /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
     /// its message text is never read.
     notification_type: Option<String>,
@@ -71,6 +74,27 @@ fn from_grok(event: &mut HostEvent) {
         && let Some(file) = input.remove("target_file")
     {
         input.insert("file_path".into(), file);
+    }
+}
+
+/// Whether a Grok Build edit or read worked. `PostToolUse` comes for one that
+/// failed too, and a result over 128 KiB comes as the text the model reads.
+fn grok_worked(event: &HostEvent) -> bool {
+    let result = event.tool_response.as_ref();
+    let holds = |key: &str| result.is_some_and(|result| result.get(key).is_some());
+    let text = result
+        .and_then(Value::as_str)
+        .and_then(|text| text.lines().next());
+    let says = |words: &str| text.is_some_and(|text| text.contains(words));
+    match event.tool_name.as_deref() {
+        Some("Edit" | "Write") => {
+            holds("EditsApplied")
+                || says("has been updated")
+                || says("has been created")
+                || says("Wrote file successfully")
+        }
+        Some(READ_TOOL) => holds("FileContent") || text.is_some(),
+        _ => true,
     }
 }
 
@@ -246,6 +270,10 @@ fn dispatch(
     }
     let phase = match event.hook_event_name.as_str() {
         "PreToolUse" => Phase::Pre,
+        "PermissionDenied" if config.native_grok => Phase::Post(ToolResult::Failed),
+        "PostToolUse" if config.native_grok && !grok_worked(&event) => {
+            Phase::Post(ToolResult::Failed)
+        }
         "PostToolUse" => Phase::Post(ToolResult::Succeeded),
         "PostToolUseFailure" => Phase::Post(if event.is_interrupt == Some(true) {
             ToolResult::Interrupted
@@ -309,10 +337,13 @@ fn tool_call(
             tool: tool.into(),
             paths: vec![key.clone()],
             input_fingerprint: crate::hook::input_fingerprint(tool, input),
-            edits: replacements(tool, input)
-                .filter(|_| !event.input_cut)
-                .map(|edit| vec![(key.clone(), edit)])
-                .unwrap_or_default(),
+            edits: match (tool, event.input_cut) {
+                ("Write", true) => Some(crate::regions::Edit::CutWrite),
+                (_, true) => None,
+                _ => replacements(tool, input),
+            }
+            .map(|edit| vec![(key.clone(), edit)])
+            .unwrap_or_default(),
             phase,
             mid_turn_context: true,
             parent,
@@ -439,12 +470,10 @@ fn shell(
         (host_session, parent),
         crate::hook_workspace::HookDeadline::new(deadline, matches!(phase, Phase::Pre)),
     )?;
-    let background = event
-        .tool_input
-        .as_ref()
-        .and_then(|input| input.get("run_in_background"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let input = |key: &str| event.tool_input.as_ref().and_then(|input| input.get(key));
+    let background = input("run_in_background").and_then(Value::as_bool) == Some(true)
+        || input("block_until_ms").and_then(Value::as_u64) == Some(0)
+        || event.backgrounded;
     let operation = crate::hook::shell_operation(
         SOURCE,
         &host_session,

@@ -373,6 +373,99 @@ fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
     }
 }
 
+/// Grok's `write` of the whole of `cart.py`, a file no session read before.
+fn grok_write(f: &World, cut: bool) -> String {
+    let mut event = f.grok_captured(9);
+    event["tool_name"] = json!("write");
+    event["tool_use_id"] = json!("call-write");
+    let file = event["tool_input"]["file_path"].clone();
+    event["tool_input"] = json!({"file_path": file, "content": "TAX = 0.25\n"});
+    event["toolInputTruncated"] = json!(cut);
+    f.grok(&event).coverage
+}
+
+#[test]
+fn a_cut_grok_write_of_a_file_the_agent_never_read_is_refused_too() {
+    for cut in [false, true] {
+        assert_eq!(grok_write(&World::new(), cut), "denied_stale", "cut: {cut}");
+    }
+}
+
+/// Grok sends `PostToolUse` for an edit or a read that failed too. The
+/// results are those of Grok Build 1.0.116's own session files; no recorded
+/// hook event holds a failed one. That a result over 128 KiB comes as the
+/// text the model reads is from its guide.
+#[test]
+fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
+    const READ: usize = 8;
+    const EDIT: usize = 10;
+    let missing = json!({"file_path": "cart.py", "message": "The string to replace was not found in the file"});
+    for (number, result, counts) in [
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "NoMatchesFound": missing}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "MultipleMatchesFound": "found multiple times"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "InvalidInput": "Old string and new string are the same"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!("The string to replace was not found in the file"),
+            false,
+        ),
+        (EDIT, Value::Null, false),
+        (
+            READ,
+            json!({"type": "ReadFile", "FileTooLarge": "too large"}),
+            false,
+        ),
+        (
+            EDIT,
+            json!({"type": "SearchReplace", "EditsApplied": {}}),
+            true,
+        ),
+        (
+            EDIT,
+            json!("The file cart.py has been updated successfully."),
+            true,
+        ),
+        (EDIT, json!("The file cart.py has been created."), true),
+        (EDIT, json!("Wrote file successfully to cart.py"), true),
+        (READ, json!("1\u{2192}TAX = 0.2"), true),
+    ] {
+        let f = World::new();
+        if number == EDIT {
+            assert_eq!(f.grok(&f.grok_captured(9)).coverage, "admitted");
+        }
+        let mut done = f.grok_captured(number);
+        done["tool_response"] = result.clone();
+        f.grok(&done);
+        let next = if counts { "admitted" } else { "denied_stale" };
+        assert_eq!(grok_write(&f, false), next, "event {number}: {result}");
+    }
+}
+
+/// Captured only for the start of a subagent: no edit was denied there.
+#[test]
+fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
+    let f = World::new();
+    f.grok(&f.grok_captured(8));
+    let mut event = f.grok_captured(9);
+    assert_eq!(f.grok(&event).coverage, "admitted");
+    event["hook_event_name"] = json!("PermissionDenied");
+    assert_eq!(f.grok(&event).coverage, "observed");
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "admitted", "{peer:?}");
+}
+
 #[test]
 fn a_fixture_leaves_a_previous_process_directory_intact() {
     let tmp = fs::canonicalize(support::scratch_root(

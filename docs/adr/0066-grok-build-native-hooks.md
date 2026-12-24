@@ -33,8 +33,8 @@ First run and setup also recognize the Grok executable before its home
 exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists and
-adds `SubagentStart`. It leaves out `PostToolBatch` and the between-steps
-watcher. Each command
+adds `SubagentStart` and `PermissionDenied`. It leaves out `PostToolBatch` and
+the between-steps watcher. Each command
 carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
 Uninstall removes those entries and deletes the file if they were its
 only contents.
@@ -66,7 +66,21 @@ Claude Code tool of the same kind:
 | `run_terminal_command` | `Bash` | `command` |
 
 When Grok cuts a tool input over 128 KiB (`toolInputTruncated`), the edit
-holds the whole file and the cut text is not read. A refusal uses
+holds the whole file and the cut text is not read. A cut `write` still counts
+as one of the whole file, so it is refused when the agent never read it.
+
+Grok also sends `PostToolUse` for an edit or a read that failed. An edit counts
+as the agent's only when its result holds `EditsApplied`, and a read only when
+it holds `FileContent`. A result over 128 KiB comes as the text the model
+reads: an edit then counts when that text says the file was updated, created or
+written. `PermissionDenied` ends the call it names, so an edit that Grok's own
+permissions deny holds nothing.
+
+A command that started with `block_until_ms: 0`, or that Grok reports with
+`isBackgrounded`, may still run after its call returned. LangSpan treats it as
+Claude Code's `run_in_background` ([ADR 0011](0011-shell-writes.md)).
+
+A refusal uses
 `hookSpecificOutput` with `permissionDecision: "deny"` and a reason, the
 form Grok's guide gives under “Output (Blocking Hooks)”.
 
@@ -113,10 +127,16 @@ remains, and it goes away when the import above is turned off.
 ## What is unverified
 
 - That Grok obeys the refusal: nothing was refused in that session.
-- `write` and the cut tool input: both follow Grok's guide.
-- The field that marks a background shell command. LangSpan treats each
-  command as one that has ended when its result arrives.
+- The cut tool input, the cut result and the background command: they follow
+  Grok's guide.
+- A failed edit in a hook event. Its form is the one Grok 1.0.116 keeps in its
+  own session files: `NoMatchesFound`, `MultipleMatchesFound` or `InvalidInput`
+  in place of `EditsApplied`. There, `write` answers in the same form.
+- `PermissionDenied` for an edit: the session showed it only for the start of a
+  subagent.
 - Folder trust for hooks of a project.
+- Edits with `hashline_edit`. In a matcher, `Edit` and `Write` stand for
+  `search_replace` only, so Grok does not run these hooks for it.
 
 ## Consequences
 

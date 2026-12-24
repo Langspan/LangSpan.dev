@@ -227,7 +227,7 @@ fn parse_shell(
             pre_tool_context: true,
         },
     );
-    let result = matches!(operation.phase, Phase::ShellPost)
+    let result = matches!(operation.phase, Phase::ShellPost { .. })
         .then(|| {
             event
                 .tool_response

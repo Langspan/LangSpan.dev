@@ -760,7 +760,7 @@ impl Session<'_> {
                         crate::regions::Edit::Hunks(hunks) => {
                             crate::regions::breaks::patched(text, hunks)?
                         }
-                        crate::regions::Edit::Write(_) => return None,
+                        _ => return None,
                     };
                     Some((content, Some(lines)))
                 }),
@@ -882,9 +882,10 @@ pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
 ) -> Vec<String> {
+    use crate::regions::Edit;
     let mut whole_file: Vec<String> = edits
         .iter()
-        .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
+        .filter(|(_, edit)| matches!(edit, Edit::Write(_) | Edit::CutWrite))
         .map(|(path, _)| path.clone())
         .collect();
     for (path, _) in contents {

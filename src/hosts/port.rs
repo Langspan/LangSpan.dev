@@ -207,7 +207,10 @@ pub enum Phase {
         background: bool,
     },
     /// A shell command has finished: what it changed is found by comparison.
-    ShellPost,
+    ShellPost {
+        /// Known only now: the host moved the command to the background.
+        background: bool,
+    },
 }
 
 /// The command of a shell call, as the host sent it.

@@ -60,7 +60,7 @@ pub(crate) fn shell_operation(
             ),
         }
     } else {
-        (Vec::new(), Phase::ShellPost)
+        (Vec::new(), Phase::ShellPost { background })
     };
     Operation {
         source: source.into(),
@@ -417,6 +417,7 @@ impl Session<'_> {
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
         context: bool,
+        background: bool,
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -450,6 +451,7 @@ impl Session<'_> {
                     }),
                 };
                 let mut run = record;
+                run.background |= background;
                 run.checkout = checkout;
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());

@@ -15,11 +15,14 @@ pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
 }
 
 /// The events Grok sends that LangSpan listens to: Claude Code's that Grok
-/// has too, and the start of a subagent, which alone names its parent.
-pub(crate) const EVENTS: [&str; 10] = [
+/// has too, the start of a subagent, which alone names its parent, and a call
+/// Grok's own permissions denied. The first `TOOL_EVENTS` take a tool matcher.
+pub(crate) const TOOL_EVENTS: usize = 4;
+pub(crate) const EVENTS: [&str; 11] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
+    "PermissionDenied",
     "SessionStart",
     "UserPromptSubmit",
     "SessionEnd",
