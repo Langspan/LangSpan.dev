@@ -782,7 +782,6 @@ fn decide_checked(
         | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),

@@ -197,7 +197,7 @@
           "name": "Code index lookups",
           "status": "released",
           "summary": "Where a name is defined and mentioned.",
-          "where": ["`langspan graph symbol|references`"],
+          "where": ["`langspan graph references`"],
           "commands": ["graph"],
           "modules": ["src/graph.rs", "src/graph", "crates/langspan-graph"],
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],

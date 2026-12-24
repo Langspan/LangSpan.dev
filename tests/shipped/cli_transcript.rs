@@ -689,7 +689,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.run(&["session", "start", "s1", "w", "--request-id", "r-s1"]);
     t.run(&["session", "start", "s2", "w", "--request-id", "r-s2"]);
 
-    t.case("graph symbol", &["graph", "symbol", "w", "parse"]);
     support::owner_grants(&t.base.join("state"), true);
     t.request(
         "graph context",

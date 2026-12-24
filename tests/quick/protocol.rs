@@ -134,7 +134,6 @@ briefing-response-v10.json            "changed":true       ,"allow":true
 recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
-graph-symbol-detail-response-v10.json "count":1            ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
 "#,
     );
@@ -523,30 +522,6 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
     assert!(coverage.scanned);
     assert_eq!(coverage.blind_in_scope, 0, "absent when none");
-
-    let symbol = "graph-symbol-detail-request-v10.json";
-    assert!(matches!(
-        command(symbol),
-        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
-    ));
-    assert!(matches!(
-        before::<Request>(symbol, r#","detail":true"#).command,
-        Command::GraphSymbol { detail: false, .. }
-    ));
-    let Outcome::Graph {
-        symbols,
-        resolution,
-        ..
-    } = outcome("graph-symbol-detail-response-v10.json")
-    else {
-        panic!("a symbol");
-    };
-    assert_eq!(resolution.as_deref(), Some("name"));
-    let symbol = &symbols[0];
-    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
-    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
-    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
-    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
 }
 
 /// Each refusal event is stored as its own line of JSON.
@@ -775,10 +750,10 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
 }
 
 const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_blind_spots graph_export graph_impact \
-    graph_import graph_inflight graph_map graph_path history intent_plan observe_remote observe_wake outline_read \
-    plan_work record_git_trouble record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn \
-    report report_keys reserve retire_example show_example today trails usage wake_answer \
-    wake_attach wake_disable wake_enable";
+    graph_import graph_inflight graph_map graph_path graph_symbol history intent_plan observe_remote observe_wake \
+    outline_read plan_work record_git_trouble record_usage remote_disable remote_enable remote_outbox remote_published remote_sent \
+    remote_withdrawn report report_keys reserve retire_example show_example today trails usage \
+    wake_answer wake_attach wake_disable wake_enable";
 
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {

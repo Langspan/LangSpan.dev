@@ -215,11 +215,6 @@ Usage: langspan --help
   land-cancel WORKSPACE --onto BRANCH --request-id ID
                                  Stop the waiting landing ID; it pushes nothing.
                                  Clears a landing an earlier version left held
-  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
-                                 [--detail]: with its body digest, calls, callers
-                                 by name, notes on its file and last check;
-                                 [--renamed]: under the newest name a recorded
-                                 rename of NAME leads to
   graph references WORKSPACE NAME  Where a name is defined and where it is mentioned
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open

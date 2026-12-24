@@ -97,9 +97,9 @@ CREATE TABLE files (
 CREATE INDEX files_by_content ON files(content, workspace_id);
 CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
 CREATE TABLE mentions (
-    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL, calls TEXT NOT NULL,
+    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
     PRIMARY KEY (name, content)) WITHOUT ROWID;
-CREATE INDEX mentions_by_content ON mentions(content, calls);
+CREATE INDEX mentions_by_content ON mentions(content);
 CREATE TRIGGER content_left AFTER DELETE ON files
 WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
     DELETE FROM mentions WHERE content = old.content;
@@ -112,12 +112,7 @@ WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
 END;
 CREATE VIEW mentioned AS
     SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
-    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content
-    WHERE m.lines != '[]';
-CREATE VIEW called AS
-    SELECT f.workspace_id, f.path, m.name AS callee, c.value AS line
-    FROM files f CROSS JOIN mentions m ON m.content = f.content CROSS JOIN json_each(m.calls) c
-    WHERE m.calls != '[]';
+    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;
 CREATE TABLE unread (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
@@ -167,7 +162,7 @@ fn writer(path: &Path) -> Result<Connection, Failure> {
 }
 
 /// The row of `contents` for these bytes read as this language, written with
-/// its mentions and calls when no checkout had it yet.
+/// its mentions when no checkout had it yet.
 fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
     let known = tx
         .prepare_cached("SELECT id FROM contents WHERE key = ?1")?
@@ -179,25 +174,16 @@ fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Re
     tx.prepare_cached("INSERT INTO contents(key) VALUES (?1)")?
         .execute([key])?;
     let id = tx.last_insert_rowid();
-    let mut names: BTreeMap<&str, (Vec<u32>, Vec<u32>)> = BTreeMap::new();
+    let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
         names
             .entry(&reference.name)
             .or_default()
-            .0
             .push(reference.line);
     }
-    for call in &file.calls {
-        names.entry(&call.name).or_default().1.push(call.line);
-    }
-    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3, ?4)")?;
-    for (name, (lines, calls)) in names {
-        insert.execute(params![
-            name,
-            id,
-            serde_json::to_string(&lines)?,
-            serde_json::to_string(&calls)?
-        ])?;
+    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3)")?;
+    for (name, lines) in names {
+        insert.execute(params![name, id, serde_json::to_string(&lines)?])?;
     }
     Ok(id)
 }

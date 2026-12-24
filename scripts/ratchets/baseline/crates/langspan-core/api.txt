@@ -33,9 +33,7 @@ CONTEXT_FILES
 CONTEXT_NAMES
 COVERAGE_PATHS
 CallBreak
-CallCount
 CallSite
-Callers
 Capabilities
 ChangeKind
 ChangedPath
@@ -113,7 +111,6 @@ KnownVersion
 LINE_HORIZON_MS
 Landing
 LandingAttempt
-LastCheck
 LastTests
 Lease
 LeaseRelation
@@ -132,7 +129,6 @@ MAX_AUTO_CHECK_ARGS
 MAX_AUTO_CHECK_ARG_BYTES
 MAX_AUTO_CHECK_TIMEOUT_S
 MAX_BATCH_OPERATIONS
-MAX_CALLER_SITES
 MAX_CALL_BREAKS
 MAX_CALL_SITES
 MAX_CAUSE_DEPENDENTS
@@ -173,17 +169,13 @@ MAX_REFUSALS
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
-MAX_RENAMES
-MAX_RENAME_HOPS
 MAX_REPORT_DEPENDENT_PATHS
 MAX_RETENTION_DAYS
 MAX_REWRITTEN
 MAX_SWARM
-MAX_SYMBOL_CALLS
 MAX_SYMBOL_FINDINGS
 MAX_SYMBOL_FINDINGS_NOTE
 MAX_SYMBOL_FINDING_TEXT
-MAX_SYMBOL_NOTES
 MAX_TAGS
 MAX_TEST_NAMES
 MAX_TEST_NAME_BYTES
@@ -280,7 +272,6 @@ RefusalKind
 Region
 RemoteLink
 RemotePeer
-Rename
 Request
 Reservation
 Response
@@ -339,7 +330,6 @@ SwarmWaitingMember
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
-SymbolNote
 SymbolRef
 TAG_BYTES
 TURN_WAITER_SILENCE_MS
@@ -414,7 +404,6 @@ rank_inputs
 recall_notes
 remember_lookups
 rename_evidence_words
-renamed_to
 restore_status
 reversals
 session_seen_due

@@ -390,12 +390,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "symbol"]),
-        switches: &["--detail", "--rank", "--renamed"],
-        values: &["--limit", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.starts_with(&["graph", "references"]),
         values: &["--limit"],
         ..Flags::NONE

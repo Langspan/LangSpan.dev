@@ -10,7 +10,7 @@ use crate::{
     DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
     InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef, Note,
     Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent,
-    Rename, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
     StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
     WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
@@ -444,17 +444,8 @@ pub enum Outcome {
     Graph {
         symbols: Vec<SymbolRef>,
         references: Vec<NameRef>,
-        /// `name` on a detailed symbol lookup: callers are found by name,
-        /// not resolved. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        resolution: Option<String>,
         coverage: GraphCoverage,
         truncated: bool,
-        /// `graph symbol --renamed` of a name with a recorded rename: the
-        /// renames followed, in order; `symbols` are the last new name's.
-        /// Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        renamed: Option<Vec<Rename>>,
     },
     /// Only names with at least one definition, in the order asked.
     GraphContext {

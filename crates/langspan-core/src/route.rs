@@ -43,8 +43,7 @@ impl Command {
     pub fn route(&self) -> Route {
         match self {
             Command::Version => Route::Internal,
-            Command::GraphSymbol { .. }
-            | Command::GraphReferences { .. }
+            Command::GraphReferences { .. }
             | Command::GraphContext { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }

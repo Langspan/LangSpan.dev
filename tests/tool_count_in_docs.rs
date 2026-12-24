@@ -228,7 +228,7 @@ fn command_forms(source: &str) -> Vec<String> {
 
 /// The command each form names: its first word, and its second when the
 /// first leads a group of subcommands (two or more forms whose second word
-/// is a subcommand, as `graph symbol` and `graph map` are).
+/// is a subcommand, as `graph references` and `graph map` are).
 fn command_names(forms: &[String]) -> BTreeSet<String> {
     let subcommand = |word: &str| {
         word.len() >= 3
@@ -277,7 +277,7 @@ fn names_command(page: &str, name: &str) -> bool {
 #[test]
 fn the_command_name_reader_groups_subcommands_only() {
     let forms: Vec<String> = [
-        "graph symbol w name",
+        "graph references w name",
         "graph map w",
         "policy w",
         "policy set w conflict refuse --request-id r1",
@@ -289,7 +289,7 @@ fn the_command_name_reader_groups_subcommands_only() {
     .map(str::to_owned)
     .to_vec();
     let names: Vec<String> = command_names(&forms).into_iter().collect();
-    let expected = ["graph map", "graph symbol", "land", "policy", "status"];
+    let expected = ["graph map", "graph references", "land", "policy", "status"];
     assert_eq!(names, expected);
     assert!(names_command("Run `langspan land`.", "land"));
     assert!(!names_command("Run `langspan land-queue`.", "land"));

@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 8;
+const SCHEMA: i64 = 9;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -72,7 +72,6 @@ mod query;
 mod write;
 
 pub use head::InflightRow;
-pub use query::{LAST_CHECK_RECORDS, last_checks};
 pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
 
 impl Index {
@@ -327,7 +326,7 @@ impl Index {
 mod review_regressions {
     use super::*;
     use super::{head::*, write::*};
-    use langspan_core::{GraphCoverage, SymbolRef};
+    use langspan_core::GraphCoverage;
     use langspan_graph::MAX_SOURCE_BYTES;
     use rusqlite::OptionalExtension;
     use std::fs;
@@ -418,12 +417,13 @@ mod review_regressions {
         let path = dir.0.join("graph.sqlite3");
         let wal = dir.0.join("graph.sqlite3-wal");
         let reader = Index::open_reader(&path).unwrap();
+        let upload = ("src/api.rs", "pub fn upload() {}\n");
         pass(&dir, &mut writer, &[CALLER]);
         for round in 0..8 {
             let snapshot = reader.connection.unchecked_transaction().unwrap();
             let symbols = reader.symbol("w", "upload", 10).unwrap();
             assert!(symbols.is_empty());
-            pass(&dir, &mut writer, &[UPLOAD, CALLER]);
+            pass(&dir, &mut writer, &[upload, CALLER]);
             let pinned = fs::metadata(&wal).unwrap().len();
             assert!(pinned > 0);
             assert!(reader.symbol("w", "upload", 10).unwrap().is_empty());
@@ -1028,54 +1028,6 @@ mod review_regressions {
             .unwrap();
         assert_eq!(symbols.len(), 1);
         assert_eq!((coverage.indexable_files, coverage.current_files), (2, 2));
-    }
-
-    const UPLOAD: (&str, &str) = (
-        "src/api.rs",
-        "pub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\npub fn other() -> u8 { 1 }\n",
-    );
-    const CLI: (&str, &str) = ("src/cli.rs", "fn main() {\n    api::upload(\"a\");\n}\n");
-    const WEB: (&str, &str) = (
-        "src/web.rs",
-        "fn serve() {\n\n    upload(\"b\");\n    upload(\"c\");\n}\n",
-    );
-
-    fn upload_with_detail(index: &Index) -> SymbolRef {
-        let mut symbol = index.symbol("w", "upload", 10).unwrap().remove(0);
-        index.add_detail("w", &mut symbol).unwrap();
-        symbol
-    }
-
-    #[test]
-    fn detail_counts_the_calls_inside_a_definition_and_its_callers_elsewhere() {
-        let (dir, mut index) = setup("detail");
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        let upload = upload_with_detail(&index);
-        let call = |name: &str, count, line| langspan_core::CallCount {
-            name: name.into(),
-            count,
-            line,
-        };
-        assert_eq!(
-            upload.calls.as_deref(),
-            Some(&[call("open", 2, 2), call("hash", 1, 4)][..])
-        );
-        assert_eq!(
-            upload.callers,
-            Some(langspan_core::Callers {
-                count: 3,
-                sites: vec![
-                    "src/cli.rs:2".into(),
-                    "src/web.rs:3".into(),
-                    "src/web.rs:4".into()
-                ],
-            })
-        );
-        let plain = index.symbol("w", "upload", 10).unwrap().remove(0);
-        assert_eq!(
-            (plain.body_digest, plain.calls, plain.callers),
-            (None, None, None)
-        );
     }
 
     /// Run Git in `dir` and return its trimmed standard output.

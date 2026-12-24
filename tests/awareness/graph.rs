@@ -231,19 +231,6 @@ impl World {
     fn work(&self) -> PathBuf {
         self.base.join("work")
     }
-    /// `graph symbol --detail`, waiting until `done` holds.
-    fn detail(&self, what: &str, name: &str, done: impl Fn(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", name, "--detail", "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            if done(&outcome) {
-                return outcome;
-            }
-            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
     fn cli(&self, args: &[&str]) -> (i32, String) {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -289,6 +276,30 @@ impl World {
                 return outcome;
             }
             assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    /// Wait until the note `id` is about `path` alone.
+    fn wait_for_note(&self, id: &str, path: &str) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, text) = self.cli(&["status", "--json"]);
+            let status: Value = serde_json::from_str(&text).unwrap();
+            let notes = status["outcome"]["state"]["notes"]["app"].clone();
+            let paths: Vec<Value> = notes
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|note| note["note_id"] == id)
+                .map(|note| note["paths"].clone())
+                .collect();
+            if paths == [json!([path])] {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the note never moved to {path}: {notes:#}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -625,139 +636,6 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
     });
     let human = w.cli(&["graph", "references", "app", "upload"]).1;
     assert!(human.contains("by name, not resolved uses"), "{human}");
-}
-
-/// The `upload` function of `src/upload.rs` in the detail test: it calls
-/// `open` twice and `hash` once.
-const UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    let file = open(path);\n    let again = open(path);\n    hash(file, again)\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n";
-
-fn upload_function(outcome: &Value) -> Option<&Value> {
-    outcome["symbols"]
-        .as_array()?
-        .iter()
-        .find(|symbol| symbol["kind"] == "function")
-}
-
-#[test]
-fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() {
-    let mut w = World::new();
-    fs::write(w.work().join("src/upload.rs"), UPLOAD).unwrap();
-    fs::write(
-        w.work().join("src/api.rs"),
-        "fn serve() {\n    upload::upload(\"b\");\n}\n",
-    )
-    .unwrap();
-    let ready = |outcome: &Value| {
-        outcome["coverage"]["current_files"] == 4
-            && upload_function(outcome).is_some_and(|symbol| symbol["calls"] != json!([]))
-    };
-    let found = w.detail("upload with its calls", "upload", ready);
-    assert_eq!(found["resolution"], "name", "{found:#}");
-    let upload = upload_function(&found).unwrap();
-    assert_eq!(
-        upload["calls"],
-        json!([{"name": "open", "count": 2, "line": 2}, {"name": "hash", "count": 1, "line": 4}])
-    );
-    assert_eq!(
-        upload["callers"],
-        json!({"count": 2, "sites": ["src/api.rs:2", "src/main.rs:4"]})
-    );
-    assert_eq!(upload["notes"], json!([]));
-    assert!(
-        upload.get("last_check").is_none(),
-        "no check yet: {upload:#}"
-    );
-    assert!(
-        !upload.to_string().contains("let file"),
-        "no source body is returned"
-    );
-
-    for (id, text, paths) in [
-        (
-            "note-file",
-            "The response field is named upload_id.",
-            &["src/upload.rs"][..],
-        ),
-        ("note-wide", "Release freeze until Friday", &[][..]),
-    ] {
-        let mut args = vec!["remember", "app", text];
-        args.extend(paths);
-        args.extend(["--request-id", id]);
-        let (code, text) = w.cli(&args);
-        assert_eq!(code, 0, "{text}");
-    }
-    let (code, text) = w.cli(&["check", "run", "app", "--name", "unit", "--", "true"]);
-    assert_eq!(code, 0, "{text}");
-    let tree = text
-        .split("passed on tree ")
-        .nth(1)
-        .and_then(|rest| rest.split(|c: char| !c.is_ascii_hexdigit()).next())
-        .unwrap_or_else(|| panic!("no tree in: {text}"))
-        .to_owned();
-    let found = w.detail("the note and the check", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol.get("last_check").is_some())
-    });
-    let upload = upload_function(&found).unwrap().clone();
-    assert_eq!(
-        upload["notes"],
-        json!([{"id": "note-file", "text": "The response field is named upload_id."}])
-    );
-    assert_eq!(
-        upload["last_check"],
-        json!({"name": "unit", "result": "passed", "tree": tree})
-    );
-    let human = w.cli(&["graph", "symbol", "app", "upload", "--detail"]).1;
-    assert!(human.contains("open ×2 (line 2)"), "{human}");
-    assert!(
-        human.contains(r#"note note-file: "The response field is named upload_id.""#),
-        "quoted: {human}"
-    );
-
-    w.stop_daemon();
-    let state = w.base.join("state");
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = fs::remove_file(state.join(format!("graph.sqlite3{suffix}")));
-    }
-    w.start_daemon();
-    let rebuilt = w.detail("the rebuilt index", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 4
-            && upload_function(outcome).is_some_and(|symbol| symbol.get("last_check").is_some())
-    });
-    assert_eq!(upload_function(&rebuilt).unwrap(), &upload);
-
-    fs::write(
-        w.work().join("src/upload.rs"),
-        UPLOAD.replace("\"admin\"", "\"root\""),
-    )
-    .unwrap();
-    let edited = w.detail("the edit to gate", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["digest"] != upload["digest"])
-    });
-    let after = upload_function(&edited).unwrap();
-    assert_eq!(after["body_digest"], upload["body_digest"]);
-    assert_eq!(after["body_digest"].as_str().unwrap().len(), 64);
-    assert!(after.get("last_check").is_none(), "{after:#}");
-
-    let plain = w.graph("references", "upload");
-    let keys =
-        |value: &Value| -> Vec<String> { value.as_object().unwrap().keys().cloned().collect() };
-    assert_eq!(
-        keys(&plain),
-        ["type", "symbols", "references", "coverage", "truncated"]
-    );
-    assert_eq!(
-        keys(upload_function(&plain).unwrap()),
-        [
-            "path",
-            "name",
-            "kind",
-            "line",
-            "end_line",
-            "signature",
-            "exported",
-            "digest"
-        ]
-    );
 }
 
 #[test]
@@ -1612,10 +1490,7 @@ fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
         "ws-plain",
     ]);
     assert_eq!(code, 0, "{text}");
-    for args in [
-        &["graph", "symbol", "app", "upload", "--json"][..],
-        &["graph", "references", "app", "upload", "--json"][..],
-    ] {
+    for args in [&["graph", "references", "app", "upload", "--json"][..]] {
         let (code, text) = w.cli(args);
         assert_eq!(code, 0, "{args:?}: {text}");
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
@@ -2454,124 +2329,6 @@ fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rena
     );
 }
 
-/// Roadmap D7: `graph symbol OLD --renamed` answers with the definition
-/// under its new name, and says which rename led there.
-#[test]
-fn a_symbol_lookup_with_renamed_follows_a_rename_to_the_new_name() {
-    let w = World::new();
-    w.wait_for("the first index", "references", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "bob",
-        "b1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    recorded(&w, "upload", 1);
-    let plain = w.graph("references", "upload");
-    assert_eq!(upload_function(&plain), None, "{plain:#}");
-    assert!(plain.get("renamed").is_none(), "{plain:#}");
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(
-        outcome["renamed"],
-        json!([{"name": "upload", "after_name": "send", "kind": "function",
-                "path": "src/upload.rs", "evidence": "same_body",
-                "after": "pub fn send(path: &str) -> bool"}]),
-        "{outcome:#}"
-    );
-    assert_eq!(outcome["symbols"][0]["name"], "send", "{outcome:#}");
-    assert_eq!(
-        outcome["symbols"][0]["path"], "src/upload.rs",
-        "{outcome:#}"
-    );
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""upload" was renamed to "send" in "src/upload.rs" (same body)"#),
-        "{text}"
-    );
-    let gate = w
-        .cli(&["graph", "symbol", "app", "gate", "--renamed", "--json"])
-        .1;
-    let gate = serde_json::from_str::<Value>(&gate).unwrap()["outcome"].clone();
-    assert!(gate.get("renamed").is_none(), "{gate:#}");
-    assert_eq!(gate["symbols"][0]["name"], "gate", "{gate:#}");
-}
-
-/// Roadmap D7: once a new file defines the old name again, `graph symbol
-/// OLD --renamed` answers with that definition. A file's first indexing
-/// tells no addition, so the lookup checks the index, not only notices.
-#[test]
-fn a_symbol_lookup_with_renamed_answers_an_old_name_a_new_file_defines_again() {
-    let w = World::new();
-    w.wait_for("the first index", "references", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "bob",
-        "b1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    recorded(&w, "upload", 1);
-    w.edits(
-        "bob",
-        "b2",
-        "src/again.rs",
-        "pub fn upload(path: &str) -> bool {\n    path.len() > 2\n}\n",
-    );
-    w.wait_for("the new file", "references", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["path"] == "src/again.rs")
-    });
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert!(outcome.get("renamed").is_none(), "{outcome:#}");
-    assert_eq!(
-        upload_function(&outcome).map(|symbol| &symbol["path"]),
-        Some(&json!("src/again.rs")),
-        "{outcome:#}"
-    );
-}
-
-/// Roadmap D7: a definition of another kind under the old name does not
-/// erase a remembered rename. After `upload` the function becomes `send`,
-/// adding `pub struct upload` to the same indexed file tells an addition
-/// of a type, and `graph symbol upload --renamed` still follows the
-/// function's rename to `send`.
-#[test]
-fn a_symbol_lookup_with_renamed_keeps_a_rename_when_another_kind_takes_the_old_name() {
-    let w = World::new();
-    w.wait_for("the first index", "references", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let renamed = original.replace("pub fn upload(", "pub fn send(");
-    w.edits("bob", "b1", "src/upload.rs", &renamed);
-    recorded(&w, "upload", 1);
-    w.edits(
-        "bob",
-        "b2",
-        "src/upload.rs",
-        &format!("{renamed}\n#[allow(non_camel_case_types)]\npub struct upload;\n"),
-    );
-    w.wait_for("the struct", "references", "upload", |outcome| {
-        outcome["symbols"]
-            .as_array()
-            .is_some_and(|symbols| symbols.iter().any(|symbol| symbol["kind"] == "type"))
-    });
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(outcome["renamed"][0]["after_name"], "send", "{outcome:#}");
-    assert_eq!(outcome["renamed"][0]["kind"], "function", "{outcome:#}");
-}
-
 /// Roadmap D7: after `git mv src/upload.rs src/transfer.rs`, the file's
 /// notes are found under the new path.
 #[test]
@@ -2609,19 +2366,11 @@ fn a_git_mv_keeps_notes_under_the_new_path() {
         ),
         "{moved:#}"
     );
-    let detail = w.detail("upload under its new path", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["path"] == "src/transfer.rs")
-    });
-    assert_eq!(
-        upload_function(&detail).unwrap()["notes"],
-        json!([{"id": "note-upload", "text": "upload must stay idempotent"}]),
-        "{detail:#}"
-    );
+    w.wait_for_note("note-upload", "src/transfer.rs");
 }
 
 /// Roadmap D7: a file with only private definitions, moved whole, takes its
-/// notes along too, so a detailed lookup of a private helper at its new
-/// path still shows them.
+/// notes along too.
 #[test]
 fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     let w = World::with_files(
@@ -2648,15 +2397,7 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     ]);
     assert_eq!(code, 0, "{text}");
     git(&w.work(), &["mv", "src/helper.rs", "src/assist.rs"]);
-    let detail = w.detail("helper under its new path", "helper", |outcome| {
-        outcome["symbols"][0]["path"] == "src/assist.rs"
-            && outcome["symbols"][0]["notes"] != json!([])
-    });
-    assert_eq!(
-        detail["symbols"][0]["notes"],
-        json!([{"id": "note-helper", "text": "helper must stay pure"}]),
-        "{detail:#}"
-    );
+    w.wait_for_note("note-helper", "src/assist.rs");
 }
 
 /// Roadmap D7 (review comment 4709958639): a file with no definitions at
@@ -2684,27 +2425,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
     ]);
     assert_eq!(code, 0, "{text}");
     git(&w.work(), &["mv", "src/prelude.rs", "src/common.rs"]);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["status", "--json"]);
-        let status: Value = serde_json::from_str(&text).unwrap();
-        let notes = status["outcome"]["state"]["notes"]["app"].clone();
-        let paths: Vec<Value> = notes
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|note| note["note_id"] == "note-prelude")
-            .map(|note| note["paths"].clone())
-            .collect();
-        if paths == [json!(["src/common.rs"])] {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the note never moved to src/common.rs: {notes:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.wait_for_note("note-prelude", "src/common.rs");
 }
 
 /// Roadmap D7 (review comment 4707328127): an unchanged file moved
@@ -2740,16 +2461,7 @@ fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
             "{found:#}"
         );
     }
-    let detail = w.detail("upload back under the new path", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| {
-            symbol["path"] == "src/transfer.rs" && symbol["notes"] != json!([])
-        })
-    });
-    assert_eq!(
-        upload_function(&detail).unwrap()["notes"],
-        json!([{"id": "note-upload", "text": "upload must stay idempotent"}]),
-        "{detail:#}"
-    );
+    w.wait_for_note("note-upload", "src/transfer.rs");
 }
 
 const PARSE_CONFIG: &[(&str, &str)] = &[
@@ -3538,41 +3250,6 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
         "{line}"
     );
     assert!(!line.contains("is editing it"), "{line}");
-
-    let (code, text) = w.cli(&[
-        "graph",
-        "symbol",
-        "tree",
-        "parse_config",
-        "--renamed",
-        "--rank",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
-    assert_eq!(
-        (
-            &outcome["renamed"][0]["name"],
-            &outcome["renamed"][0]["after_name"]
-        ),
-        (&json!("parse_config"), &json!("load_config")),
-        "{outcome:#}"
-    );
-    let symbol = &outcome["symbols"][0];
-    assert_eq!(
-        (&symbol["name"], &symbol["path"], &symbol["rank_reasons"]),
-        (
-            &json!("load_config"),
-            &json!("src/config.rs"),
-            &json!([{"reason": "exported"}])
-        ),
-        "{outcome:#}"
-    );
-    assert_eq!(
-        (&symbol["dependents"], &symbol["dependent_count"]),
-        (&json!([]), &json!(0)),
-        "{outcome:#}"
-    );
 }
 
 /// Issue #217, fourth acceptance criterion: an uncommitted change keeps its
@@ -3599,7 +3276,6 @@ fn an_uncommitted_rename_whose_session_ended_is_not_told() {
 /// #328), so splitting that file moves no test.
 mod library {
     use langspan::graph::{Index, Notice, ScanView};
-    use langspan_core::SymbolRef;
     use std::{
         fs,
         path::{Path, PathBuf},
@@ -3911,46 +3587,20 @@ mod library {
         "src/api.rs",
         "pub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\npub fn other() -> u8 { 1 }\n",
     );
-    const CLI: (&str, &str) = ("src/cli.rs", "fn main() {\n    api::upload(\"a\");\n}\n");
-    const WEB: (&str, &str) = (
-        "src/web.rs",
-        "fn serve() {\n\n    upload(\"b\");\n    upload(\"c\");\n}\n",
-    );
-
-    fn upload_with_detail(index: &Index) -> SymbolRef {
-        let mut symbol = index.symbol("w", "upload", 10).unwrap().remove(0);
-        index.add_detail("w", &mut symbol).unwrap();
-        symbol
-    }
 
     #[test]
-    fn a_body_digest_changes_only_with_the_definitions_own_bytes() {
-        let (dir, mut index) = setup("body");
-        pass(&dir, &mut index, &[UPLOAD, CLI]);
-        let before = upload_with_detail(&index);
-        let elsewhere = UPLOAD.1.replace("{ 1 }", "{ 2 }");
-        pass(&dir, &mut index, &[(UPLOAD.0, &elsewhere), CLI]);
-        let after = upload_with_detail(&index);
-        assert_ne!(before.digest, after.digest, "the file changed");
-        assert_eq!(before.body_digest, after.body_digest, "upload did not");
-        assert_eq!(before.body_digest.as_ref().unwrap().len(), 64);
-        let inside = UPLOAD.1.replace("hash(a, b)", "hash(b, a)");
-        pass(&dir, &mut index, &[(UPLOAD.0, &inside), CLI]);
-        assert_ne!(upload_with_detail(&index).body_digest, after.body_digest);
-    }
-
-    #[test]
-    fn a_deleted_index_is_rebuilt_with_the_same_calls() {
+    fn a_deleted_index_is_rebuilt_with_the_same_answer() {
         let (dir, mut index) = setup("rebuild");
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        let before = upload_with_detail(&index);
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        let before = index.symbol("w", "upload", 10).unwrap();
+        assert_eq!(before.len(), 1);
         drop(index);
         for suffix in ["", "-wal", "-shm"] {
             let _ = fs::remove_file(dir.0.join(format!("graph.sqlite3{suffix}")));
         }
         let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        assert_eq!(upload_with_detail(&index), before);
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        assert_eq!(index.symbol("w", "upload", 10).unwrap(), before);
     }
 
     #[test]

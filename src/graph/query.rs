@@ -1,16 +1,10 @@
-//! Read queries over the index: symbols, references, impact, paths
-//! between symbols and the repository map.
+//! Read queries over the index: definitions, mentions and what depends on them.
 
-use super::write::read_exact_version;
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
-use langspan_graph::{Language, MAX_SOURCE_BYTES};
+use langspan_graph::Language;
 use rusqlite::params;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    time::Instant,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Every project's contents that mention a name, counted up to 256.
 pub(super) const CONTENTS_WITH_NAME: &str =
@@ -301,66 +295,6 @@ impl Index {
         )
     }
 
-    /// Populate body digest, callees within its lines, and outside call sites
-    /// for one definition. All by name; nothing is resolved.
-    pub fn add_detail(&self, workspace_id: &str, symbol: &mut SymbolRef) -> Result<(), Failure> {
-        let (path, line, end) = (&symbol.path, symbol.line, symbol.end_line);
-        symbol.body_digest = self.query_opt(
-            "SELECT body_digest FROM symbols WHERE workspace_id = ?1 AND path = ?2
-             AND line = ?3 AND end_line = ?4 AND name = ?5 AND kind = ?6",
-            params![workspace_id, path, line, end, symbol.name, symbol.kind],
-            |r| r.get(0),
-        )?;
-        let calls = self.query_all(
-            "SELECT callee, count(*), min(line) FROM called
-             WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
-             GROUP BY callee ORDER BY min(line), callee LIMIT ?5",
-            params![
-                workspace_id,
-                path,
-                line,
-                end,
-                langspan_core::MAX_SYMBOL_CALLS
-            ],
-            |r| {
-                Ok(langspan_core::CallCount {
-                    name: r.get(0)?,
-                    count: r.get(1)?,
-                    line: r.get(2)?,
-                })
-            },
-        )?;
-        const OUTSIDE: &str = "FROM mentions m CROSS JOIN files f
-             ON f.content = m.content AND f.workspace_id = ?1 CROSS JOIN json_each(m.calls) c
-             WHERE m.name = ?5 AND NOT (f.path = ?2 AND c.value BETWEEN ?3 AND ?4)";
-        let count: u32 = self.query_one(
-            &format!("SELECT count(*) {OUTSIDE}"),
-            params![workspace_id, path, line, end, symbol.name],
-            |r| r.get(0),
-        )?;
-        let sites = self.query_all(
-            &format!("SELECT f.path, c.value {OUTSIDE} ORDER BY f.path, c.value LIMIT ?6"),
-            params![
-                workspace_id,
-                path,
-                line,
-                end,
-                symbol.name,
-                langspan_core::MAX_CALLER_SITES
-            ],
-            |r| {
-                Ok(format!(
-                    "{}:{}",
-                    r.get::<_, String>(0)?,
-                    r.get::<_, u32>(1)?
-                ))
-            },
-        )?;
-        symbol.calls = Some(calls);
-        symbol.callers = Some(langspan_core::Callers { count, sites });
-        Ok(())
-    }
-
     /// Definitions named `name`, at most `limit + 1` so truncation shows.
     pub fn symbol(
         &self,
@@ -513,91 +447,6 @@ fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
         digest: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
         ..SymbolRef::default()
     })
-}
-
-/// Check records a detailed lookup compares, newest conclusive first.
-pub const LAST_CHECK_RECORDS: usize = 8;
-
-/// For each of `files` (path to indexed digest), the newest conclusive check
-/// record whose tree holds those exact raw Git blob bytes at that path.
-pub fn last_checks(
-    root: &Path,
-    files: &BTreeMap<String, String>,
-    records: &[langspan_core::CheckRecord],
-    deadline: Instant,
-) -> BTreeMap<String, langspan_core::LastCheck> {
-    use langspan_core::CheckResult;
-    let blobs: BTreeMap<&str, [Option<String>; 2]> = files
-        .iter()
-        .take_while(|_| Instant::now() < deadline)
-        .filter_map(|(path, digest)| {
-            let bytes = read_exact_version(root, path, digest, MAX_SOURCE_BYTES)?;
-            let id = |len| crate::git::observer::blob_id(&bytes, len);
-            Some((path.as_str(), [id(40), id(64)]))
-        })
-        .collect();
-    let mut found = BTreeMap::new();
-    let conclusive = records.iter().filter_map(|r| match r.result {
-        CheckResult::Passed {} => Some((r, "passed")),
-        CheckResult::Failed { .. } => Some((r, "failed")),
-        CheckResult::Inconclusive {} => None,
-    });
-    for (record, result) in conclusive.take(LAST_CHECK_RECORDS) {
-        let tree = record.tree_oid.as_str();
-        let pending: Vec<&str> = blobs
-            .keys()
-            .copied()
-            .filter(|p| !found.contains_key(*p))
-            .collect();
-        if pending.is_empty() || Instant::now() >= deadline {
-            break;
-        }
-        let format = match tree.len() {
-            40 => 0,
-            64 => 1,
-            _ => continue,
-        };
-        if !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
-            continue;
-        }
-        let mut args = vec![
-            "--literal-pathspecs",
-            "ls-tree",
-            "--full-tree",
-            "-z",
-            tree,
-            "--",
-        ];
-        args.extend(&pending);
-        let Ok(listing) = crate::git::output(root, &args, deadline, 1 << 20) else {
-            continue;
-        };
-        for entry in listing.split(|&b| b == 0) {
-            let entry = String::from_utf8_lossy(entry);
-            let Some((meta, path)) = entry.split_once('\t') else {
-                continue;
-            };
-            let mut meta = meta.split(' ');
-            let (Some(_), Some("blob"), Some(oid)) = (meta.next(), meta.next(), meta.next()) else {
-                continue;
-            };
-            let matches = blobs
-                .get(path)
-                .and_then(|ids| ids.get(format))
-                .is_some_and(|id| id.as_deref() == Some(oid));
-            if matches && !found.contains_key(path) {
-                found.insert(
-                    path.to_owned(),
-                    langspan_core::LastCheck {
-                        name: record.name.clone(),
-                        result: result.into(),
-                        tree: tree.into(),
-                    },
-                );
-            }
-        }
-    }
-    found
 }
 
 /// The module name a file is imported by: its stem, or its directory for Go

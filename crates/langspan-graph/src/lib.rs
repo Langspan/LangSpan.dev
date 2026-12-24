@@ -243,12 +243,6 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     Ok(structure(language, &tree, source))
 }
 
-pub fn extract_with_calls(language: Language, source: &[u8]) -> Option<(FileGraph, Vec<Call>)> {
-    let (mut parser, tree) = calls::parsed(language, source).ok()?;
-    let found = calls::calls_in(language, &mut parser, &tree, source);
-    Some((structure(language, &tree, source), found))
-}
-
 fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> FileGraph {
     let mut graph = FileGraph {
         partial: tree.root_node().has_error(),

@@ -718,27 +718,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
     },
-    /// Read-only, answered from the derived index: where `name` is defined.
-    /// With `detail`, each definition also carries its body digest, calls,
-    /// callers, notes and last check (roadmap D1).
-    GraphSymbol {
-        workspace_id: String,
-        name: String,
-        limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        detail: bool,
-        /// Rank the definitions as a code briefing does and give each the
-        /// files that mention its name (roadmap C2).
-        #[serde(default, skip_serializing_if = "is_false")]
-        rank: bool,
-        /// The asking session, whose own files rank first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
-        /// Follow recorded renames of `name` to its newest name and look
-        /// that up instead (roadmap D7); the answer's `renamed` says which.
-        #[serde(default, skip_serializing_if = "is_false")]
-        renamed: bool,
-    },
     /// Read-only: where `name` is mentioned.
     GraphReferences {
         workspace_id: String,

@@ -2,7 +2,7 @@
 
 **For:** developers and agents who need to know where a name is defined, what
 mentions it, before they edit.
-**Covers:** the source index and its queries (`symbol`, `references`), interface
+**Covers:** the source index, `graph references`, interface
 notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
@@ -29,21 +29,16 @@ rule differs by language:
 | Ruby | a method is exported unless a bare `private` or `protected` precedes it in its class, it follows `private def`, or `private :name` names it; a constant unless `private_constant` names it | Only that text is read, not what runs: a method made private by `define_method` or a computed argument stays exported. A `Foo::Bar` class is the symbol `Bar`. |
 | PHP | a function, class, interface, trait, enum and top-level constant is exported; a method or class constant is exported unless `private` (`protected` counts, since a subclass in another file reaches it) | A property and a `define()` constant are not definitions. A `use` names a namespace and is not resolved to a file; a `require` or `include` of a literal path, or of `__DIR__ . '/path'`, is. |
 
-Replace `PROJECT` with a registered workspace, `upload` with the name to look
-up, and `src/api.rs` with the file to inspect:
+Replace `PROJECT` with a registered workspace and `upload` with the name to
+look up:
 
 ```sh
-langspan graph symbol PROJECT upload --limit 50 --json
-langspan graph symbol PROJECT upload --detail --json
 langspan graph references PROJECT upload --limit 50 --json
 ```
 
-| Query | Answers |
-| --- | --- |
-| `symbol` | definitions with their location, signature, export status and source digest |
-| `references` | the name's definitions with their location and signature, then the mentions of the name |
-
-These queries match names
+It answers with the name's definitions (location, signature, export status and
+source digest), then the mentions of the name. Definitions that would make the
+answer larger than 64 KiB are left out and `truncated` is true. It matches names
 without resolving scopes, types, modules or imports. Common names can produce
 unrelated matches; dynamic uses can be missed.
 
@@ -61,55 +56,22 @@ code is affected.
 | Other languages | outside the index |
 | First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
 
-## Look up a definition
+## Names in a prompt
 
-`symbol` returns definitions with their location, signature, export status and
-source digest. With `--detail` (MCP: `langspan_symbol` with `detail: true`),
-each definition also has these fields:
+At a prompt the code briefing lists the definitions of the names the prompt
+uses, in this order:
 
-| Field | Holds |
-| --- | --- |
-| `body_digest` | the SHA-256 of the definition's own bytes, which an edit elsewhere in the file does not change |
-| `calls` | up to 32 names called within the definition, each with a count and the line of the first call |
-| `callers` | how many call sites outside the definition use its name, and up to 8 of them as `path:line` |
-| `notes` | up to 4 remembered notes on its file (workspace-wide notes are not included); a note anchored to a definition is listed only with that definition, and only while its `anchor_state` is `current` |
-| `last_check` | the newest passed or failed check record, of the 8 newest, whose tree holds the file's indexed content; left out when none does, when the file is stored through a Git clean filter, or when the comparison does not finish within 300 ms |
-
-The answer has `resolution: "name"`: calls and callers are matched by name,
-not resolved, so a call of another function with the same name counts. No
-source body is returned. Definitions that would make the answer larger than
-64 KiB are left out and `truncated` is true.
-
-### Rank by what the session is doing
-
-With `--rank` (MCP: `langspan_symbol` with `rank: true`), definitions come in
-the order a prompt's code briefing uses:
-
-1. a file the session named by `--session ID` (MCP: `session_id`) edited or
-   read,
+1. a file the session edited or read,
 2. a file a live peer is editing,
 3. exported ones,
-4. path order.
+4. ones in a path or qualifier the prompt names (`store` in `store::upload`,
+   `upload.rs`),
+5. path order.
 
-Each has `rank_reasons` and `dependents`: up to 5 other files that mention its
-name, each with its `mentions` count, ranked the same way and then by most
-mentions, with `dependent_count` counting them all. The rules are fixed and
-listed in [ADR 0008](../adr/0008-derived-source-index.md). `--session` without
-`--rank` is refused.
-
-```text
-$ langspan graph symbol PROJECT upload --rank --session claude-code.alice
-src/store/upload.rs:14 function upload (exported) — pub fn upload(path: &Path) -> Result<()>
-  ranked by: the session edited this file; exported
-  used by: src/api/routes.rs (3 mention(s), session codex.bob is editing it), src/cli.rs (1 mention(s))
-tools/bench.rs:40 function upload — fn upload()
-  used by: src/api/routes.rs (3 mention(s), session codex.bob is editing it), src/cli.rs (1 mention(s))
-```
-
-At a prompt the code briefing ranks the same way, with the paths and
-qualifiers the prompt names (`store` in `store::upload`, `upload.rs`) ranked
-after exported definitions. The top definition comes first with why, and
-`used by` its ranked dependents.
+The top definition comes first with why, and `used by` its dependents: up to 5
+other files that mention its name, ranked the same way and then by most
+mentions. The rules are fixed and listed in
+[ADR 0008](../adr/0008-derived-source-index.md).
 
 Each definition carries its line range, so an agent can read only those lines
 before an edit. A list that names every file mentioning the name ends `no
@@ -156,33 +118,6 @@ two types, say), a definition added or removed is told as such, with how many
 there are now: `a second method "text" was added … (now 2 definitions with
 that name)`.
 
-### Find a renamed definition by its old name
-
-To find a renamed definition by its old name, add `--renamed` to `graph
-symbol` (MCP: `langspan_symbol` with `renamed: true`):
-
-```sh
-langspan graph symbol PROJECT fetch_user --renamed --json
-```
-
-```text
-"fetch_user" was renamed to "load_user" in "src/users.rs" (same body)
-src/users.rs:12 function load_user (exported) — pub fn load_user(id: u32) -> User
-```
-
-The answer's `renamed` lists the recorded renames followed, oldest first
-(`name`, `after_name`, `kind`, `path`, `evidence`, `after`), at most 8, and
-`symbols` are the last new name's definitions. A name never renamed, or
-defined again since, gets the answer it gets without the flag, with no
-`renamed`.
-
-Defined again means the index holds an exported definition of the old name
-with the renamed one's kind, in any file, including one indexed for the first
-time; a chain stops at the first old name defined again. Each rename after the
-first is of the first one's kind, so a method's rename never continues a
-function's chain. The daemon keeps the 256 newest renames per workspace,
-rebuilt from the event log when it starts; an older rename, or one whose event
-a compaction removed, is not followed.
 
 ## Signatures in flight in other worktrees
 

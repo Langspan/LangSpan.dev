@@ -101,7 +101,6 @@ vectors! {
         SetPolicy => "set-policy-command-v10.json",
         Holders => "holders-command-v10.json",
         RecordWait => "record-wait-command-v10.json",
-        GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",

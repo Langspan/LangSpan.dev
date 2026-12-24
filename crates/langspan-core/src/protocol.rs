@@ -40,7 +40,6 @@ pub const CAPABILITIES: &[&str] = &[
     "push_messages",
     "rename_held",
     "rename_holds",
-    "renames",
     "same_task",
     "sender_source",
     "sender_terminal",

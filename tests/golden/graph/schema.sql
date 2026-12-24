@@ -1,4 +1,4 @@
-user_version = 8
+user_version = 9
 
 -- index baselines_by_path on baselines
 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
@@ -13,7 +13,7 @@ CREATE INDEX imports_by_path ON imports(workspace_id, path);
 CREATE INDEX inflight_by_path ON inflight(workspace_id, path);
 
 -- index mentions_by_content on mentions
-CREATE INDEX mentions_by_content ON mentions(content, calls);
+CREATE INDEX mentions_by_content ON mentions(content);
 
 -- index symbols_by_name on symbols
 CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
@@ -54,7 +54,7 @@ CREATE TABLE inflight_files (
 
 -- table mentions on mentions
 CREATE TABLE mentions (
-    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL, calls TEXT NOT NULL,
+    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
     PRIMARY KEY (name, content)) WITHOUT ROWID;
 
 -- table passes on passes
@@ -101,14 +101,7 @@ WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
     DELETE FROM contents WHERE id = old.content;
 END;
 
--- view called on called
-CREATE VIEW called AS
-    SELECT f.workspace_id, f.path, m.name AS callee, c.value AS line
-    FROM files f CROSS JOIN mentions m ON m.content = f.content CROSS JOIN json_each(m.calls) c
-    WHERE m.calls != '[]';
-
 -- view mentioned on mentioned
 CREATE VIEW mentioned AS
     SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
-    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content
-    WHERE m.lines != '[]';
+    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;

@@ -17,10 +17,6 @@ use std::{
 mod inflight;
 use inflight::inflight_mentioned;
 
-/// How long a detailed symbol lookup may spend comparing check trees
-/// with Git. What is not compared by then has no `last_check`.
-const LAST_CHECK_BUDGET: Duration = Duration::from_millis(300);
-
 /// Answer an index query. The index is derived and may lag the working
 /// tree; `coverage` in the answer says by how much.
 pub(super) fn graph_query(
@@ -28,182 +24,38 @@ pub(super) fn graph_query(
     state: &State,
     command: &Command,
 ) -> Result<Outcome, String> {
-    let (workspace_id, limit) = match command {
-        Command::GraphSymbol {
-            workspace_id,
-            limit,
-            ..
-        }
-        | Command::GraphReferences {
-            workspace_id,
-            limit,
-            ..
-        } => (workspace_id, *limit),
-        _ => return Err("not an index query".into()),
+    let Command::GraphReferences {
+        workspace_id,
+        name,
+        limit,
+    } = command
+    else {
+        return Err("not an index query".into());
     };
+    let limit = *limit;
     let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
     if !(1..=crate::graph::MAX_RESULTS).contains(&limit) {
         return Err("limit must be between 1 and 200".into());
     }
     let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let failed = |error: Box<dyn std::error::Error + Send + Sync>| error.to_string();
-    let detail = matches!(command, Command::GraphSymbol { detail: true, .. });
-    let mut ranked_total = None;
-    let inputs = match command {
-        Command::GraphSymbol {
-            rank: true,
-            session_id,
-            ..
-        } => {
-            langspan_core::validate_rank(session_id.as_deref(), &[])
-                .map_err(|error| error.message)?;
-            Some(langspan_core::rank_inputs(
-                state,
-                workspace_id,
-                session_id.as_deref(),
-                &[],
-                now_ms(),
-            ))
-        }
-        Command::GraphSymbol {
-            session_id: Some(_),
-            ..
-        } => return Err("session_id ranks a query: send it with rank set".into()),
-        _ => None,
-    };
-    let mut renamed = match command {
-        Command::GraphSymbol {
-            name,
-            renamed: true,
-            ..
-        } => langspan_core::renamed_to(state, workspace_id, name),
-        _ => None,
-    };
     let ((mut symbols, mut references), coverage) = graph
-        .with_coverage(&of, |graph| match command {
-            Command::GraphSymbol { name, .. } => {
-                if let Some(hops) = renamed.as_mut() {
-                    defined_again(graph, workspace_id, hops)?;
-                }
-                renamed = renamed.take().filter(|hops| !hops.is_empty());
-                let name = renamed
-                    .as_ref()
-                    .and_then(|hops| hops.last())
-                    .map_or(name, |hop| &hop.after_name);
-                let mut symbols = match &inputs {
-                    Some(inputs) => {
-                        let (symbols, total) =
-                            ranked_definitions(graph, inputs, workspace_id, name, limit)?;
-                        ranked_total = Some(total);
-                        symbols
-                    }
-                    None => graph.symbol(workspace_id, name, limit)?,
-                };
-                if detail {
-                    for symbol in symbols.iter_mut().take(limit as usize) {
-                        graph.add_detail(workspace_id, symbol)?;
-                    }
-                }
-                Ok((symbols, Vec::new()))
-            }
-            Command::GraphReferences { name, .. } => Ok((
+        .with_coverage(&of, |graph| {
+            Ok((
                 graph.symbol(workspace_id, name, limit)?,
                 graph.references(workspace_id, name, limit)?,
-            )),
-            _ => Err("not a source index query".into()),
+            ))
         })
-        .map_err(failed)?;
-    let mut truncated = symbols.len() > limit as usize
-        || references.len() > limit as usize
-        || ranked_total.is_some_and(|total| total > limit);
+        .map_err(|error| error.to_string())?;
+    let mut truncated = symbols.len() > limit as usize || references.len() > limit as usize;
     symbols.truncate(limit as usize);
     references.truncate(limit as usize);
-    if detail {
-        add_notes_and_checks(state, workspace_id, &mut symbols);
-    }
     truncated |= fit_frame(&mut symbols, &(&references, &coverage));
     Ok(Outcome::Graph {
         symbols,
         references,
-        resolution: detail.then(|| "name".into()),
         coverage,
         truncated,
-        renamed,
     })
-}
-
-/// Cut `hops` at the first rename whose old name the index defines
-/// again, exported and of the same kind (roadmap D7). A file's first
-/// indexing tells no addition, so a name a new file brings back is
-/// found here, not from the notices.
-fn defined_again(
-    graph: &crate::graph::Index,
-    workspace_id: &str,
-    hops: &mut Vec<langspan_core::Rename>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    for (at, hop) in hops.iter().enumerate() {
-        let defined = graph
-            .symbol(workspace_id, &hop.name, crate::graph::MAX_RESULTS)?
-            .iter()
-            .any(|symbol| symbol.exported && symbol.kind == hop.kind);
-        if defined {
-            hops.truncate(at);
-            break;
-        }
-    }
-    Ok(())
-}
-
-/// What the coordinator, not the index, knows about each definition's
-/// file: notes that name it, and the newest conclusive check record
-/// whose tree holds its indexed content.
-fn add_notes_and_checks(
-    state: &State,
-    workspace_id: &str,
-    symbols: &mut [langspan_core::SymbolRef],
-) {
-    let notes = state.notes().get(workspace_id).map(Vec::as_slice);
-    let files: std::collections::BTreeMap<String, String> = symbols
-        .iter()
-        .map(|symbol| (symbol.path.clone(), symbol.digest.clone()))
-        .collect();
-    let checked = match (
-        state.workspaces().get(workspace_id),
-        state.checks().get(workspace_id),
-    ) {
-        (Some(workspace), Some(records)) => crate::graph::last_checks(
-            Path::new(&workspace.root),
-            &files,
-            records,
-            Instant::now() + LAST_CHECK_BUDGET,
-        ),
-        _ => Default::default(),
-    };
-    for symbol in symbols {
-        symbol.notes = Some(
-            notes
-                .unwrap_or_default()
-                .iter()
-                .filter(|note| match (&note.anchor, note.anchor_state) {
-                    (None, _) => note.paths.contains(&symbol.path),
-                    (Some(anchor), state) => {
-                        state == Some(langspan_core::AnchorState::Current)
-                            && anchor.name == symbol.name
-                            && anchor.path.as_ref() == Some(&symbol.path)
-                            && anchor.kind.as_ref().is_none_or(|kind| kind == &symbol.kind)
-                            && anchor.body_digest.is_some()
-                            && anchor.body_digest == symbol.body_digest
-                    }
-                })
-                .take(langspan_core::MAX_SYMBOL_NOTES)
-                .map(|note| langspan_core::SymbolNote {
-                    id: note.note_id.clone(),
-                    text: note.text.clone(),
-                })
-                .collect(),
-        );
-        symbol.last_check = checked.get(&symbol.path).cloned();
-    }
 }
 
 /// Keep the leading definitions whose answer fits one response frame.

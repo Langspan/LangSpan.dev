@@ -97,7 +97,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. }

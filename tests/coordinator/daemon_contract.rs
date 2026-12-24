@@ -212,16 +212,12 @@ fn error_code(outcome: &Outcome) -> &str {
     }
 }
 
-/// `graph symbol NAME --detail --limit LIMIT` in workspace `app`.
-fn symbol(name: &str, limit: u32) -> Command {
-    Command::GraphSymbol {
+/// `graph references NAME --limit LIMIT` in workspace `app`.
+fn references(name: &str, limit: u32) -> Command {
+    Command::GraphReferences {
         workspace_id: "app".into(),
         name: name.into(),
         limit,
-        detail: true,
-        rank: false,
-        session_id: None,
-        renamed: false,
     }
 }
 
@@ -410,11 +406,11 @@ fn long_paths() -> Vec<(String, String)> {
 fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
     let daemon = Daemon::start();
     daemon.checkout("app", "app", &long_paths());
-    let (frame, reply) = daemon.indexed(&symbol("target", 200), 410);
+    let (frame, reply) = daemon.indexed(&references("target", 200), 410);
     assert!(frame.len() <= MAX_FRAME_BYTES, "{}", frame.len());
     let kept = reply["outcome"]["symbols"].as_array().unwrap().len();
     let summary = format!(
-        "graph symbol --detail: {} bytes, {kept} of 210 definitions, truncated {}\n",
+        "graph references: {} bytes, {kept} of 210 definitions, truncated {}\n",
         steady_len(&frame),
         reply["outcome"]["truncated"]
     );

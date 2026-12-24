@@ -248,30 +248,14 @@ pub(crate) fn request(
                 confirm_messages: false,
                 confirm_inflight: false,
             },
-            [
-                "graph",
-                query @ ("symbol" | "references"),
-                workspace,
-                subject,
-            ] => {
+            ["graph", "references", workspace, subject] => {
                 let workspace_id: String = (*workspace).into();
                 let limit = u32::try_from(number(&mut options, "--limit", 50)?)
                     .map_err(|_| "--limit is too large")?;
-                match *query {
-                    "symbol" => Command::GraphSymbol {
-                        workspace_id,
-                        name: (*subject).into(),
-                        limit,
-                        detail: options.remove("--detail").is_some(),
-                        rank: options.remove("--rank").is_some(),
-                        session_id: options.remove("--session"),
-                        renamed: options.remove("--renamed").is_some(),
-                    },
-                    _ => Command::GraphReferences {
-                        workspace_id,
-                        name: (*subject).into(),
-                        limit,
-                    },
+                Command::GraphReferences {
+                    workspace_id,
+                    name: (*subject).into(),
+                    limit,
                 }
             }
             ["collisions", workspace] => Command::Collisions {
@@ -401,7 +385,6 @@ pub(crate) fn request(
                 | Command::StatusRecords { .. }
                 | Command::Events { .. }
                 | Command::Changes { .. }
-                | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }

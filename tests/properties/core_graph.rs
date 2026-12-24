@@ -102,7 +102,7 @@ fn index_checkout(
     scan(index, &folder, workspace, &checkout(versions), true);
 }
 
-/// Every answer that reads mentions or calls, for every name and path.
+/// Every answer that reads mentions, for every name and path.
 fn answers(index: &Index, workspace: &str) -> Vec<String> {
     let mut all = Vec::new();
     for name in ["f0", "f1", "f2", "shared"] {
@@ -134,10 +134,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
             "{:?}",
             index.name_in_more_than(workspace, name, 1).unwrap()
         ));
-        for mut symbol in index.symbol(workspace, name, 50).unwrap() {
-            index.add_detail(workspace, &mut symbol).unwrap();
-            all.push(format!("{symbol:?}"));
-        }
+        all.push(format!("{:?}", index.symbol(workspace, name, 50).unwrap()));
     }
     all
 }

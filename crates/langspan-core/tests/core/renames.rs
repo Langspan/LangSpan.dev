@@ -5,9 +5,7 @@
 //! and the file's notes and history follow it to the new path.
 use crate::records;
 
-use langspan_core::{
-    Command, Event, InterfaceChange, Note, Outcome, State, apply, decide, renamed_to,
-};
+use langspan_core::{Command, Event, InterfaceChange, Note, Outcome, State, apply, decide};
 use records::Change;
 
 fn ready() -> State {
@@ -203,7 +201,7 @@ fn a_stored_change_without_a_new_name_reads_and_a_rename_round_trips() {
 }
 
 /// Roadmap D7: a rename recorded before `before_name` and `evidence` were
-/// kept still reads, is accepted, and keeps its place in history.
+/// kept still reads, is accepted, and is held for briefings.
 #[test]
 fn an_older_rename_without_its_old_name_or_evidence_still_reads() {
     let old: InterfaceChange = serde_json::from_str(
@@ -219,12 +217,7 @@ fn an_older_rename_without_its_old_name_or_evidence_still_reads() {
     for event in observed(&state, "app/users.py", old, "n1").0 {
         apply(&mut state, &event).unwrap();
     }
-    let found = renamed_to(&state, "work", "fetch_user").unwrap();
-    assert_eq!(
-        found.last().map(|hop| hop.after_name.as_str()),
-        Some("load_user")
-    );
-    assert_eq!(found[0].evidence, None);
+    assert_eq!(state.interface_notices()["work"].len(), 1);
 }
 
 fn remember(state: &mut State, id: &str, paths: &[&str]) {
@@ -296,136 +289,6 @@ fn a_moved_file_without_exports_takes_its_notes_and_is_not_held() {
             ..renamed()
         }),
         invalid
-    );
-}
-
-#[test]
-fn a_rename_is_followed_to_its_newest_name_and_forgotten_when_the_name_returns() {
-    let mut state = ready();
-    let rename = |from: &str, to: &str| InterfaceChange {
-        name: from.into(),
-        after_name: Some(to.into()),
-        before_name: Some(from.into()),
-        ..renamed()
-    };
-    assert_eq!(renamed_to(&state, "work", "fetch_user"), None);
-    for (id, change) in [
-        ("n1", rename("fetch_user", "load_user")),
-        ("n2", rename("load_user", "read_user")),
-    ] {
-        for event in observed(&state, "app/users.py", change, id).0 {
-            apply(&mut state, &event).unwrap();
-        }
-    }
-    let hops = renamed_to(&state, "work", "fetch_user").unwrap();
-    assert_eq!(
-        hops.iter()
-            .map(|hop| (hop.name.as_str(), hop.after_name.as_str()))
-            .collect::<Vec<_>>(),
-        [("fetch_user", "load_user"), ("load_user", "read_user")]
-    );
-    assert_eq!(hops[0].path, "app/users.py");
-    assert_eq!(hops[0].evidence.as_deref(), Some("same_body"));
-    for event in observed(
-        &state,
-        "app/people.py",
-        moved("read_user", "app/users.py"),
-        "n3",
-    )
-    .0
-    {
-        apply(&mut state, &event).unwrap();
-    }
-    assert_eq!(renamed_to(&state, "work", "read_user"), None);
-    let added = InterfaceChange {
-        change: "added".into(),
-        before: None,
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        ..renamed()
-    };
-    for event in observed(&state, "app/users.py", added, "n4").0 {
-        apply(&mut state, &event).unwrap();
-    }
-    assert_eq!(renamed_to(&state, "work", "fetch_user"), None);
-    assert!(renamed_to(&state, "work", "load_user").is_some());
-    apply(
-        &mut state,
-        &Event::WorkspaceRemoved {
-            workspace_id: "work".into(),
-        },
-    )
-    .unwrap();
-    assert!(state.renames().is_empty());
-}
-
-/// Review finding on #203: function `fetch_user` became `load_user`, then
-/// an unrelated method `load_user` became `read_user`. The function's chain
-/// ends at `load_user`; the method's rename is never a hop of it, and
-/// neither rename replaces the other.
-#[test]
-fn a_rename_chain_keeps_to_the_first_renames_kind() {
-    let mut state = ready();
-    let method = InterfaceChange {
-        name: "load_user".into(),
-        kind: "method".into(),
-        before: Some("def load_user(self, id)".into()),
-        after: Some("def read_user(self, id)".into()),
-        after_name: Some("read_user".into()),
-        before_name: Some("load_user".into()),
-        ..renamed()
-    };
-    for (id, change) in [("n1", renamed()), ("n2", method)] {
-        for event in observed(&state, "app/users.py", change, id).0 {
-            apply(&mut state, &event).unwrap();
-        }
-    }
-    let hops = |name| -> Vec<(String, String, String)> {
-        renamed_to(&state, "work", name)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|hop| (hop.kind, hop.name, hop.after_name))
-            .collect()
-    };
-    assert_eq!(
-        hops("fetch_user"),
-        [("function".into(), "fetch_user".into(), "load_user".into())]
-    );
-    assert_eq!(
-        hops("load_user"),
-        [("method".into(), "load_user".into(), "read_user".into())]
-    );
-}
-
-/// A method's rename of a name does not replace a function's rename of the
-/// same name: function `fetch_user` became `load_user`, then `get_user`,
-/// and a method `load_user` became `read_user` after both.
-#[test]
-fn a_rename_of_another_kind_keeps_a_chains_hop() {
-    let mut state = ready();
-    let rename = |kind: &str, from: &str, to: &str| InterfaceChange {
-        name: from.into(),
-        kind: kind.into(),
-        after_name: Some(to.into()),
-        before_name: Some(from.into()),
-        ..renamed()
-    };
-    for (id, change) in [
-        ("n1", rename("function", "fetch_user", "load_user")),
-        ("n2", rename("function", "load_user", "get_user")),
-        ("n3", rename("method", "load_user", "read_user")),
-    ] {
-        for event in observed(&state, "app/users.py", change, id).0 {
-            apply(&mut state, &event).unwrap();
-        }
-    }
-    let hops = renamed_to(&state, "work", "fetch_user").unwrap();
-    assert_eq!(
-        hops.iter()
-            .map(|hop| (hop.kind.as_str(), hop.after_name.as_str()))
-            .collect::<Vec<_>>(),
-        [("function", "load_user"), ("function", "get_user")]
     );
 }
 

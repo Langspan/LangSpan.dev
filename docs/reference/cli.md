@@ -163,7 +163,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan graph symbol WORKSPACE NAME` | Where a name is defined. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph references WORKSPACE NAME` | Where a name is defined and where it is mentioned. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 
 ## Reports

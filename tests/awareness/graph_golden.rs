@@ -167,15 +167,10 @@ impl Daemon {
 
     /// One answer to each kind of question, coverage included.
     fn answers(&self) -> Vec<Value> {
-        let mut asked: Vec<Vec<&str>> = ["upload", "gate", "main", "half", "report", "send"]
+        ["upload", "gate", "main", "half", "report", "send"]
             .iter()
-            .map(|name| vec!["graph", "symbol", "app", name, "--detail"])
-            .collect();
-        for name in ["upload", "gate", "report"] {
-            asked.push(vec!["graph", "references", "app", name]);
-            asked.push(vec!["graph", "symbol", "app", name, "--rank"]);
-        }
-        asked.iter().map(|args| self.outcome(args)).collect()
+            .map(|name| self.outcome(&["graph", "references", "app", name]))
+            .collect()
     }
 }
 

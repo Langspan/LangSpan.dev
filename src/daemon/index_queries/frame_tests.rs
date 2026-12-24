@@ -1,19 +1,13 @@
 use super::*;
 use crate::protocol;
-use langspan_core::{GraphCoverage, SymbolNote, SymbolRef};
+use langspan_core::{GraphCoverage, SymbolRef};
 
 #[test]
-fn a_detailed_answer_keeps_the_definitions_that_fit_one_frame() {
+fn a_long_answer_keeps_the_definitions_that_fit_one_frame() {
     let symbol = |index: usize| SymbolRef {
         path: format!("src/file{index}.rs"),
         name: "upload".into(),
-        notes: Some(vec![
-            SymbolNote {
-                id: "note".into(),
-                text: "x".repeat(300),
-            };
-            4
-        ]),
+        signature: "x".repeat(1200),
         ..SymbolRef::default()
     };
     let coverage = GraphCoverage::default();
@@ -33,10 +27,8 @@ fn a_detailed_answer_keeps_the_definitions_that_fit_one_frame() {
         outcome: Outcome::Graph {
             symbols: many,
             references: Vec::new(),
-            resolution: Some("name".into()),
             coverage,
             truncated: true,
-            renamed: None,
         },
     };
     protocol::encode(&response).expect("fits one frame");

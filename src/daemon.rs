@@ -946,10 +946,8 @@ mod unix {
                         return checked_calls(store, graph, request_id, &command, inputs);
                     }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
-                    Command::GraphSymbol { .. } | Command::GraphReferences { .. } => {
-                        graph_query(graph, store.state(), &command)
-                            .map_err(|message| (ErrorCode::IndexUnavailable, message))
-                    }
+                    Command::GraphReferences { .. } => graph_query(graph, store.state(), &command)
+                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
                     _ => break 'index,
                 };
                 return match answer {
