@@ -252,6 +252,20 @@ fn a_broken_checkout_of_the_check_is_made_again_and_a_full_disk_blames_nobody() 
 }
 
 #[test]
+fn what_a_check_hides_from_git_is_not_there_for_the_next_commit() {
+    let world = World::new();
+    let hides = |flag: &str, file: &str| {
+        format!("git update-index --{flag} {file} && echo hidden > {file}\n")
+    };
+    let both = hides("skip-worktree", "shared.txt") + &hides("assume-unchanged", "notes0.txt");
+    world.during(&both);
+    assert!(world.land(&[&world.made("one.txt", "1\n")]).0);
+    world.during("! grep -l hidden shared.txt notes0.txt && test -z \"$(git status --porcelain)\" || exit 1\n");
+    let (done, text) = world.land(&[&world.made("two.txt", "2\n")]);
+    assert!(done, "{text}");
+}
+
+#[test]
 fn without_a_check_file_the_answer_names_the_check_that_was_found() {
     let world = World::new();
     world.without_settings(&[("Makefile", "test:\n\ttest ! -e bad.txt\n")]);

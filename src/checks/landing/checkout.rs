@@ -1,6 +1,10 @@
 use super::GIT_BUDGET;
 use crate::{Error, checks::integrate, git, git::landing_policy::Policy};
-use std::{fs, path::Path, time::Instant};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 /// The word of a gate command that names its script, if it names one.
 fn gate_script(argv: &mut [String]) -> Option<&mut String> {
@@ -86,6 +90,30 @@ pub(super) fn run_policy(
     })
 }
 
+/// The index stays with us and the check gets a copy: what a check tells Git to overlook is
+/// overlooked in its copy alone, and nothing has to be read again to know that.
+struct Checkout<'a> {
+    root: &'a Path,
+    dir: PathBuf,
+    index: PathBuf,
+}
+
+/// A check may write settings too, and the repository's own reach every checkout.
+const LOOK_AT_ALL: [&str; 12] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.untrackedCache=false",
+    "-c",
+    "core.splitIndex=false",
+    "-c",
+    "core.sparseCheckout=false",
+    "-c",
+    "core.trustctime=true",
+    "-c",
+    "core.checkStat=default",
+];
+
 pub(super) fn run<T>(
     own: &Path,
     root: &Path,
@@ -93,74 +121,149 @@ pub(super) fn run<T>(
     body: impl FnOnce(&Path) -> Result<T, Error>,
 ) -> Result<T, Error> {
     super::disk::has_room(own)?;
-    let dir = fs::canonicalize(own)?.join("checkout");
-    if reuse(root, &dir, commit).is_err() {
-        make(root, &dir, commit)?;
+    let own = fs::canonicalize(own)?;
+    let checkout = Checkout {
+        root,
+        dir: own.join("checkout"),
+        index: own.join("checkout.index"),
+    };
+    if checkout.reuse(commit).is_err() {
+        checkout.make(commit)?;
     }
-    body(&dir)
+    body(&checkout.dir)
 }
 
-fn command(dir: &Path, args: &[&str]) -> Result<(), Error> {
-    let (status, said) = git::network(dir, args, Instant::now() + GIT_BUDGET)?;
+impl Checkout<'_> {
+    fn git(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
+        let args = [&LOOK_AT_ALL, args].concat();
+        let index = [("GIT_INDEX_FILE", self.index.as_os_str())];
+        let until = Instant::now() + GIT_BUDGET;
+        Ok(git::output_with_env(&self.dir, &args, &index, until, 8192)?)
+    }
+
+    fn make(&self, commit: &str) -> Result<(), Error> {
+        let path = self.dir.to_str().ok_or("the path is not UTF-8")?;
+        let until = Instant::now() + GIT_BUDGET;
+        let remove = ["worktree", "remove", "--force", path];
+        let _ = git::run_with_errors(self.root, &remove, &[], until, 8192);
+        if self.dir.try_exists()? {
+            fs::remove_dir_all(&self.dir)?;
+        }
+        for left in [self.index.clone(), self.index.with_extension("index.lock")] {
+            if left.exists() {
+                fs::remove_file(left)?;
+            }
+        }
+        let add = ["worktree", "add", "-q", "-f", "--no-checkout", "--detach"];
+        let add = [add.as_slice(), &[path, commit]].concat();
+        prepared(git::network(self.root, &add, until)?)?;
+        self.puts(commit)
+    }
+
+    fn reuse(&self, commit: &str) -> Result<(), Error> {
+        let there = git::identity(&self.dir, Instant::now() + GIT_BUDGET)?;
+        let ours = git::identity(self.root, Instant::now() + GIT_BUDGET)?;
+        if there.root != self.dir || there.common_dir != ours.common_dir || !self.index.exists() {
+            return Err("the check's checkout belongs to another repository".into());
+        }
+        if self.dir.join(".gitmodules").try_exists()?
+            || self.git_dir()?.join("config.worktree").try_exists()?
+        {
+            return Err("a check left submodules or settings of its own".into());
+        }
+        self.puts(commit)
+    }
+
+    fn git_dir(&self) -> Result<PathBuf, Error> {
+        let there = fs::read_to_string(self.dir.join(".git"))?;
+        let there = there.trim_end().strip_prefix("gitdir: ");
+        Ok(self.dir.join(there.ok_or("no Git directory")?))
+    }
+
+    fn puts(&self, commit: &str) -> Result<(), Error> {
+        let checkout = ["checkout", "--quiet", "--force", "--detach", commit];
+        prepared(git::network_in(
+            (self.root, &self.dir),
+            &[&LOOK_AT_ALL, checkout.as_slice()].concat(),
+            &[("GIT_INDEX_FILE", self.index.as_os_str())],
+            Instant::now() + GIT_BUDGET,
+        )?)?;
+        self.git(&["clean", "-ffdxq"])?;
+        self.is_exactly(commit)?;
+        let theirs = self.git_dir()?.join("index");
+        for old in [theirs.with_extension("lock"), theirs.clone()] {
+            if old.exists() {
+                fs::remove_file(old)?;
+            }
+        }
+        Ok(fs::copy(&self.index, theirs).map(drop)?)
+    }
+
+    fn is_exactly(&self, commit: &str) -> Result<(), Error> {
+        let status = self.git(&[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--ignored",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ])?;
+        let status = String::from_utf8_lossy(&status);
+        let (about, changed): (Vec<_>, Vec<_>) =
+            status.lines().partition(|line| line.starts_with("# "));
+        if !about.contains(&&*format!("# branch.oid {commit}")) || !changed.is_empty() {
+            let root = self.root.display();
+            return Err(format!(
+                "the check's checkout of {root} is not exactly {commit}; nothing was checked"
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+fn prepared((status, said): (std::process::ExitStatus, String)) -> Result<(), Error> {
     match status.success() {
         true => Ok(()),
         false => Err(format!("Git could not prepare the check's checkout: {said}").into()),
     }
 }
 
-fn make(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
-    let path = dir.to_str().ok_or("the check's checkout is not UTF-8")?;
-    let remove = ["worktree", "remove", "--force", path];
-    let _ = git::run_with_errors(root, &remove, &[], Instant::now() + GIT_BUDGET, 8192);
-    if dir.try_exists()? {
-        fs::remove_dir_all(dir)?;
-    }
-    let add = ["worktree", "add", "-q", "-f", "--detach", path, commit];
-    command(root, &add)?;
-    is_exactly(root, dir, commit)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn reuse(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
-    let there = git::identity(dir, Instant::now() + GIT_BUDGET)?;
-    let ours = git::identity(root, Instant::now() + GIT_BUDGET)?;
-    if there.root != dir || there.common_dir != ours.common_dir {
-        return Err("the check's checkout belongs to another repository".into());
+    #[test]
+    fn a_checkout_that_differs_after_cleaning_is_refused() {
+        let base = std::env::temp_dir().join(format!("ls-checkout-{}", std::process::id()));
+        let root = base.join("root");
+        fs::create_dir_all(&root).unwrap();
+        let base = fs::canonicalize(base).unwrap();
+        let until = Instant::now() + GIT_BUDGET;
+        let git = |args: &[&str]| git::output(&root, args, until, 8192).unwrap();
+        git(&["init", "-q"]);
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        git(&["add", "a.txt"]);
+        let who = [
+            "-c",
+            "user.name=Dev",
+            "-c",
+            "user.email=dev@example.invalid",
+        ];
+        git(&[&who, ["commit", "-q", "-m", "base"].as_slice()].concat());
+        let commit = String::from_utf8(git(&["rev-parse", "HEAD"])).unwrap();
+        let checkout = Checkout {
+            root: &root,
+            dir: base.join("checkout"),
+            index: base.join("checkout.index"),
+        };
+        checkout.make(commit.trim()).unwrap();
+        for (file, text) in [("a.txt", "b\n"), ("new.txt", "")] {
+            fs::write(checkout.dir.join(file), text).unwrap();
+            let refused = checkout.is_exactly(commit.trim()).unwrap_err();
+            assert!(refused.to_string().contains("is not exactly"), "{refused}");
+            checkout.reuse(commit.trim()).unwrap();
+        }
+        fs::remove_dir_all(base).unwrap();
     }
-    let there = fs::read_to_string(dir.join(".git"))?;
-    let git_dir = there
-        .trim_end()
-        .strip_prefix("gitdir: ")
-        .ok_or("no Git directory")?;
-    if dir.join(".gitmodules").try_exists()?
-        || dir.join(git_dir).join("config.worktree").try_exists()?
-    {
-        return Err("a check left submodules or settings of its own".into());
-    }
-    command(dir, &["checkout", "--quiet", "--force", "--detach", commit])?;
-    git::output(dir, &["clean", "-ffdxq"], Instant::now() + GIT_BUDGET, 8192)?;
-    is_exactly(root, dir, commit)
-}
-
-fn is_exactly(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
-    let deadline = Instant::now() + GIT_BUDGET;
-    let status = [
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "--ignored",
-        "--untracked-files=all",
-        "--ignore-submodules=none",
-    ];
-    let status = git::output(dir, &status, deadline, 8192)?;
-    let status = String::from_utf8_lossy(&status);
-    let (about, changed): (Vec<_>, Vec<_>) =
-        status.lines().partition(|line| line.starts_with("# "));
-    if !about.contains(&&*format!("# branch.oid {commit}")) || !changed.is_empty() {
-        let root = root.display();
-        return Err(format!(
-            "the check's checkout of {root} is not exactly {commit}; nothing was checked"
-        )
-        .into());
-    }
-    Ok(())
 }
