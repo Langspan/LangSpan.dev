@@ -471,9 +471,13 @@ fn transcript_of_the_coordination_commands() {
             "r-a1",
         ],
     );
-    t.case(
+    let conflict = t.case(
         "admit, conflict",
         &["admit", "s2", "src/lib.rs", "--request-id", "r-a2"],
+    );
+    assert_eq!(
+        conflict["retry_after_ms"],
+        json!(langspan_core::DEFAULT_WAIT_MS)
     );
     t.case("check-write", &["check-write", "s2", "src/lib.rs"]);
     let lease = string(&admitted, &["lease", "lease_id"]).to_owned();
