@@ -205,7 +205,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 
 ## Pure-core inventory at the original baseline
 
-Paths in this table are relative to `crates/langspan-core/src/`. Callers use the names exported by `lib.rs`. A command enters through `decide` and an event changes state through `apply`. A shared name such as `dashboard`, `remote` or `swarm` has a different responsibility in core. It describes state, decides or projects a result. The corresponding adapter owns effects. [Pure-core contract](../adr/0001-local-coordination.md#decision) · [Root-name and import checks](../../crates/langspan-core/tests/architecture.rs)
+Paths in this table are relative to `crates/langspan-core/src/`. Callers use the names exported by `lib.rs`. A command enters through `decide` and an event changes state through `apply`. A shared name such as `dashboard`, `remote` or `swarm` has a different responsibility in core. It describes state, decides or projects a result. The corresponding adapter owns effects. [Pure-core contract](../adr/0001-local-coordination.md#decision) · [Root-name and import checks](../../crates/langspan-core/tests/core/architecture.rs)
 
 | Directory | Files | Owner | Placement |
 | --- | --- | --- | --- |

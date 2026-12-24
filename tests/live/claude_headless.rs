@@ -7,7 +7,7 @@
 //! suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_headless --run-ignored only
+//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_headless::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in, and removes
@@ -24,8 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

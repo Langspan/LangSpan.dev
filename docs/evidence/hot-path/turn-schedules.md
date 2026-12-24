@@ -9,5 +9,5 @@ The operations are acquire, renew and release for either of two clients, advance
 The enumerated schedules include A acquires, B asks, two ticks elapse, B acquires. Another reaches A acquires, restart, B acquires, A releases its old ticket, B renews. A third reaches A acquires, one tick, A renews, one tick, B asks while A still holds. These paths check expiry, a delayed action and extension. Separate existing tests in the same binary cover waiting order, cancellation, silence and restart. Transport retries, real Git updates, process crashes and database recovery are outside this harness. An observed turn is a coordinator decision. An external ref update is a later operation with its own outcome.
 
 ```sh
-cargo test --locked -p langspan-core --test turns
+cargo test --locked -p langspan-core --test core turns::
 ```

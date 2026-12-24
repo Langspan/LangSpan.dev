@@ -231,9 +231,9 @@ older build stops at the first, as for any event kind it does not know
 ([ADR 0015](0015-version-tolerance.md); what it reports is in
 [ADR 0038](0038-store-rollback.md)). Activity recorded before
 `last_hook_ms` existed reads as zero. Tests:
-`crates/langspan-core/tests/hook_liveness.rs` (injected clocks: 40 minutes of
+`crates/langspan-core/tests/core/hook_liveness.rs` (injected clocks: 40 minutes of
 reads, 31 quiet minutes, a burst, a lease, a restart) and
-`tests/hook_liveness.rs` (real daemon and hook processes: a burst of 100 hook
+`tests/hosts/hook_liveness.rs` (real daemon and hook processes: a burst of 100 hook
 runs, a killed host process, another user's process, the status output).
 A real Claude Code and Codex run on macOS where one host is closed is still to
 be retained.
@@ -294,7 +294,7 @@ which holds the compatibility policy).
   run the new keg while a coordinator started before the upgrade keeps the
   old one; `doctor` then names both versions until the coordinator restarts.
 
-Tests: `tests/binary_versions.rs`, with a real daemon and a second binary,
+Tests: `tests/shipped/binary_versions.rs`, with a real daemon and a second binary,
 a copy of this build whose marker is rewritten to a newer, then an older,
 version (the copy is never run, so its broken code signature on macOS does
 not matter); the same file without its marker; one hook event naming an
@@ -303,13 +303,13 @@ project and user level; `binary_version` unit tests
 for a marker split across every read boundary, two markers, malformed
 markers, a FIFO with and without a writer, a device, a directory, symlinks
 and version order; and the `version` golden vectors
-(`tests/protocol.rs`). Breaking the overlap between reads made the boundary
-test fail. `tests/no_network.rs` (macOS) runs the local commands and a real
+(`tests/quick/protocol.rs`). Breaking the overlap between reads made the boundary
+test fail. `tests/coordinator/no_network.rs` (macOS) runs the local commands and a real
 coordinator under `sandbox-exec` with every IP connection, bind and
 listener denied, after a control shows the sandbox refuses a loopback
 connection a plain process makes. `dashboard`, `websocket` and `remote`
 (which serve on loopback or reach a remote) and `land`, `ship` and
-`catch-up` (which push or fetch) are not in it. `tests/binary_versions.rs`
+`catch-up` (which push or fetch) are not in it. `tests/shipped/binary_versions.rs`
 checks that hooks installed before an upgrade keep working once the binary
 is replaced and the coordinator restarted. A real `brew upgrade` from
 v0.16.1 to v0.16.2 on macOS arm64 kept the `opt` path that hooks name and

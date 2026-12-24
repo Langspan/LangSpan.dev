@@ -56,7 +56,7 @@ and REV-006 Regression capture.
    and continue.
 6. **Probe one prediction at a time,** changing one variable per probe.
    Prefer a debugger. Otherwise log at the boundary that separates two
-   hypotheses. Tag every temporary log `[DIAG-<hex>]`; `tests/skill_rules.rs`
+   hypotheses. Tag every temporary log `[DIAG-<hex>]`; `tests/quick/skill_rules.rs`
    rejects a committed tag.
 7. **When no level can hold that test, that is the finding.** A test at a
    shallower level passes on the defect and gives false confidence. Record

@@ -1549,8 +1549,8 @@ set -eu
 [ "$1 $2" = "nextest list" ]
 [ "$NEXTEST_PROFILE" = ci-fast ]
 case " $* " in
-  *' -E binary_id(=langspan::claude_push) '*) ;;
-  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_push ] ;;
+  *' -E binary_id(=langspan::live) '*) ;;
+  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::live ] ;;
 esac
 status=mismatch
 case " $* " in
@@ -1560,7 +1560,7 @@ case " $* " in
     ;;
 esac
 echo '{"rust-suites":{
-  "langspan::claude_push":{"testcases":{"push":{"filter-match":{"status":"'$status'"}}}},
+  "langspan::live":{"testcases":{"push":{"filter-match":{"status":"'$status'"}}}},
   "langspan::swarm_control":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
   "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
@@ -1613,14 +1613,14 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 #[test]
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
-    fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
     let path = "tests/live/claude_push.rs";
+    repo.commit("tests/live.rs");
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
     support::git(&repo.0, &["commit", "-qam", "edit live test"]);
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
-    assert_eq!(value("changed_binaries"), "langspan::claude_push");
+    assert_eq!(value("changed_binaries"), "langspan::live");
     let summary = repo.0.join("check-summary");
     let (out, _) = run_fast_check(
         "changed-owner-run",
@@ -1633,7 +1633,7 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
         ],
     );
     assert!(out.status.success(), "{out:?}");
-    let message = "selected, all tests ignored: langspan::claude_push";
+    let message = "selected, all tests ignored: langspan::live";
     assert!(
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -1674,7 +1674,7 @@ fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
         ("langspan::swarm_control", "0"),
         ("langspan::empty", "0"),
         ("langspan::mixed", "0"),
-        ("langspan::claude_push", "1"),
+        ("langspan::live", "1"),
     ] {
         let (out, _) = run_fast_check(
             "missing-changed",
@@ -2088,7 +2088,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
     }
 }
 
-fn gate_checks_cache() -> PathBuf {
+fn gate_checks_cache() -> std::ffi::OsString {
     support::gate_checks();
     support::gate_checks_cache()
 }
@@ -2402,9 +2402,20 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
     assert!(fast.contains("default-filter = "), "{fast}");
-    let read_versions = "versions_in_docs npm_package claude_plugin binary_versions writing_style";
-    for name in read_versions.split(' ') {
-        assert!(fast.contains(&format!("(langspan::{name})")), "{name}");
+    assert!(fast.contains("(langspan::versions_in_docs)"), "{fast}");
+    for (program, reads_versions) in [
+        ("shipped", "npm_package"),
+        ("shipped", "claude_plugin"),
+        ("shipped", "binary_versions"),
+        ("quick", "writing_style"),
+    ] {
+        assert!(
+            fast.contains(&format!("(langspan::{program})")),
+            "{program}"
+        );
+        let named = read(&format!("tests/{program}.rs"));
+        let module = format!("\nmod {reads_versions};\n");
+        assert!(named.contains(&module), "{reads_versions}");
     }
     for name in ["default", "ci"] {
         assert!(
@@ -2508,7 +2519,7 @@ fn assert_fast_targets_built(printed: &[String]) {
         .skip(1)
         .map(|rest| rest.split(')').next().unwrap())
         .collect();
-    assert!(named.contains(&"cli_transcript"), "{fast}");
+    assert!(named.contains(&"shipped"), "{fast}");
     for name in named {
         assert!(
             langspan_tests.iter().any(|test| test == name),
@@ -3640,14 +3651,19 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
+    for path in [
+        "tests/ci_workflows.rs",
+        "tests/support/exec.rs",
+        "src/cli/task_skills/size_tests.rs",
+    ] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
-            .count();
-        assert!(
-            built_apart <= usize::from(path == "tests/support/exec.rs"),
-            "{path} builds gate-checks apart from the shared build"
+            .count()
+            + text.matches("(\"gate-checks-cache\")").count();
+        assert_eq!(
+            built_apart, 0,
+            "{path} builds gate-checks apart from the shared build: leave LANGSPAN_GATE_CHECKS_CACHE as it is"
         );
     }
 }
@@ -5197,7 +5213,7 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
     let text = workflow("check.yml");
     assert!(
         text.contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
-        "check.yml lets tests/auto_checks.rs skip a missing runner"
+        "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
     );
     for id in ["linux-tests", "macos-tests"] {
         let job = job(&text, id);

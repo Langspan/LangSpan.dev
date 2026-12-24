@@ -67,9 +67,9 @@ The stage driver runs in the control pane's process, once every 10 s and after e
 1. **A declared list.** `.langspan/land.json` gains `protected`: a list of path patterns (`git` pathspec, glob magic), at most 128, read from the integration branch like `gate`. A landing of commits made by a swarm member whose diff against the base touches a protected path is refused before the gate runs, with code `protected_change` and the paths. This repository's first list, from the inventory:
    - `crates/langspan-core/tests/decision_golden.rs`, `crates/langspan-core/tests/golden/**`, `crates/langspan-core/tests/fixtures/**`
    - `scripts/frozen-decision-oracle.sh`, `.github/workflows/decision-oracle.yml`
-   - `tests/command_vectors.rs`, `tests/event_vectors.rs`, `tests/outcome_vectors.rs`, `tests/golden/**`, `tests/support/golden.rs`
+   - `tests/quick/command_vectors.rs`, `tests/event_vectors.rs`, `tests/quick/outcome_vectors.rs`, `tests/golden/**`, `tests/support/golden.rs`
    - `fixtures/**` (retained host captures and regression inputs)
-   - `.langspan/land.json`, `scripts/land-gate.sh`, `scripts/gate-tests.sh`, `scripts/check.sh`, `tests/land_gate_ci.rs`
+   - `.langspan/land.json`, `scripts/land-gate.sh`, `scripts/gate-tests.sh`, `scripts/check.sh`, `tests/land/land_gate_ci.rs`
    - `.github/workflows/**`
    - `scripts/ratchets.py`, `scripts/ratchets/**`, `scripts/coverage-baseline.tsv`, `scripts/content-check.py`, `scripts/content-blocklist.txt`
    - The gate's own files are protected even when the list omits them: each element of `gate` and `repair` that names a file in the tree.
@@ -178,7 +178,7 @@ Waves:
 
 ## 4. Test scenarios per unit (real things)
 
-**S2, protected rule** (`tests/land_gate.rs`, real Git, a real daemon, a local bare remote):
+**S2, protected rule** (`tests/land/land_gate.rs`, real Git, a real daemon, a local bare remote):
 - A member session commits a change to `tests/golden/x.txt` and runs `land`: refused with `protected_change` naming the path; nothing pushed; the remote's ref unchanged.
 - The same change from a hand-started session lands as today.
 - A change to the gate script, which `protected` doesn't list but `gate` names: refused.

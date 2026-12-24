@@ -51,7 +51,7 @@ frequency model and test matrix.
 - `tmux new-session -d`, `tmux send-keys` and `tmux capture-pane -p` to drive
   and capture the real binary at a chosen size.
 - `src/cli/swarm_view/tests.rs`, `tests/setup/guide.rs` and
-  `tests/redteam_cli.rs` for automated checks.
+  `tests/coordinator/redteam_cli.rs` for automated checks.
 - The [feature map](../../../docs/feature-map.md).
 
 ## Examples

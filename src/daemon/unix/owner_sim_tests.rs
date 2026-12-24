@@ -324,9 +324,13 @@ fn run_seed(seed: u64) -> Reach {
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
         scan_began: 0,
-        scan_every: scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref())
-            .0
-            .as_millis() as u64,
+        scan_every: scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        )
+        .0
+        .as_millis() as u64,
         scans: 0,
     };
 

@@ -174,9 +174,7 @@ if [ "$selection_event" = pull_request ]; then
       *) continue ;;
     esac
     id=
-    if [[ $path =~ ^tests/live/([a-zA-Z0-9_-]+)\.rs$ ]]; then
-      if grep -Fxq "path = \"$path\"" Cargo.toml; then id=langspan::${BASH_REMATCH[1]}; fi
-    elif [[ $path =~ ^(crates/([a-zA-Z0-9_-]+)/)?tests/([a-zA-Z0-9_-]+)(\.rs$|/) ]]; then
+    if [[ $path =~ ^(crates/([a-zA-Z0-9_-]+)/)?tests/([a-zA-Z0-9_-]+)(\.rs$|/) ]]; then
       prefix=${BASH_REMATCH[1]}
       package=${BASH_REMATCH[2]:-langspan}
       name=${BASH_REMATCH[3]}

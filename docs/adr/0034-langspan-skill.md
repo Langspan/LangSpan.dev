@@ -3,8 +3,8 @@
 **Status:** Implementation decision, 25 November 2026. Roadmap row I8, part 1
 (issue #87), which replaces the earlier "not now" for I8 under
 [ADR 0018](0018-other-hosts-after-launch.md). Tested with a temporary home, the
-real executable and the real MCP server (`tests/user_install.rs`,
-`tests/cli.rs`, `tests/mcp.rs`, unit tests in `src/cli/skill.rs`). No agent has
+real executable and the real MCP server (`tests/hosts/user_install.rs`,
+`tests/quick/cli.rs`, `tests/hosts/mcp.rs`, unit tests in `src/cli/skill.rs`). No agent has
 been observed using the skill on a real host yet.
 
 **Update, 26 November 2026:** Gemini CLI support was removed (issue #246,

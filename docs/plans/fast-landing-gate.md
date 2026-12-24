@@ -96,7 +96,7 @@ Commit to release for the two changes in 0.49.1: about 7 h, of which about
 | 04:28 | A2 | refused | same class (`coordination_policy`, `hermes`) | timing under load |
 | 05:26 | A3 | refused | same class | timing under load |
 | 05:43 | A4 | refused | same class, and a hook golden file | timing under load, defect |
-| 05:54 | A5 | not run | conflict in `tests/swarm_hook.rs` | conflict |
+| 05:54 | A5 | not run | conflict in `tests/swarm/swarm_hook.rs` | conflict |
 | 06:04 | A6 | landed 16 commits | – | – |
 | 07:30 | B1 | refused | `store_records_and_replays_each_command_by_its_route`, core architecture test | defect |
 | 08:01 | B2 | refused | a document stated a tool count; one flaky test | defect |
@@ -480,7 +480,7 @@ measured gain and need no owner decision.
    path, cleaned to exactly the commit, and the `langspan` integration tests
    in one harness binary (section 4.3). Profile the 40 to 55 s nextest
    overhead seen around a fresh build; try `line-tables-only`.
-   *Acceptance:* `tests/landing.rs` shows two landings in a row use the same
+   *Acceptance:* `tests/land/landing.rs` shows two landings in a row use the same
    path and that an untracked file left in the worktree is removed before
    the gate runs; `scripts/test-integrity.py counts` gives the same test
    count before and after the harness move, with names changed only in their

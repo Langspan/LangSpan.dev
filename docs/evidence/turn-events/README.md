@@ -53,7 +53,7 @@ checked: the host's transcript was not read.
 No hook ran and nothing was captured. `--trust` would record trust in the
 owner's user-level Codex configuration, and no bypass flag was used. Codex
 `Stop` and `SessionEnd` are therefore tested in their documented shape only
-(`tests/turn_events.rs`), and the earlier real Codex captures
+(`tests/hosts/turn_events.rs`), and the earlier real Codex captures
 (`fixtures/codex-0.171.0`) cover the tool and session-start events.
 
 ## Observed, not changed here

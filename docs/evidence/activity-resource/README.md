@@ -5,7 +5,7 @@ debug build of LangSpan, the agent's own sign-in folder (`CLAUDE_CONFIG_DIR`),
 a temporary Git repository.
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
-claude_activity --run-ignored only`
+live --run-ignored only claude_activity::`
 ([test](../../../tests/live/claude_activity.rs)).
 
 ## Observed
@@ -32,5 +32,5 @@ why, and quoted nothing.
 - **A changed approach.** The agent quoted the resource; this shows the
   resource reaching context, not a different choice.
 - **Subscriptions on a host.** Claude Code was not observed acting on a
-  `resources/updated` notice; the rate bound is covered by `tests/mcp.rs`.
+  `resources/updated` notice; the rate bound is covered by `tests/hosts/mcp.rs`.
 - **Other hosts.**

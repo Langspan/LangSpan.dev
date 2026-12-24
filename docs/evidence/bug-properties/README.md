@@ -93,9 +93,9 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |
 | #331 | 9b84f231 | A page is the same, every event whole and in order, whatever the client names. | Property test | `answers::a_page_is_whole_whatever_the_client_names`. The filtering this bug was in was removed with protocol versions 3 to 9 (ADR 0037). |
 | #333 | ee0947ac | An older build on a newer store refuses with the newer build's name. | Needs a process | A temporary SQLite store. |
-| #392 | bece9dc6 | Bounded redaction fits every limit, including one shorter than the mark. | Property test | `tests/parser_properties.rs`: `bounded_redaction_fits_a_limit_shorter_than_the_mark` (issue #337). |
+| #392 | bece9dc6 | Bounded redaction fits every limit, including one shorter than the mark. | Property test | `tests/quick/parser_properties.rs`: `bounded_redaction_fits_a_limit_shorter_than_the_mark` (issue #337). |
 | #397 | eacafa22 | — | None | Golden-file normalization in the tests. |
-| #518 | 2968eb15 | — | None | Release process helper in `tests/protocol.rs`. |
+| #518 | 2968eb15 | — | None | Release process helper in `tests/quick/protocol.rs`. |
 | #524 | 2b15f068 | — | None | A CI Python script. |
 | #531 | b70394a0 | A briefing item counts as told only after the agent confirms receipt. | Property test | `core_bugs::briefing_items_count_as_told_only_after_confirm_told`. Fails without the fix (mutation: `Brief { confirm: true }` records newly shown keys as told before `ConfirmTold`). |
 | #548 | 963a2475 | — | None | Coverage baseline rows. |
@@ -106,12 +106,12 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #571 | 00ec40a5 | — | None | Release tooling configuration. |
 | #579 | 4c10d259 | — | None | Benchmark harness time limit. |
 | #581 | da95edcc | An admission's latency doesn't grow with a concurrent report. | Needs a process | A coordinator with a long history. |
-| #590 | f786ca22 | — | None | Release fixture helper in `tests/protocol.rs`. |
+| #590 | f786ca22 | — | None | Release fixture helper in `tests/quick/protocol.rs`. |
 | #610 | f3c02a8f | A push anywhere the shell runs code first is refused, never read as no push. | Property test | `shell::git_push::properties::a_push_where_the_shell_runs_code_is_refused`. Fails without the fix (mutation: substitutions not read and no refusal of unread words; with the first alone, the second still refuses). |
 | #614 | 6bc5f4d8 | A session in a linked worktree gets its briefing by its first turn. | Needs a process | A coordinator and two linked worktrees. |
 | #625 | 544599c8 | No quoted word hides the command after it; a commit in a substitution is a step. | Property test | `shell::git_push::properties::no_quoted_word_hides_the_command_after_it`, `a_word_both_shells_read_alike_is_read` and `a_commit_where_the_shell_runs_code_is_a_step`. The second fails without the fix (mutation: single quotes in a double-quoted `${…}` not paired), and so does the third (mutation: a substitution's commits not read). |
 | #659 | b2342a0c | — | None | Dashboard style lint. |
-| #662 | 82df05c1 | — | None | Release fixture helper in `tests/protocol.rs`. |
+| #662 | 82df05c1 | — | None | Release fixture helper in `tests/quick/protocol.rs`. |
 | #685 | 5b1fd7c1 | `commit --mine PATH` never commits another session's line. | Needs a process | A Git repository and two sessions' journal entries. |
 | #686 | f531fbd5 | A session's own writes stay in its concern set. | Property test | `core_bugs::a_sessions_own_writes_stay_in_its_concern_set_past_the_horizon`. Fails without the fix (mutation: `own_paths` returns only within-horizon `work_paths`). |
 | #687 | 689dc815 | When the live records fit, briefing history and old workspaces cannot displace holders. | Property test | [Broken parent, fixed child, four regressions and mutation run](status-687.md). |

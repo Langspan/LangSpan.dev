@@ -913,7 +913,7 @@ pub(super) fn commit_on(
 /// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
 /// the branch update its own.
 pub(super) fn step_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_COMMIT_STEP_MS")
         .ok()
         .and_then(|ms| ms.parse::<u64>().ok())
         .map_or(Duration::from_secs(60), |ms| {

@@ -117,7 +117,7 @@ also edit `config.json`, so this grants it nothing new.
   unconfined processes.
 - Which host sandboxes can reach the socket is open evidence in the
   [threat model](../security/threat-model.md).
-- `tests/owner_grants.rs` sends every owner grant's command vector to a real
+- `tests/coordinator/owner_grants.rs` sends every owner grant's command vector to a real
   coordinator as a plain socket client: refused without the setting, carried
   through with it, refused again once it is off. A new owner grant is tried
   through its vector, and the test fails until its list, like this ADR's table

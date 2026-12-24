@@ -50,103 +50,12 @@ rusqlite = { version = "=0.43.0", features = ["trace"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 rustix = { version = "=1.1.6", features = ["pty", "stdio"] }
 
-# Against the real Claude Code CLI; ignored, and the owner runs it (issue #534).
-[[test]]
-name = "claude_headless"
-path = "tests/live/claude_headless.rs"
-
-# Issue #59: the activity resource attached on a real host; ignored.
-[[test]]
-name = "claude_activity"
-path = "tests/live/claude_activity.rs"
-
-# Issue #64: the sender of a message from the agent's Bash tool on a real host; ignored.
-[[test]]
-name = "claude_sender"
-path = "tests/live/claude_sender.rs"
-
-# Issue #31: a tripwire note in a write's tool result on a real host; ignored.
-[[test]]
-name = "claude_tripwire"
-path = "tests/live/claude_tripwire.rs"
-
-# Issue #87 part 2: the agent loads langspan-land and lands two branches; ignored.
-[[test]]
-name = "claude_land_skill"
-path = "tests/live/claude_land_skill.rs"
-
-# Issue #87 part 1: the agent with only the general skill re-reads after a
-# stale refusal and commits only its own lines; ignored.
-[[test]]
-name = "claude_skill_general"
-path = "tests/live/claude_skill_general.rs"
-
-# Issue #737: a commit removing a peer's just-committed line is held, naming it; ignored.
-[[test]]
-name = "claude_revert_hold"
-path = "tests/live/claude_revert_hold.rs"
-
-# Issue #865: a write bringing back a line a standing decision avoids is held once; ignored.
-[[test]]
-name = "claude_decision_hold"
-path = "tests/live/claude_decision_hold.rs"
-
-# Issue #917: a new file calling a peer's changed function is held once, then written; ignored.
-[[test]]
-name = "claude_interface_calls"
-path = "tests/live/claude_interface_calls.rs"
-
-# Issue #24: a heredoc rewrite from an old read is refused once, then admitted; ignored.
-[[test]]
-name = "claude_heredoc"
-path = "tests/live/claude_heredoc.rs"
-
-# Issue #88: the agent calls langspan_doctor on a real host; ignored.
-[[test]]
-name = "claude_doctor"
-path = "tests/live/claude_doctor.rs"
-
-# Issue #801: a real session is told of an interface change in Java, C# and C; ignored.
-[[test]]
-name = "claude_languages"
-path = "tests/live/claude_languages.rs"
-
-# Issue #21: a message sent with --now reaches an idle session through its channel; ignored.
-[[test]]
-name = "claude_push"
-path = "tests/live/claude_push.rs"
-
-# Issue #85: a published release, its install script and npm launcher; ignored.
-[[test]]
-name = "release_install"
-path = "tests/live/release_install.rs"
-
-# Issue #33: a declared typed rename reaches a real session that has read a caller; ignored.
-[[test]]
-name = "claude_typed_intents"
-path = "tests/live/claude_typed_intents.rs"
-
-[[test]]
-name = "claude_swarm"
-path = "tests/live/claude_swarm.rs"
-
-# Issue #63: a message to a file reaches a real session that read it; ignored.
-[[test]]
-name = "claude_message_paths"
-path = "tests/live/claude_message_paths.rs"
-
-# Issue #34: two real sessions work the groups `plan` gives; ignored.
-[[test]]
-name = "claude_plan_work"
-path = "tests/live/claude_plan_work.rs"
-
 [profile.dev]
 debug = "line-tables-only"
 
 # The bundled SQLite is C that every store read and write runs through, and
 # each event insert evaluates the events table's partial-index predicates.
-# Unoptimized, a test that writes 2,000,000 events spent 56 s inserting them
-# and ran past nextest's limit on CI (#1565); optimized, 21 s.
+# Unoptimized, inserting 2,000,000 events took 56 s (#1565); optimized, 21 s.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
 
@@ -161,7 +70,3 @@ unsafe_code = "forbid"
 dbg_macro = "deny"
 todo = "deny"
 
-# Issue #959: a stale whole-file write by Antigravity over a peer's commit is refused; ignored.
-[[test]]
-name = "antigravity_whole_file_write"
-path = "tests/live/antigravity_whole_file_write.rs"

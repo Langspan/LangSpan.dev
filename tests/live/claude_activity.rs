@@ -7,7 +7,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_activity --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_activity::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The MCP server is added with
@@ -16,10 +16,7 @@
 
 use std::{fs, os::unix::fs::PermissionsExt, process::Command, time::Duration};
 
-#[path = "../support/claude_pty.rs"]
-mod claude_pty;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::{claude_pty, support};
 
 use support::git;
 
@@ -126,10 +123,4 @@ fn an_attached_activity_resource_reaches_the_model_with_a_peers_declared_path() 
         base.display()
     );
     let _ = fs::remove_dir_all(&base);
-}
-
-#[test]
-#[ignore = "leads the Claude Code terminal session for the test here"]
-fn stand_in() {
-    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }

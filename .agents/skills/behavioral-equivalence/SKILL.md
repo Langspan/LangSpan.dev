@@ -55,9 +55,9 @@ Independent verification and REV-008 Human accountability.
 
 Changing a shared response or an admission lifecycle? Map what each consumer can prove with the [lease contract example](references/lease-consumers.md).
 
-- `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
-  `crates/langspan-core/tests/event_vectors.rs` pin wire bytes; `tests/protocol.rs` checks each
-  protocol version's shape; `tests/cli_golden.rs` pins help and usage text.
+- `tests/quick/outcome_vectors.rs`, `tests/quick/command_vectors.rs` and
+  `crates/langspan-core/tests/core/event_vectors.rs` pin wire bytes; `tests/quick/protocol.rs` checks each
+  protocol version's shape; `tests/quick/cli_golden.rs` pins help and usage text.
 - `cargo mutants`, if installed, for mutations; otherwise break the code by
   hand in a scratch copy.
 - `bash scripts/gate-checks.sh test-integrity diff`.
@@ -65,8 +65,8 @@ Changing a shared response or an admission lifecycle? Map what each consumer can
 ## Examples
 
 - Good: before moving the outcome encoder, the bytes of every `Outcome` are
-  pinned by `tests/outcome_vectors.rs`. After the move the same vectors pass
-  with no changed bytes, and `tests/cli_transcript.rs` still passes.
+  pinned by `tests/quick/outcome_vectors.rs`. After the move the same vectors pass
+  with no changed bytes, and `tests/shipped/cli_transcript.rs` still passes.
 - Bad: porting the code and its tests together, then reporting that the new
   tests pass.
 - Keep test and request denominators separate. Feed a fixed wire example with

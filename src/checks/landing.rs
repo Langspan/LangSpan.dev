@@ -55,7 +55,7 @@ const SETTLE_BUDGET: Duration = Duration::from_secs(30);
 /// can make a slow push run out without waiting two minutes. Not a setting:
 /// it is undocumented for users and can only shorten the budget.
 fn push_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_PUSH_BUDGET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_PUSH_BUDGET_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map(|ms| Duration::from_millis(ms.clamp(100, GIT_BUDGET.as_millis() as u64)))
