@@ -8,14 +8,12 @@ Usage:
   release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--source DIR] [--report FILE] [--keep]
   release-smoke upgrade --binary FILE [--fixture DIR] [--report FILE] [--keep]
   release-smoke upgrade --binary FILE --from-npm-latest [--npm-registry URL] [--report FILE] [--keep]
-  release-smoke perf --binary FILE [--gate-checks FILE] [--fixture DIR] [--ceilings FILE]
-                     [--runs N] [--out FILE]
   release-smoke golden --binary RELEASED --out DIR
 
 packaged installs the candidate the way the npm package does, into a fresh HOME
 with a scrubbed environment, and runs --version, the coordinator, doctor, a
 repository with a landing policy, a gated land onto a local bare remote and
-replay. --binary packs FILE as a release archive and the npm package around it;
+replay. It fails when --version or replay takes longer than its limit. --binary packs FILE as a release archive and the npm package around it;
 --release-dir takes a release's SHA256SUMS and archives as the release workflow
 builds them. --source is the LangSpan checkout that holds packaging/npm
 (default: the checkout this tool was built from). --report writes one line per
@@ -27,10 +25,6 @@ fixtures/golden-0.70.0) and runs events verify, replay, the coordinator, doctor
 and replay on it with the candidate. --from-npm-latest instead installs
 langspan@latest from npm, records state with it and runs the candidate on that;
 without the registry it reports skip and exits 0.
-
-perf prints the median of --runs (default 5) timings of --version, gate-checks
-ratchets --check on a fixed repository, and replay on the golden store, each
-against perf-ceilings.tsv. It fails only on an enforced ceiling.
 
 golden records a store with a released binary and writes it as a fixture.
 ";
@@ -91,8 +85,6 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
             "--report",
         ],
     )?;
-    let absolute =
-        |path: &str| std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"));
     let candidate = match (
         flags.one("--binary")?,
         flags.one("--release-dir")?,
@@ -119,22 +111,9 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
         candidate,
         source,
         keep: flags.has("--keep"),
+        fixed_time: None,
     });
-    let lines = report::render(&outcome.steps);
-    print!("{lines}");
-    if let Some(path) = flags.one("--report")? {
-        std::fs::write(path, &lines).map_err(|error| format!("write {path}: {error}"))?;
-    }
-    match outcome.error {
-        None => Ok(ExitCode::SUCCESS),
-        Some(error) => {
-            eprintln!(
-                "release-smoke packaged: FAILED: {error}\nScratch directory kept for inspection: {}",
-                outcome.base.display()
-            );
-            Ok(ExitCode::from(1))
-        }
-    }
+    emit("packaged", outcome, flags.one("--report")?)
 }
 
 fn emit(
@@ -205,70 +184,12 @@ fn upgrade(args: &[String]) -> Result<ExitCode, String> {
     emit("upgrade", outcome, flags.one("--report")?)
 }
 
-fn perf(args: &[String]) -> Result<ExitCode, String> {
-    use release_smoke::perf::{self, Options};
-    let flags = Flags::parse(
-        args,
-        &[],
-        &[
-            "--binary",
-            "--gate-checks",
-            "--fixture",
-            "--ceilings",
-            "--runs",
-            "--out",
-        ],
-    )?;
-    let runs = match flags.one("--runs")? {
-        Some(count) => count
-            .parse()
-            .ok()
-            .filter(|count| (1..=100).contains(count))
-            .ok_or_else(|| format!("--runs takes a whole number from 1 to 100, not {count:?}"))?,
-        None => 5,
-    };
-    let measured = perf::measure(&Options {
-        candidate: absolute(
-            flags
-                .one("--binary")?
-                .ok_or("perf needs --binary CANDIDATE")?,
-        )?,
-        gate_checks: flags.one("--gate-checks")?.map(absolute).transpose()?,
-        fixture: match flags.one("--fixture")? {
-            Some(dir) => absolute(dir)?,
-            None => release_smoke::upgrade::default_fixture(),
-        },
-        ceilings: match flags.one("--ceilings")? {
-            Some(file) => absolute(file)?,
-            None => perf::default_ceilings(),
-        },
-        runs,
-        clock: perf::Clock::Wall,
-    })?;
-    let lines = perf::render(&measured.rows);
-    print!("{lines}");
-    for note in &measured.notes {
-        eprintln!("release-smoke perf: {note}");
-    }
-    if let Some(path) = flags.one("--out")? {
-        std::fs::write(path, &lines).map_err(|error| format!("write {path}: {error}"))?;
-    }
-    if measured.over.is_empty() {
-        return Ok(ExitCode::SUCCESS);
-    }
-    for over in &measured.over {
-        eprintln!("release-smoke perf: FAILED: {over}");
-    }
-    Ok(ExitCode::from(1))
-}
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("packaged") => packaged(&args[1..]),
         Some("golden") => golden(&args[1..]),
         Some("upgrade") => upgrade(&args[1..]),
-        Some("perf") => perf(&args[1..]),
         Some("--help" | "-h") => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
