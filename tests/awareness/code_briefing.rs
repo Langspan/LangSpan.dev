@@ -347,7 +347,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
         let context = told.context().unwrap();
         assert_bounded(&context);
         let line = line_about(&context, &format!("{second} session bob"));
-        assert!(line.contains(&format!("{POINTS}")), "{context}");
+        assert!(line.contains(POINTS), "{context}");
         assert!(
             line.contains(r#"task: "fix the 400 from parse_header on empty values";"#),
             "{line}"

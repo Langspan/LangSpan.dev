@@ -117,7 +117,6 @@ impl Work<'_> {
         let relation = super::relation(me, peer);
         let task_known = relation == Some(PeerRelation::Subagent);
         let git = state.workspace_git.get(&peer.workspace_id);
-        // Every held file that is shared is named, beside a few others.
         let shared = (self.editing.iter()).filter(|path| overlap.contains(*path));
         let mut room = BRIEF_PATHS.saturating_sub(shared.count());
         let editing = self.editing.iter().copied().filter(|path| {
