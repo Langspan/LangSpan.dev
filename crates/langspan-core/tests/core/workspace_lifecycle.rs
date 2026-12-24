@@ -493,9 +493,6 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
     assert!(!state.notes().contains_key("work"));
 }
 
-/// Removal clears what the workspace's sessions were still owed, so the
-/// dashboard stops showing it, and the ID or a session ID registered again
-/// does not bring an old message back.
 #[test]
 fn a_removed_workspace_forgets_the_messages_its_sessions_were_owed() {
     let mut state = ready();

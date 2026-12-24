@@ -319,7 +319,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
         state.check_notices.remove(session);
-        state.messages.leave(session);
+        crate::messages::mail::leave(state, session);
         state.presence.remove(session);
         state.first_writes.remove(session);
         state.unsettled.remove(session);

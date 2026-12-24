@@ -299,10 +299,10 @@ calls `upload`, and no session was working on `src/net.rs` yet:
 
 ```text
 $ langspan message demo "net.rs changes shape." src/net.rs --to-path --from alice --request-id r7
-Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing within 30 minutes.
+Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing until alice ends.
 No session is concerned now; one that becomes concerned is told.
 $ langspan message demo "upload becomes put_file." --to-symbol upload --from alice --request-id r8
-Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing within 30 minutes.
+Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing until alice ends.
 Concerned now: bob.
 ```
 
@@ -414,7 +414,10 @@ tells each session that already received it to disregard it.*
 
 Each session that already received it is told once, at its next briefing
 (start, prompt, or for Claude Code after a completed tool call):
-`- From LangSpan: "Session alice withdrew its message '...' (first 120 bytes): disregard it."`
+`- From LangSpan: "Session alice withdrew its message 'net.rs changes shape.': disregard it."`
+It quotes at most 120 bytes, and `...` after them when the text is longer.
+Quotation marks in the text become spaces, so nothing in it can read as
+LangSpan's own words. A session that ended is not told.
 The result lists both groups:
 `{"message_id":"message-1","withdrawn_unread":["bob"],"told_to_disregard":[]}`.
 

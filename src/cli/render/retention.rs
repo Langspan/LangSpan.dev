@@ -30,10 +30,13 @@ pub(super) fn print_compaction(report: &langspan_core::CompactionReport) {
     );
     match report.snapshot_seq {
         Some(seq) => println!("snapshot at seq {seq}; about {} freed", sized(report.bytes)),
-        None => println!("no snapshot: no event is older than the window"),
+        None if report.held_by.is_none() => {
+            println!("no snapshot: no event is older than the window");
+        }
+        None => {}
     }
     if let Some(held) = &report.held_by {
-        println!("kept from there on: {held}");
+        println!("events are kept from there on: {held}");
     }
     if !report.applied {
         println!("dry run: add --apply to compact");

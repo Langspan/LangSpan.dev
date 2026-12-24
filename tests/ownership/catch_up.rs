@@ -500,7 +500,7 @@ fn the_session_whose_edit_was_merged_into_hears_it_at_its_next_prompt() {
     let prompt = hook(lifecycle("UserPromptSubmit"));
     assert!(
         prompt.contains(
-            "langspan catch-up merged origin/trunk's change to b.txt into your uncommitted edit"
+            "langspan catch-up merged origin/trunk's change to 'b.txt' into your uncommitted edit"
         ),
         "{prompt}"
     );

@@ -1436,7 +1436,7 @@ pub(crate) fn apply_session_ended(
     }
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
-    state.messages.leave(session_id);
+    crate::messages::mail::leave(state, session_id);
     state.intents.remove(session_id);
     Ok(())
 }

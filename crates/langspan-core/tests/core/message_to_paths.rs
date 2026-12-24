@@ -140,8 +140,6 @@ fn a_session_that_starts_on_the_file_hours_later_still_receives_it() {
     assert_eq!(told(&mut state, "bob", "b1", late + 1), ["later"]);
 }
 
-/// The owner has no session whose end would take the message along, so it
-/// goes after 30 minutes.
 #[test]
 fn a_message_to_files_ends_with_its_sender_or_with_the_owners_half_hour() {
     let mut state = ready();

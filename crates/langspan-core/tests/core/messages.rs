@@ -9,8 +9,6 @@ use langspan_core::{
 use records::{Brief, SendMessage};
 use serde_json::json;
 
-/// Withdraws a message as the store does: its sent record and its readers
-/// come from `log`, every event so far.
 #[track_caller]
 pub(crate) fn withdraw(
     state: &mut State,

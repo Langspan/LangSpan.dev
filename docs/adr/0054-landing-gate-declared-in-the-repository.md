@@ -389,8 +389,8 @@ gates them. A plain `land` is refused while any is ready, naming them and
 the `--ready` command; `--alone`, already the deliberate way past an
 unnamed unlanded parent, also lands past ready handoffs. Refusing rather
 than warning makes serial gating take a typed flag. Ready handoffs are read
-from the `commit-handoff` messages the coordinator keeps (the latest 64 per
-workspace), so no record or wire format changed; an older handoff is not
+from the `commit-handoff` messages the coordinator keeps (since 24 December 2026 in
+its event log), so no record or wire format changed; an older handoff is not
 counted and is landed by name.
 
 ## Snapshots and release titles

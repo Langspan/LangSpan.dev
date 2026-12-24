@@ -12,8 +12,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// message once.
 const ACK_ROWS: i64 = 4096;
 
-/// The messages sent in the workspace whose field at `path` is `value`,
-/// newest first, until `found` answers.
 pub(super) fn find_sent<T>(
     connection: &Connection,
     workspace_id: &str,
@@ -167,7 +165,6 @@ impl Store {
         Ok(Decision { events, outcome })
     }
 
-    /// Withdraw a message: its record and its readers are in the log.
     pub(super) fn retract_decision(
         &self,
         command: &Command,
@@ -195,7 +192,10 @@ impl Store {
                     readers = self.acknowledgements(seq, workspace_id, &id)?;
                     Some(message)
                 }
-                None => self.held_message(workspace_id, &id),
+                None => {
+                    readers = self.acknowledgements(0, workspace_id, &id)?;
+                    self.held_message(workspace_id, &id)
+                }
             };
         }
         Ok(langspan_core::retract(
@@ -215,7 +215,6 @@ impl Store {
         }))
     }
 
-    /// The newest message `from`, or the owner, sent in the workspace.
     fn newest_sent(&self, workspace_id: &str, from: Option<&str>) -> StoreResult<Option<String>> {
         let sender = match from {
             Some(from) => ("$.message.from", Some(from)),
@@ -231,8 +230,6 @@ impl Store {
         held.find(|message| message.message_id == message_id)
     }
 
-    /// Name the handoff between the two sessions as the reason of an
-    /// adoption: a message the ended one sent the other, or one it took.
     pub(super) fn name_handoff(&self, decision: &mut Decision) -> StoreResult<()> {
         let [Event::SessionAdopted { adoption }] = decision.events.as_mut_slice() else {
             return Ok(());
@@ -315,7 +312,6 @@ impl Store {
         })
     }
 
-    /// The newest `message_sent` event for the message, and its sequence.
     fn sent_event(
         &self,
         workspace_id: &str,
@@ -346,8 +342,6 @@ impl Store {
         Ok(Some((seq, sent)))
     }
 
-    /// The sessions the log after sequence `after` says were given a message,
-    /// in order: at most `ACK_ROWS` and one more.
     fn acknowledgements(
         &self,
         after: i64,

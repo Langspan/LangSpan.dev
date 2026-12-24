@@ -1675,8 +1675,6 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
     );
 }
 
-/// A build that does not know `messages_read` stops at the marker, before it
-/// reads or writes anything.
 #[test]
 fn opening_a_store_of_an_earlier_build_marks_it_as_one_that_build_cannot_open() {
     let database = Database::new();

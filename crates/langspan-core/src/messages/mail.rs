@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
-use crate::messages::reach::owed_to;
+use crate::messages::reach::{agent, ended, is_gone, owed_to};
 use crate::*;
 
 /// The most messages one list holds: what a session that stays silent can
@@ -11,8 +11,6 @@ use crate::*;
 /// had not been given it is told so.
 pub const HELD_MESSAGES: usize = 10_000;
 
-/// Messages by workspace, newest first: how a snapshot and a status reply
-/// hold them.
 type Listed = BTreeMap<String, Vec<Message>>;
 
 /// A snapshot writes a place in a room into `acknowledged`, where an earlier
@@ -23,7 +21,7 @@ const PLACE: char = '#';
 const NEXT: char = '?';
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Listed", into = "Listed")]
+#[serde(try_from = "Listed", into = "Listed")]
 pub(crate) struct Mail {
     /// Per workspace, oldest first: to one session, a handoff, or to files.
     direct: BTreeMap<String, Arc<Vec<Arc<Message>>>>,
@@ -35,29 +33,27 @@ pub(crate) struct Mail {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Room {
-    /// Oldest first.
     list: Arc<VecDeque<Arc<Message>>>,
-    /// The sessions that are owed something. One that is not here has
+    /// The agents that are owed something. One that is not here has
     /// everything, or started after the newest message.
     unread: BTreeMap<String, Unread>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Unread {
-    /// The place of the oldest message it is owed.
     next: usize,
-    /// Later places it was given out of order.
     ahead: BTreeSet<usize>,
 }
 
 impl Room {
     fn owed<'a>(&'a self, session: &'a str) -> impl Iterator<Item = &'a Message> {
-        let unread = self.unread.get(session);
+        let me = agent(session);
+        let unread = self.unread.get(me);
         let from = unread.map_or(self.list.len(), |unread| unread.next);
         (self.list.iter().enumerate().skip(from))
             .filter(move |(at, _)| unread.is_some_and(|unread| !unread.ahead.contains(at)))
             .map(|(_, message)| message.as_ref())
-            .filter(move |message| message.from.as_deref() != Some(session))
+            .filter(move |message| message.from.as_deref().map(agent) != Some(me))
     }
 
     fn post(&mut self, message: Message, readers: Vec<String>) {
@@ -71,7 +67,7 @@ impl Room {
     }
 
     fn give(&mut self, session: &str, given: impl Fn(&Message) -> bool) {
-        let Some(unread) = self.unread.get_mut(session) else {
+        let Some(unread) = self.unread.get_mut(agent(session)) else {
             return;
         };
         let at = (self.list.iter().enumerate().skip(unread.next))
@@ -82,14 +78,12 @@ impl Room {
         }
     }
 
-    /// Move each session past what it has or sent itself, and drop what
-    /// every session is past.
     fn advance(&mut self) {
         let list = &self.list;
-        self.unread.retain(|session, unread| {
+        self.unread.retain(|me, unread| {
             while unread.ahead.remove(&unread.next)
                 || (list.get(unread.next))
-                    .is_some_and(|message| message.from.as_ref() == Some(session))
+                    .is_some_and(|message| message.from.as_deref().map(agent) == Some(me))
             {
                 unread.next += 1;
             }
@@ -142,7 +136,6 @@ impl Mail {
             .chain(self.rooms.values().flat_map(move |room| room.owed(id)))
     }
 
-    /// The message while anyone is owed it, and for one to everyone, who is.
     pub(crate) fn held(&self, workspace: &str, id: &str) -> Option<(&Message, Vec<String>)> {
         let this = |message: &Message| message.message_id == id;
         let direct = (self.direct.get(workspace).into_iter())
@@ -210,7 +203,6 @@ impl Mail {
         Ok(())
     }
 
-    /// Reserve the pending handoff for `session`; `false` when there is none.
     pub(crate) fn offer(&mut self, workspace: &str, id: &str, session: &str) -> bool {
         let held = (self.direct.get_mut(workspace))
             .and_then(|list| (Arc::make_mut(list).iter_mut()).find(|held| held.message_id == id));
@@ -223,19 +215,14 @@ impl Mail {
         }
     }
 
-    /// `session` ended: it no longer holds back what was sent to everyone,
-    /// and what it sent to files goes with it.
-    pub(crate) fn leave(&mut self, session: &str) {
+    fn leave(&mut self, session: &str, gone: impl Fn(&Message) -> bool, no_other: bool) {
         for list in self.direct.values_mut() {
-            let gone = |held: &Message| {
-                matches!(held.to, Recipient::Paths { .. }) && held.from.as_deref() == Some(session)
-            };
             if list.iter().any(|held| gone(held)) {
                 Arc::make_mut(list).retain(|held| !gone(held));
             }
         }
         for room in self.rooms.values_mut() {
-            if room.unread.remove(session).is_some() {
+            if no_other && room.unread.remove(agent(session)).is_some() {
                 room.trim();
             }
         }
@@ -252,7 +239,6 @@ impl Mail {
         self.rooms.retain(|_, room| !room.list.is_empty());
     }
 
-    /// How many messages of `workspace` someone is still owed.
     pub(crate) fn pending(&self, workspace: &str) -> usize {
         let everyone = (self.rooms.values())
             .filter(|room| !room.unread.is_empty())
@@ -263,7 +249,6 @@ impl Mail {
                 .count()
     }
 
-    /// Every held message, as a status reply shows it.
     pub(crate) fn listed(&self) -> Listed {
         let mut mail = self.clone();
         mail.rooms.retain(|_, room| !room.unread.is_empty());
@@ -317,12 +302,26 @@ impl Mail {
     }
 }
 
-impl From<Listed> for Mail {
-    fn from(read: Listed) -> Self {
-        Self {
+impl TryFrom<Listed> for Mail {
+    type Error = CoreError;
+
+    fn try_from(read: Listed) -> Result<Self, CoreError> {
+        let mut rooms = BTreeMap::<String, BTreeSet<usize>>::new();
+        for (room, at) in read.values().flatten().filter_map(place) {
+            rooms.entry(room).or_default().insert(at);
+        }
+        for (room, places) in rooms {
+            if places.last().is_some_and(|last| last + 1 != places.len()) {
+                return Err(error(
+                    "invalid_event",
+                    &format!("messages are missing from the list of {room}"),
+                ));
+            }
+        }
+        Ok(Self {
             read,
             ..Self::default()
-        }
+        })
     }
 }
 
@@ -332,7 +331,6 @@ impl From<Mail> for Listed {
     }
 }
 
-/// The place a snapshot of this build wrote into a message to everyone.
 fn place(message: &Message) -> Option<(String, usize)> {
     let mark = message.acknowledged.first()?.strip_prefix(PLACE)?;
     let (at, room) = mark.split_once(':')?;
@@ -346,6 +344,9 @@ pub(crate) fn settle(state: &mut State) {
     let mut placed = BTreeMap::new();
     for (workspace, list) in mem::take(&mut state.messages.read) {
         for mut message in list.into_iter().rev() {
+            if nobody_waits(state, &message) {
+                continue;
+            }
             if !matches!(message.to, Recipient::Everyone {}) {
                 let list = state.messages.direct.entry(workspace.clone()).or_default();
                 Arc::make_mut(list).push(Arc::new(message));
@@ -367,21 +368,44 @@ pub(crate) fn settle(state: &mut State) {
         let room = state.messages.rooms.entry(name).or_default();
         for mark in mem::take(&mut message.acknowledged).drain(1..) {
             if let Some(session) = mark.strip_prefix(NEXT) {
-                let ahead = BTreeSet::new();
-                let unread = Unread { next: at, ahead };
-                room.unread.insert(session.to_owned(), unread);
-            } else if let Some(unread) = room.unread.get_mut(&mark) {
+                let unread = room.unread.entry(agent(session).to_owned()).or_default();
+                unread.next = at;
+            } else if let Some(unread) = room.unread.get_mut(agent(&mark)) {
                 unread.ahead.insert(at);
             }
         }
         Arc::make_mut(&mut room.list).push_back(Arc::new(message));
     }
+    for room in state.messages.rooms.values_mut() {
+        for unread in room.unread.values_mut() {
+            unread.ahead = unread.ahead.split_off(&unread.next);
+        }
+    }
     state.messages.tidy();
 }
 
-/// Hold a message to everyone in `room` for the sessions there now: those of
-/// its workspace, or of its repository when `room` is one. A session that
-/// starts later is not owed it.
+fn nobody_waits(state: &State, message: &Message) -> bool {
+    match (&message.to, &message.from) {
+        (Recipient::Session { session_id }, _) => is_gone(state, session_id),
+        (Recipient::Paths { .. }, Some(from)) => {
+            !state.sessions.contains_key(from) || ended(state, from)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn leave(state: &mut State, session: &str) {
+    let is_gone = is_gone(state, session);
+    let gone = |held: &Message| match &held.to {
+        Recipient::Paths { .. } => held.from.as_deref() == Some(session),
+        Recipient::Session { session_id } => is_gone && session_id == session,
+        _ => false,
+    };
+    let no_other = !(state.sessions.keys().map(|other| other.as_str()))
+        .any(|other| other != session && agent(other) == agent(session) && !ended(state, other));
+    state.messages.leave(session, gone, no_other);
+}
+
 fn post(state: &mut State, room: String, message: Message) {
     let here = |workspace: &str| {
         workspace == message.workspace_id
@@ -389,8 +413,9 @@ fn post(state: &mut State, room: String, message: Message) {
     };
     let readers = (state.sessions.values())
         .filter(|session| here(&session.workspace_id) && !ended(state, &session.session_id))
-        .map(|session| session.session_id.clone())
-        .filter(|session| message.from.as_ref() != Some(session))
+        .map(|session| agent(&session.session_id))
+        .filter(|me| message.from.as_deref().map(agent) != Some(me))
+        .map(str::to_owned)
         .collect();
     let held = state.messages.rooms.entry(room).or_default();
     held.post(message, readers);
@@ -406,14 +431,12 @@ fn post(state: &mut State, room: String, message: Message) {
     }
 }
 
-fn ended(state: &State, session: &str) -> bool {
-    let activity = state.activity.get(session);
-    activity.is_some_and(|activity| activity.ended)
-}
-
 pub(crate) fn send(state: &mut State, message: Message) {
     if matches!(message.to, Recipient::Everyone {}) {
         return post(state, message.workspace_id.clone(), message);
+    }
+    if matches!(&message.to, Recipient::Session { session_id } if is_gone(state, session_id)) {
+        return;
     }
     let list = (state.messages.direct)
         .entry(message.workspace_id.clone())
@@ -434,15 +457,12 @@ pub(crate) fn send(state: &mut State, message: Message) {
     }
 }
 
-/// Whether this is the owner's message to files, which no session's end
-/// takes along, and `BRIEF_HORIZON_MS` or a restart has passed since.
 pub(crate) fn expired(message: &Message, generation: u64, now_ms: u64) -> bool {
     matches!(message.to, Recipient::Paths { at_ms, generation: sent, .. }
         if message.from.is_none()
             && (sent != generation || now_ms.saturating_sub(at_ms) > BRIEF_HORIZON_MS))
 }
 
-/// Tell `session` once that messages it was owed are gone.
 fn tell_dropped(state: &mut State, session: &str) {
     let Some(me) = state.sessions.get(session) else {
         return;
@@ -473,8 +493,6 @@ fn tell_dropped(state: &mut State, session: &str) {
     }));
 }
 
-/// Send the message to everyone that was just posted in its workspace to its
-/// whole repository instead.
 pub(crate) fn widen(state: &mut State, id: &str) {
     let found = state.messages.rooms.iter().find_map(|(name, room)| {
         let last = room.list.back()?;

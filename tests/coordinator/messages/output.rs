@@ -250,8 +250,6 @@ fn a_confirmation_names_only_placed_messages_and_replays_its_first_result() {
     assert_eq!(f.status("first")["state"], "pending");
 }
 
-/// The rows a hook leaves: one event and its confirmation's receipt, however
-/// many messages it placed, and none when it had nothing to place.
 #[test]
 fn a_hook_stores_one_event_for_all_it_placed_and_nothing_when_it_placed_none() {
     let f = Fixture::new();

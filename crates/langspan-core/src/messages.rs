@@ -10,7 +10,7 @@ mod withdraw;
 pub use mail::HELD_MESSAGES;
 pub use output::messages_read;
 pub(crate) use output::{apply_message_output, briefing_message_events};
-pub use withdraw::retract;
+pub use withdraw::{inside_quotes, retract};
 
 /// When an event that has no time of its own was decided: the daemon's
 /// clock and the generation it belongs to.

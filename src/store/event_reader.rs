@@ -74,8 +74,6 @@ impl EventReader {
         )
     }
 
-    /// The messages sent to `session_id` in the workspace that the log still
-    /// keeps and nobody withdrew, oldest first.
     pub(crate) fn messages_to(
         &self,
         workspace_id: &str,

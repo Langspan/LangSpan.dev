@@ -18,6 +18,30 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
         }
 }
 
+/// The agent of a session. At work in a second folder it has a second ID there,
+/// `ID.w<hex>` (Antigravity gives every folder one): one reader, one sender.
+pub(crate) fn agent(session: &str) -> &str {
+    session
+        .rsplit_once(".w")
+        .filter(|(_, tail)| matches!(tail.len(), 8 | 12))
+        .filter(|(_, tail)| tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .map_or(session, |(agent, _)| agent)
+}
+
+pub(crate) fn ended(state: &State, session: &str) -> bool {
+    let activity = state.activity.get(session);
+    activity.is_some_and(|activity| activity.ended)
+}
+
+/// A session a person can resume comes back under its ID; a subagent that
+/// ended does not.
+pub(crate) fn is_gone(state: &State, session: &str) -> bool {
+    let agent = agent(session);
+    let known = (state.sessions.get(agent)).or_else(|| state.sessions.get(session));
+    let parent = known.and_then(|known| known.parent.as_deref());
+    ended(state, session) && parent.is_some_and(|parent| parent != agent)
+}
+
 /// Whether `message` may be given now to a session concerned with the files
 /// `concerned`: those it holds, declared, edited or read. Only a message to
 /// the sessions concerned with files is ever held back, until one is.

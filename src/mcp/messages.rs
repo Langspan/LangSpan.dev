@@ -93,19 +93,19 @@ args_structs! {
         /// The sending session. It is never delivered its own message.
         session_id: String,
         /// The receiving session's ID, as a briefing or langspan_status shows it; absent
-        /// for every other session of the workspace.
+        /// for every other session at work in the repository, in any folder.
         to: Option<String>,
         /// One line, at most 400 bytes.
         text: String,
         /// Workspace-relative files it is about; may be empty. At most 8.
         paths: Vec<String>,
         /// Address it to the sessions concerned with any of these files (held,
-        /// declared, edited or read), decided at each of their briefings for 30
-        /// minutes. At most 8; not with `to`.
+        /// declared, edited or read), decided at each of their briefings until
+        /// your session ends. At most 8; not with `to`.
         to_paths: Vec<String> = default,
         /// Address it to the sessions working on a file that defines or mentions
-        /// this name in the index, decided at each of their briefings for 30
-        /// minutes. Not with `to` or `to_paths`.
+        /// this name in the index, decided at each of their briefings until your
+        /// session ends. Not with `to` or `to_paths`.
         to_symbol: Option<String> = default,
         /// Push it into the receiving session at once, when that session turned
         /// pushes on; needs `to`. The result says whether it was pushed, and if

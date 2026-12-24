@@ -3,8 +3,18 @@
 use crate::state::Removed;
 use crate::*;
 
-/// The first `RETRACTED_TEXT_BYTES` of `text`, at a character boundary, and
-/// `...` when anything was left out.
+/// Someone else's words, to stand in quotation marks in a sentence of
+/// LangSpan's own: without any character that could close them.
+pub fn inside_quotes(words: &str) -> String {
+    let safe = |c: &char| match c {
+        '\'' | '"' | '`' | '\u{2b0}'..='\u{2ff}' => false,
+        c => c.is_alphanumeric() || (c.is_ascii() && !c.is_control()),
+    };
+    (words.chars())
+        .map(|c| if safe(&c) { c } else { ' ' })
+        .collect()
+}
+
 fn beginning(text: &str) -> String {
     match text.get(..text.floor_char_boundary(RETRACTED_TEXT_BYTES)) {
         Some(start) if start.len() < text.len() => format!("{start}..."),
@@ -62,8 +72,9 @@ pub fn retract(
             held.iter()
                 .flat_map(|held| held.acknowledged.iter().map(String::as_str)),
         )
+        .filter(|id| state.sessions.contains_key(*id) && !reach::ended(state, id))
         .collect();
-    let text = beginning(&message.text);
+    let text = beginning(&inside_quotes(&message.text));
     let text = match from {
         Some(from) => format!("Session {from} withdrew its message '{text}': disregard it."),
         None => format!("The owner withdrew the message '{text}': disregard it."),

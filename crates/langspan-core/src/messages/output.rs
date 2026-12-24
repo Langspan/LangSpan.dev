@@ -2,7 +2,6 @@
 //! output records delivery of the messages that reply actually carried.
 use crate::*;
 
-/// One event for all a hook or briefing placed, or none when that is nothing.
 pub fn messages_read(
     session: &str,
     messages: Vec<String>,

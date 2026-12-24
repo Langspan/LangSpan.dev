@@ -440,8 +440,6 @@ fn a_snapshot_with_versioned_keys_compacts_to_the_same_state_without_them() {
     assert_same_state(keys.state(), plain.state());
 }
 
-/// An unread message is kept in the state, so it neither holds back the log
-/// nor goes with it, however long a session whose process runs says nothing.
 #[test]
 fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
     let directory = Directory::new();
@@ -521,6 +519,24 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         heard.retain(|id| ["one", "all"].contains(&id.as_str()));
         let owed: &[&str] = if n == 1 { &["one", "all"] } else { &["all"] };
         assert_eq!(heard, owed, "{session}");
+        if n == 1 {
+            let withdrawn = directory.file("withdrawn.sqlite3");
+            copy(&path, &withdrawn);
+            let command = Command::RetractMessage {
+                workspace_id: "w".into(),
+                from: None,
+                message_id: Some("all".into()),
+                sender_source: Some("terminal".into()),
+            };
+            let told = run(&mut wall.open(&withdrawn), "withdraw", command, now).outcome;
+            let Outcome::MessageRetracted {
+                told_to_disregard, ..
+            } = told
+            else {
+                panic!("{told:?}")
+            };
+            assert_eq!(told_to_disregard, [*session]);
+        }
     }
 }
 

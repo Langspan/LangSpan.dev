@@ -68,7 +68,7 @@ were written by hand in Claude Code's event shape; no Claude Code process ran.
 
 ```text
 $ langspan message app "refresh now needs a deadline; pass Instant::now() + 30s." src/session.rs --to-path --from claude-code.11111111-0000-4000-8000-00000000000a --request-id m1
-Sent as m1. Each other session concerned with ["src/session.rs"] is told once, at its next briefing within 30 minutes.
+Sent as m1. Each other session concerned with ["src/session.rs"] is told once, at its next briefing until claude-code.11111111-0000-4000-8000-00000000000a ends.
 Concerned now: claude-code.22222222-0000-4000-8000-00000000000b.
 ```
 

@@ -238,13 +238,20 @@ back the compaction of the log. Now:
   ends (24 microseconds with 500 sessions and 9,900 messages).
 - A session that starts later begins at the end of that list. One that ends,
   or is ended by the coordinator, leaves it.
+- One agent at work in two folders has an ID in each (`ID` and `ID.w` with 8 or
+  12 hexadecimal digits). It is one reader and one sender to everyone, and
+  leaves the list when it has ended in every folder. A subagent is its own.
+- A message to one session waits for it after its end, since a person can resume
+  it. A subagent that ended does not come back, so what was sent to it goes.
 - A briefing takes what is owed oldest first, first what was sent to that
   session, and says in `more_messages` how many still wait.
 - Each list holds at most 10,000 messages; past that the oldest is dropped and
   each session that was still owed it is told once.
 - The lists are part of the snapshot, so the log can be compacted under them.
 - Withdrawing reads the readers from the log. Each is sent an ordinary message
-  from LangSpan to disregard the text; there is no list of withdrawals.
+  from LangSpan to disregard the text, unless it has ended; there is no list of
+  withdrawals. In a sentence of LangSpan's own, another's words stand in
+  quotation marks and hold none.
 
 - A hook, or a briefing over MCP, records all the messages it placed in one
   event, `messages_read` (session, message IDs, `via`, `at_ms`, `generation`),

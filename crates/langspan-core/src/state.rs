@@ -78,7 +78,6 @@ pub struct State {
     /// `MAX_DECISIONS` (roadmap B11).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) decisions: BTreeMap<String, Vec<crate::RecordedDecision>>,
-    /// The messages someone is still owed.
     #[serde(default, skip_serializing_if = "Mail::is_empty")]
     pub(crate) messages: Mail,
     /// Lists an earlier build kept beside the messages: read past, not kept.

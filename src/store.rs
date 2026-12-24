@@ -474,7 +474,9 @@ impl Store {
 
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        if (1..SCHEMA_VERSION).contains(&version) {
+            retention::update(&mut connection, SCHEMA_VERSION)?;
+        }
         let compacted_seq = retention::compacted_seq(&connection)?;
         connection.execute_batch(sql::DROP_INDEXES_OF_REMOVED)?;
         replay::add_settlement_columns(&connection)?;

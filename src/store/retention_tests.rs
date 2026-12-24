@@ -351,3 +351,127 @@ fn an_older_file_keeps_its_size() {
     store.compact(7, true).unwrap();
     assert!(!store.give_space_back().unwrap());
 }
+
+/// A store as a build before schema marker 5 left it: a snapshot that deleted
+/// nothing, in which a session that ended has the newest 64 of 70 messages.
+/// Returns the state it holds once this build has opened it.
+fn updated(log: &Log) -> (Store, i64) {
+    use serde_json::json;
+    let run = |store: &mut Store, id: &str, command: serde_json::Value| {
+        let command: Command = serde_json::from_value(command).unwrap();
+        let done = store.execute(id, &command, &command, 1000).unwrap();
+        assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+    };
+    let mut store = log.open("store");
+    run(
+        &mut store,
+        "w",
+        json!({"op": "workspace_register", "workspace_id": "w", "root": "/w"}),
+    );
+    for id in ["alice", "bob"] {
+        let register = json!({"op": "session_register", "session_id": id, "workspace_id": "w"});
+        run(&mut store, id, register);
+    }
+    for n in 0..70 {
+        let id = format!("m{n}");
+        let message = json!({"op": "send_message", "workspace_id": "w", "from": "alice",
+            "to": "bob", "text": id, "paths": []});
+        run(&mut store, &id, message);
+    }
+    run(
+        &mut store,
+        "end",
+        json!({"op": "session_end", "session_id": "bob"}),
+    );
+    log.wall.fetch_add(8 * DAY_MS, Ordering::Relaxed);
+    let carol = json!({"op": "session_register", "session_id": "carol", "workspace_id": "w"});
+    run(&mut store, "carol", carol);
+    store.write_snapshot().unwrap();
+    let base = "SELECT CAST(seq AS TEXT) FROM snapshots";
+    let base = rows(&log.path("store"), base)[0].parse().unwrap();
+    let dropped = "UPDATE snapshots SET state_json = json_set(state_json,
+            '$.state.messages.w', json((SELECT json_group_array(json(value)) FROM
+                (SELECT value FROM json_each(state_json, '$.state.messages.w') LIMIT 64))),
+            '$.state.dropped_messages', json('{\"w\":[\"m0\"]}'));
+         PRAGMA user_version = 4;";
+    store.connection.execute_batch(dropped).unwrap();
+    drop(store);
+    (log.open("store"), base)
+}
+
+fn owed(store: &Store) -> usize {
+    store.state().messages()["w"].len()
+}
+
+#[test]
+fn after_an_update_a_compaction_waits_for_the_window_and_then_works_as_always() {
+    let log = Log::new("update");
+    let path = log.path("store");
+    let (mut store, base) = updated(&log);
+    assert_eq!(owed(&store), 64);
+    for _ in 0..3 {
+        log.wall.fetch_add(2 * DAY_MS, Ordering::Relaxed);
+        store.write_snapshot().unwrap();
+        store = log.open("store");
+        let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+            panic!("refused")
+        };
+        assert_eq!((report.events, report.snapshot_seq), (0, None));
+        let held = report.held_by.unwrap();
+        let from = crate::time::clock::utc(START_MS + 15 * DAY_MS);
+        let said = [format!("event {base}"), "the update".into(), from];
+        assert!(said.iter().all(|part| held.contains(part)), "{held}");
+    }
+    log.wall.fetch_add(DAY_MS + 1, Ordering::Relaxed);
+    let mut store = log.open("store");
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("refused")
+    };
+    assert!(report.held_by.is_none() && report.events > 70, "{report:?}");
+    let snapshots = "SELECT CAST(cutoff_ms > 0 AS TEXT) FROM snapshots WHERE seq <= ";
+    let through = report.snapshot_seq.unwrap();
+    assert_eq!(rows(&path, &format!("{snapshots}{through}")), ["1"]);
+    assert_eq!(owed(&log.open("store")), 64);
+    log.wall.fetch_add(8 * DAY_MS, Ordering::Relaxed);
+    let next = log.open("store").compact(7, true).unwrap();
+    assert!(matches!(next, Outcome::Compaction { report } if report.events > 0));
+    assert!(super::super::chain::verify(&path).unwrap().ok);
+}
+
+#[test]
+fn a_kill_during_the_first_start_after_an_update_loses_nothing() {
+    use super::super::faults::{FaultPoint, Faults, Injected, StoreEnv};
+    struct KilledAt(FaultPoint);
+    impl Faults for KilledAt {
+        fn at(&self, point: FaultPoint) -> Result<(), Injected> {
+            if point == self.0 {
+                return Err(Injected(point));
+            }
+            Ok(())
+        }
+    }
+    let log = Log::new("killed");
+    let (store, _) = updated(&log);
+    let marked = |version: u32| format!("PRAGMA user_version = {version};");
+    for point in [
+        FaultPoint::AfterWal,
+        FaultPoint::BetweenWriters,
+        FaultPoint::BeforeBoot,
+    ] {
+        let older = "UPDATE snapshots SET cutoff_ms = 0;".to_owned() + &marked(4);
+        store.connection.execute_batch(&older).unwrap();
+        let env = StoreEnv {
+            wall_ms: Box::new(|| START_MS),
+            faults: &KilledAt(point),
+            build_version: env!("CARGO_PKG_VERSION"),
+        };
+        let killed = Store::open_with(&log.path("store"), env).err().unwrap();
+        assert!(killed.is::<Injected>(), "{killed}");
+        let mut store = log.open("store");
+        assert_eq!(owed(&store), 64, "{point:?}");
+        let report = store.compact(7, false).unwrap();
+        assert!(matches!(report, Outcome::Compaction { .. }), "{point:?}");
+        let bases = "SELECT CAST(count(*) AS TEXT) FROM snapshots WHERE cutoff_ms < 0";
+        assert_eq!(rows(&log.path("store"), bases), ["1"], "{point:?}");
+    }
+}

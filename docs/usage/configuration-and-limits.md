@@ -193,14 +193,13 @@ and restart the daemon. The receipts of registrations, briefings, their
 confirmations and scans go after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
-so a start replays at most about that many events, however old the store. The
-first start after upgrading replays the whole log once. Each start loads the
-newest snapshot and replays only the events after it.
+so a start replays at most about that many events, however old the store. Each
+start loads the newest snapshot and replays only the events after it.
 
 | Rule | Detail |
 | --- | --- |
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
-| Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
+| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). For the first week after an update from 0.70.0 or earlier, also the snapshot the store had then: the report names the time from which older events go. |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
