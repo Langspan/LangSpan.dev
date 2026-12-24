@@ -436,6 +436,51 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
 }
 
 #[test]
+fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let mine = one.sent_away();
+    world.during("while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    for (file, text) in [("bad.txt", "BROKEN\n"), ("good.txt", "good\n")] {
+        one.write(&mine.join(file), text).unwrap();
+        assert!(one.commits(&mine, file).contains("is on the line."));
+    }
+    let entries = || {
+        let mut list = world.command(support::langspan_executable(), &world.base);
+        let (listed, text) = said(list.args(["workspace", "list"]));
+        assert!(listed, "{text}");
+        text
+    };
+    let name = mine.to_str().unwrap();
+    assert!(entries().contains(name));
+    fs::remove_dir_all(&mine).unwrap();
+    support::wait_for("the entry of the folder to go", LIMIT, || {
+        let left = entries();
+        (!left.contains(name)).then_some(()).ok_or(left)
+    });
+    git(&world.person(), &["gc", "-q", "--prune=now"]);
+    fs::write(world.base.join("go"), "").unwrap();
+
+    world.lands("the good piece to land", "good.txt");
+    assert_eq!(world.on_main(), ["good.txt", "base"]);
+    let mut told = String::new();
+    support::wait_for("the author to hear", LIMIT, || {
+        told += &one.next_call(&world.person());
+        let heard = told.contains("bad.txt") && told.contains("fails the check");
+        (heard.then_some(())).ok_or_else(|| format!("{told}\n{}", world.lander_said()))
+    });
+    let back = told.split("line back ").nth(1).unwrap();
+    let again = one.sent_away();
+    let (whole, text) = world.line(&again, &["back", back.split('`').next().unwrap()]);
+    assert!(whole, "{text}");
+    one.write(&again.join("bad.txt"), "repaired\n").unwrap();
+    one.commits(&again, "bad.txt");
+    world.lands("the repaired piece to land", "bad.txt");
+}
+
+#[test]
 fn the_author_hears_of_a_clash_and_of_a_line_that_is_held() {
     let world = World::new();
     world.on();
