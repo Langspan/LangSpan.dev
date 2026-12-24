@@ -96,7 +96,7 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    // INVARIANT: Pre-0.53.0 tolerances in replay and snapshot readers must stay until older stores are past retention or refused; oldest_writer is best-effort (pre-0.55 rollbacks do not lower it).
+    // INVARIANT: an event or snapshot may lack a field added since 0.53.0: an upgrade keeps the events older releases wrote as they are.
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
@@ -632,6 +632,7 @@ impl Store {
         }
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
+        self.newest.take();
         Ok(())
     }
 
@@ -649,6 +650,7 @@ impl Store {
         plan.write(&transaction, created)?;
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
+        self.newest.take();
         self.deleting = Some(Deleting {
             plan,
             after: 0,
@@ -668,6 +670,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let done = deleting.slice(&transaction)?;
         transaction.commit()?;
+        self.newest.take();
         if done {
             return Ok(Some(deleting.plan.report));
         }

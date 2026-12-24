@@ -95,7 +95,7 @@ and a handoff plan. This repository carries it as follows:
 - The playbooks are the skills in `.agents/skills/`, one per playbook, plus
   `test-integrity` for the verification principles.
 - The tool index is in each skill's tools and method.
-- The competency evaluations are the [skill benchmark](../../benchmarks/skills/README.md).
+- The competency evaluations were the [skill benchmark, since removed](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/benchmarks/skills/README.md).
 
 ## Where the IDs come from
 

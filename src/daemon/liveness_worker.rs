@@ -107,7 +107,7 @@ impl Worker {
                 return None;
             }
         }
-        if !crate::protocol::answers(job.request.version)
+        if job.request.version != crate::protocol::PROTOCOL_VERSION
             || langspan_core::validate_request_id(&job.request.request_id).is_err()
         {
             return Some((job, None));

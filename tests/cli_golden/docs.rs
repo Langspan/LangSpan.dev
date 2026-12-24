@@ -6,7 +6,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/adr/0043-coordination-protocol.md",
     "docs/adr/0046-shared-checkout-by-default.md",
     "docs/common-tasks.md",
-    "docs/common-tasks.md#rename-a-function-and-its-calls",
     "docs/concepts/commit-mine.md",
     "docs/concepts/how-langspan-works.md",
     "docs/concepts/land-and-promote.md",
@@ -16,8 +15,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/concepts/value-view.md",
     "docs/evidence/codex-real-host/README.md",
     "docs/evidence/demo/README.md",
-    "docs/evidence/k1-private-decision/README.md",
-    "docs/evidence/k1-shared-checkout-n10/README.md",
     "docs/evidence/m4-briefing/README.md",
     "docs/evidence/two-machine/README.md",
     "docs/IMPLEMENTATION_STATUS.md",
@@ -78,7 +75,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/tokens-per-merged-change.md",
     "docs/usage/tokens-per-session.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
-    "docs/usage/wake-an-agent.md",
 ];
 
 const STUBS: &[(&str, &[&str])] = &[
@@ -130,9 +126,7 @@ const DENY: &[&str] = &[
     "demo",
     "swarm",
     "task",
-    "review",
     "ship",
-    "wake",
     "notify",
     "remote",
     "report touches",
@@ -1615,16 +1609,6 @@ fn docs_external_paths_stay_static() {
         let forms = variants(&format!("langspan doctor {path}")).unwrap();
         assert_eq!(denied(&forms[0].words), external, "{path}");
     }
-}
-
-#[test]
-fn docs_wake_requires_a_request_id() {
-    let wake = form(&["wake", "enable", "ws1", "--host", "claude-code"]);
-    assert_eq!(
-        static_check(&wake).as_deref(),
-        Some("mutation without --request-id")
-    );
-    assert!(denied(&wake.words));
 }
 
 #[test]

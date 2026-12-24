@@ -7,14 +7,13 @@
   "required": ["version", "request_id", "replayed", "generation", "lease_valid", "outcome"],
   "additionalProperties": false,
   "properties": {
-    "version": {"type": "integer", "minimum": 3, "maximum": 10},
+    "version": {"const": 10},
     "request_id": {"type": "string"},
     "replayed": {"type": "boolean"},
     "generation": {"$ref": "common.schema.json#/$defs/count"},
     "lease_valid": {"type": ["boolean", "null"]},
     "outcome": {"$ref": "#/$defs/outcome"},
-    "capabilities": {"type": "array", "items": {"type": "string"}},
-    "withheld": {"type": "integer", "minimum": 1}
+    "capabilities": {"type": "array", "items": {"type": "string"}}
   },
   "$defs": {
     "outcome": {
@@ -86,6 +85,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {"const": "conflict"},
+        "semantic_status": {"enum": ["cold", "warm"]},
         "holders": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/holder"}, "minItems": 1}
       }
     },

@@ -1,3 +1,0 @@
-base 0.47.0
--debounce
--rerun_max

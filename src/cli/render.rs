@@ -1,7 +1,6 @@
 //! What the `langspan` command prints.
 
 mod decisions;
-mod examples;
 mod graph;
 mod intents;
 mod landing;
@@ -10,7 +9,6 @@ mod recaps;
 mod remote;
 mod state;
 mod task;
-mod wake;
 mod workspaces;
 
 use crate::person::{collisions, git_trouble, report, today};
@@ -248,10 +246,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::GitTroubleRecorded { session_id } => {
             println!("Git trouble recorded for session {session_id}.")
         }
-        Outcome::Status { state, summary } => {
-            print_status(state, summary, state_dir)?;
-            wake::print_lines(state);
-        }
+        Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {
             for record in records {
                 println!("{}", serde_json::to_string(record)?);
@@ -349,7 +344,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         }
         Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
         Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
-        Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -461,9 +455,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::FlakyTestForgotten {
             test, forgotten, ..
         } => println!("Forgot {test:?}: {forgotten}."),
-        Outcome::Examples { .. }
-        | Outcome::ExampleRetired { .. }
-        | Outcome::ExampleShown { .. } => examples::print(&response.outcome),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",

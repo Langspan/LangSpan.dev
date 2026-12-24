@@ -77,7 +77,7 @@ Answer each question with evidence, or the number isn't ready:
 
 ## Tools
 
-- `tests/hot_path_bench/bench.rs` and the benchmarks in `benchmarks/`.
+- `tests/hot_path_bench/bench.rs`.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
   installed; check before relying on one.
 

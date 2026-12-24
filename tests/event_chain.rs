@@ -3,6 +3,8 @@
 //! row that does not. These tests use a real SQLite file and edit it
 //! directly to stand in for tampering: persistence is what they verify.
 
+#[path = "support/golden_stores.rs"]
+mod golden_stores;
 mod support;
 
 use langspan::store::Store;
@@ -386,96 +388,29 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
     assert_eq!(verdict.broken_at, Some(next as u64), "{verdict:?}");
 }
 
-/// The first release whose stores are written hash-chained.
-const FIRST_CHAINED: (u64, u64, u64) = (0, 12, 0);
-const MIN_OPEN_RELEASE: (u64, u64, u64) = (0, 53, 0);
-
-/// A golden store's release, from its directory name `store-X.Y.Z`.
-fn release_of(fixture: &Path) -> (u64, u64, u64) {
-    let name = fixture
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap();
-    let parts: Vec<u64> = name
-        .strip_prefix("store-")
-        .unwrap()
-        .split('.')
-        .map(|part| part.parse().unwrap())
-        .collect();
-    (parts[0], parts[1], parts[2])
-}
-
-/// Every golden store (`tests/fixtures/store-<release>/`): `verify` refuses
-/// one from before the chain and accepts one from a chained release, without
-/// writing either, and once this build opens it, every old event and the new
-/// boot check are chained.
+/// The golden stores (`tests/fixtures/store-<release>/`): `verify` accepts
+/// each without writing it, and once this build opens it, every old event and
+/// the new boot check are chained.
 #[test]
 fn every_golden_store_is_chained_when_this_build_opens_it() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let mut stores = Vec::new();
-    for release in fs::read_dir(&fixtures).unwrap() {
-        let release = release.unwrap().path();
-        if release.is_dir() {
-            for file in fs::read_dir(&release).unwrap() {
-                let file = file.unwrap().path();
-                if file.extension().is_some_and(|e| e == "sqlite3") {
-                    stores.push(file);
-                }
-            }
-        }
-    }
-    assert!(
-        stores.len() >= 20,
-        "the golden stores are missing: {stores:?}"
-    );
-    for fixture in stores {
+    for (_, fixture) in golden_stores::golden_stores() {
+        let name = fixture.display();
         let directory = Directory::new();
         fs::copy(&fixture, directory.store()).unwrap();
         let before = event_count(&directory.store());
-        if release_of(&fixture) >= FIRST_CHAINED {
-            let verdict = ok(&directory.store());
-            assert_eq!(verdict.events, before, "{}", fixture.display());
-        } else {
-            let error = verify(&directory.store()).unwrap_err().to_string();
-            assert!(
-                error.contains("this store's events carry no digests"),
-                "{}: {error}",
-                fixture.display()
-            );
-        }
+        let verdict = ok(&directory.store());
+        assert_eq!(verdict.events, before, "{name}");
         assert_eq!(
             fs::read(&fixture).unwrap(),
             fs::read(directory.store()).unwrap(),
-            "{}: verify wrote to the store",
-            fixture.display()
+            "{name}: verify wrote to the store"
         );
-        if release_of(&fixture) >= MIN_OPEN_RELEASE {
-            chain_rest(
-                &mut Store::open(&directory.store()).unwrap(),
-                &directory.store(),
-            );
-            let verdict = ok(&directory.store());
-            assert_eq!(verdict.events, before + 3, "{}", fixture.display());
-        } else {
-            let error = Store::open(&directory.store())
-                .err()
-                .unwrap_or_else(|| panic!("{}: expected pre-0.53 refusal", fixture.display()))
-                .to_string();
-            assert!(
-                error.contains("LangSpan >= 0.53.0"),
-                "{}: {error}",
-                fixture.display()
-            );
-            assert_eq!(
-                fs::read(&fixture).unwrap(),
-                fs::read(directory.store()).unwrap(),
-                "{}: refused open wrote to the store",
-                fixture.display()
-            );
-        }
+        chain_rest(
+            &mut Store::open(&directory.store()).unwrap(),
+            &directory.store(),
+        );
+        let verdict = ok(&directory.store());
+        assert_eq!(verdict.events, before + 3, "{name}");
     }
 }
 

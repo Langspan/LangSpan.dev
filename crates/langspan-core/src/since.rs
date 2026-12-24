@@ -34,7 +34,6 @@ pub enum SinceFrom {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SinceLanding {
     pub onto: String,
     pub commit_oid: Option<String>,
@@ -42,7 +41,6 @@ pub struct SinceLanding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SinceFailure {
     pub name: String,
     pub exit_code: i32,
@@ -51,7 +49,6 @@ pub struct SinceFailure {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SinceChecks {
     pub passed: u32,
     pub failed: u32,
@@ -59,7 +56,6 @@ pub struct SinceChecks {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SinceInterface {
     pub path: String,
     pub names: Vec<String>,
@@ -67,7 +63,6 @@ pub struct SinceInterface {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SinceMessage {
     pub message_id: String,
     pub from: Option<String>,
@@ -76,7 +71,6 @@ pub struct SinceMessage {
 
 /// What happened after `from_seq`, up to `to_seq`, oldest first per list.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct Since {
     pub from_seq: u64,
     pub to_seq: u64,

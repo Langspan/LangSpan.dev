@@ -1,8 +1,0 @@
-base 0.25.0
-collision
-collision_id
-outcome:collision_resolved
-resolved_by
-settled
-template
-unfinished_push

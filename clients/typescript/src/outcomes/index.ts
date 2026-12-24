@@ -60,14 +60,10 @@ import type {
   AutoCheckDisabledOutcome,
   SwarmOutcome,
   TaskLedgerOutcome,
-  WakeOutcome,
   CheckRecordedOutcome,
   ChecksOutcome,
   FlakyTestsOutcome,
   FlakyTestForgottenOutcome,
-  ExamplesOutcome,
-  ExampleRetiredOutcome,
-  ExampleShownOutcome,
   ReadinessOutcome,
   LandedOutcome,
   TurnOutcome,
@@ -168,9 +164,6 @@ export const OUTCOME_TYPES = [
   "disk_observed",
   "error",
   "events",
-  "example_retired",
-  "example_shown",
-  "examples",
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
@@ -256,7 +249,6 @@ export const OUTCOME_TYPES = [
   "usage_recorded",
   "version",
   "wait_recorded",
-  "wake",
   "workspace",
   "workspace_git",
   "workspace_moved",
@@ -323,14 +315,10 @@ export type Outcome =
   | AutoCheckDisabledOutcome
   | SwarmOutcome
   | TaskLedgerOutcome
-  | WakeOutcome
   | CheckRecordedOutcome
   | ChecksOutcome
   | FlakyTestsOutcome
   | FlakyTestForgottenOutcome
-  | ExamplesOutcome
-  | ExampleRetiredOutcome
-  | ExampleShownOutcome
   | ReadinessOutcome
   | LandedOutcome
   | TurnOutcome

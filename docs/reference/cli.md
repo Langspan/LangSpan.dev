@@ -22,7 +22,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
 | `--request-id ID` | Required by every command that changes state, except `swarm start`, `swarm attach`, `swarm message` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
-| Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
+| Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall` and `land`, show the change and write it only with `--apply`. |
 
 ## Environment variables
 
@@ -164,12 +164,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check status WORKSPACE` | Which recorded results apply to the tree as it is now. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan review` | Read-only local comparison from a reviewed revision to the current candidate: deltas, commit versus tree identity, tree-bound checks, missing evidence, reviewer handoff and unresolved concerns. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan review handoff --summary TEXT` | Records a short local reviewer handoff bound to a revision and carries unresolved concerns forward. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan review resolve ID --disposition KIND` | Marks a recorded review concern resolved only with an explicit disposition and `--evidence` or `--note`. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |
-| `langspan wake enable WORKSPACE --host claude-code` | Starts Claude Code headless, in a Git worktree of its own, for an owner message nobody has taken. Off until enabled; an owner grant. | [Wake an agent](../usage/wake-an-agent.md) |
-| `langspan wake disable WORKSPACE` | Turns wake off. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 
 ## Messages, notes and history
@@ -189,7 +184,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan recap WORKSPACE` | A bounded account of one workspace: sessions, edits, checks, notes and messages. | [What happened since the last session](../usage/recap-notes-and-messages.md#what-happened-since-the-last-session) |
 | `langspan trail WORKSPACE` | The trails ended sessions left. | [The trail a session leaves](../usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends) |
 
-## Code index and refactors
+## Code index
 
 | Command | What it does | Guide |
 | --- | --- | --- |
@@ -203,11 +198,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan graph history WORKSPACE NAME` | How a definition changed, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph export WORKSPACE --out FILE` | Writes the index to a file. `langspan graph import` reads one. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan plan WORKSPACE --units FILE.json` | Splits planned work into groups that share no file and no name. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan refactor rename WORKSPACE --symbol OLD --to NEW` | Renames a definition and its calls as one edit. Dry run unless `--apply`. | [Common tasks](../common-tasks.md#rename-a-function-and-its-calls) |
-| `langspan refactor add-parameter WORKSPACE --symbol NAME` | Adds a parameter and a default argument at each call. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan refactor move WORKSPACE --symbol NAME --to FILE` | Moves a definition to an existing Rust or Go file beside it, and rewrites the paths to it. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan refactor recipe WORKSPACE --name NAME` | Runs `recipes/NAME.json` from the state directory: a list of rename, add-parameter and move steps. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan example list WORKSPACE` | Worked examples kept from sessions whose check passed. `langspan example retire` stops offering one. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 
 ## Reports
 

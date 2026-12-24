@@ -197,7 +197,10 @@ fn check(
             break found;
         }
         let signs_in = |host: &String| {
-            let own = |need: &Value| need["tool"] == host.as_str() && need["sign_in"] == true;
+            let own = |need: &Value| {
+                need.get("tool").and_then(Value::as_str) == Some(host)
+                    && need.get("sign_in") == Some(&Value::Bool(true))
+            };
             missing.is_some_and(|missing| missing.iter().any(own))
         };
         signed_in = (hosts.iter().filter(|host| !signs_in(host)))

@@ -7,44 +7,6 @@
   "conflict_waits": {
     "work": 400
   },
-  "example_offers": {
-    "work": {
-      "example-2": [
-        "bob"
-      ]
-    }
-  },
-  "examples": {
-    "work": [
-      {
-        "added": [
-          {
-            "name": "list_invoices",
-            "path": "src/api/invoices.rs",
-            "signature": "pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"
-          }
-        ],
-        "check_name": "tests",
-        "example_id": "example-2",
-        "files": [
-          "src/api/invoices.rs",
-          "src/api/mod.rs"
-        ],
-        "offered_wall_ms": 1800000120000,
-        "recorded_wall_ms": 1800000000000,
-        "session_id": "alice",
-        "task": "Add the orders endpoint",
-        "used": [
-          {
-            "name": "paginate",
-            "path": "src/api/mod.rs",
-            "signature": "pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"
-          }
-        ],
-        "workspace_id": "work"
-      }
-    ]
-  },
   "first_writes": {
     "alice": 0,
     "bob": 2
@@ -1006,44 +968,6 @@
           "workspace_id": "work"
         }
       ]
-    },
-    "wakes": {
-      "quiet": {
-        "last": {
-          "at": {
-            "at_ms": 60200,
-            "generation": 2
-          },
-          "host": "claude-code",
-          "message_id": "m-quiet-2",
-          "step": {
-            "message_id": "m-quiet-2",
-            "reason": "host_missing",
-            "step": "failed"
-          },
-          "wake_id": "wake-2"
-        },
-        "starts": [
-          {
-            "at_ms": 60125,
-            "generation": 2
-          }
-        ],
-        "waiting": {
-          "m-quiet-1": {
-            "at_ms": 125,
-            "generation": 2
-          },
-          "m-quiet-2": {
-            "at_ms": 126,
-            "generation": 2
-          }
-        },
-        "woken": [
-          "m-quiet-2",
-          "m-quiet-1"
-        ]
-      }
     },
     "workspace_git": {
       "tree": {

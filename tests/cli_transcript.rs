@@ -248,7 +248,6 @@ cases! {
     AutoCheckDisabled => "auto check disable",
     Swarm => "swarm",
     TaskLedger => "task ledger",
-    Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
@@ -266,9 +265,6 @@ cases! {
     Checks => "check status",
     FlakyTests => "flaky tests",
     FlakyTestForgotten => "forget flaky test",
-    Examples => "examples",
-    ExampleRetired => "retire example",
-    ExampleShown => "show example",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -832,21 +828,6 @@ fn transcript_of_the_remaining_outcomes() {
         json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
     );
     t.request(
-        "examples",
-        "read",
-        json!({"op": "examples", "workspace_id": "w"}),
-    );
-    t.request(
-        "retire example",
-        "r-ex1",
-        json!({"op": "retire_example", "workspace_id": "w", "example_id": "ex-none"}),
-    );
-    t.request(
-        "show example",
-        "r-ex2",
-        json!({"op": "show_example", "session_id": "s1", "example_id": "ex-none"}),
-    );
-    t.request(
         "auto check enable",
         "r-k3",
         json!({"op": "auto_check_enable", "workspace_id": "w", "name": "auto", "argv": ["true"],
@@ -978,11 +959,6 @@ fn transcript_of_the_remaining_outcomes() {
     );
     assert_eq!(ended["swarm"]["ended"]["reason"], "lead_ended");
     t.swarm = None;
-    t.request(
-        "wake",
-        "r-wk1",
-        json!({"op": "wake_disable", "workspace_id": "w"}),
-    );
     let check_id = check["check"]["check_id"]
         .as_str()
         .unwrap_or("check")

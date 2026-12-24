@@ -262,7 +262,7 @@ The option adds the read tool to the host's pre-tool matcher.
 
 | Host | Covered |
 | --- | --- |
-| Claude Code | Yes, `PreToolUse` on `Read`. Claude Code 2.1.332 was observed, in one session, asking for a line range after an outline ([evidence](../evidence/a11-outline/README.md)). |
+| Claude Code | Yes, `PreToolUse` on `Read`. Claude Code 2.1.332 was observed, in one session, asking for a line range after an outline ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/a11-outline/README.md)). |
 | Codex | No: it reads through shell commands, so the option changes nothing. |
 | Antigravity | No. |
 

@@ -81,9 +81,7 @@ fn apply_handoff_offer(
         .flatten()
         .find(|m| m.message_id == id)
         .is_some_and(|m| {
-            (me.workspace_id == workspace && owed_to(m, session, takes_handoff(state, me, m)))
-                || crate::wake::woken_message(state, session)
-                    .is_some_and(|woken| woken.workspace_id == workspace && woken.message_id == id)
+            me.workspace_id == workspace && owed_to(m, session, takes_handoff(state, me, m))
         });
     if !eligible {
         return Err(error(

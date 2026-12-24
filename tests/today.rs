@@ -299,12 +299,12 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
 #[test]
 fn today_requests_match_the_committed_golden_vectors() {
     let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/today-request-v3.json"),
-        include_bytes!("../fixtures/today-every-workspace-request-v3.json"),
+        include_bytes!("../fixtures/today-request-v10.json"),
+        include_bytes!("../fixtures/today-every-workspace-request-v10.json"),
     ];
     for wire in vectors {
         let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, langspan::protocol::OLDEST_PROTOCOL_VERSION);
+        assert_eq!(request.version, langspan::protocol::PROTOCOL_VERSION);
         assert_eq!(langspan::protocol::encode(&request).unwrap(), *wire);
     }
     let request: Request = serde_json::from_slice(vectors[0]).unwrap();

@@ -14,8 +14,7 @@ const POINTS: [FaultPoint; 4] = [
     FaultPoint::BetweenWriters,
     FaultPoint::BeforeBoot,
 ];
-const PRE_FLOOR_FIXTURES: [&str; 4] = ["0.13.0", "0.16.2", "0.30.0", "0.52.0"];
-const FIXTURES: [&str; 3] = ["0.53.0", "0.54.0", "0.55.0"];
+const FIXTURE: &str = "0.70.0";
 
 struct SplitMix64(u64);
 
@@ -97,9 +96,9 @@ fn register(store: &mut Store, id: &str) {
     assert!(!matches!(execution.outcome, Outcome::Error { .. }), "{id}");
 }
 
-fn fixture(version: &str) -> PathBuf {
+fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("tests/fixtures/store-{version}/alice.sqlite3"))
+        .join(format!("tests/fixtures/store-{FIXTURE}/alice.sqlite3"))
 }
 
 fn sidecar(path: &Path, suffix: &str) -> PathBuf {
@@ -145,15 +144,12 @@ fn assert_kept(before: &BTreeMap<i64, String>, path: &Path, context: &str) {
 #[derive(Clone, PartialEq)]
 enum Damage {
     None,
-    DropDigest,
-    DropChainGaps,
     Unreadable,
 }
 
 #[derive(Default)]
 struct WriterReach {
     floor: bool,
-    unfinished: bool,
     newer: bool,
     wal_refused: bool,
     wal_without_shm_refused: bool,
@@ -162,14 +158,13 @@ struct WriterReach {
 }
 
 fn write_history(rng: &mut SplitMix64, work: &Path) -> (String, Option<String>, Damage) {
-    let (written, built) = if rng.below(2) == 0 {
-        let version = rng.pick(&[&PRE_FLOOR_FIXTURES[..], &FIXTURES[..]].concat());
-        fs::copy(fixture(version), work).unwrap();
-        (version.to_string(), false)
+    let written = if rng.below(2) == 0 {
+        fs::copy(fixture(), work).unwrap();
+        FIXTURE.to_string()
     } else {
         let version = rng.pick(&[
-            "0.52.9".into(),
-            "0.53.0".into(),
+            "0.69.9".into(),
+            "0.70.0".into(),
             CURRENT.into(),
             next_version(),
         ]);
@@ -177,28 +172,20 @@ fn write_history(rng: &mut SplitMix64, work: &Path) -> (String, Option<String>, 
         for index in 0..=rng.below(3) {
             register(&mut store, &format!("w{index}"));
         }
-        (version, true)
+        version
     };
-    let pre_floor = release(&written).unwrap() < MIN_COMPATIBLE_STORE;
-    let marker = if pre_floor && !built {
-        None
-    } else {
-        rng.pick(&[
-            None,
-            Some("0.52.9".into()),
-            Some("0.53.0".into()),
-            Some(CURRENT.into()),
-            Some(next_version()),
-            Some(next_version()),
-        ])
-    };
-    let damage = rng.pick(&[
-        Damage::None,
-        Damage::DropDigest,
-        Damage::DropChainGaps,
-        Damage::Unreadable,
-        Damage::Unreadable,
+    let marker = rng.pick(&[
+        None,
+        Some("0.13.0".into()),
+        Some("0.53.0".into()),
+        Some("0.69.0".into()),
+        Some("0.69.9".into()),
+        Some("0.70.0".into()),
+        Some(CURRENT.into()),
+        Some(next_version()),
+        Some(next_version()),
     ]);
+    let damage = rng.pick(&[Damage::None, Damage::Unreadable, Damage::Unreadable]);
     (written, marker, damage)
 }
 
@@ -210,10 +197,6 @@ fn last_write(connection: &Connection, marker: &Option<String>, damage: &Damage)
     }
     match damage {
         Damage::None => {}
-        Damage::DropDigest => connection
-            .execute_batch("ALTER TABLE events DROP COLUMN digest")
-            .unwrap(),
-        Damage::DropChainGaps => connection.execute_batch("DROP TABLE chain_gaps").unwrap(),
         Damage::Unreadable => {
             connection
                 .execute(
@@ -266,22 +249,16 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
     let bytes = file_bytes(&path);
     let result = Store::open(&path);
     let release_of = |version: &str| release(version).unwrap();
-    let refusal = if release_of(&recorded) < MIN_COMPATIBLE_STORE {
+    if release_of(&recorded) < MIN_COMPATIBLE_STORE {
         reach.floor = true;
-        Some(format!("last written by LangSpan {recorded};"))
-    } else if matches!(damage, Damage::DropDigest | Damage::DropChainGaps) {
-        reach.unfinished = true;
-        Some(format!(
-            "last written by LangSpan {recorded} (upgrade to 0.53 did not finish)"
-        ))
-    } else {
-        None
-    };
-    if let Some(expected) = refusal {
+        let expected = format!("last written by LangSpan {recorded};");
         let error = result.err().unwrap_or_else(|| panic!("{context}: opened"));
         let error = error.to_string();
         assert!(error.contains(&expected), "{context}: {error}");
-        assert!(error.contains("LangSpan >= 0.53.0"), "{context}: {error}");
+        assert!(
+            error.contains("LangSpan 0.70.0 or later"),
+            "{context}: {error}"
+        );
         let [main, wal, shm] = file_bytes(&path);
         assert!(main == bytes[0], "{context}: refusal changed the main file");
         assert!(
@@ -340,12 +317,11 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
 }
 
 #[test]
-fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
+fn the_store_refuses_a_pre_floor_writer_without_writing() {
     let mut reach = WriterReach::default();
     crate::time::run_dst_seeds(SEEDS, |seed| run_writer_seed(seed, &mut reach));
     let WriterReach {
         floor,
-        unfinished,
         newer,
         wal_refused,
         wal_without_shm_refused,
@@ -353,7 +329,6 @@ fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
         opened,
     } = reach;
     assert!(floor, "no seed wrote a pre-floor store");
-    assert!(unfinished, "no seed left an unfinished upgrade");
     assert!(newer, "no seed named a newer writer");
     assert!(
         wal_refused,
@@ -443,14 +418,9 @@ fn run_crash_seed(seed: u64, reach: &mut CrashReach) {
     let directory = TempDir::new("crash", seed);
     let mut path = directory.0.join("state.sqlite3");
     if rng.below(2) == 0 {
-        fs::copy(fixture(rng.pick(&FIXTURES)), &path).unwrap();
+        fs::copy(fixture(), &path).unwrap();
     }
-    let versions = [
-        "0.53.0".into(),
-        "0.54.0".into(),
-        CURRENT.into(),
-        next_version(),
-    ];
+    let versions = ["0.70.0".into(), CURRENT.into(), next_version()];
     let mut registered: Vec<String> = Vec::new();
     let mut crashed = false;
     for step in 0..3 + rng.below(4) {

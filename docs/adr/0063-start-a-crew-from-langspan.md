@@ -357,13 +357,13 @@ The lead still needs its shell: the brief's `langspan message`, `handoff`,
 `swarm add` tool. Per host:
 
 - **Claude Code:** the lead's command adds `--tools Bash,Glob,Grep,Read` and
-  `--disallowedTools` with K1's 21 denied tools (`DENIED_TOOLS` in
-  `benchmarks/coordination/driver.py`) plus `Edit` and `Write`, as separate
+  `--disallowedTools` with 21 denied tools plus `Edit` and `Write`, as separate
   arguments at the end of the command. This limits the lead's built-in tools
   to Bash, Glob, Grep and Read.
-  - What is verified: the K1 runs used `--tools` together with that deny list,
+  - What is verified: the old studies' runs used `--tools` together with that deny list,
     with Claude Code 2.1.332 in print mode, and checked the tool list before
-    turn 1 ([K1 rework](../evidence/k1-rework/README.md)). Their `--tools` set
+    turn 1 (evidence removed on 23 December 2026, in the Git
+    history). Their `--tools` set
     also included Edit and Write.
   - What is not verified: this exact list, Claude Code 2.1.337, an interactive
     pane, and the effect on MCP tools. The start notice says the mechanism is

@@ -56,11 +56,18 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
 /// killed when dropped.
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
+    coordinator_with(state_dir, &[])
+}
+
+/// As [`coordinator`], with `env` added to its environment.
+#[track_caller]
+pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
     socket_fits(state_dir);
     let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
         super::exec::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
+            .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
             .stdout(std::process::Stdio::null())

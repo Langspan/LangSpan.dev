@@ -13,9 +13,7 @@ more than the run-to-run noise.
    guidance.
 3. Run identical pairs, the A/A control, to find the noise floor: the same
    setup twice doesn't split 50-50. Count guidance as helping only when it
-   beats that floor, and report the floor with every result. The
-   [outcomes protocol](../../../../benchmarks/skills/outcomes/protocol.md#noise-floor)
-   fixes how.
+   beats that floor, and report the floor with every result.
 4. Record, separately for each run, whether the skill loaded, whether its
    own checker ran, and whether the task passed the protected check. A
    skill's checker can pass while the outcome doesn't change.

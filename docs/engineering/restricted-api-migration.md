@@ -14,7 +14,6 @@
 | `src/cli/conformance.rs` | 1 lifecycle | The replay adapter owns one protocol child across requests. Retain per-reply deadlines, stdin closure, cancellation and reaping. |
 | `src/ipc/autostart.rs` | 1 lifecycle | Daemon startup hands ownership to the detached coordinator. Stop the identified daemon and observe release of its lock. |
 | `src/cli/demo.rs` | 1 lifecycle | The demo owns and stops its isolated daemon and reaps it on cleanup. |
-| `src/daemon/wake_worker.rs` | 1 lifecycle | The wake worker owns the agent group, cancellation, termination grace period and final observation. |
 | `src/checks/landing/follow.rs` | 1 lifecycle | The promotion follower owns its detached run, lock, stop and log after the submitting process exits. Coordinate with the delivery owner. |
 | `src/checks/landing/submission.rs` | 1 lifecycle | The landing supervisor owns the detached resume child, cancellation and recovery under the receipt and owner lock. Coordinate with the delivery owner. |
 | `src/cli/live.rs` | 1 interactive | The terminal adapter transfers the restored Live terminal to start, setup or dashboard and preserves the destination's exit status. |
@@ -42,10 +41,8 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/cli/demo.rs` | 1 keep | Demo startup checks that the endpoint accepts connections and that its daemon is still running. |
 | `src/auto_check.rs` | 3 keep | The check worker waits for registered runs to drain on cancellation, retries the same report request on a busy queue, and observes child exit, cancellation or deadline. |
 | `src/cli/conformance.rs` | 1 keep | The replay adapter observes child exit after closing stdin, within the finish deadline. |
-| `src/daemon/wake_worker.rs` | 1 keep | The wake owner checks agent exit, registration, cancellation and the deadlines for termination and forced stop. |
 | `src/hook/admit.rs` | 1 keep | Hook admission checks the holders again within its wait budget. |
 | `src/hook/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
-| `src/refactor/recipe.rs` | 1 keep | The recipe retries a later step refused for an outdated index within its deadline. |
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |

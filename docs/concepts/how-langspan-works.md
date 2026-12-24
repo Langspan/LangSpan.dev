@@ -105,7 +105,7 @@ and edited `src/session.rs` and sent a message about `src/login.rs`:
 
 ![Archived terminal capture: two agents active, one lane each. The upper lane shows one Read card for two files; the lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card, not received yet. Nothing is held yet.](../assets/dashboard/live/two-sessions-working.png)
 
-*Two sessions working in one checkout ([how it was captured](../evidence/live-view-scenes/README.md)).*
+*Two sessions working in one checkout ([how it was captured](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/live-view-scenes/README.md)).*
 
 The hooks put coordination data into the agent's context at four moments.
 

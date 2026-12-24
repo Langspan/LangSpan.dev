@@ -55,8 +55,7 @@ impl Command {
             | Command::GraphExport { .. }
             | Command::GraphImport { .. }
             | Command::CheckWrite { .. }
-            | Command::CheckCalls { .. }
-            | Command::Examples { .. } => Route::Index,
+            | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::Today { .. }
             | Command::GitTrouble { .. }
@@ -121,8 +120,6 @@ impl Command {
             | Command::RemoteWithdrawn { .. }
             | Command::RecordCheck { .. }
             | Command::ForgetFlakyTest { .. }
-            | Command::RetireExample { .. }
-            | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
             | Command::TaskAdd { .. }
@@ -135,11 +132,6 @@ impl Command {
             | Command::SwarmAttach { .. }
             | Command::SwarmStop { .. }
             | Command::ObserveSessionWaiting { .. }
-            | Command::WakeEnable { .. }
-            | Command::WakeDisable { .. }
-            | Command::ObserveWake { .. }
-            | Command::WakeAttach { .. }
-            | Command::WakeAnswer { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }
@@ -186,8 +178,7 @@ impl Command {
             | Command::Adopt { .. }
             | Command::BriefPrepared { .. }
             | Command::RememberPrepared { .. }
-            | Command::NoteAnchorsPrepared { .. }
-            | Command::RecordCheckPrepared { .. } => Route::Decide,
+            | Command::NoteAnchorsPrepared { .. } => Route::Decide,
         }
     }
 }

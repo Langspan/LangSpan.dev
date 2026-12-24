@@ -88,19 +88,19 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     (
         "saves tokens",
-        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
     ),
     (
         "token savings",
-        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
     ),
     (
         "reduces token usage",
-        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
     ),
     (
         "cuts token",
-        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
     ),
     (
         "enterprise features",
@@ -283,13 +283,9 @@ const HEADLESS_SENTENCES: &[&str] = &[
 ];
 
 #[test]
-fn readme_headless_sentences_have_claim_entries() {
+fn readme_gives_the_headless_commands() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
-    let claims: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("docs/claims.json")).unwrap())
-            .unwrap();
-    let entries = claims.as_array().unwrap();
     let table = readme
         .split_once("## Pick how you work\n")
         .unwrap()
@@ -319,25 +315,6 @@ fn readme_headless_sentences_have_claim_entries() {
             "public claims refuse {sentence}: {:?}",
             refusals("README.md", sentence)
         );
-        assert!(
-            entries.iter().any(|entry| {
-                entry.get("sentence").and_then(|value| value.as_str()) == Some(sentence)
-                    && entry.get("id").and_then(|value| value.as_str()).is_some()
-                    && entry
-                        .get("evidence")
-                        .and_then(|value| value.as_str())
-                        .is_some()
-                    && entry
-                        .get("reproduce")
-                        .and_then(|value| value.as_str())
-                        .is_some()
-                    && entry
-                        .get("values")
-                        .and_then(|value| value.as_object())
-                        .is_some_and(|values| values.is_empty())
-            }),
-            "docs/claims.json lacks an entry for {sentence}"
-        );
     }
 }
 
@@ -345,8 +322,6 @@ const STORY_SENTENCES: &[&str] = &[
     "**Put several coding agents on one feature. Get one working change.**",
     "Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build.",
     "docs/assets/recordings/claude-code-statusline.gif",
-    "combined builds passed with LangSpan.",
-    "passed with separate clones. [The study](docs/evidence/k1-private-decision/README.md)",
 ];
 
 #[test]

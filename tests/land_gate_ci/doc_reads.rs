@@ -56,10 +56,14 @@ fn generated_docs_refuse_a_child_read_in_either_checkout() {
             .output()
             .unwrap()
     };
-    let allowed = run(Path::new("README.md"));
+    let allowed = run(Path::new("docs/feature-map.md"));
     assert!(allowed.status.success(), "{allowed:?}");
-    assert_eq!(allowed.stdout, fs::read("README.md").unwrap());
-    for input in [Path::new("Cargo.toml"), &policy.join("Cargo.toml")] {
+    assert_eq!(allowed.stdout, fs::read("docs/feature-map.md").unwrap());
+    for input in [
+        Path::new("Cargo.toml"),
+        Path::new("README.md"),
+        &policy.join("Cargo.toml"),
+    ] {
         let output = run(input);
         assert!(!output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("Operation not permitted"));
@@ -76,13 +80,7 @@ fn generated_docs_refuse_a_child_read_in_either_checkout() {
 #[test]
 fn readers_and_children_can_only_open_declared_repository_inputs() {
     let root = super::support::scratch_dir("ls-doc-reads");
-    for input in [
-        "README.md",
-        "docs/claims.json",
-        "docs/evidence/k1-private-decision/README.md",
-        "docs/evidence/k1-shared-checkout-n10/README.md",
-        "undeclared.md",
-    ] {
+    for input in ["README.md", "undeclared.md"] {
         let file = root.join(input);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, input).unwrap();
@@ -132,7 +130,7 @@ fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
     assert!(
         listed
             .lines()
-            .any(|rel| rel == "benchmarks/skills/cases.json"),
+            .any(|rel| rel == "tools/gate-checks/src/cmd/tier1.rs"),
         "{listed}"
     );
     for rel in listed.lines() {
@@ -152,14 +150,14 @@ fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
             .output()
             .unwrap()
     };
-    let without_docs = run("benchmarks/skills/cases.json");
+    let without_docs = run("tools/gate-checks/src/cmd/tier1.rs");
     assert!(without_docs.status.success(), "{without_docs:?}");
     fs::create_dir_all(root.join("docs/engineering")).unwrap();
     fs::write(root.join("docs/engineering/catalog.md"), "catalog").unwrap();
     let with_catalog = run("docs/engineering/catalog.md");
     assert!(with_catalog.status.success(), "{with_catalog:?}");
     assert_eq!(with_catalog.stdout, b"catalog");
-    fs::remove_file(root.join("benchmarks/skills/cases.json")).unwrap();
+    fs::remove_file(root.join("tools/gate-checks/src/cmd/tier1.rs")).unwrap();
     let missing = run("docs/engineering/catalog.md");
     assert!(!missing.status.success(), "{missing:?}");
     assert!(

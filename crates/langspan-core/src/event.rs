@@ -5,7 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Example;
 use crate::HeldRename;
 use crate::TokenCounts;
 use crate::{WakeEnded, WakeRun, WakeSetting};
@@ -20,6 +19,40 @@ use crate::{
     UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
     is_false,
 };
+
+/// A definition by its name, file and signature, as the index gave them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ExampleDefinition {
+    pub name: String,
+    pub path: String,
+    /// The declaration up to its body, on one line. Repository text: data.
+    pub signature: String,
+}
+
+/// A finished, checked task as a build that kept worked examples logged it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Example {
+    pub example_id: String,
+    pub workspace_id: String,
+    pub session_id: String,
+    /// The session's task line: its prompt summary.
+    pub task: String,
+    /// The check that passed after its last write.
+    pub check_name: String,
+    /// Files the session changed, sorted, at most 8.
+    pub files: Vec<String>,
+    /// Definitions it added or whose signature it changed, outside test
+    /// files, sorted, at most 8.
+    pub added: Vec<ExampleDefinition>,
+    /// Definitions those call that it did not add, sorted, at most 8.
+    pub used: Vec<ExampleDefinition>,
+    /// Wall clock, for the age shown to people and for expiry.
+    pub recorded_wall_ms: u64,
+    /// Wall clock of its last offer, or of its recording before one.
+    pub offered_wall_ms: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -499,42 +532,6 @@ pub enum Event {
         wait_source: Option<String>,
         at: crate::Stamp,
     },
-    /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
-    WakeEnabled {
-        workspace_id: String,
-        setting: WakeSetting,
-    },
-    WakeDisabled {
-        workspace_id: String,
-    },
-    /// The coordinator started the host for an owner message nobody took.
-    WakeStarted {
-        workspace_id: String,
-        run: WakeRun,
-    },
-    /// The session the woken host started named its wake.
-    WakeBound {
-        workspace_id: String,
-        wake_id: String,
-        session_id: String,
-    },
-    /// The woken session's final reply, which the wake's handoff carries.
-    WakeAnswered {
-        workspace_id: String,
-        wake_id: String,
-        text: String,
-    },
-    /// A started wake ended: it exited, was stopped at its limit, or was
-    /// open when the coordinator stopped.
-    WakeFinished {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
-    /// A wake could not start, or started and no session named it.
-    WakeFailed {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
     /// An automatic check's result, to be delivered once to each of
     /// `session_ids`. Follows the `CheckRecorded` of the same record.
     CheckReported {
@@ -741,22 +738,51 @@ pub enum Event {
     HostCleared {
         host: String,
     },
-    /// A session's finished, checked task kept as a worked example (roadmap
-    /// C11): names, paths and signatures, never a body.
+    /// Worked examples are removed. This event and the next two are read from
+    /// an earlier build's log and change nothing.
     ExampleRecorded {
         example: Example,
     },
-    /// The example was offered in `session_id`'s briefing, at `wall_ms`.
     ExampleShown {
         workspace_id: String,
         example_id: String,
         session_id: String,
         wall_ms: u64,
     },
-    /// The owner retired the example: it is offered no more.
     ExampleRetired {
         workspace_id: String,
         example_id: String,
+    },
+    /// Wake is removed: this event and the next six are read from an earlier
+    /// build's log and change nothing.
+    WakeEnabled {
+        workspace_id: String,
+        setting: WakeSetting,
+    },
+    WakeDisabled {
+        workspace_id: String,
+    },
+    WakeStarted {
+        workspace_id: String,
+        run: WakeRun,
+    },
+    WakeBound {
+        workspace_id: String,
+        wake_id: String,
+        session_id: String,
+    },
+    WakeAnswered {
+        workspace_id: String,
+        wake_id: String,
+        text: String,
+    },
+    WakeFinished {
+        workspace_id: String,
+        ended: WakeEnded,
+    },
+    WakeFailed {
+        workspace_id: String,
+        ended: WakeEnded,
     },
     /// An event of a type this build cannot read, kept as its type name
     /// (issue #413, ADR 0015). Only a client reading a page of events makes

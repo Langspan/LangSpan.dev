@@ -254,10 +254,6 @@ export interface Swarm {
   ended?: SwarmEnd;
   ledger?: LedgerTask[];
 }
-/** Wake (ADR 0049); capability `wake`. */
-export type WakeSetting = Fields;
-export type WakeStep = Fields;
-export type WakeWorkspace = Fields;
 export type WorkspaceEnding = Fields;
 export type WorkspaceGit = Fields;
 export type WorkspaceKept = Fields;
@@ -312,38 +308,6 @@ export interface LiveTrouble {
   since_ms?: number;
   /** More were recorded than were read: older ones are not counted. */
   older_unread?: boolean;
-}
-
-/** A definition by name, file and signature. Repository text: data. */
-export interface ExampleDefinition {
-  name: string;
-  path: string;
-  signature: string;
-}
-
-/** A finished task whose check passed after its last write (roadmap C11). */
-export interface Example {
-  example_id: string;
-  workspace_id: string;
-  session_id: string;
-  task: string;
-  check_name: string;
-  files: string[];
-  added: ExampleDefinition[];
-  used: ExampleDefinition[];
-  recorded_wall_ms: number;
-  offered_wall_ms: number;
-}
-
-/** One kept example, as `example list` shows it. */
-export interface ListedExample {
-  example: Example;
-  /** Absent when the index could not say. */
-  fresh?: boolean;
-  expired?: boolean;
-  offered?: boolean;
-  /** Another live session edited one of its files recently. */
-  peer_editing?: boolean;
 }
 
 export interface StateSummary {

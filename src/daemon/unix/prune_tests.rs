@@ -115,12 +115,6 @@ impl Harness {
             hub: Hub::start(&directory, &store).unwrap(),
             liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
             workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
-            wakes: crate::daemon::wake_worker::start(
-                owner_tx,
-                directory.clone(),
-                check_runs.clone(),
-            )
-            .unwrap(),
             store,
             database: directory.join("state.sqlite3"),
             graph_path: graph_path.clone(),

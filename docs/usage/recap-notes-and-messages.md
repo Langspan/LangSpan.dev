@@ -214,9 +214,7 @@ notes carrying it.
 | MCP `langspan_recap` | `tag`. |
 
 Notes stay on this machine: remote sharing does not publish them. Notes
-written before anchors are plain notes, read as unanchored. A client of
-protocol version 7 or earlier is told an anchored note only while it is
-`current`, as a plain note.
+written before anchors are plain notes, read as unanchored.
 
 ### Tripwires
 

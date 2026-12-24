@@ -13,8 +13,7 @@ refused; `--alone` lands only yours.
 Quarantine a confirmed flake (open issue, at most 14 days): land a
 `{"test","issue","expires"}` entry in the `quarantine` file; drop it with the fix.
 
-`langspan review handoff --rev FULL_SHA --summary TEXT --submit --session PRODUCER` submits the producer's linear range oldest first.
-For a refused range or external review, use `langspan land SHA... --submit --session PRODUCER` oldest first.
+Submit an accepted worker's range with `langspan land SHA... --submit --session PRODUCER`, oldest first.
 Keep the receipt path. Resubmit the same IDs after a restart.
 
 In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux

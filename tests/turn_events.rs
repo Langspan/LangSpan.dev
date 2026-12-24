@@ -11,82 +11,29 @@
 //! `docs/evidence/codex-turn-events/langspan-events.txt`.
 
 mod support;
+use support::{HookRun, World};
 
 use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, LeaseStatus, Outcome, State};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
-};
-
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(150);
+use std::{fs, os::unix::fs::PermissionsExt};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAPTURED_AGENT: &str = "a8830b110c1d1bfdf";
 
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-}
+const FILES: &[(&str, &str)] = &[
+    ("a.txt", "hello\n"),
+    ("b.txt", "hello\n"),
+    ("README.md", "hello\n"),
+    ("src/lib.rs", "fn greet() {}\n"),
+    ("notes.txt", "alpha\nbeta\n"),
+];
 
-struct Run {
-    coverage: String,
-    detail: String,
-    stdout: String,
-}
-
-impl Run {
-    fn context(&self) -> Option<(String, String)> {
-        let reply: Value = serde_json::from_str(&self.stdout).ok()?;
-        let output = &reply["hookSpecificOutput"];
-        Some((
-            output["hookEventName"].as_str()?.to_owned(),
-            output["additionalContext"].as_str()?.to_owned(),
-        ))
-    }
-}
-
-impl Fixture {
+impl World {
+    /// These files in a plain directory: no Git here.
     fn new() -> Self {
-        let base = support::scratch_dir("ls-turn");
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        for file in ["a.txt", "b.txt", "README.md"] {
-            fs::write(base.join("work").join(file), "hello\n").unwrap();
-        }
-        fs::write(base.join("work/src/lib.rs"), "fn greet() {}\n").unwrap();
-        fs::write(base.join("work/notes.txt"), "alpha\nbeta\n").unwrap();
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let fixture = Self {
-            base,
-            child: Some(child),
-        };
-        let deadline = Instant::now() + START_HANG;
-        while client::call(&fixture.state_dir(), &status()).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
-    }
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn root(&self) -> PathBuf {
-        self.base.join("work")
+        World::files("ls-turn", FILES).started(&[])
     }
     /// Every record: these tests read closed admissions, which `status`
     /// only counts.
@@ -115,22 +62,6 @@ impl Fixture {
             .map(|lease| (lease.paths.clone(), lease.status.clone()))
             .collect()
     }
-    fn run(&self, vendor: &str, event: Value) -> Run {
-        let mut command =
-            support::hook_command(&self.state_dir(), vendor, "work", &self.root(), &[]);
-        command.env_remove("LANGSPAN_CAPTURE_DIR");
-        let output = support::hook_output(&mut command, &event);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(!stdout.contains("\"allow\""), "{stdout}");
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            stdout,
-        }
-    }
     /// A captured Claude Code event, moved into this fixture's checkout and
     /// given `session` as its session ID.
     fn captured(&self, name: &str, session: &str) -> Value {
@@ -140,7 +71,7 @@ impl Fixture {
         );
         let text = fs::read_to_string(path)
             .unwrap()
-            .replace("/work/demo", self.root().to_str().unwrap());
+            .replace("/work/demo", self.work().to_str().unwrap());
         let mut event: Value = serde_json::from_str(&text).unwrap();
         event["session_id"] = json!(session);
         event
@@ -155,30 +86,23 @@ impl Fixture {
         name: &str,
         call: &str,
         file: &str,
-    ) -> Run {
-        let path = self.root().join(file);
-        if name == "PreToolUse" && path.is_file() {
-            let mut read = json!({
-                "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
-                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                "tool_input": {"file_path": path},
-            });
+    ) -> HookRun {
+        let path = self.work().join(file);
+        let hook = |phase: &str, call: &str, tool: &str, input: Value| {
+            let mut event = self.tool_event(session, phase, call, tool, input);
             if let Some(agent) = agent {
-                read["agent_id"] = json!(agent);
-                read["agent_type"] = json!("Explore");
+                event["agent_id"] = json!(agent);
+                event["agent_type"] = json!("Explore");
             }
-            assert_eq!(self.run("claude-code", read).coverage, "read_recorded");
+            self.hook("claude-code", event)
+        };
+        if name == "PreToolUse" && path.is_file() {
+            let input = json!({"file_path": path});
+            let read = hook("PostToolUse", &format!("{call}-read"), "Read", input);
+            assert_eq!(read.coverage, "read_recorded");
         }
-        let mut event = json!({
-            "session_id": session, "cwd": self.root(), "hook_event_name": name,
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": path, "content": "x\n"},
-        });
-        if let Some(agent) = agent {
-            event["agent_id"] = json!(agent);
-            event["agent_type"] = json!("Explore");
-        }
-        self.run("claude-code", event)
+        let input = json!({"file_path": path, "content": "x\n"});
+        hook(name, call, "Write", input)
     }
     /// Event `number` (from 1) of the real Codex capture, in this fixture's
     /// checkout.
@@ -187,14 +111,14 @@ impl Fixture {
             .lines()
             .nth(number - 1)
             .unwrap()
-            .replace("/work/repo", self.root().to_str().unwrap());
+            .replace("/work/repo", self.work().to_str().unwrap());
         serde_json::from_str(&line).unwrap()
     }
     /// Send captured Codex events `numbers` in order; the last one's run.
-    fn codex_replay(&self, numbers: std::ops::RangeInclusive<usize>) -> Run {
+    fn codex_replay(&self, numbers: std::ops::RangeInclusive<usize>) -> HookRun {
         let mut last = None;
         for number in numbers {
-            last = Some(self.run("codex", self.codex_captured(number)));
+            last = Some(self.hook("codex", self.codex_captured(number)));
         }
         last.unwrap()
     }
@@ -202,34 +126,8 @@ impl Fixture {
     /// `scripts/capture-codex.sh` sends between the two Codex turns, with the
     /// file written between its two events as the script writes it.
     fn capture_peer(&self) {
-        let path = self.root().join("notes.txt");
-        assert_eq!(
-            self.run(
-                "claude-code",
-                json!({
-                    "session_id": CAPTURE_PEER, "cwd": self.root(), "hook_event_name": "PostToolUse",
-                    "tool_name": "Read", "tool_use_id": "capture-peer-read",
-                    "tool_input": {"file_path": path},
-                }),
-            )
-            .coverage,
-            "read_recorded"
-        );
-        let event = |name: &str| {
-            json!({
-                "session_id": CAPTURE_PEER, "cwd": self.root(), "hook_event_name": name,
-                "tool_name": "Write", "tool_use_id": "capture-peer-write",
-                "tool_input": {"file_path": path, "content": "alpha\nbeta\npeer\n"},
-            })
-        };
-        assert_eq!(
-            self.run("claude-code", event("PreToolUse")).coverage,
-            "admitted"
-        );
-        fs::write(self.root().join("notes.txt"), "alpha\nbeta\npeer\n").unwrap();
-        let mut post = event("PostToolUse");
-        post["tool_response"] = json!({"success": true});
-        assert_eq!(self.run("claude-code", post).coverage, "observed");
+        let text = "alpha\nbeta\npeer\n";
+        self.claude_writes(CAPTURE_PEER, "capture-peer-write", "notes.txt", text);
     }
     /// The capture's CLI holder of `notes.txt`, as the script starts it.
     fn capture_holder(&self) {
@@ -252,18 +150,8 @@ impl Fixture {
                 "hold",
             ],
         ] {
-            let run = Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .args(args)
-                .env("LANGSPAN_STATE_DIR", self.state_dir())
-                .env("LANGSPAN_AUTOSTART", "off")
-                .current_dir(self.root())
-                .output()
-                .unwrap();
-            assert!(
-                run.status.success(),
-                "{}",
-                String::from_utf8_lossy(&run.stderr)
-            );
+            let (code, stdout, stderr) = self.cli(args);
+            assert_eq!(code, 0, "{stdout}{stderr}");
         }
     }
 }
@@ -343,20 +231,6 @@ fn coordination(events: impl IntoIterator<Item = Value>) -> Vec<String> {
         .collect()
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
-fn status() -> Request {
-    Request::new("read", Command::Status)
-}
-
 fn claude(session: &str) -> String {
     format!("claude-code.{session}")
 }
@@ -373,7 +247,7 @@ fn a_fixture_leaves_a_previous_process_directory_intact() {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
         Err(error) => panic!("create {}: {error}", leftover.display()),
     };
-    let fixture = Fixture::new();
+    let fixture = World::new();
     assert_eq!(fixture.base.parent(), Some(tmp.as_path()));
     assert_ne!(fixture.base, leftover);
     assert_eq!(
@@ -389,7 +263,7 @@ fn a_fixture_leaves_a_previous_process_directory_intact() {
 
 #[test]
 fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(
         f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt")
             .coverage,
@@ -401,7 +275,7 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
         "denied",
         "the open admission still holds the file"
     );
-    let batch = f.run(
+    let batch = f.hook(
         "claude-code",
         f.captured("post-tool-batch-refused-edit", ALICE),
     );
@@ -410,7 +284,7 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
         f.leases(&claude(ALICE)),
         [(vec!["a.txt".to_owned()], LeaseStatus::Active)]
     );
-    let stop = f.run("claude-code", f.captured("stop", ALICE));
+    let stop = f.hook("claude-code", f.captured("stop", ALICE));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(stop.detail.contains("1 open admission"), "{}", stop.detail);
     assert!(stop.stdout.is_empty(), "{}", stop.stdout);
@@ -430,7 +304,7 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
 
 #[test]
 fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
-    let f = Fixture::new();
+    let f = World::new();
     f.claude_tool(ALICE, None, "PreToolUse", "call-parent", "a.txt");
     f.claude_tool(
         ALICE,
@@ -439,7 +313,7 @@ fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
         "call-sub",
         "b.txt",
     );
-    let stop = f.run(
+    let stop = f.hook(
         "claude-code",
         f.captured("stop-with-running-subagent", ALICE),
     );
@@ -457,7 +331,7 @@ fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
 
 #[test]
 fn a_subagent_stop_releases_and_ends_that_subagent_only() {
-    let f = Fixture::new();
+    let f = World::new();
     f.claude_tool(ALICE, None, "PreToolUse", "call-parent", "a.txt");
     f.claude_tool(
         ALICE,
@@ -466,7 +340,7 @@ fn a_subagent_stop_releases_and_ends_that_subagent_only() {
         "call-sub",
         "b.txt",
     );
-    let stop = f.run("claude-code", f.captured("subagent-stop", ALICE));
+    let stop = f.hook("claude-code", f.captured("subagent-stop", ALICE));
     assert_eq!(stop.coverage, "subagent_ended", "{}", stop.detail);
     assert!(stop.stdout.is_empty(), "{}", stop.stdout);
     let subagent = format!("{}.{CAPTURED_AGENT}", claude(ALICE));
@@ -491,9 +365,9 @@ fn a_subagent_stop_releases_and_ends_that_subagent_only() {
 
 #[test]
 fn a_stop_failure_releases_and_records_only_the_error_type() {
-    let f = Fixture::new();
+    let f = World::new();
     f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
-    let stop = f.run("claude-code", f.captured("stop-failure", ALICE));
+    let stop = f.hook("claude-code", f.captured("stop-failure", ALICE));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(stop.detail.contains("model_not_found"), "{}", stop.detail);
     assert!(f.events().iter().any(|event| matches!(event,
@@ -504,15 +378,15 @@ fn a_stop_failure_releases_and_records_only_the_error_type() {
 
     let mut odd = f.captured("stop-failure", ALICE);
     odd["error"] = json!("Some Free Text: 429");
-    assert_eq!(f.run("claude-code", odd).coverage, "stopped");
+    assert_eq!(f.hook("claude-code", odd).coverage, "stopped");
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { failure: Some(failure), .. } if failure == "unknown")));
 }
 
 #[test]
 fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
-    let f = Fixture::new();
-    let stop = f.run("claude-code", f.captured("stop", BOB));
+    let f = World::new();
+    let stop = f.hook("claude-code", f.captured("stop", BOB));
     assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
     assert!(stop.stdout.is_empty());
     assert!(!f.state().sessions().contains_key(&claude(BOB)));
@@ -520,21 +394,21 @@ fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
 
 #[test]
 fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
-    let f = Fixture::new();
-    let start = json!({"session_id": ALICE, "cwd": f.root(), "hook_event_name": "SessionStart",
+    let f = World::new();
+    let start = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "SessionStart",
                        "source": "startup", "transcript_path": "/dev/null"});
-    f.run("claude-code", start);
+    f.hook("claude-code", start);
     f.claude_tool(BOB, None, "PreToolUse", "bob-1", "src/lib.rs");
-    fs::write(f.root().join("src/lib.rs"), "fn greet() -> u8 { 1 }\n").unwrap();
+    fs::write(f.work().join("src/lib.rs"), "fn greet() -> u8 { 1 }\n").unwrap();
     assert_eq!(
         f.claude_tool(BOB, None, "PostToolUse", "bob-1", "src/lib.rs")
             .coverage,
         "observed"
     );
-    let batch = f.run("claude-code", f.captured("post-tool-batch-edit", ALICE));
+    let batch = f.hook("claude-code", f.captured("post-tool-batch-edit", ALICE));
     assert_eq!(batch.coverage, "batch_briefed", "{}", batch.detail);
-    let (name, context) = batch.context().expect("a briefing");
-    assert_eq!(name, "PostToolBatch");
+    let context = batch.context().expect("a briefing");
+    assert_eq!(batch.event_name().as_deref(), Some("PostToolBatch"));
     assert!(context.contains("src/lib.rs"), "{context}");
     let edit =
         langspan::hook::identities_for("claude-code", ALICE, "toolu_01E2qxxgrdkPhuHHkCeKZzQn");
@@ -542,15 +416,15 @@ fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
         Event::ToolBatchObserved { session_id, operation_ids, calls: 1, .. }
             if *session_id == claude(ALICE) && *operation_ids == [edit.operation_id.clone()])));
 
-    let again = f.run("claude-code", f.captured("post-tool-batch-reads", ALICE));
+    let again = f.hook("claude-code", f.captured("post-tool-batch-reads", ALICE));
     assert_eq!(again.coverage, "batch_recorded", "{}", again.detail);
     assert!(again.stdout.is_empty());
 }
 
 #[test]
 fn a_subagent_tool_batch_is_the_subagents_own() {
-    let f = Fixture::new();
-    let batch = f.run("claude-code", f.captured("post-tool-batch-subagent", ALICE));
+    let f = World::new();
+    let batch = f.hook("claude-code", f.captured("post-tool-batch-subagent", ALICE));
     assert_eq!(batch.coverage, "batch_recorded", "{}", batch.detail);
     let subagent = format!("{}.{CAPTURED_AGENT}", claude(ALICE));
     let state = f.state();
@@ -564,7 +438,7 @@ fn a_subagent_tool_batch_is_the_subagents_own() {
 
 #[test]
 fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.codex_replay(1..=5).coverage, "admitted");
     assert_eq!(
         f.leases(CODEX_A),
@@ -576,7 +450,7 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
         "denied",
         "the open admission still holds the file"
     );
-    let stop = f.run("codex", f.codex_captured(6));
+    let stop = f.hook("codex", f.codex_captured(6));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(stop.detail.contains("1 open admission"), "{}", stop.detail);
     assert!(stop.stdout.is_empty(), "{}", stop.stdout);
@@ -592,25 +466,25 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
             .coverage,
         "admitted"
     );
-    let end = f.run("codex", f.codex_captured(7));
+    let end = f.hook("codex", f.codex_captured(7));
     assert_eq!(end.coverage, "session_ended", "{}", end.detail);
     assert!(end.stdout.is_empty(), "{}", end.stdout);
     assert!(f.state().activity()[CODEX_A].ended);
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
     assert!(!f.state().activity()[CODEX_A].ended);
 
-    let mut sub = json!({"session_id": ALICE, "cwd": f.root(), "hook_event_name": "Stop",
+    let mut sub = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "Stop",
                          "turn_id": "t", "agent_id": "agent-1"});
-    assert_eq!(f.run("codex", sub.clone()).coverage, "unsupported");
+    assert_eq!(f.hook("codex", sub.clone()).coverage, "unsupported");
     sub["hook_event_name"] = json!("SubagentStop");
-    assert_eq!(f.run("codex", sub).coverage, "unsupported");
+    assert_eq!(f.hook("codex", sub).coverage, "unsupported");
 }
 
 #[test]
 fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
-    let f = Fixture::new();
+    let f = World::new();
     f.codex_replay(1..=4);
-    let first = f.run("codex", f.codex_captured(5));
+    let first = f.hook("codex", f.codex_captured(5));
     assert_eq!(first.coverage, "admitted");
     assert!(
         first.detail.contains("not compared for 1 file(s)"),
@@ -630,7 +504,7 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
 
     f.capture_peer();
     f.codex_replay(8..=11);
-    let stale = f.run("codex", f.codex_captured(12));
+    let stale = f.hook("codex", f.codex_captured(12));
     assert_eq!(stale.coverage, "denied_stale", "{}", stale.detail);
     assert!(
         stale.stdout.contains(&claude(CAPTURE_PEER)),
@@ -638,7 +512,7 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
         stale.stdout
     );
     f.codex_replay(13..=14);
-    let retry = f.run("codex", f.codex_captured(15));
+    let retry = f.hook("codex", f.codex_captured(15));
     assert_eq!(retry.coverage, "admitted", "{}", retry.detail);
     let refused: Vec<_> = f
         .events()
@@ -662,7 +536,7 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
         )],
         "refused once, naming the peer, for the input the real run had"
     );
-    fs::write(f.root().join("notes.txt"), "alpha\ngamma\npeer\n").unwrap();
+    fs::write(f.work().join("notes.txt"), "alpha\ngamma\npeer\n").unwrap();
     assert_eq!(f.codex_replay(16..=16).coverage, "observed");
     let stop = f.codex_replay(17..=19);
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
@@ -675,14 +549,14 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
 
 #[test]
 fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
-    let f = Fixture::new();
+    let f = World::new();
     f.codex_replay(1..=7);
     f.capture_holder();
     f.codex_replay(21..=24);
-    let held = f.run("codex", f.codex_captured(25));
+    let held = f.hook("codex", f.codex_captured(25));
     assert_eq!(held.coverage, "denied", "{}", held.detail);
     assert!(held.stdout.contains(CAPTURE_HOLDER), "{}", held.stdout);
-    let stop = f.run("codex", f.codex_captured(26));
+    let stop = f.hook("codex", f.codex_captured(26));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { session_id, released, .. }
@@ -698,11 +572,11 @@ fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
 /// where the script ran them, coordinates exactly as the real run did.
 #[test]
 fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
-    let f = Fixture::new();
+    let f = World::new();
     f.codex_replay(1..=7);
     f.capture_peer();
     f.codex_replay(8..=15);
-    fs::write(f.root().join("notes.txt"), "alpha\ngamma\npeer\n").unwrap();
+    fs::write(f.work().join("notes.txt"), "alpha\ngamma\npeer\n").unwrap();
     f.codex_replay(16..=20);
     f.capture_holder();
     f.codex_replay(21..=27);
@@ -719,13 +593,13 @@ fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
 
 #[test]
 fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
-    let f = Fixture::new();
-    let pre = f.run(
+    let f = World::new();
+    let pre = f.hook(
         "claude-code",
         json!({
-            "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PreToolUse",
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": "call-1",
-            "tool_input": {"file_path": f.root().join("a.txt"), "content": "x\n"},
+            "tool_input": {"file_path": f.work().join("a.txt"), "content": "x\n"},
         }),
     );
     assert_eq!(pre.coverage, "denied_stale", "{}", pre.detail);
@@ -741,7 +615,7 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
 
 #[test]
 fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
-    let f = Fixture::new();
+    let f = World::new();
     f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
     let intent = Request::new(
         "intent",
@@ -753,7 +627,7 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
         },
     );
     client::call(&f.state_dir(), &intent).unwrap();
-    let limited = |f: &Fixture| {
+    let limited = |f: &World| {
         f.events()
             .iter()
             .filter(|event| matches!(event, Event::SessionLimited { .. }))
@@ -761,19 +635,19 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     };
     let mut other = f.captured("stop-failure", ALICE);
     other["error"] = json!("server_error");
-    f.run("claude-code", other);
+    f.hook("claude-code", other);
     assert_eq!(limited(&f), 0, "another error type records none");
 
     let mut stop = f.captured("stop-failure", ALICE);
     stop["error"] = json!("rate_limit");
-    assert_eq!(f.run("claude-code", stop).coverage, "stopped");
+    assert_eq!(f.hook("claude-code", stop).coverage, "stopped");
     assert_eq!(limited(&f), 1);
     let at_edit = f.claude_tool(BOB, None, "PreToolUse", "call-b", "a.txt");
 
-    let prompt = |f: &Fixture, session: &str| {
-        let run = f.run(
+    let prompt = |f: &World, session: &str| {
+        let run = f.hook(
             "claude-code",
-            json!({"session_id": session, "cwd": f.root(),
+            json!({"session_id": session, "cwd": f.work(),
                    "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
         );
         format!("[{}: {}] {}", run.coverage, run.detail, run.stdout)

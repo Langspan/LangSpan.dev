@@ -1,8 +1,0 @@
-base 0.37.0
-base_ref_name
-exact
-head_repository
-is_cross_repository
-merge_commit
-name_with_owner
-oid

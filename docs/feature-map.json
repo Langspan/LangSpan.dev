@@ -289,30 +289,6 @@
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
         },
         {
-          "id": "typed-refactors",
-          "name": "Typed refactors",
-          "status": "released",
-          "summary": "Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.",
-          "where": ["`langspan refactor rename|add-parameter|move|recipe`", "MCP `langspan_refactor`"],
-          "commands": ["refactor"],
-          "modules": ["src/refactor.rs", "src/refactor", "src/cli/refactor.rs"],
-          "docs": ["docs/usage/look-up-symbols-and-affected-files.md", "docs/common-tasks.md#rename-a-function-and-its-calls"],
-          "tests": ["tests/refactor.rs"],
-          "verify": "langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing"
-        },
-        {
-          "id": "worked-examples",
-          "name": "Worked examples",
-          "status": "released",
-          "summary": "Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.",
-          "where": ["`langspan example list WORKSPACE`", "`langspan example retire WORKSPACE ID`", "a later session's briefing"],
-          "commands": ["example"],
-          "modules": ["crates/langspan-core/src/examples.rs", "src/hook/example_offer.rs"],
-          "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/protocol.rs"],
-          "verify": "langspan example list WORKSPACE"
-        },
-        {
           "id": "desktop-notices",
           "name": "Desktop notices",
           "status": "released",
@@ -355,18 +331,6 @@
           "docs": ["docs/usage/start-a-swarm.md", "docs/reference/cli.md#swarms-and-their-tasks"],
           "tests": ["tests/swarm_control.rs", "tests/swarm_hook.rs"],
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
-        },
-        {
-          "id": "wake",
-          "name": "Wake an agent",
-          "status": "released",
-          "summary": "Start Claude Code headless in a worktree of its own for an owner message nobody took up; an owner grant, off by default.",
-          "where": ["`langspan wake enable WORKSPACE --host claude-code`", "`langspan wake disable WORKSPACE`"],
-          "commands": ["wake"],
-          "modules": ["src/cli/wake.rs", "crates/langspan-core/src/wake.rs"],
-          "docs": ["docs/usage/wake-an-agent.md"],
-          "tests": ["tests/wake.rs"],
-          "verify": "langspan wake enable WORKSPACE --host claude-code --request-id ID; workspace list shows wake on"
         },
         {
           "id": "swarm-lifecycle",
@@ -488,20 +452,8 @@
           "commands": ["check"],
           "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs", "tests/build_errors_protocol.rs"],
+          "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs"],
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
-        },
-        {
-          "id": "review",
-          "name": "Review handoff",
-          "status": "released",
-          "summary": "Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.",
-          "where": ["`langspan review`", "`langspan review handoff --summary TEXT`", "`langspan review resolve ID`"],
-          "commands": ["review"],
-          "modules": ["src/cli/review.rs", "src/cli/review"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/review.rs"],
-          "verify": "langspan review prints the comparison; it writes nothing"
         },
         {
           "id": "combined-check",
@@ -548,7 +500,7 @@
           "commands": [],
           "modules": ["release-please-config.json", ".github/workflows/release.yml"],
           "docs": ["docs/install.md", "docs/adr/0031-releases.md"],
-          "tests": ["tests/release_fixtures.rs", "tests/homebrew_formula.rs"],
+          "tests": ["tests/homebrew_formula.rs"],
           "verify": "gh release list --limit 1 names the version langspan --version prints"
         }
       ]
@@ -616,19 +568,6 @@
           "docs": ["docs/usage/person-touches-per-merged-change.md"],
           "tests": ["tests/report_touches.rs"],
           "verify": "langspan report touches --from FILE --person LOGIN"
-        },
-        {
-          "id": "stale-comparison",
-          "name": "With and without LangSpan comparison",
-          "status": "proposed",
-          "issue": 967,
-          "summary": "Run the STALE comparison of the same tasks with and without LangSpan and publish every attempt.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["benchmarks/coordination/README.md"],
-          "tests": [],
-          "verify": ""
         },
         {
           "id": "cache-hit-rate",
