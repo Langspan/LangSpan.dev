@@ -7,7 +7,7 @@
 use super::{Config, Reply, ShellCall};
 use crate::{
     Error,
-    ownership::commit::git_hook::{self as setup, PushFile},
+    ownership::worktree::push_hook::{self as setup, PushFile},
     shell::PushText,
 };
 use serde_json::json;

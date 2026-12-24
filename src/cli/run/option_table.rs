@@ -115,7 +115,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "git-hook install --root ROOT",
     "git-hook install pre-push --root ROOT",
     "git-hook run pre-commit --root ROOT",
-    "git-hook run pre-push origin URL --root ROOT",
+    "git-hook run pre-push settings origin URL --root ROOT",
     "message w text --request-id r1",
     "handoff s1 text --request-id r1",
     "ack s1 m1 --request-id r1",

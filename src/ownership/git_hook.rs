@@ -335,7 +335,7 @@ pub(crate) fn set_push_entry(
         if apply && config(file, &["--replace-all", key, value])?.is_none() {
             return Err(format!("Git could not set {key} in your Git settings").into());
         }
-        let shown = file.map_or_else(|| PathBuf::from("~/.gitconfig"), Path::to_path_buf);
+        let shown = file.map_or_else(global_settings, Path::to_path_buf);
         change = Some(HookChange {
             path: entry_in(&shown),
             applied: apply,
@@ -386,6 +386,13 @@ fn personal_settings() -> Vec<PathBuf> {
     let home = set("HOME").map(PathBuf::from).unwrap_or_default();
     let beside = set("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     vec![home.join(".gitconfig"), beside.join("git/config")]
+}
+
+/// The one of them that `git config --global` writes.
+fn global_settings() -> PathBuf {
+    let mut files = personal_settings();
+    let written = files.iter().position(|file| file.exists()).unwrap_or(0);
+    files.swap_remove(written)
 }
 
 /// The settings files of `home`, or of this person with none.

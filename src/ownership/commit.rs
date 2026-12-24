@@ -44,8 +44,7 @@ pub mod git_hook {
         ENTRY, FILE, HOLD_EXIT, Verdict, install, lines_to_add, pre_commit, remove,
     };
     pub(crate) use crate::ownership::git_hook::{
-        PushFile, complete, git_is_installed, push_file, remove_push_entry, remove_push_files,
-        runs_the_entry, set_push_entry, settings_files,
+        git_is_installed, remove_push_entry, remove_push_files, set_push_entry, settings_files,
     };
 }
 pub use super::check_mine::check_mine;
