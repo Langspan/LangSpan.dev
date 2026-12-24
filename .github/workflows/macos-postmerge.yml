@@ -154,8 +154,8 @@ jobs:
       contents: read
     steps:
       # Two commits deep, as check.yml's jobs are: a bare commit has no
-      # main ref, so tests/ratchets.rs gives the file-ceilings check the
-      # parent as its base, which fails closed with none (#1421).
+      # main ref, so tests/ratchets.rs compares with the parent to name
+      # the new places (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
@@ -189,7 +189,7 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      - name: Check formatting, dependencies, lint and real integration tests
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_CHECK_LINT: "false"
@@ -286,10 +286,6 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard

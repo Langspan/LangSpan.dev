@@ -4,6 +4,11 @@
 24 November 2026. The earlier build contract made symbol work conditional on
 the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
+**Removed on 24 December 2026:** every query below but `graph references`, which
+now answers with the definitions first, and every index tool in MCP. What the
+index tells a session unasked stays, but for one: a file that only imports the
+module of a name in flight, and never mentions the name, is no longer told.
+The imports are not stored any more.
 
 ## Context
 
@@ -123,22 +128,24 @@ type checker knows, and it over-reports rather than under-reports.
 It is derived: deleting it loses nothing, and a file from another schema
 version is emptied, with its log, and built again before the first request is
 answered. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from, except mentions and
-calls, which are kept once per content (below). Each worktree is
+carry the digest of the exact content they came from, except definitions,
+mentions and calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
-**Mentions and calls once per content (24 December 2026).** `contents` has a
+**Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
 row for each distinct pair of file digest and language, and `files` names the
-content of each file of each workspace. `mentions` has one row for a name in a
+content of each file of each workspace, and the content of its last version
+that parsed cleanly, its baseline. `symbols` has one row for a definition in a
+content. `mentions` has one row for a name in a
 content, with the lines it is mentioned on and the lines it is called on, as
 JSON lists. A second checkout of the same commit therefore adds a row per file
-and nothing more. The views `mentioned` and `called` join them back to
+and nothing more. The views `defined`, `mentioned` and `called` join them back to
 workspace and path, so an answer names only files of the workspace asked
-about. A trigger on `files` deletes a content with its mentions when the last
-file that has it is changed or removed, in the same transaction. The number in
+about. A trigger on `files` deletes a content with its rows when the last
+file that has it, now or as its baseline, is changed or removed, in the same transaction. The number in
 `user_version` (`SCHEMA`) covers the extractor too: raise it when the same
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
 drops the tables it knows, starts its own and leaves `mentions` and `contents`
@@ -224,8 +231,7 @@ counts in `totals`:
 After a coordinator restart, the index still holds the previous run's rows,
 and a file may have changed while the coordinator was down. Until the first
 scan of a workspace since the start has listed its files, coverage reports
-`current_files` as zero and `scan_running: true` (omitted when false, and
-sent under the same `blind_in_scope` request flag, for the same reason), and
+`current_files` as zero and `scan_running: true` (omitted when false), and
 the CLI says the startup scan is still running. The indexer empties
 each workspace's scan summary at start and the next scan rewrites it; no
 summary means no scan yet. Test:
@@ -236,21 +242,14 @@ Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
 Every query matches names across the whole workspace, so each of those files
 could hold a match the answer lacks; the field is the count of them, omitted
-when zero. Earlier builds read coverage with `deny_unknown_fields`, and the
-protocol has no negotiation, so an older CLI or a long-running MCP adapter
-would fail to read any answer that carried the field. As with symbol
-`detail`, the client asks: `graph_symbol`, `graph_references` and
-`graph_impact` take `blind_in_scope: true` (sent by this build's CLI and MCP
-tools), and `graph_blind_spots` always gets it. Every other answer that
-carries coverage (code context, call breaks, the dashboard) and every request
-without the flag gets the shape earlier builds know, the field absent; the
-daemon applies this in one place before it replies. Bumping the protocol
-version instead would have broken every command of an older client against
-this daemon, not only these. A request with the flag sent to an earlier
-daemon is refused as an unknown field, like `detail`; restart the daemon
-after upgrading. Test: `blind_spots_name_the_files_the_index_cannot_answer_for`
-(`tests/awareness/graph.rs`) reads every such answer with a strict copy of the earlier
-coverage, over the daemon's socket; it failed before the change. Paths only; nothing
+when zero. Every answer that carries coverage says it, also the names in a
+prompt and after a search: while a first map is being built those had said
+"complete", because the field went only to a client that asked for it. The
+request flag of that time is still read and changes nothing. Tests:
+`a_prompt_is_told_when_supported_files_are_not_read`
+(`tests/awareness/code_briefing.rs`) and
+`a_partial_index_is_called_partial_next_to_a_name`
+(`src/hook/code_briefing_text.rs`). Paths only; nothing
 guesses what a blind file contains. With no complete scan of the workspace's
 current registration ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md))
 the answer has `scanned: false`, and the last scan failure, if one is recorded, is in
@@ -581,7 +580,7 @@ has no complete scan or nothing matched, and any failure adds nothing.
 `--code-briefing off` on the hook, or on `hooks install`, turns it off.
 
 **A ranked code briefing (added later, roadmap C2).** The hook sends
-`graph_context` with `rank: true`, its own session ID and up to 12
+`graph_context` with its own session ID and up to 12
 qualifiers from the same 16 KiB of the prompt: relative paths
 (`src/store/upload.rs`), source file names (`upload.rs`) and the leading
 parts of qualified names (`store` in `store::upload` or `store.upload`). The
@@ -627,10 +626,7 @@ as a definition with none does. A line is built from whole parts
 within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
-signatures are capped at 160 bytes each. Without `rank`, `graph_context`
-answers exactly as before. `graph symbol --rank [--session ID]` and
-`langspan_symbol` with `rank` and `session_id` give the same order outside a
-prompt, with up to 200 definitions in one frame. Nothing is resolved: a
+signatures are capped at 160 bytes each. Nothing is resolved: a
 dependent mentions the name and may mean another symbol of it.
 
 **Another worktree's in-flight signatures (added later, roadmap C7).** The
@@ -690,10 +686,9 @@ that only the daemon builds, like `WorkspaceRegisterVerified`. The core names
 the worktree root and the session that last reported editing the file, and
 selects at most 3 within 600 bytes by `inflight_notices_cost`, grouping
 notices from the same worktree into one rendered notice line per delivery
-(issue #952), never more than what an adapter renders. It selects none for a
-briefing that carries a message, a withdrawal, an uncoordinated change or a
-check result: those take the briefing's room and are each delivered once, so
-the in-flight lines wait, counted. A
+(issue #952), never more than what an adapter renders. It selects them
+beside a message too (amended 24 December 2026); one the text had no room for
+is told next. A
 delivered briefing records the keys of the signatures it told
 (`InflightDelivered`), at most 1,024 per session, so each signature is told
 once and a changed one again. A session told more than 1,024 signatures

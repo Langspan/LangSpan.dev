@@ -76,9 +76,6 @@ pub struct McpServer {
     /// shorten the tool list, written as `--tools hooked --host NAME`.
     /// `None` lists every tool.
     pub hooked_host: Option<String>,
-    /// `install --accept-push on` (ADR 0048): a message sent with `--now`
-    /// is pushed into the session, written as `--accept-push on`.
-    pub accept_push: bool,
 }
 
 impl McpServer {
@@ -102,17 +99,14 @@ impl McpServer {
                 host.clone(),
             ]);
         }
-        if self.accept_push {
-            args.extend(["--accept-push".into(), "on".into()]);
-        }
         args
     }
 
-    /// The server `args` describe, if they are exactly what `args` writes.
+    /// The server `args` describe, if this or an earlier install wrote them.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
-        let (accept_push, args) = match args {
-            [rest @ .., option, on] if option == "--accept-push" && on == "on" => (true, rest),
-            _ => (false, args),
+        let args = match args {
+            [rest @ .., option, on] if option == REMOVED_OPTION && on == "on" => rest,
+            _ => args,
         };
         let (state_dir, args) = match args {
             [mcp, option, state_dir, rest @ ..] if mcp == "mcp" && option == "--state-dir" => {
@@ -138,7 +132,6 @@ impl McpServer {
             executable,
             state_dir: state_dir.or_else(super::unnamed_state_dir)?,
             hooked_host,
-            accept_push,
         };
         Some((server, named))
     }
@@ -571,11 +564,6 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
     }
 }
 
-/// The Codex worker-commit grants (ADR 0062) an older LangSpan kept in the
-/// state directory, and their lock. Nothing reads them any more; a whole
-/// `uninstall` removes them, which also revokes them for an older build.
-const WORKER_COMMIT_GRANTS: [&str; 2] = ["worker-commit-policy.json", "worker-commit-policy.lock"];
-
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
 pub(crate) struct Leftover {
@@ -675,25 +663,11 @@ impl Leftover {
             .map_err(|error| format!("remove {}: {error}", path.display()))?;
             lines.push(format!("Removed {}.", path.display()));
         }
-        let mut removing = lines.len();
+        let removing = lines.len();
         for folder in self.folders.iter().filter(|_| self.purge && apply) {
             let _ = std::fs::remove_dir(folder);
         }
         left = left.filter(|_| !self.purge);
-        for file in left
-            .iter()
-            .flat_map(|dir| WORKER_COMMIT_GRANTS.map(|name| dir.join(name)))
-            .filter(|file| std::fs::symlink_metadata(file).is_ok())
-        {
-            removing += 1;
-            if apply {
-                std::fs::remove_file(&file)
-                    .map_err(|error| format!("remove {}: {error}", file.display()))?;
-                lines.push(format!("Removed {}.", file.display()));
-            } else {
-                lines.push(format!("{} would be removed.", file.display()));
-            }
-        }
         if apply && (left.is_some() || executable.exists()) {
             lines.push(match left {
                 Some(_) => {
@@ -753,6 +727,23 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
         "{}{named} statusline{STATUS_LINE_MARKER}",
         quote(executable)
     )
+}
+
+const REMOVED_OPTION: &str = "--accept-push";
+
+pub(crate) fn mcp_has_removed_option(vendor: Vendor, mcp: &Path) -> bool {
+    vendor == Vendor::ClaudeCode
+        && super::read_mcp(vendor, mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
+            .filter(|entry| parse_claude_entry(entry).is_some())
+            .is_some_and(|entry| {
+                entry
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .is_some_and(|args| args.iter().any(|arg| arg == REMOVED_OPTION))
+            })
 }
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
@@ -834,7 +825,6 @@ mod tests {
             executable: executable(),
             state_dir: state.into(),
             hooked_host: None,
-            accept_push: false,
         }
     }
 
@@ -907,16 +897,6 @@ mod tests {
             ])
         );
         assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
-        for pushed in [hooked("/s", "claude-code"), server("/s")] {
-            let pushed = McpServer {
-                accept_push: true,
-                ..pushed
-            };
-            let entry =
-                &plan_claude(original.clone(), Some(&pushed)).unwrap()["mcpServers"]["langspan"];
-            assert_eq!(entry["args"].as_array().unwrap().last(), Some(&json!("on")));
-            assert_eq!(parse_claude_entry(entry), Some(pushed));
-        }
         let plain = plan_claude(installed.clone(), Some(&server("/s"))).unwrap();
         assert_eq!(
             plain["mcpServers"]["langspan"]["args"]
@@ -1023,7 +1003,6 @@ mod tests {
             executable: executable().with_file_name("langspan-0.2"),
             state_dir: "/s".into(),
             hooked_host: None,
-            accept_push: false,
         };
         assert!(plan_claude(json!({}), Some(&renamed)).is_err());
     }

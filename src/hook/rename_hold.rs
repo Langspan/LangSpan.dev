@@ -512,6 +512,7 @@ mod tests {
             headless: false,
             unreachable: Default::default(),
             reached: Default::default(),
+            registered: Default::default(),
         };
         let ids = super::super::identities_for("claude-code", "alice", "a1");
         let key = "src/config.rs".to_owned();

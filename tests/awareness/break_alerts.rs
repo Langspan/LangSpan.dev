@@ -164,7 +164,13 @@ impl World {
         )
     }
     fn coverage(&self) -> Value {
-        let (_, text) = self.cli(&["graph", "symbol", self.checkout.get().0, "resize", "--json"]);
+        let (_, text) = self.cli(&[
+            "graph",
+            "references",
+            self.checkout.get().0,
+            "resize",
+            "--json",
+        ]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"]["coverage"].clone()
     }
     fn wait_for_index(&self) {
@@ -945,7 +951,7 @@ fn a_removed_name_still_defined_elsewhere_is_not_told() {
     w.wait_for_notice("Encode", "\"removed\"");
     let deadline = Instant::now() + WAIT;
     while !w
-        .cli(&["graph", "symbol", "app", "Encode"])
+        .cli(&["graph", "references", "app", "Encode"])
         .1
         .contains("cmd/codec.go")
     {
@@ -1107,9 +1113,9 @@ fn a_removed_name_is_not_told_while_the_index_cannot_read_every_file() {
     w.wait_for_notice("Encode", "\"removed\"");
     let deadline = Instant::now() + WAIT;
     while !w
-        .cli(&["graph", "blind-spots", "app"])
+        .cli(&["graph", "references", "app", "Encode", "--json"])
         .1
-        .contains("cmd/codec.go")
+        .contains(r#""blind_in_scope":1"#)
     {
         assert!(
             Instant::now() < deadline,

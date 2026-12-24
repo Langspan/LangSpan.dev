@@ -188,7 +188,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         Phase::ShellPost { background, ran } => session.shell_post(
             &ids,
             &identity,
-            (operation.mid_turn_context, background, ran),
+            (operation.turn_news == TurnNews::All, background, ran),
         ),
     };
     if matches!(operation.phase, Phase::ShellPost { ran: true, .. })
@@ -279,12 +279,8 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(resent) = resent {
         reply.detail = format!("{}; {resent}", reply.detail);
     }
-    let completed = matches!(
-        operation.phase,
-        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { ran: true, .. }
-    );
-    if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
-        place_news(&session, &ids, &mut reply);
+    if operation.turn_news != TurnNews::Nothing && reply.stdout.is_empty() && answered(&reply) {
+        place_news(&session, &ids, operation.turn_news, &mut reply);
     }
     followed.inspect(|said| super::own_folder::tell(&mut reply, said));
     session.record_context(
@@ -441,14 +437,28 @@ pub fn input_fingerprint(tool: &str, input: &Value) -> String {
     sha256::hex(&sha256::digest(&bytes))
 }
 
-fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
+impl Session<'_> {
+    pub(super) fn told_waiting(&self, ids: &Identities, mut reply: Reply) -> Reply {
+        place_news(self, ids, TurnNews::All, &mut reply);
+        let bytes = reply_context_bytes(&reply.stdout);
+        self.record_context(
+            wire_id("context-waiting", &[self.source, &ids.operation_id]),
+            &ids.session_id,
+            bytes,
+            false,
+        );
+        reply
+    }
+}
+
+fn place_news(session: &Session<'_>, ids: &Identities, which: TurnNews, reply: &mut Reply) {
     if let Some(start) = super::lifecycle::owed_start(session, ids) {
         reply.stdout = start.stdout;
         reply.message_output = start.message_output;
         reply.detail = format!("{}; start briefing delivered mid-turn", reply.detail);
         return;
     }
-    if let Some((context, message_output)) = session.news(ids) {
+    if let Some((context, message_output)) = session.news(ids, which) {
         let context = with_entry_heading(session.config, &ids.session_id, context);
         reply.message_output = message_output;
         reply.stdout = Reply::told("PostToolUse", &context);

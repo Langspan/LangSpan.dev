@@ -2,8 +2,7 @@
 
 **For:** developers who want many agents to work in one checkout of a
 repository without overwriting each other.
-**Covers:** what `langspan setup` changes, its options and output, and the
-demo that shows a refusal without an agent.
+**Covers:** what `langspan setup` changes, its options and output.
 **Before you start:** install `langspan` from a
 [release](install-a-release.md#install-a-release) or a
 [source build](build-from-source.md#build-from-source). Close Claude Code
@@ -29,14 +28,13 @@ flowchart LR
     Setup["langspan setup"] -->|"prints"| Plan["One plan"]
     Plan -->|"asks Set this up? [Y/n]"| You["You"]
     You -->|"yes, or --yes"| Install["langspan install --skill<br/>for each host"]
-    Install -->|"then"| Svc["Login service<br/>starts the coordinator"]
+    Install -->|"then"| Svc["Starts the coordinator"]
     Svc -->|"then"| Doctor["langspan doctor"]
     You -->|"no terminal and no --yes"| Stop["Nothing changes"]
 ```
 
 *Figure 1. Setup prints one plan and asks once; only after a yes does it
-install the hooks, start the coordinator's login service and run
-`langspan doctor`.*
+install the hooks, start the coordinator and run `langspan doctor`.*
 
 The plan is about a screen long:
 
@@ -44,8 +42,6 @@ The plan is about a screen long:
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
 | Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
-| Login service on macOS | A LaunchAgent, `~/Library/LaunchAgents/dev.langspan.coordinator.plist`. |
-| Login service on Linux | A `systemd --user` unit, `~/.config/systemd/user/langspan.service` (under `XDG_CONFIG_HOME` when set). |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
@@ -63,7 +59,7 @@ langspan setup repository --onto develop --check "make check" --yes
 ```
 
 `--yes` also registers the checkout as a workspace. `--remote` names another
-remote and `--quarantine` adds an empty quarantine. When landings would go to
+remote. When landings would go to
 the release branch, setup asks about that on its own first, and with `--yes`
 you also add `--release-branch`. Commit
 `.langspan/land.json` on the integration branch to use it. Landing needs a
@@ -71,18 +67,15 @@ remote and at least one commit; everything else works without them.
 
 ## What setup installs
 
-After a yes, setup applies the install and starts the login service. The
-coordinator then runs at every login and restarts after a failure. Setup
-ends by running `langspan doctor`.
+After a yes, setup applies the install, starts the coordinator and runs
+`langspan doctor`. Later a hook starts the coordinator when it finds none
+([how it starts](start-the-coordinator.md)).
 
 On Claude Code, setup also installs task skills for landing, recovery and
 shared commits. On any host, `langspan --help` lists the commands.
 
-The service runs `langspan daemon --state-dir DIR` and appends its output to
-`daemon.log` in the state directory. On Linux without a user manager, setup
-installs no service, says so, and starts the coordinator in the background
-instead. `langspan uninstall --apply` stops and removes the service with
-everything else.
+`langspan uninstall --apply` stops the coordinator and removes everything
+setup wrote.
 
 ## Options
 
@@ -93,7 +86,7 @@ everything else.
 | `--trust-codex-hooks SET` | Approves exactly the Codex hooks setup showed under that name. If they differ by then, it changes nothing, approves none and shows the new set. It fails when `codex` is not on `PATH`. |
 | `--hosts` | As for `install`: names the hosts to set up. |
 | `--statusline off` | Leaves out the status line. Setup never replaces one you already have. |
-| `--home` | As for `install`; with `--home`, setup installs no login service. |
+| `--home` | As for `install`. |
 | `--state-dir` | As for `install`: the state directory to use. |
 | `--json` | Errors as one JSON line on stderr. |
 
@@ -117,52 +110,6 @@ Next, Claude Code: start a new session in your repository.
 
 To give each agent its own worktree instead, see
 [when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
-
-## See a refusal without an agent
-
-To see LangSpan refuse an overlapping edit before you open an agent, run:
-
-```sh
-langspan demo
-```
-
-The demo needs no agent CLI or sign-in, and it takes no options. It makes a
-temporary directory with a home, a state directory and a small workspace of
-its own, and starts a coordinator there. It then sends that coordinator two
-example Claude Code sessions, `alice` and `bob`, through the same hook code
-an installed hook runs.
-
-```mermaid
-sequenceDiagram
-    participant A as alice
-    participant C as Demo coordinator
-    participant B as bob
-    A->>C: edits src/session.rs
-    C-->>A: admitted, holds the file
-    B->>C: edits the same function
-    C-->>B: refused, with the reason
-    A->>C: edit written
-    C-->>A: hold ends
-    B->>C: reads alice's change, edits again
-    C-->>B: admitted
-```
-
-*Figure 2. In `langspan demo`, `bob`'s overlapping edit is refused while
-`alice` holds the file, and admitted once `bob` has read her change.*
-
-| Step | What happens |
-| --- | --- |
-| 1 | `alice` edits `src/session.rs` and holds the file. |
-| 2 | `bob` edits the same function. The hook refuses the edit and prints the exact reason that `bob`'s agent would receive. |
-| 3 | `alice`'s edit is written, and the hold ends. |
-| 4 | `bob` reads the file with `alice`'s change and edits it again. The hook admits that edit. |
-
-The demo then stops its coordinator and removes the temporary directory. It
-doesn't connect to your coordinator, read your state directory or host
-settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. Killing the demo also stops the coordinator and any
-helpers in its process group. After an interruption, remove the temporary
-directory named on the demo's second line if it still exists.
 
 ## Check that it worked
 

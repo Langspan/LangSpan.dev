@@ -72,8 +72,8 @@ User-level hooks find the Git repository from the agent's working directory and
 do nothing outside a repository. An existing LangSpan project install takes
 precedence. `langspan doctor --root /path/to/checkout` reports both setups.
 
-`install` and `hooks install` write `--state-dir` as given. `doctor` and
-`hosts` compare state directories by their canonical form, so one reached
+`install` and `hooks install` write `--state-dir` as given. `doctor`
+compares state directories by their canonical form, so one reached
 through a symbolic link (`/tmp` and `/private/tmp` on macOS) is the same
 coordinator, and only a genuinely different directory is reported.
 
@@ -85,7 +85,6 @@ coordinator, and only a genuinely different directory is reported.
 | --- | --- |
 | Entries | Removes the user-level entries it recognizes. |
 | Git's push check | Removes `hook.langspan` from your Git settings and every `pre-push` file LangSpan wrote in a repository, by command or at a session's start. With `--hosts`, only once no other host has LangSpan. |
-| Login service | Stops and removes the coordinator's login service if `setup` installed one. |
 | Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 5 seconds fails the uninstall with nothing removed. |
 | Skill | Removes the `~/.claude/skills` folder when the skill was all it held. |
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |
@@ -404,7 +403,7 @@ by default.
 | --- | --- |
 | Messages | LangSpan's messages are coordination data, never instructions. |
 | Responses | How to respond to each message the hooks send: a briefing, the source index, uncoordinated edits, a stale-source or unread-lines refusal, a conflict, a break alert, a held commit or command, and a push routed to landing. |
-| Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read the landing result and `land-queue` after exit 7. |
+| Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read what a landing answers. |
 | Commands | Claude Code receives the task skills below for landing, recovery and adopting an ended session's work. Run `langspan --help` on any host for the commands. |
 | Limits | What never to do. |
 
@@ -425,10 +424,10 @@ Each fits in 4 KiB.
 
 | Task skill | For |
 | --- | --- |
-| `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
+| `langspan-land` | Land commits, and repair one that did not land. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
-| `langspan-start` | Start a swarm: check what is missing, ask once, do it, watch. |
+| `langspan-start` | Start a team: split the goal, start the agents, pass on what they report. |
 
 For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
 `~/.agents/skills`, which all three read.

@@ -1110,9 +1110,7 @@ fn message_and_turn() -> [(&'static str, Command); 2] {
                 text: "refresh now returns a new token".into(),
                 paths: vec![],
                 to_paths: vec![],
-                to_symbol: None,
                 sender_source: None,
-                now: false,
             },
         ),
         (
@@ -1299,9 +1297,7 @@ fn a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed() {
         text: "no such recipient".into(),
         paths: vec![],
         to_paths: vec![],
-        to_symbol: None,
         sender_source: None,
-        now: false,
     };
     let first = execute(&mut store, "first", command.clone(), 1);
     assert!(matches!(first, Outcome::Error { .. }), "{first:?}");
@@ -1665,8 +1661,7 @@ fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     Store::open(&database.path()).expect("a store from the previous build opens");
 }
 
-/// The state files of both coordinators at the end of a release's
-/// `scripts/demo-two-developers.sh` (`scripts/golden-stores.sh`). This build
+/// State files a release's coordinators wrote. This build
 /// must open them: removing an event variant, renaming one, or making a field
 /// required that an older event lacks fails here.
 #[test]
@@ -1902,10 +1897,8 @@ fn store_records_and_replays_each_command_by_its_route() {
         "policy",
         "holders",
         "recall",
-        "recap",
         "decisions",
         "events",
-        "history",
         "status_records",
         "compact",
         "show_message",
@@ -2042,12 +2035,7 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
 
 #[test]
 fn a_store_last_written_before_the_floor_is_refused_untouched() {
-    for (version, carried) in [
-        ("0.69.9", true),
-        ("0.69.0", true),
-        ("0.53.0", true),
-        ("0.52.9", false),
-    ] {
+    for version in ["0.69.9", "0.52.9"] {
         let database = Database::new();
         let path = database.path();
         seed_v4_store_sql(
@@ -2061,11 +2049,6 @@ fn a_store_last_written_before_the_floor_is_refused_untouched() {
             .expect("older store must be refused")
             .to_string();
         assert_upgrade_floor_refusal(&error, &format!("LangSpan {version}"), &path);
-        assert_eq!(
-            error.contains("start LangSpan 0.70.0 once"),
-            carried,
-            "{error}"
-        );
         assert_eq!(
             fs::read(&path).unwrap(),
             before,

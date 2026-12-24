@@ -36,7 +36,7 @@ To install and set up in one step, without a question, paste this into Claude Co
 ! curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- --yes
 ```
 
-It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
+It first says what it does: it installs the program, connects every supported tool it finds, and adds a status line where there is none. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
 
 For an install without setup, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the script prints the setup command instead of running it.
 
@@ -94,7 +94,7 @@ Each release is published to npm with provenance, after the release workflow has
 
 ## Use the Claude Code plugin
 
-The `langspan` plugin is another way to the start of a swarm, for people who look in a marketplace:
+The `langspan` plugin is another way to the start of a team, for people who look in a marketplace:
 
 ```text
 /plugin install langspan --marketplace Langspan/LangSpan.dev
@@ -187,11 +187,11 @@ Upgrade the same way you installed:
 
 The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
-A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Start 0.70.0 once on the store, then the new version: nothing is lost. To start with an empty store instead, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
+A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. The next start makes an empty store; the coordination history is gone.
 
 ## Remove LangSpan
 
-The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
+The first line shows what would change. The second removes the hooks, MCP entries and skill, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge

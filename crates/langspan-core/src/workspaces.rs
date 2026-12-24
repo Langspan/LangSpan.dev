@@ -22,8 +22,6 @@ pub struct WorkspaceSummary {
     pub notes: u32,
     pub messages_pending: u32,
     pub checks: u32,
-    /// Always false: sharing was removed, and 0.70.0 reads the field.
-    pub remote_sharing: bool,
 }
 
 /// Counts of retained state across a workspace move.
@@ -103,7 +101,6 @@ pub(crate) fn list(
                 notes: map_len(&state.notes, id),
                 messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
-                remote_sharing: false,
             }
         })
         .collect();
@@ -330,7 +327,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.checks.remove(id);
     state.landings.remove(id);
     state.interface_notices.remove(id);
-    state.renames.remove(id);
     state.notes.remove(id);
     state.messages.remove_workspace(id);
     clear_checkout_state(state, id);

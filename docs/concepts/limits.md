@@ -34,5 +34,5 @@ approach requires observing what it did next.
 | --- | --- |
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
-| Grok Build | Edits, refusals and subagents seen in real sessions (Grok Build 1.0.116); no live swarm run |
+| Grok Build | Edits, refusals and subagents seen in real sessions (Grok Build 1.0.116) |
 | Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), except linked worktrees |

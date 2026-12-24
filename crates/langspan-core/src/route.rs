@@ -43,19 +43,11 @@ impl Command {
     pub fn route(&self) -> Route {
         match self {
             Command::Version => Route::Internal,
-            Command::GraphSymbol { .. }
-            | Command::GraphReferences { .. }
-            | Command::GraphImpact { .. }
-            | Command::GraphBlindSpots { .. }
-            | Command::GraphPath { .. }
-            | Command::GraphMap { .. }
-            | Command::PlanWork { .. }
+            Command::GraphReferences { .. }
             | Command::GraphContext { .. }
-            | Command::GraphInflight { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }
-            | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
@@ -74,8 +66,7 @@ impl Command {
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }
-            | Command::Recall { .. }
-            | Command::Recap { .. } => Route::Read,
+            | Command::Recall { .. } => Route::Read,
             Command::WorkspaceRegister { .. }
             | Command::WorkspaceRegisterVerified { .. }
             | Command::WorkspaceMove { .. }

@@ -18,22 +18,17 @@ mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
-mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
+mod ledger;
 mod lines;
-mod message_symbol;
 mod messages;
 mod notices;
 mod observation;
 mod outcome;
-mod plan;
 mod policy;
 mod protocol;
-mod push;
-pub use push::{Delivery, PushReason};
-mod ledger;
 mod rank;
 mod recall;
 mod recent;
@@ -76,15 +71,10 @@ pub use decisions::{
 };
 pub use error_code::ErrorCode;
 pub use event::{Event, Example, ExampleDefinition};
-pub use history::{
-    HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES, History, HistoryEntry,
-    HistoryMessage, HistoryNote, HistoryQuery, history as definition_history,
-};
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub use ledger::{LedgerTask, TaskAction, TaskState};
-pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
 pub use messages::*;
 pub use notices::delivery::in_flight_delivered;
@@ -92,10 +82,6 @@ pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
-pub use plan::{
-    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
-    PlanReason, PlanUnit, WorkPlan, plan_work,
-};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
@@ -131,7 +117,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
+pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -246,13 +232,13 @@ fn decide_checked(
     validate_request_id(request_id)?;
     command.require_core_route()?;
     match command {
-        Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
+        Command::SendMessage { .. } => messages::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
             session_id,
             text,
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
-        Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
+        Command::AckMessage { .. } => messages::decide_ack(state, command, now_ms),
         Command::Remember {
             workspace_id,
             author,
@@ -328,7 +314,6 @@ fn decide_checked(
             path,
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
-        Command::Recap { workspace_id } => removed::decide_recap(state, workspace_id),
         Command::RecordCheck {
             workspace_id,
             name,
@@ -736,21 +721,13 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::StateSummary { .. }
-        | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
         | Command::ShowMessage { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
-        | Command::GraphPath { .. }
-        | Command::GraphMap { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }
@@ -825,7 +802,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::TrailRecorded { .. }
         | Event::TrailTaken { .. }
         | Event::UsageRecorded { .. }
-        | Event::GitTroubleObserved { .. } => {}
+        | Event::GitTroubleObserved { .. }
+        | Event::SessionLimited { .. } => {}
         Event::Landed { landing } => checks::apply_landed(state, landing)?,
         Event::TurnTaken { turn } => checks::apply_turn_taken(state, turn)?,
         Event::TurnQueueJoined { waiter } => checks::apply_turn_queue_joined(state, waiter)?,
@@ -981,20 +959,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             prompt_id,
             ..
         } => sessions::apply_session_stopped(state, session_id, failure, generation, prompt_id)?,
-        Event::SessionLimited {
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        } => sessions::activity::apply_session_limited(
-            state,
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        )?,
         Event::ContextAdded {
             session_id,
             bytes,

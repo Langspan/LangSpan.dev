@@ -1,5 +1,4 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
-pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
@@ -16,6 +15,23 @@ use std::{
     process::Command,
     time::Instant,
 };
+
+/// A branch or commit name supplied by the owner. It is passed to Git as a
+/// revision, so it must not be readable as an option.
+pub(crate) fn revision(name: &str) -> Result<&str, String> {
+    if name.is_empty()
+        || name.len() > 255
+        || name.starts_with('-')
+        || name.chars().any(|c| c.is_control() || c == ' ')
+        || name.contains("..")
+        || name.contains(['^', '~', ':', '?', '*', '[', '\\'])
+    {
+        return Err(format!(
+            "{name:?} is not a plain branch or commit name; nothing was done"
+        ));
+    }
+    Ok(name)
+}
 
 /// Why a Git operation failed, in the classes a caller acts on. Its text is
 /// the message the operation gives people.
@@ -736,7 +752,7 @@ fn run_fed(
             stdout,
             stderr,
         }) => Ok((status, stdout, stderr)),
-        Ok(BoundedOutput::TimedOut { .. }) => Err(GitError::TimedOut),
+        Ok(BoundedOutput::TimedOut) => Err(GitError::TimedOut),
         Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
             "cannot start read-only Git operation: {e}"
         ))),

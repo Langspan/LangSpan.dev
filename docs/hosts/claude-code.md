@@ -31,7 +31,7 @@ Setup writes these files:
 | `~/.claude.json` | The MCP server `langspan` |
 | `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-start` in sibling directories |
 
-`/langspan-start GOAL` starts a swarm. [The plugin](../install.md#use-the-claude-code-plugin)
+`/langspan-start GOAL` starts a team. [The plugin](../install.md#use-the-claude-code-plugin)
 holds a skill that leads there and offers the install.
 
 ## Grok Build

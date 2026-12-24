@@ -253,9 +253,12 @@ and asks `git status` which files differ from the index.
   no stamp shows.
 
 Git's listings may have any length. A scan reads files for half a second, or
-as long as it took to find out which, at most four seconds. What is left is counted
-as `omitted`, the scan is partial and says so, and the next goes on from there:
-first what changed, then what was never read. When Git takes longer than the
+four times as long as the rest of it takes, at most four seconds. What is left is
+counted as `omitted`, the scan is partial and says so, and the next goes on from
+there: first what changed, then what was never read. Until nothing is left, only
+files Git reports or whose index entry moved are looked at a second time; the
+scan that reads the last one looks at all again before it calls itself whole.
+An edit made meanwhile to a file already read is seen then. When Git takes longer than the
 deadline (four seconds), what is known is kept and the scans of that checkout
 may take twice as long from then on, up to 32 s; a session that asked for the
 scan need not ask again. However long looking at the files took, a scan that got
@@ -531,6 +534,11 @@ Codex patches. Keep Bash delivery at the next eligible event until the
 hook can distinguish successful commands from failures. The two observed
 Bash post hooks returned identical text for exit 0 and exit 2.
 [Run and retained records](../evidence/codex-mid-turn/README.md).
+
+**Amended 24 December 2026.** A message does not depend on how the command
+ended, so waiting messages now come after a Bash call too. Codex CLI 0.174.0
+gave its agent that text after exit 0 and after exit 3. Other news, and any
+statement about the outcome, still wait for a patch or the next prompt.
 
 Revisit when a native capture shows a reliable Bash outcome or a change to
 the patch event.

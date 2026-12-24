@@ -62,7 +62,7 @@ pub(crate) fn evidence(
         return Err("give the check command after --, for example: -- cargo test".into());
     }
     let (head, before) = snapshot(&root)?;
-    let (ran, duration_ms) = integrate::run_command(&root, command, limit, None)?;
+    let (ran, duration_ms) = integrate::run_command(&root, command, limit)?;
     let (_, after) = snapshot(&root)?;
     let result = match ran {
         _ if before != after => CheckResult::Inconclusive {},

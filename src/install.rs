@@ -9,7 +9,6 @@ pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub(crate) mod grok;
 mod plan;
-pub(crate) mod service;
 mod settings;
 pub(crate) mod setup_connection;
 pub mod user_install;
@@ -1557,7 +1556,8 @@ mod tests {
         assert_eq!(plan_for(vendor, Some(project), None).unwrap(), original);
         let fresh = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
         assert_eq!(plan_for(vendor, Some(fresh), None).unwrap(), json!({}));
-        assert!(plan_for(vendor, Some(json!({"langspan": []})), None).is_err());
+        let malformed = json!({ANTIGRAVITY_PROJECT_GROUP: []});
+        assert!(plan_for(vendor, Some(malformed), None).is_err());
     }
 
     #[test]
@@ -1638,45 +1638,5 @@ mod tests {
         assert_eq!(installed_executable(&plain).unwrap(), plain);
         let missing = base.join("Cellar/langspan/9.9.9/bin/langspan");
         assert!(installed_executable(&missing).is_err());
-    }
-
-    /// The background watcher an earlier build wrote beside its prompt hook
-    /// goes at the next install and at an uninstall; one the owner wrote, or
-    /// one that differs, stays.
-    #[test]
-    fn an_earlier_builds_background_watcher_is_taken_out_and_the_owners_own_is_not() {
-        let project = plan(None, Some(&registration("/r"))).unwrap();
-        let user =
-            plan_user_for(Vendor::ClaudeCode, None, Some(&user("/opt/bin/langspan"))).unwrap();
-        let entry = |settings: &Value, background: bool, mode: &str| {
-            let command = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].clone();
-            let command = command.as_str().unwrap();
-            let (body, mark) = command.split_at(command.find(" # langspan-managed").unwrap());
-            json!({"type": "command", "command": format!("{body} --mode {mode}{mark}"),
-                "asyncRewake": background, "timeout": 1260})
-        };
-        let with = |settings: &Value, entry: Value| {
-            let mut settings = settings.clone();
-            let group = &mut settings["hooks"]["UserPromptSubmit"][0]["hooks"];
-            group.as_array_mut().unwrap().push(entry);
-            settings
-        };
-        let old = with(&project, entry(&project, true, "between-steps"));
-        assert_eq!(
-            plan(Some(old.clone()), Some(&registration("/r"))).unwrap(),
-            project
-        );
-        assert_eq!(
-            plan(Some(old), None).unwrap(),
-            plan(Some(project.clone()), None).unwrap()
-        );
-        let old = with(&user, entry(&user, true, "between-steps"));
-        let left = plan_user_for(Vendor::ClaudeCode, Some(old), None).unwrap();
-        assert!(!left.to_string().contains("between-steps"), "{left:#}");
-        let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
-            entry(&project, false, "between-steps"),
-            entry(&project, true, "between-steps-2"),
-        ]}]}});
-        assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
     }
 }

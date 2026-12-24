@@ -21,7 +21,7 @@ LangSpan's native Grok hooks to `~/.grok/hooks/langspan.json` (or under
 `GROK_HOME`), and a `[ui.status_line]` table in Grok's `config.toml` that shows
 LangSpan's counts, unless you already have a status line there
 ([ADR 0066](../adr/0066-grok-build-native-hooks.md)). Setup also writes
-`~/.agents/skills/langspan-start/SKILL.md`, the skill that starts a swarm.
+`~/.agents/skills/langspan-start/SKILL.md`, the skill that starts a team.
 
 ## What the agent sees
 
@@ -35,11 +35,10 @@ not installed for, such as `Delete`, never reaches LangSpan.
 Real Grok Build 1.0.116 sessions showed these events. In one, the first edit
 was refused: Grok left the file as it was, read it again and then made the edit.
 
-## In a swarm
+## In a team
 
-`langspan swarm start` accepts `grok` as a lead or member. No live Grok swarm
-run is recorded. [Grok Build members](../usage/start-a-swarm.md#grok-build-members) has the
-details.
+Open one window for each agent in the same checkout.
+[Start a team](../usage/start-a-team.md) has the details.
 
 ## Check that it works
 

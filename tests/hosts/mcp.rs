@@ -590,9 +590,7 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             text: text.clone(),
             paths: paths.clone(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
-            now: false,
         },
     )
     .await;
@@ -603,7 +601,6 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
         Operation::AckMessage {
             session_id: "agent-b".into(),
             message_id: "m-9".into(),
-            pushed: false,
         },
     )
     .await;

@@ -43,19 +43,13 @@ impl Drop for Scratch {
 /// Runs the binary in `dir` with `dir/owner` as its home (as in
 /// `option_table::prepare`), no coordinator autostart, `state` as its state
 /// directory and stdin closed; kills it after 30 seconds.
-fn run_with(
-    dir: &Path,
-    state: &Path,
-    args: &[String],
-    env: &[(&str, std::ffi::OsString)],
-) -> Option<Output> {
+fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
     let home = dir.join("owner");
     std::fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_STATE_DIR", state)
-        .envs(env.iter().map(|(key, value)| (*key, value)))
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::null())
@@ -64,18 +58,13 @@ fn run_with(
     let mut child = support::Owned::spawn(&mut command);
     let deadline = Instant::now() + Duration::from_secs(30);
     while child.child().try_wait().unwrap().is_none() {
-        if Instant::now() >= deadline {
-            return None;
-        }
+        assert!(
+            Instant::now() < deadline,
+            "`langspan {args:?}` ran past 30 s"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
-    Some(child.wait_with_output())
-}
-
-fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
-    let output = run_with(dir, state, args, &[]);
-    assert!(output.is_some(), "`langspan {args:?}` ran past 30 s");
-    output.unwrap()
+    child.wait_with_output()
 }
 
 fn shown(args: &[String]) -> String {
@@ -98,13 +87,6 @@ fn help() -> String {
     let output = run(&scratch.0, &scratch.0.join("state"), &["--help".into()]);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
-}
-
-#[test]
-fn help_names_the_swarm_controls() {
-    let text = help();
-    assert!(text.contains("swarm view [SWARM] [--follow | --wait | --member NAME]"));
-    assert!(text.contains("swarm end [SWARM] [--yes]"));
 }
 
 #[test]
@@ -165,23 +147,14 @@ fn help_on_one_command_prints_only_that_command() {
             .collect()
     };
     let land = shown("land --help");
-    assert_eq!(
-        usages(&land),
-        ["land WORKSPACE", "land [COMMIT...]"],
-        "{land}"
-    );
+    assert_eq!(usages(&land), ["land COMMIT..."], "{land}");
     assert!(
-        land.contains("--submit") && land.lines().count() < 60,
+        land.contains("--root DIR") && land.lines().count() < 60,
         "{land}"
     );
-    for line in [
-        "help land",
-        "land w b --onto main -h",
-        "--state-dir x land --help",
-    ] {
+    for line in ["help land", "land b -h", "--state-dir x land --help"] {
         assert_eq!(shown(line), land, "{line}");
     }
-    assert_eq!(usages(&shown("help swarm stop")), ["swarm stop"]);
     assert_eq!(
         usages(&shown("hooks install codex --help")),
         ["hooks install"]
@@ -204,25 +177,6 @@ fn help_on_one_command_prints_only_that_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
-    &["swarm", "start"],
-    &["swarm", "start", "--headless"],
-    &[
-        "swarm",
-        "start",
-        "--headless",
-        "--lead",
-        "s1",
-        "--with",
-        "codex",
-    ],
-    &["swarm", "join"],
-    &["swarm", "join", "--session", "s1"],
-    &["swarm", "add"],
-    &["swarm", "add", "--session", "s1"],
-    &["swarm", "add", "--session", "s1", "--host", "claude-code"],
-    &["swarm", "attach", "--json"],
-    &["swarm", "attach", "s1", "s2"],
-    &["swarm", "view", "--json"],
     &["task", "add", "title", "--session", "s1"],
     &["task", "list"],
     &["task", "block", "t1", "--session", "s1"],
@@ -245,9 +199,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["setup", "--apply"],
     &["setup", "--json"],
     &["setup", "--skill"],
-    &["demo", "--json"],
-    &["demo", "--state-dir", "elsewhere"],
-    &["demo", "--limit", "5"],
     &["mcp", "--tools", "some"],
     &["mcp", "--tools", "hooked"],
     &["mcp", "--host", "elsewhere"],
@@ -267,8 +218,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["brief", "s1", "--max-peers", "99999999999"],
     &["events", "--after", "start"],
     &["events", "--limit", "all"],
-    &["graph", "history", "w", "name", "--before", "then"],
-    &["graph", "impact", "w", "a.rs", "--depth", "99999999999"],
     &["graph", "export", "w"],
     &["graph", "import", "w"],
     &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],
@@ -302,11 +251,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
         "r1",
     ],
     &["statusline", "--deadline-ms", "1"],
-    &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
-    &[
-        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
-    ],
-    &["land-cancel", "w", "--onto", "main"],
+    &["land", "b", "--onto", "main", "--json"],
     &["commit", "--mine", "--json"],
     &["commit"],
     &["install", "--hosts", "nothing"],
@@ -394,25 +339,14 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
-    "swarm start --lead claude-code",
-    "swarm start --headless --lead s1",
-    "swarm join --session s1 --request-id r1",
-    "swarm end --session s1 --summary text --request-id r1",
-    "swarm add --session s1 --host claude-code --request-id r1",
-    "swarm attach",
-    "swarm stop",
-    "swarm stop s1",
-    "swarm view",
     "task add title --session s1 --request-id r1",
     "task list --session s1",
     "setup",
-    "demo",
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",
     "check run w --name n -- true",
-    "integrate check w --onto main --name n b -- true",
-    "land-cancel w --onto main --request-id r1",
+    "land HEAD",
     "commit --mine -m text",
     "adopt s2",
     "status --mine",

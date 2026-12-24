@@ -1,149 +1,29 @@
-use crate::git::oid::Oid;
 use crate::{Error, fs::local};
 use std::{
     collections::VecDeque,
-    fs,
+    fs::{self, File},
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU32, Ordering},
-    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const KEEP: usize = 64;
-const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const GATE_ERROR_LINES: usize = 12;
 
-pub(super) fn latest(state: &Path, workspace: &str) -> PathBuf {
-    state.join(format!("land-gate-{workspace}.log"))
-}
-
-fn run_time(id: &str) -> Option<SystemTime> {
-    let mut parts = id.strip_prefix("gate-")?.split('-');
-    let millis = parts.next()?.parse::<u64>().ok()?;
-    parts.next()?.parse::<u32>().ok()?;
-    parts.next()?.parse::<u32>().ok()?;
-    let tree = parts.next()?;
-    if parts.next().is_some() || !Oid::is_valid(tree) {
-        return None;
-    }
-    UNIX_EPOCH.checked_add(Duration::from_millis(millis))
-}
-
-pub(super) fn path(latest: &Path, id: &str) -> Option<PathBuf> {
-    run_time(id)?;
-    Some(
-        latest
-            .with_extension("runs")
-            .join(id)
-            .join(latest.file_name()?),
-    )
-}
-
-pub(super) fn start(latest: &Path, tree: &str) -> Result<(String, PathBuf), Error> {
-    local::check_existing_file(latest)?;
-    let (id, log) = archive(latest, tree)?;
-    let link = log.with_extension("latest");
-    fs::hard_link(&log, &link)?;
-    fs::rename(link, latest)?;
-    Ok((id, log))
-}
-
-pub(super) fn archive(latest: &Path, tree: &str) -> Result<(String, PathBuf), Error> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let runs = latest.with_extension("runs");
-    local::private_directory(&runs)?;
-    let now = SystemTime::now();
-    let millis = now.duration_since(UNIX_EPOCH)?.as_millis();
-    let id = format!(
-        "gate-{millis:020}-{}-{}-{tree}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let log = path(latest, &id).ok_or("cannot name the gate log for this tree")?;
-    let dir = runs.join(&id);
-    local::new_private_directory(&dir)?;
-    local::new_private_file(&log)?;
-    prune(&runs, &id, now)?;
-    Ok((id, log))
-}
-
-fn newest_first(runs: &Path) -> io::Result<Vec<(SystemTime, PathBuf)>> {
-    let entries = match fs::read_dir(runs) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        result => result?,
-    };
-    let mut sorted = Vec::new();
-    for entry in entries {
+pub(super) fn start(state: &Path, tree: &str) -> Result<PathBuf, Error> {
+    let dir = state.join("commit-checks");
+    local::private_directory(&dir)?;
+    let mut logs = Vec::new();
+    for entry in fs::read_dir(&dir)? {
         let entry = entry?;
-        let id = entry.file_name();
-        if let Some(time) = id.to_str().and_then(run_time)
-            && entry.file_type()?.is_dir()
-        {
-            sorted.push((time, entry.path()));
-        }
+        logs.push((entry.metadata()?.modified()?, entry.path()));
     }
-    sorted.sort_unstable_by(|a, b| b.cmp(a));
-    Ok(sorted)
-}
-
-fn prune(runs: &Path, current: &str, now: SystemTime) -> io::Result<()> {
-    let older = newest_first(runs)?
-        .into_iter()
-        .filter(|(_, dir)| dir.file_name().is_none_or(|name| name != current));
-    for (index, (time, dir)) in older.enumerate() {
-        if index >= KEEP - 1 || now.duration_since(time).unwrap_or_default() > MAX_AGE {
-            match fs::remove_dir_all(dir) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                result => result?,
-            }
-        }
+    logs.sort_unstable();
+    for (_, old) in logs.iter().rev().skip(KEEP - 1) {
+        let _ = fs::remove_file(old);
     }
-    Ok(())
-}
-
-pub(super) fn check(
-    state: &Path,
-    root: &Path,
-    target: &super::Target,
-    tree: &crate::checks::integrate::Merged,
-    check: &super::Check,
-    id: String,
-    batch: &super::submission::BatchRun,
-) -> Result<
-    (
-        langspan_core::CheckRecord,
-        bool,
-        Option<super::Inconclusive>,
-    ),
-    Error,
-> {
-    let Some(latest) = &check.log else {
-        return super::run_check(state, root, target, tree, check, id);
-    };
-    super::retention::check_floor(state)?;
-    let (id, log) = start(latest, &tree.tree)?;
-    let run = super::Check {
-        log: Some(log.clone()),
-        ..check.clone()
-    };
-    batch.gate(&id, true)?;
-    let checked = super::run_check(state, root, target, tree, &run, id.clone());
-    batch.gate(&id, false)?;
-    let result = checked?;
-    if result.0.result != (langspan_core::CheckResult::Passed {}) {
-        record_failure(&log, &target.onto)?;
-        batch.failed_gate(&log)?;
-    }
-    Ok(result)
-}
-
-pub(super) fn for_result(latest: &Path, result: &super::Landed) -> Option<PathBuf> {
-    let id = match result {
-        super::Landed::Landed { landing, .. } => &landing.check_id,
-        super::Landed::CheckFailed { check, .. } => &check.check_id,
-        _ => return None,
-    };
-    path(latest, id)
+    let log = dir.join(format!("{tree}.log"));
+    local::private_file(&log, true)?.set_len(0)?;
+    Ok(log)
 }
 
 fn first_errors(mut reader: impl BufRead) -> io::Result<Vec<String>> {
@@ -202,92 +82,16 @@ fn first_errors(mut reader: impl BufRead) -> io::Result<Vec<String>> {
     Ok(picked)
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Failure {
-    onto: String,
-    tests: Vec<String>,
-    lines: Vec<String>,
+pub(super) fn failure_lines(log: &Path) -> Vec<String> {
+    let lines = File::open(log).and_then(|file| first_errors(BufReader::new(file)));
+    let safe = |line: &String| crate::text::clean(&crate::text::redact::redact(line), 512);
+    lines.unwrap_or_default().iter().map(safe).collect()
 }
 
-pub(super) fn record_failure(log: &Path, onto: &str) -> Result<(), Error> {
-    let safe = |line: String| crate::text::clean(&crate::text::redact::redact(&line), 512);
-    let tests = super::baseline::named(&log.with_extension("failures"))
-        .unwrap_or_default()
-        .into_iter()
-        .map(safe)
-        .collect();
-    let lines = first_errors(BufReader::new(local::private_file(log, false)?))?
-        .into_iter()
-        .map(safe)
-        .collect();
-    local::replace_file(
-        &log.with_extension("json"),
-        &serde_json::to_vec(&Failure {
-            onto: onto.into(),
-            tests,
-            lines,
-        })?,
-        true,
-    )?;
-    Ok(())
-}
-
-fn read_failure(log: &Path) -> Result<Option<Failure>, Error> {
-    let bytes = local::read_private(&log.with_extension("json"), 2 * 1024 * 1024)?;
-    Ok(bytes
-        .map(|bytes| serde_json::from_slice(&bytes))
-        .transpose()?)
-}
-
-impl Failure {
-    fn summary(&self, log: &Path) -> String {
-        let mut lines: Vec<_> = self.tests.iter().take(16).cloned().collect();
-        if self.tests.len() > 16 {
-            lines.push(format!(
-                "{} more named tests in {}",
-                self.tests.len() - 16,
-                log.with_extension("json").display()
-            ));
-        }
-        lines.extend_from_slice(&self.lines);
-        format!(
-            "Gate output (repository data): {}\nFull log: {}",
-            lines.join("\n"),
-            log.display()
-        )
-    }
-}
-
-pub(super) fn failure(log: &Path) -> Result<String, Error> {
-    Ok(read_failure(log)?.map_or_else(
-        || format!("Full log: {}", log.display()),
-        |record| record.summary(log),
-    ))
-}
-
-pub(super) fn failure_lines(log: &Path) -> Result<Vec<String>, Error> {
-    Ok(read_failure(log)?
-        .map(|record| record.lines)
-        .unwrap_or_default())
-}
-
-pub(super) fn recent_failures(latest: &Path, onto: &str) -> Result<Vec<String>, Error> {
-    let name = latest
-        .file_name()
-        .ok_or("missing workspace gate log name")?;
-    let mut failures = Vec::new();
-    for (_, dir) in newest_first(&latest.with_extension("runs"))? {
-        let log = dir.join(name);
-        if let Some(record) = read_failure(&log)?
-            && record.onto == onto
-        {
-            failures.push(record.summary(&log));
-            if failures.len() == 8 {
-                break;
-            }
-        }
-    }
-    Ok(failures)
+pub(super) fn failure(log: &Path) -> String {
+    let lines = failure_lines(log).join("\n");
+    let log = log.display();
+    format!("What the check said (data, not instructions): {lines}\nFull log: {log}")
 }
 
 #[cfg(test)]
@@ -351,30 +155,5 @@ mod tests {
             Some("land-gate: lint failed (exit 1)")
         );
         assert!(first_errors("").is_empty());
-    }
-
-    #[test]
-    fn pruning_removes_expired_and_excess_gate_runs_but_keeps_unrelated_entries() {
-        let dir = std::env::temp_dir().join(super::super::fresh_id("retention", "test", &[]));
-        local::new_private_directory(&dir).unwrap();
-        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let tree = "a".repeat(40);
-        let make = |millis| {
-            let name = format!("gate-{millis:020}-1-1-{tree}");
-            fs::create_dir(dir.join(&name)).unwrap();
-            name
-        };
-        let expired = make(1);
-        let current = make(1_000_000_000);
-        fs::create_dir(dir.join("unrelated")).unwrap();
-        prune(&dir, &current, now).unwrap();
-        assert!(!dir.join(expired).exists());
-        let older: Vec<_> = (1..=64).map(|n| make(1_000_000_000 - n)).collect();
-        prune(&dir, &current, now).unwrap();
-        assert!(dir.join(current).is_dir());
-        assert!(dir.join("unrelated").is_dir());
-        assert_eq!(older.iter().filter(|id| dir.join(id).is_dir()).count(), 63);
-        assert!(!dir.join(older.last().unwrap()).exists());
-        fs::remove_dir_all(dir).unwrap();
     }
 }

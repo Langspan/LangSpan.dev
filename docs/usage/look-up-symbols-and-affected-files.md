@@ -1,10 +1,9 @@
 # Look up symbols and affected files
 
 **For:** developers and agents who need to know where a name is defined, what
-mentions it and what a change would reach, before they edit.
-**Covers:** the source index and its queries (`symbol`, `references`,
-`impact`, `path`, `map`, `blind-spots`, `history`, `inflight`), interface
-notices, write-time break alerts and `plan`.
+mentions it, before they edit.
+**Covers:** the source index, `graph references`, interface
+notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
 complete Git scan.
@@ -30,26 +29,16 @@ rule differs by language:
 | Ruby | a method is exported unless a bare `private` or `protected` precedes it in its class, it follows `private def`, or `private :name` names it; a constant unless `private_constant` names it | Only that text is read, not what runs: a method made private by `define_method` or a computed argument stays exported. A `Foo::Bar` class is the symbol `Bar`. |
 | PHP | a function, class, interface, trait, enum and top-level constant is exported; a method or class constant is exported unless `private` (`protected` counts, since a subclass in another file reaches it) | A property and a `define()` constant are not definitions. A `use` names a namespace and is not resolved to a file; a `require` or `include` of a literal path, or of `__DIR__ . '/path'`, is. |
 
-Replace `PROJECT` with a registered workspace, `upload` with the name to look
-up, and `src/api.rs` with the file to inspect:
+Replace `PROJECT` with a registered workspace and `upload` with the name to
+look up:
 
 ```sh
-langspan graph symbol PROJECT upload --limit 50 --json
-langspan graph symbol PROJECT upload --detail --json
-langspan graph impact PROJECT src/api.rs --depth 2 --json
 langspan graph references PROJECT upload --limit 50 --json
-langspan graph impact PROJECT src/api.rs --limit 50 --json
 ```
 
-| Query | Answers |
-| --- | --- |
-| `symbol` | definitions with their location, signature, export status and source digest |
-| `references` | mentions of the name |
-| `impact` | the file's exports and the other files mentioning those names, one level deep by default |
-| `path` | the shortest chains of calls from one name to another |
-| `map` | how the workspace's modules relate |
-
-Apart from `path` and `map` where noted below, these queries match names
+It answers with the name's definitions (location, signature, export status and
+source digest), then the mentions of the name. Definitions that would make the
+answer larger than 64 KiB are left out and `truncated` is true. It matches names
 without resolving scopes, types, modules or imports. Common names can produce
 unrelated matches; dynamic uses can be missed.
 
@@ -67,85 +56,22 @@ code is affected.
 | Other languages | outside the index |
 | First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
 
-### Find the files the index could not read
+## Names in a prompt
 
-When `coverage.blind_in_scope` is above zero, that many supported files could
-not be read in full, so an empty or short answer is weak. Ask which ones:
+At a prompt the code briefing lists the definitions of the names the prompt
+uses, in this order:
 
-```sh
-langspan graph blind-spots PROJECT --limit 50 --json
-```
-
-```text
-partial (2): "src/legacy/parse.rs" (since 3h), "web/src/app.tsx" (since 10m)
-waiting (1): "src/api.rs"
-too large (1): "src/generated/schema.rs"
-not indexed, other languages: .kt 10, .rb 3
-```
-
-| List | Holds |
-| --- | --- |
-| `partial` | a syntax error or a bound reached, with since when |
-| `never_clean` | never parsed cleanly, so no interface notice can come from it |
-| `waiting` | its current content is not indexed yet |
-| `too_large` | over 1 MiB |
-| `unscanned` | left out by the scan's bound |
-| `unsupported_languages` | other source files, by extension |
-
-Each list is in path order and holds at most `--limit` paths (1 to 200), so a
-capped list is the same on every call; `totals` has the full counts. MCP:
-`langspan_blind_spots`. Read those files directly when the index is silent;
-nothing guesses what they contain.
-
-## Look up a definition
-
-`symbol` returns definitions with their location, signature, export status and
-source digest. With `--detail` (MCP: `langspan_symbol` with `detail: true`),
-each definition also has these fields:
-
-| Field | Holds |
-| --- | --- |
-| `body_digest` | the SHA-256 of the definition's own bytes, which an edit elsewhere in the file does not change |
-| `calls` | up to 32 names called within the definition, each with a count and the line of the first call |
-| `callers` | how many call sites outside the definition use its name, and up to 8 of them as `path:line` |
-| `notes` | up to 4 remembered notes on its file (workspace-wide notes are not included); a note anchored to a definition is listed only with that definition, and only while its `anchor_state` is `current` |
-| `last_check` | the newest passed or failed check record, of the 8 newest, whose tree holds the file's indexed content; left out when none does, when the file is stored through a Git clean filter, or when the comparison does not finish within 300 ms |
-
-The answer has `resolution: "name"`: calls and callers are matched by name,
-not resolved, so a call of another function with the same name counts. No
-source body is returned. Definitions that would make the answer larger than
-64 KiB are left out and `truncated` is true.
-
-### Rank by what the session is doing
-
-With `--rank` (MCP: `langspan_symbol` with `rank: true`), definitions come in
-the order a prompt's code briefing uses:
-
-1. a file the session named by `--session ID` (MCP: `session_id`) edited or
-   read,
+1. a file the session edited or read,
 2. a file a live peer is editing,
 3. exported ones,
-4. path order.
+4. ones in a path or qualifier the prompt names (`store` in `store::upload`,
+   `upload.rs`),
+5. path order.
 
-Each has `rank_reasons` and `dependents`: up to 5 other files that mention its
-name, each with its `mentions` count, ranked the same way and then by most
-mentions, with `dependent_count` counting them all. The rules are fixed and
-listed in [ADR 0008](../adr/0008-derived-source-index.md). `--session` without
-`--rank` is refused.
-
-```text
-$ langspan graph symbol PROJECT upload --rank --session claude-code.alice
-src/store/upload.rs:14 function upload (exported) — pub fn upload(path: &Path) -> Result<()>
-  ranked by: the session edited this file; exported
-  used by: src/api/routes.rs (3 mention(s), session codex.bob is editing it), src/cli.rs (1 mention(s))
-tools/bench.rs:40 function upload — fn upload()
-  used by: src/api/routes.rs (3 mention(s), session codex.bob is editing it), src/cli.rs (1 mention(s))
-```
-
-At a prompt the code briefing ranks the same way, with the paths and
-qualifiers the prompt names (`store` in `store::upload`, `upload.rs`) ranked
-after exported definitions. The top definition comes first with why, and
-`used by` its ranked dependents.
+The top definition comes first with why, and `used by` its dependents: up to 5
+other files that mention its name, ranked the same way and then by most
+mentions. The rules are fixed and listed in
+[ADR 0008](../adr/0008-derived-source-index.md).
 
 Each definition carries its line range, so an agent can read only those lines
 before an edit. A list that names every file mentioning the name ends `no
@@ -154,144 +80,6 @@ other indexed file mentions it`, so an agent can skip a search for callers:
 ```text
 - "upload": function at "src/store/upload.rs":14-31, exported (you edited this file): "pub fn upload(path: &Path) -> Result<()>"; used by "src/api/routes.rs" (3, codex session bob is editing it), "src/cli.rs" (1); no other indexed file mentions it; also function at "tools/bench.rs":40-42: "fn upload()"
 ```
-
-## Find what a change would reach
-
-`references` finds mentions of the name. `impact` lists the file's exports and
-other files mentioning those names, one level deep.
-
-```mermaid
-flowchart LR
-    File["src/store.rs"] -->|"exports save, load"| L1["Level 1: src/api.rs, src/cli.rs"]
-    L1 -->|"export router"| L2["Level 2: src/server.rs, tests/api.rs"]
-    L2 -->|"--depth 3"| L3["Level 3: next files"]
-```
-
-*Figure 1. `graph impact --depth N` follows the names a file exports to the
-files that mention them, then repeats from those files.*
-
-With `--depth N` (1 to 3, default 1; MCP: `langspan_impact` with `depth`),
-`impact` also returns `levels`. Level 1 is the files mentioning an export of
-the file, and each further level the files mentioning an export of a file on
-the level before. Each file appears once, at its first level, with `via` (the
-name it mentions) and `from` (the file on the previous level).
-
-| Bound | Value |
-| --- | --- |
-| Files in all | at most 200 |
-| Exported names followed per level | at most 50 |
-| Answer size | 64 KiB |
-| Time budget | 500 ms |
-
-A level that a bound, the answer size or the time budget cut has `truncated:
-true`. Levels are found by name, not resolved, and each level adds false
-positives. An empty level is no claim that nothing is affected; check
-`coverage` first. `--depth 1` gives exactly the answer without the flag; a
-depth outside 1 to 3 is refused.
-
-```text
-$ langspan graph impact PROJECT src/store.rs --depth 2
-Level 1 (mentions an export of "src/store.rs"): "src/api.rs" via "save", "src/cli.rs" via "load"
-Level 2: "src/server.rs" via "router" from "src/api.rs", "tests/api.rs" via "router" from "src/api.rs"
-Found by name, not resolved; each level adds false positives. Index: 120 of 120 supported files at their current content.
-```
-
-## Follow calls from one name to another
-
-`path` follows calls from one name to another (MCP: `langspan_path`). It
-returns the shortest chains of calls from a function, method or type named
-`FROM` to one named `TO`. It lists at most 5 chains, each at most
-`--max-hops N` calls long (1 to 6, default 4; MCP: `max_hops`). A value
-outside 1 to 6 is refused with that range.
-
-```sh
-langspan graph path PROJECT handle_upload save --max-hops 4 --json
-```
-
-```mermaid
-flowchart LR
-    A["handle_upload<br/>src/api.rs:31"] -->|"calls (name)"| B["store_file<br/>src/service.rs:12"]
-    B -->|"calls (path)"| C["save<br/>src/store.rs:40"]
-```
-
-*Figure 2. `graph path` returns each chain as steps, and each step says
-whether its definition was found by import path or by name.*
-
-```text
-$ langspan graph path PROJECT handle_upload save
-1. "src/api.rs":31 handle_upload calls store_file
-2. "src/service.rs":12 store_file calls save
-3. "src/store.rs":40 save (defined)
-Found by name (2 steps) and by import path (1 step); not type-checked.
-```
-
-Each step has the file, the call's line (the definition's line on the last
-step), the name and its `callee`. A step's `resolution` says how the step's
-definition was found:
-
-| `resolution` | Meaning |
-| --- | --- |
-| `path` | the calling file imports the file that defines the name |
-| `name` | every function, method or type of the name; Go, Java, C# and Swift imports name packages, namespaces and modules, not files, so their steps are always found by name |
-
-A `path` step resolves these imports:
-
-- relative imports in TypeScript and JavaScript (`./store` is `src/store.ts`,
-  `src/store/index.ts` or the `.ts` file a `./store.js` is built from);
-- Python modules;
-- Rust `crate::`, `super::` and `self::` paths;
-- a C or C++ `#include "..."` from the including file's directory;
-- a Ruby `require_relative`;
-- a PHP `require` or `include` of a literal path;
-- a Kotlin `import` of a type in a file named after it.
-
-A Ruby `require` goes through the load path, which is not read.
-
-A step is `ambiguous` when more than one definition matched, and every chain
-through it is told; the program may take none of them. Nothing is
-type-checked: a method call reaches every method of its name, whatever the
-receiver's type. The search reads at most 10,000 edges (`edges_visited`) and
-stops after 500 ms. A search that a bound or the time budget cut returns the
-chains it found with `truncated: true`, and an empty answer then is no claim
-that no chain exists.
-
-## See how modules relate
-
-`map` gives a compact view of how the workspace's modules relate (MCP:
-`langspan_map`):
-
-```sh
-langspan graph map PROJECT --depth 1 --json
-```
-
-```text
-$ langspan graph map PROJECT --depth 1
-"src/api": 3 files, 12 exported, typescript
-"src/store": 2 files, 5 exported, typescript
-"src/api" -> "src/store": 4 calls (by name)
-"src/api" -> "src/store": 2 imports (by path)
-Areas at depth 1. Imports are resolved by path; calls are counted by name, only for a name with one definition; not type-checked.
-```
-
-An area is a file's module path cut to its first `--depth D` + 1 parts (D is
-1 to 3, default 1). The module path is the file's path without its last
-extension (`.d.ts` for a declaration file), or its directory for a Go file,
-`mod.rs`, `lib.rs`, `main.rs`, `index.*` and `__init__.py`. So `src/api.ts`,
-`src/api/index.ts` and `src/api/handler.ts` are all in `src/api` at depth 1,
-while `src/api.v1.ts` and `src/api.v2.ts` are two areas.
-
-Each area has its file count, its `exported` definitions and its languages.
-Edges between two areas are counted per kind: `imports` resolved by path, and
-`calls` of a name with exactly one function, method or type definition.
-
-| Bound | Value |
-| --- | --- |
-| Areas listed | at most 64, in path order |
-| Edges listed | at most 256, most first |
-| Import rows read | at most 200,000 |
-| Call rows read | at most 200,000 |
-
-Past any of these bounds the answer is `truncated`.
 
 ## Interface notices
 
@@ -330,92 +118,6 @@ two types, say), a definition added or removed is told as such, with how many
 there are now: `a second method "text" was added … (now 2 definitions with
 that name)`.
 
-### Read a definition's history
-
-Each notice stays in the event log, and `graph history` reads a definition's
-past from there, before an agent changes it again. A rename appears in the
-history of both the old name and the new one.
-
-```sh
-langspan graph history PROJECT save --json
-langspan graph history PROJECT save --path src/store.rs --limit 5
-```
-
-```text
-seq 812, 2h ago: "src/store.rs" function signature changed from "fn save(x: &Item, sync: bool)" to "fn save(x: &Item)" by session codex.bob (reverted: back to an earlier signature)
-  note (note-7, by codex.bob): "sync deadlocks under load; keep it off"
-seq 640, 1d ago: "src/store.rs" function signature changed from "fn save(x: &Item)" to "fn save(x: &Item, sync: bool)" by session claude-code.alice; task: "add a sync option to save"
-Sessions are the last reported editors of the file, not proof of authorship.
-```
-
-Asked with `--path NEW_PATH`, a history includes what was recorded under the
-file's earlier paths, through files moved whole, and notes or messages naming
-an earlier path count as naming the file. Each earlier path counts only while
-the file was there: once another file is recorded at a path the file left,
-that path's later records belong to the other file. Every page of a history
-follows the same moves, the newest 1,000 in the log, whatever its `--before`.
-
-Entries are newest first, at most `--limit` (1 to 50, default 10). Each has
-these fields:
-
-| Field | Holds |
-| --- | --- |
-| `seq`, `age_ms` | the log position and how long ago |
-| `change` | `added`, `removed`, `signature_changed`, `renamed`, `definition_added` or `definition_removed` |
-| `kind`, `path`, `before`, `after` | what changed and where |
-| `by_session` | the last session that reported editing the file before the change was indexed: a correlation, not proof of who wrote it (the answer's `attribution` says so) |
-| `task` | that session's last prompt summary before the change; absent when it recorded none (prompt summaries off) |
-| `notes`, `messages` | up to 4 each, those that named the file, in their paths or text, within 30 minutes either side of the change; forgotten notes, withdrawn messages, and notes or messages recorded before they kept their time, are not shown |
-| `reverted: true` | the change put back a signature that the definition, in that file, had at an earlier recorded change |
-| `after_name`, `evidence`, `before_path` | on a `renamed` entry: the new name, `same_body`, `same_signature` or `file_moved`, and for `file_moved` where the file was; renames recorded before evidence was kept have no `evidence` |
-
-A new exported name is recorded as `added` for this history and told to no
-session. A removal records the signature that went, so a definition removed
-and added back is marked reverted; notices recorded before this did not carry
-those signatures. A file with no exports, moved whole, is recorded by its
-private definitions with `private: true`, so its notes and history follow it;
-those entries are told to no session. A file with no definitions at all is
-recorded as one private entry of kind `file`, named by its file name.
-
-`truncated: true` with a `next_seq` says more is recorded than one answer
-holds: more entries than `--limit`, an answer over 28 KiB, or a log with more
-than 20,000 events of the kinds a history reads before that point. Ask again
-with `--before NEXT_SEQ` (MCP: `before_seq`).
-
-Only changes the index observed
-are known: body-only changes, changes before LangSpan watched the repository,
-and commit messages are not part of it. A history is a read: it records and
-delivers nothing. MCP: `langspan_history`, whose result puts a label first
-saying the signatures, task lines, notes and messages are data, not
-instructions.
-
-### Find a renamed definition by its old name
-
-To find a renamed definition by its old name, add `--renamed` to `graph
-symbol` (MCP: `langspan_symbol` with `renamed: true`):
-
-```sh
-langspan graph symbol PROJECT fetch_user --renamed --json
-```
-
-```text
-"fetch_user" was renamed to "load_user" in "src/users.rs" (same body)
-src/users.rs:12 function load_user (exported) — pub fn load_user(id: u32) -> User
-```
-
-The answer's `renamed` lists the recorded renames followed, oldest first
-(`name`, `after_name`, `kind`, `path`, `evidence`, `after`), at most 8, and
-`symbols` are the last new name's definitions. A name never renamed, or
-defined again since, gets the answer it gets without the flag, with no
-`renamed`.
-
-Defined again means the index holds an exported definition of the old name
-with the renamed one's kind, in any file, including one indexed for the first
-time; a chain stops at the first old name defined again. Each rename after the
-first is of the first one's kind, so a method's rename never continues a
-function's chain. The daemon keeps the 256 newest renames per workspace,
-rebuilt from the event log when it starts; an older rename, or one whose event
-a compaction removed, is not followed.
 
 ## Signatures in flight in other worktrees
 
@@ -436,8 +138,7 @@ flowchart LR
 with its next briefing, until the worktree commits it.*
 
 A session in another worktree of the same repository is told one line per
-symbol when a file it edited or read mentions the name, or imports a path
-ending in the name or in the file's module name. The line comes with the next
+symbol when a file it edited or read mentions the name. The line comes with the next
 briefing at session start, at a prompt, or after a completed tool call where
 the host takes context then:
 
@@ -476,18 +177,6 @@ Each session is told once. It is told again only after a briefing that
 found every worktree scanned, so one worktree whose scan never finishes
 doesn't put the line in every briefing. `langspan doctor` names a worktree
 whose last scan failed.
-
-List what other worktrees have in flight that any file of a workspace
-mentions:
-
-```sh
-langspan graph inflight PROJECT --json
-```
-
-Each item has `path`, `worktree`, `session` (the session that last reported
-editing the file, if any), `name`, `kind`, `signature` and `mentioned_in`, at
-most 200 items in all and no more than fit one 64 KiB response; `truncated`
-says some were left out.
 
 ## Alerts when a write breaks a call
 
@@ -569,45 +258,6 @@ acceptance and an improvement in a real agent's work have not been
 demonstrated. [ADR 0008](../adr/0008-derived-source-index.md) describes
 extraction, coverage and notice delivery.
 
-## Split planned work into groups
-
-Before you hand a task to several agents, ask which pieces can run at the same
-time:
-
-```sh
-langspan plan WORKSPACE --units units.json [--json]
-```
-
-`units.json` lists up to 32 units, each `{"id": "net", "paths": ["src/net.rs"],
-"symbols": ["upload"]}`, with up to 64 paths and 64 symbols a unit. The MCP
-tool `langspan_plan_work` takes the same units.
-
-```mermaid
-flowchart LR
-    U["units.json: net, cli, docs"] -->|"langspan plan"| P["Planner reads the index"]
-    P -->|"share a file or a one-hop mention"| G1["Group 1: net + cli"]
-    P -->|"no overlap"| G2["Group 2: docs"]
-```
-
-*Figure 5. `plan` joins units that share a file or mention each other's
-exports into one group, and leaves the rest in separate groups.*
-
-The answer has these fields:
-
-| Field | Holds |
-| --- | --- |
-| `groups` | units that share no file and have no one-hop mention between them are in separate groups; units in one group depend on each other; work the groups at the same time and the units of one group together |
-| `edges` | why units are joined: `same_file` names the shared path; `mentions` says a file of `from` exports `name`, which a file of `to` mentions; a unit's `symbols` join it to every file that mentions them |
-| `live` | planned files that a live admission or a recorded intent holds now, with the unit and the holder |
-| `coverage` | as for every index query; with no complete scan, `by_files_only` is true and units are joined by shared files alone |
-| `truncated` | the index's 200-result bound cut the mentions read, so a group may be finer than the code it touches |
-
-Mentions are found by name, as in `graph impact`; they are not type-checked.
-The command only reads. It does not start agents, assign work or write files.
-It shows the overlaps before the work starts; it does not show that the groups
-made a team's work faster, which needs the measures in the
-[mission](../mission.md#what-success-means).
-
 ## Check before a write on a host without hooks
 
 `langspan check-write` is gone. An agent on a host without hooks calls
@@ -620,12 +270,12 @@ Run a lookup against a name you know is defined and read `coverage` in the
 answer:
 
 ```sh
-langspan graph symbol PROJECT upload --json
+langspan graph references PROJECT upload --json
 ```
 
 The answer lists the definition with its file and line, and `coverage` shows
-the supported files read at their current content. If `coverage.blind_in_scope`
-is above zero, run `graph blind-spots`.
+the supported files read at their current content. `coverage.blind_in_scope`
+counts the files the index could not read in full, so search them yourself.
 
 ## Next steps
 

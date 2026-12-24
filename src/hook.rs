@@ -70,7 +70,7 @@ use context::{
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
 pub(crate) use context::{
-    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
+    interface_impact_line, messages_of, render_briefing_placed, session_label, shown_notice_ids,
 };
 pub(crate) use deny::*;
 pub use lifecycle::*;
@@ -116,6 +116,13 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
 /// What a write states about each file: its edits, and whole contents.
 type Writes<'a> = (&'a [(String, crate::regions::Edit)], &'a [(String, String)]);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnNews {
+    Nothing,
+    Messages,
+    All,
+}
+
 pub struct Operation {
     pub source: String,
     pub host_session: String,
@@ -127,9 +134,7 @@ pub struct Operation {
     /// file with no entry is held whole.
     pub edits: Vec<(String, crate::regions::Edit)>,
     pub phase: Phase,
-    /// The host accepts context on a completed tool call, so news that
-    /// arrived since the last prompt can reach the model mid-turn.
-    pub mid_turn_context: bool,
+    pub(crate) turn_news: TurnNews,
     /// For a host subagent, the LangSpan session ID of the conversation that
     /// started it. `host_session` is then the subagent's own identity.
     pub parent: Option<String>,
@@ -172,6 +177,7 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    registered: std::cell::Cell<Option<Command>>,
 }
 
 enum Failure {
@@ -197,6 +203,7 @@ impl<'a> Session<'a> {
             headless: headless_host(source),
             unreachable: Default::default(),
             reached: Default::default(),
+            registered: Default::default(),
         }
     }
 
@@ -221,6 +228,12 @@ impl<'a> Session<'a> {
                 Err(Failure::Transport("unavailable", message.clone()))
             }
             Outcome::Error { code, message } => {
+                let is_unchecked = code == ErrorCode::StaleSession.as_str()
+                    && matches!(request.command, Command::AdmitTool { .. });
+                if is_unchecked && let Some(register) = self.registered.take() {
+                    self.call_by(wire_id("again", &[&request.request_id]), register, by)?;
+                    return self.call_by(request.request_id, request.command, by);
+                }
                 Err(Failure::Rejected(format!("{code}: {message}")))
             }
             _ => {
@@ -245,15 +258,14 @@ impl<'a> Session<'a> {
                 },
             )?;
         }
-        self.call(
-            ids.register.clone(),
-            Command::SessionRegister {
-                session_id: ids.session_id.clone(),
-                workspace_id: self.config.workspace_id.clone(),
-                parent: self.parent.map(str::to_owned),
-                headless: self.headless,
-            },
-        )?;
+        let register = Command::SessionRegister {
+            session_id: ids.session_id.clone(),
+            workspace_id: self.config.workspace_id.clone(),
+            parent: self.parent.map(str::to_owned),
+            headless: self.headless,
+        };
+        self.call(ids.register.clone(), register.clone())?;
+        self.registered.set(Some(register));
         let recording = baseline::record_apart(
             registered_ms,
             self.config,

@@ -143,7 +143,7 @@ impl Random {
 struct History {
     random: Random,
     step: u64,
-    leases: Vec<String>,
+    leases: Vec<(String, String)>,
     messages: Vec<(String, String)>,
 }
 
@@ -204,14 +204,13 @@ impl History {
                     now,
                 );
                 if let Outcome::Admitted { lease } = execution.outcome {
-                    self.leases.push(lease.lease_id);
+                    self.leases.push((lease.lease_id, lease.session_id));
                 }
             }
             2 if !self.leases.is_empty() => {
-                let lease = self
+                let (lease, holder) = self
                     .leases
                     .remove(self.random.below(self.leases.len() as u64) as usize);
-                let holder = store.state().leases()[&lease].session_id.clone();
                 run(
                     store,
                     &id,
@@ -263,9 +262,7 @@ impl History {
                             text: format!("message {}", self.step),
                             paths: Vec::new(),
                             to_paths: Vec::new(),
-                            to_symbol: None,
                             sender_source: None,
-                            now: false,
                         },
                         now,
                     )
@@ -282,7 +279,6 @@ impl History {
                     Command::AckMessage {
                         session_id: to,
                         message_id: message,
-                        pushed: false,
                     },
                     now,
                 );
@@ -465,9 +461,7 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         text: "read me".into(),
         paths: Vec::new(),
         to_paths: Vec::new(),
-        to_symbol: None,
         sender_source: None,
-        now: false,
     };
     run(&mut store, "one", send(Some(SESSIONS[1])), 0);
     run(&mut store, "all", send(None), 0);
@@ -926,6 +920,7 @@ mod daemon {
                 .args(args)
                 .arg("--state-dir")
                 .arg(self.state())
+                .env("LANGSPAN_AUTOSTART", "off")
                 .output()
                 .unwrap()
         }
@@ -1335,71 +1330,5 @@ fn a_compaction_keeps_the_registration_revision_of_a_moved_workspace() {
         store.state().workspace_revisions(),
         &revisions,
         "a start from the snapshot lost the registration revision"
-    );
-}
-
-/// A rename remembered for `graph symbol --renamed` (roadmap D7) is derived
-/// outside the status reply. A compaction past the rename's notice must keep
-/// it, or its snapshot check refuses the compaction and a workspace with an
-/// older rename never compacts its log.
-#[test]
-fn a_compaction_keeps_the_remembered_renames() {
-    use langspan_core::InterfaceChange;
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    run(
-        &mut store,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "w".into(),
-            root: "/retention-workspace".into(),
-        },
-        0,
-    );
-    let observed = run(
-        &mut store,
-        "rename",
-        Command::ObserveInterface {
-            workspace_id: "w".into(),
-            path: "src/users.py".into(),
-            changes: vec![InterfaceChange {
-                name: "fetch_user".into(),
-                kind: "function".into(),
-                change: "renamed".into(),
-                before: Some("def fetch_user(id)".into()),
-                after: Some("def load_user(id)".into()),
-                after_name: Some("load_user".into()),
-                before_name: Some("fetch_user".into()),
-                evidence: Some("same_body".into()),
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
-            dependents: Vec::new(),
-        },
-        100,
-    );
-    assert!(
-        !matches!(observed.outcome, Outcome::Error { .. }),
-        "{:?}",
-        observed.outcome
-    );
-    let before = store.state().clone();
-    assert!(!before.renames().is_empty(), "no rename was remembered");
-
-    wall.set(START_MS + 100 * DAY_MS);
-    let applied = report(store.compact(30, true).unwrap());
-    assert!(applied.applied && applied.events > 0, "{applied:?}");
-    drop(store);
-    let store = wall.open(&path);
-    assert_eq!(
-        store.state().renames(),
-        before.renames(),
-        "renames was lost"
     );
 }

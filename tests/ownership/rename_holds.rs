@@ -21,8 +21,9 @@ use std::{
 const WAIT: Duration = Duration::from_secs(60);
 const CONFIG: &str = "pub fn parse_config(text: &str) -> u32 {\n    text.len() as u32\n}\n\npub fn other_name(x: u32) -> u32 {\n    x\n}\n";
 const CALLER: &str = "mod config;\nfn main() {\n    let _ = config::parse_config(\"a\");\n}\n";
+crate::fixture!(Fixture);
 
-impl World {
+impl Fixture {
     /// A repository with `src/config.rs` and a linked worktree of it,
     /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
@@ -36,10 +37,10 @@ impl World {
             &world.work(),
             &["worktree", "add", "--quiet", "-b", "feature", path],
         );
-        let world = world.started(&[
+        let world = Fixture(world.started(&[
             ("LANGSPAN_TEST_SCAN_EVERY_MS", "200"),
             ("LANGSPAN_TEST_STANDING_BUDGET_MS", ms),
-        ]);
+        ]));
         world.register("app", &world.work());
         world.register("tree", &tree);
         world
@@ -57,7 +58,9 @@ impl World {
         serde_json::from_str(&text).unwrap()
     }
     fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> HookRun {
-        support::hook_run(&self.state_dir(), vendor, workspace, root, &[], &event)
+        let state = self.state_dir();
+        let mut command = support::hook_command(&state, vendor, workspace, root, &[]);
+        HookRun::of(&mut command, &event)
     }
     /// A Claude Code `Write` of `file` in `workspace` before it lands.
     /// A present file is read first so this is the write itself, not the
@@ -166,7 +169,7 @@ impl World {
     }
 }
 
-fn uncommitted_caller(w: &World, caller: &str, text: &str) {
+fn uncommitted_caller(w: &Fixture, caller: &str, text: &str) {
     let tree = w.root("tree");
     fs::create_dir_all(tree.join(caller).parent().unwrap()).unwrap();
     fs::write(tree.join(caller), text).unwrap();
@@ -177,7 +180,7 @@ fn uncommitted_caller(w: &World, caller: &str, text: &str) {
 
 #[test]
 fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
-    let w = World::with_git_answering_within("0");
+    let w = Fixture::with_git_answering_within("0");
     let caller = "src/main.rs";
     uncommitted_caller(&w, caller, CALLER);
     support::wait_for("the index to list the caller as uncommitted", WAIT, || {
@@ -208,12 +211,12 @@ fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
 
 #[test]
 fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
-    let w = World::new();
+    let w = Fixture::new();
     let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
     support::wait_for("the coordinator to index the first worktree", WAIT, || {
         index
             .query_row(
-                "SELECT root FROM roots WHERE workspace_id = 'tree'",
+                "SELECT workspace_id FROM scan_summary WHERE workspace_id = 'tree'",
                 [],
                 |row| row.get::<_, String>(0),
             )
@@ -235,8 +238,8 @@ fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
     );
 }
 
-fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
-    let w = World::new();
+fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&Fixture)) {
+    let w = Fixture::new();
     uncommitted_caller(&w, caller, text);
 
     let file = "src/config.rs";
@@ -257,7 +260,7 @@ fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
     check(&w);
 }
 
-fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&Fixture)) {
     with_live_caller(caller, text, |w| {
         let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
         index.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -265,7 +268,7 @@ fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
     });
 }
 
-fn removal_after_caller_changes(change: impl FnOnce(&World)) {
+fn removal_after_caller_changes(change: impl FnOnce(&Fixture)) {
     with_indexed_caller("src/main.rs", CALLER, |w| {
         change(w);
         let after = w.write(
@@ -464,7 +467,7 @@ fn dirty_file_that_no_longer_calls_the_name_cannot_hold_a_rename() {
 /// the dashboard's server over TCP.
 #[test]
 fn the_event_feed_serves_a_held_renames_names() {
-    let w = World::new();
+    let w = Fixture::new();
     let bob = w.write("tree", "bob", "b1", "src/main.rs", CALLER);
     assert_eq!(bob.coverage, "admitted", "{}", bob.detail);
     fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();
@@ -519,7 +522,7 @@ fn the_event_feed_serves_a_held_renames_names() {
 
 #[test]
 fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_through() {
-    let w = World::new();
+    let w = Fixture::new();
     let bob = w.write("tree", "bob", "b1", "src/main.rs", CALLER);
     assert_eq!(bob.coverage, "admitted", "{}", bob.detail);
     fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();

@@ -1,7 +1,6 @@
 use crate::lex::{self, Keep, block_end, matching_brace, strip};
-use crate::py::{self, char_before, finds, is_space, is_word};
+use crate::py::{self, Re, char_before, finds, is_space};
 use crate::{re, re_at};
-use std::cell::OnceCell;
 use std::collections::HashSet;
 
 pub struct Source {
@@ -17,7 +16,6 @@ pub struct Source {
     pub text: String,
     pub raw: String,
     marked: String,
-    indexing: OnceCell<(usize, usize)>,
 }
 
 const NOT_OPERAND: [&str; 11] = [
@@ -86,7 +84,6 @@ impl Source {
             text: String::new(),
             raw: String::new(),
             marked: String::new(),
-            indexing: OnceCell::new(),
         };
         src.find_tests(&stripped, text);
         src.text = production(&lines, &src.excluded);
@@ -165,18 +162,18 @@ impl Source {
         self.nl.partition_point(|&p| p < offset)
     }
 
-    pub fn production_lines(&self) -> i64 {
-        self.n_lines as i64 - self.excluded.len() as i64
+    pub fn production_lines(&self) -> usize {
+        self.n_lines.saturating_sub(self.excluded.len())
     }
 
     pub fn production_of(&self, text: &str) -> String {
         production(&split_lines(text, false), &self.excluded)
     }
 
-    pub fn functions(&self) -> std::collections::BTreeMap<String, i64> {
+    pub fn functions(&self) -> Vec<(String, usize, usize)> {
         let s = &self.stripped;
         let b = s.as_bytes();
-        let mut out = std::collections::BTreeMap::new();
+        let mut out = Vec::new();
         let fn_re = re!(
             r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern)\s+)*fn\s+(\w+)"
         );
@@ -192,52 +189,32 @@ impl Source {
             if b[body] != b'{' {
                 continue;
             }
-            let length = self.line(matching_brace(b, body)) as i64 - start as i64 + 1;
-            let entry = out.entry(m[1].to_string()).or_insert(0);
-            *entry = (*entry).max(length);
+            let length = self.line(matching_brace(b, body)) - start + 1;
+            out.push((m[1].to_string(), start + 1, length));
         }
         out
     }
 
-    pub fn pub_items(&self) -> usize {
+    pub fn pub_items(&self) -> Vec<usize> {
         let pub_re = re_at!(
             r"\s*pub\s+(?:(?:const|async|unsafe|extern)\s+)*(?:fn|struct|enum|trait|type|const|static|mod|union)\b"
         );
         self.text
             .split('\n')
-            .filter(|line| pub_re.is_match(line))
-            .count()
+            .zip(1..)
+            .filter(|(line, _)| pub_re.is_match(line))
+            .map(|(_, number)| number)
+            .collect()
     }
 
-    pub fn pub_fields(&self, name: &str) -> Option<usize> {
+    pub fn indexing(&self) -> (Vec<usize>, Vec<usize>) {
+        index_lines(&self.marked)
+    }
+
+    pub fn string_errors(&self) -> Vec<usize> {
         let s = &self.text;
         let b = s.as_bytes();
-        for m in finds(
-            re!(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)\b"),
-            s,
-            0,
-        ) {
-            let end = block_end(b, m.get(0).map_or(0, |x| x.end()));
-            if &m[1] == name
-                && let Some(end) = end
-                && b[end] == b'{'
-            {
-                let close = matching_brace(b, end);
-                let field = re!(r"(?m)^[ \t]*pub\s+(?:r#)?\w+\s*:");
-                return Some(finds(field, &s[..close], end).len());
-            }
-        }
-        None
-    }
-
-    pub fn indexing(&self) -> (usize, usize) {
-        *self.indexing.get_or_init(|| index_counts(&self.marked))
-    }
-
-    pub fn string_errors(&self) -> usize {
-        let s = &self.text;
-        let b = s.as_bytes();
-        let mut count = 0;
+        let mut lines = Vec::new();
         for m in finds(re!(r"->\s*(?:\w+::)*Result\s*<"), s, 0) {
             let (mut depth, mut j, mut comma) = (0i64, m.get(0).map_or(0, |x| x.end()), None);
             while j < b.len() {
@@ -261,46 +238,28 @@ impl Source {
             if let Some(c) = comma
                 && py::strip(s.get(c + 1..j).unwrap_or("")) == "String"
             {
-                count += 1;
+                lines.push(py::count_nl(s, j) + 1);
             }
         }
-        count
+        lines
     }
 
-    pub fn str_ids(&self) -> usize {
-        let s = &self.text;
-        let b = s.as_bytes();
-        let fn_re = re!(
-            r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern)\s+)*fn\s+(\w+)"
-        );
-        let id = re!(r"(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b");
-        let mut count = 0;
-        let whole = py::Hay::new(s);
-        for m in finds(fn_re, s, 0) {
-            let Some(start) = py::find_from(s, "(", m.get(0).map_or(0, |x| x.end())) else {
-                continue;
-            };
-            let (mut depth, mut j) = (0i64, start);
-            while j < b.len() {
-                depth += match b[j] {
-                    b'(' => 1,
-                    b')' => -1,
-                    _ => 0,
-                };
-                if depth == 0 {
-                    break;
-                }
-                j += 1;
-            }
-            let hay = &s[..j];
-            let hit = py::finds_in(id, &whole.slice(0..j), start, |c| {
-                !char_before(hay, c.get(0).map_or(0, |x| x.start())).is_some_and(is_word)
-            });
-            if !hit.is_empty() {
-                count += 1;
-            }
-        }
-        count
+    pub fn api_lines(&self, re: &Re, keep: impl Fn(&str, &str) -> bool) -> Vec<usize> {
+        let text = &self.api_text;
+        finds(re, text, 0)
+            .iter()
+            .filter(|m| {
+                keep(
+                    m.get(1).map_or("", |g| g.as_str()),
+                    &text[m.get_match().end()..],
+                )
+            })
+            .map(|m| {
+                self.starts
+                    .partition_point(|&start| start <= m.get_match().start())
+            })
+            .filter(|line| !self.excluded.contains(&(line - 1)))
+            .collect()
     }
 
     pub fn suppression_lines(&self) -> Vec<usize> {
@@ -330,14 +289,6 @@ impl Source {
         }
         out.sort_unstable();
         out
-    }
-
-    pub fn count(&self, metric: &str) -> usize {
-        match metric {
-            "pub" => self.pub_items(),
-            "index" => self.indexing().0,
-            _ => self.indexing().1,
-        }
     }
 }
 
@@ -434,9 +385,9 @@ fn is_attribute_end(s: &str, i: usize) -> bool {
     false
 }
 
-fn index_counts(s: &str) -> (usize, usize) {
+fn index_lines(s: &str) -> (Vec<usize>, Vec<usize>) {
     let b = s.as_bytes();
-    let (mut index, mut slice) = (0, 0);
+    let (mut index, mut slice) = (Vec::new(), Vec::new());
     for m in finds(re!(r#"(\w+|[)\]?"])([\s\x01]*)\["#), s, 0) {
         let gap = &m[2];
         let at = m.get(0).map_or(0, |x| x.start());
@@ -460,27 +411,15 @@ fn index_counts(s: &str) -> (usize, usize) {
                 _ => 0,
             };
             if depth == 0 && b[j..].starts_with(b"..") {
-                slice += 1;
+                slice.push(py::count_nl(s, at) + 1);
                 sliced = true;
                 break;
             }
             j += 1;
         }
         if !sliced {
-            index += 1;
+            index.push(py::count_nl(s, at) + 1);
         }
     }
     (index, slice)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn str_ids_view_the_source_once() {
-        let (few, many) = crate::py::scans_grow(|n| {
-            let src = "fn f(session_id: &str, x: e\u{301}) {}\n".repeat(n);
-            super::Source::new(&src).str_ids()
-        });
-        assert_eq!(few, many);
-    }
 }

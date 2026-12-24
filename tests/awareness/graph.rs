@@ -60,7 +60,7 @@ fn doctor_answers_while_the_coordinator_indexes() {
         &files,
     );
     add_event_history(&mut world);
-    world.wait_for("an indexing batch", "symbol", "sample", |answer| {
+    world.wait_for("an indexing batch", "references", "sample", |answer| {
         let coverage = &answer["coverage"];
         coverage["indexable_files"] == files.len()
             && coverage["current_files"]
@@ -208,19 +208,6 @@ impl World {
     fn work(&self) -> PathBuf {
         self.base.join("work")
     }
-    /// `graph symbol --detail`, waiting until `done` holds.
-    fn detail(&self, what: &str, name: &str, done: impl Fn(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", name, "--detail", "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            if done(&outcome) {
-                return outcome;
-            }
-            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
     fn cli(&self, args: &[&str]) -> (i32, String) {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -269,17 +256,33 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    /// Wait until the note `id` is about `path` alone.
+    fn wait_for_note(&self, id: &str, path: &str) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, text) = self.cli(&["status", "--json"]);
+            let status: Value = serde_json::from_str(&text).unwrap();
+            let notes = status["outcome"]["state"]["notes"]["app"].clone();
+            let paths: Vec<Value> = notes
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|note| note["note_id"] == id)
+                .map(|note| note["paths"].clone())
+                .collect();
+            if paths == [json!([path])] {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the note never moved to {path}: {notes:#}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     /// The hook's coverage, its additional context, and for a failure
     /// message: its detail (which ends with the hook's own elapsed ms) and
     /// the process's wall time.
-    fn hook(&self, event: Value) -> (String, Option<String>, String) {
-        self.hook_with(event, &[])
-    }
-    /// The same, with more hook options (`--prompt-summary off`).
-    fn hook_with(&self, event: Value, options: &[&str]) -> (String, Option<String>, String) {
-        self.hook_in("app", &self.work(), event, options)
-    }
-    /// The same, in the workspace `workspace` at `root`.
     fn hook_in(
         &self,
         workspace: &str,
@@ -438,26 +441,33 @@ impl World {
         assert_eq!(code, 0, "{text}");
         tree
     }
-    /// `graph inflight WORKSPACE --json`'s outcome.
-    fn inflight(&self, workspace: &str) -> Value {
-        let (code, text) = self.cli(&["graph", "inflight", workspace, "--json"]);
-        assert_eq!(code, 0, "{text}");
-        serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
+    /// What the index holds in flight in the worktrees beside `app`, as
+    /// `name: signature`.
+    fn inflight(&self) -> Vec<String> {
+        let index = rusqlite::Connection::open_with_flags(
+            self.base.join("state/graph.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut rows = index
+            .prepare(
+                "SELECT name || ': ' || signature FROM inflight
+                 WHERE workspace_id != 'app' ORDER BY workspace_id, path, name",
+            )
+            .unwrap();
+        rows.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
-    /// Wait until `graph inflight WORKSPACE` satisfies `done`.
-    fn wait_for_inflight(
-        &self,
-        what: &str,
-        workspace: &str,
-        done: impl Fn(&Value) -> bool,
-    ) -> Value {
+    fn wait_for_inflight(&self, what: &str, done: impl Fn(&[String]) -> bool) {
         let deadline = Instant::now() + WAIT;
         loop {
-            let outcome = self.inflight(workspace);
-            if done(&outcome) {
-                return outcome;
+            let found = self.inflight();
+            if done(&found) {
+                return;
             }
-            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
+            assert!(Instant::now() < deadline, "never saw {what}: {found:#?}");
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -496,7 +506,7 @@ fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
     let gate = support::fixture_entered(&state, "index-open");
     let mut stream = UnixStream::connect(state.join("daemon.sock")).unwrap();
     let request = json!({"version": 10, "request_id": "first", "command":
-        {"op": "graph_symbol", "workspace_id": "app", "name": "upload", "limit": 10}});
+        {"op": "graph_references", "workspace_id": "app", "name": "upload", "limit": 10}});
     writeln!(stream, "{request}").unwrap();
     stream
         .set_read_timeout(Some(Duration::from_millis(100)))
@@ -522,19 +532,24 @@ fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
 #[test]
 fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_files() {
     let w = World::new();
-    let empty = w.graph("symbol", "no_such_name");
+    let empty = w.graph("references", "no_such_name");
     assert!(
         empty["type"] == "error"
             || empty["coverage"]["scanned"] == false
             || empty["symbols"] == json!([]),
         "{empty:#}"
     );
-    let found = w.wait_for("the definition of upload", "symbol", "upload", |outcome| {
-        outcome["symbols"]
-            .as_array()
-            .is_some_and(|symbols| !symbols.is_empty())
-            && outcome["coverage"]["current_files"] == 3
-    });
+    let found = w.wait_for(
+        "the definition of upload",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"]
+                .as_array()
+                .is_some_and(|symbols| !symbols.is_empty())
+                && outcome["coverage"]["current_files"] == 3
+        },
+    );
     let kinds: Vec<&str> = found["symbols"]
         .as_array()
         .unwrap()
@@ -561,17 +576,7 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
         paths(&mentions["references"]),
         ["src/main.rs:3", "src/main.rs:4"]
     );
-    let impact = w.graph("impact", "src/upload.rs");
-    assert_eq!(
-        impact["symbols"].as_array().unwrap().len(),
-        2,
-        "upload and gate"
-    );
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .all(|path| path.starts_with("src/main.rs"))
-    );
+    assert_eq!(mentions["symbols"], found["symbols"], "defined first");
     let bounded = w
         .cli(&[
             "graph",
@@ -589,7 +594,7 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
         1
     );
     assert_eq!(bounded["outcome"]["truncated"], true);
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--limit", "0"]);
+    let (code, text) = w.cli(&["graph", "references", "app", "upload", "--limit", "0"]);
     assert_eq!(code, 1, "{text}");
 
     fs::write(
@@ -598,247 +603,22 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
     )
     .unwrap();
     fs::remove_file(w.work().join("src/other.py")).unwrap();
-    w.wait_for("the new file", "symbol", "Fresh", |outcome| {
+    w.wait_for("the new file", "references", "Fresh", |outcome| {
         outcome["symbols"]
             .as_array()
             .is_some_and(|symbols| !symbols.is_empty())
     });
-    w.wait_for("the deletion", "symbol", "unrelated", |outcome| {
+    w.wait_for("the deletion", "references", "unrelated", |outcome| {
         outcome["symbols"] == json!([]) && outcome["coverage"]["indexable_files"] == 3
     });
-    let human = w.cli(&["graph", "impact", "app", "src/upload.rs"]).1;
+    let human = w.cli(&["graph", "references", "app", "upload"]).1;
     assert!(human.contains("by name, not resolved uses"), "{human}");
-}
-
-/// Roadmap D2: `graph impact --depth N` through a real daemon and indexer,
-/// on a constructed three-level repository with a cycle back to the start.
-#[test]
-fn impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged() {
-    let w = World::new();
-    for (path, text) in [
-        ("src/a.rs", "pub fn alpha() { gamma(); }\n"),
-        ("src/b.rs", "pub fn beta() { alpha(); }\n"),
-        ("src/c.rs", "pub fn gamma() { beta(); }\n"),
-    ] {
-        fs::write(w.work().join(path), text).unwrap();
-    }
-    let impact = |extra: &[&str]| {
-        let mut args = vec!["graph", "impact", "app", "src/a.rs"];
-        args.extend_from_slice(extra);
-        args.push("--json");
-        w.cli(&args)
-    };
-    let deadline = Instant::now() + WAIT;
-    let two = loop {
-        let (_, text) = impact(&["--depth", "2"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["levels"][1]["files"]
-            .as_array()
-            .is_some_and(|files| !files.is_empty())
-            && outcome["coverage"]["current_files"] == 6
-        {
-            break outcome;
-        }
-        assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert_eq!(
-        two["levels"],
-        json!([
-            {"level": 1, "truncated": false,
-             "files": [{"path": "src/b.rs", "via": "alpha", "from": "src/a.rs"}]},
-            {"level": 2, "truncated": false,
-             "files": [{"path": "src/c.rs", "via": "beta", "from": "src/b.rs"}]},
-        ]),
-        "{two:#}"
-    );
-    assert_eq!(two["resolution"], "name");
-    assert_eq!(two["truncated"], false);
-    assert_eq!(two["coverage"]["indexable_files"], 6);
-
-    let (_, text) = impact(&["--depth", "3"]);
-    let three = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(three["levels"][2]["files"], json!([]), "{three:#}");
-
-    let strip_generation = |text: &str| {
-        let mut value: Value = serde_json::from_str(text).unwrap();
-        value.as_object_mut().unwrap().remove("generation");
-        value
-    };
-    let (code, plain_text) = impact(&[]);
-    assert_eq!(code, 0);
-    let (_, one_text) = impact(&["--depth", "1"]);
-    assert_eq!(strip_generation(&one_text), strip_generation(&plain_text));
-    let plain: Value = serde_json::from_str(&plain_text).unwrap();
-    assert!(plain["outcome"].get("levels").is_none(), "{plain:#}");
-    assert!(plain["outcome"].get("resolution").is_none());
-    let raw = w.raw(&json!({"version": 10, "request_id": "read", "command":
-        {"op": "graph_impact", "workspace_id": "app", "path": "src/a.rs", "limit": 50,
-         "blind_in_scope": true}}));
-    assert_eq!(
-        raw["outcome"], plain["outcome"],
-        "the request without depth gets the same answer"
-    );
-
-    for depth in ["0", "4"] {
-        let (code, text) = impact(&["--depth", depth]);
-        assert_eq!(code, 1, "{text}");
-        assert!(text.contains("depth must be between 1 and 3"), "{text}");
-    }
-
-    let (code, human) = w.cli(&["graph", "impact", "app", "src/a.rs", "--depth", "2"]);
-    assert_eq!(code, 0, "{human}");
-    assert!(
-        human.contains(r#"Level 1 (mentions an export of "src/a.rs"): "src/b.rs" via "alpha""#),
-        "{human}"
-    );
-    assert!(
-        human.contains(r#"Level 2: "src/c.rs" via "beta" from "src/b.rs""#),
-        "{human}"
-    );
-    assert!(
-        human.contains("Found by name, not resolved; each level adds false positives"),
-        "{human}"
-    );
-}
-
-/// The `upload` function of `src/upload.rs` in the detail test: it calls
-/// `open` twice and `hash` once.
-const UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    let file = open(path);\n    let again = open(path);\n    hash(file, again)\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n";
-
-fn upload_function(outcome: &Value) -> Option<&Value> {
-    outcome["symbols"]
-        .as_array()?
-        .iter()
-        .find(|symbol| symbol["kind"] == "function")
-}
-
-#[test]
-fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() {
-    let mut w = World::new();
-    fs::write(w.work().join("src/upload.rs"), UPLOAD).unwrap();
-    fs::write(
-        w.work().join("src/api.rs"),
-        "fn serve() {\n    upload::upload(\"b\");\n}\n",
-    )
-    .unwrap();
-    let ready = |outcome: &Value| {
-        outcome["coverage"]["current_files"] == 4
-            && upload_function(outcome).is_some_and(|symbol| symbol["calls"] != json!([]))
-    };
-    let found = w.detail("upload with its calls", "upload", ready);
-    assert_eq!(found["resolution"], "name", "{found:#}");
-    let upload = upload_function(&found).unwrap();
-    assert_eq!(
-        upload["calls"],
-        json!([{"name": "open", "count": 2, "line": 2}, {"name": "hash", "count": 1, "line": 4}])
-    );
-    assert_eq!(
-        upload["callers"],
-        json!({"count": 2, "sites": ["src/api.rs:2", "src/main.rs:4"]})
-    );
-    assert_eq!(upload["notes"], json!([]));
-    assert!(
-        upload.get("last_check").is_none(),
-        "no check yet: {upload:#}"
-    );
-    assert!(
-        !upload.to_string().contains("let file"),
-        "no source body is returned"
-    );
-
-    for (id, text, paths) in [
-        (
-            "note-file",
-            "The response field is named upload_id.",
-            &["src/upload.rs"][..],
-        ),
-        ("note-wide", "Release freeze until Friday", &[][..]),
-    ] {
-        let mut args = vec!["remember", "app", text];
-        args.extend(paths);
-        args.extend(["--request-id", id]);
-        let (code, text) = w.cli(&args);
-        assert_eq!(code, 0, "{text}");
-    }
-    let (code, text) = w.cli(&["check", "run", "app", "--name", "unit", "--", "true"]);
-    assert_eq!(code, 0, "{text}");
-    let tree = text
-        .split("passed on tree ")
-        .nth(1)
-        .and_then(|rest| rest.split(|c: char| !c.is_ascii_hexdigit()).next())
-        .unwrap_or_else(|| panic!("no tree in: {text}"))
-        .to_owned();
-    let found = w.detail("the note and the check", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol.get("last_check").is_some())
-    });
-    let upload = upload_function(&found).unwrap().clone();
-    assert_eq!(
-        upload["notes"],
-        json!([{"id": "note-file", "text": "The response field is named upload_id."}])
-    );
-    assert_eq!(
-        upload["last_check"],
-        json!({"name": "unit", "result": "passed", "tree": tree})
-    );
-    let human = w.cli(&["graph", "symbol", "app", "upload", "--detail"]).1;
-    assert!(human.contains("open ×2 (line 2)"), "{human}");
-    assert!(
-        human.contains(r#"note note-file: "The response field is named upload_id.""#),
-        "quoted: {human}"
-    );
-
-    w.stop_daemon();
-    let state = w.base.join("state");
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = fs::remove_file(state.join(format!("graph.sqlite3{suffix}")));
-    }
-    w.start_daemon();
-    let rebuilt = w.detail("the rebuilt index", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 4
-            && upload_function(outcome).is_some_and(|symbol| symbol.get("last_check").is_some())
-    });
-    assert_eq!(upload_function(&rebuilt).unwrap(), &upload);
-
-    fs::write(
-        w.work().join("src/upload.rs"),
-        UPLOAD.replace("\"admin\"", "\"root\""),
-    )
-    .unwrap();
-    let edited = w.detail("the edit to gate", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["digest"] != upload["digest"])
-    });
-    let after = upload_function(&edited).unwrap();
-    assert_eq!(after["body_digest"], upload["body_digest"]);
-    assert_eq!(after["body_digest"].as_str().unwrap().len(), 64);
-    assert!(after.get("last_check").is_none(), "{after:#}");
-
-    let plain = w.graph("symbol", "upload");
-    let keys =
-        |value: &Value| -> Vec<String> { value.as_object().unwrap().keys().cloned().collect() };
-    assert_eq!(
-        keys(&plain),
-        ["type", "symbols", "references", "coverage", "truncated"]
-    );
-    assert_eq!(
-        keys(upload_function(&plain).unwrap()),
-        [
-            "path",
-            "name",
-            "kind",
-            "line",
-            "end_line",
-            "signature",
-            "exported",
-            "digest"
-        ]
-    );
 }
 
 #[test]
 fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_it() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
@@ -864,7 +644,7 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
         "src/upload.rs",
         &upload.replace("!path.is_empty()", "path.len() > 0"),
     );
-    w.wait_for("the body edit indexed", "symbol", "upload", |outcome| {
+    w.wait_for("the body edit indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     support::holds_for(
@@ -967,9 +747,12 @@ fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
         public, private, ..
     } = shop;
     let w = World::with_files(Vec::new(), shop.files);
-    let found = w.wait_for("the public definition", "symbol", public.name, |outcome| {
-        outcome["coverage"]["current_files"] == shop.indexed
-    });
+    let found = w.wait_for(
+        "the public definition",
+        "references",
+        public.name,
+        |outcome| outcome["coverage"]["current_files"] == shop.indexed,
+    );
     assert_eq!(
         found["coverage"]["indexable_files"], shop.indexed,
         "{found:#}"
@@ -985,26 +768,12 @@ fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
     assert_eq!(symbol["kind"], shop.kind, "{found:#}");
     assert_eq!(symbol["signature"], public.signature.0);
     assert_eq!(symbol["exported"], true);
-    let found = w.graph("symbol", private.name);
+    let found = w.graph("references", private.name);
     assert_eq!(found["symbols"][0]["signature"], private.signature.0);
     assert_eq!(found["symbols"][0]["exported"], false, "{found:#}");
     assert_eq!(
         paths(&w.graph("references", public.name)["references"]),
         [format!("{}:{}", shop.caller, shop.call_line)]
-    );
-    let impact = w.graph("impact", public.path);
-    assert!(
-        paths(&impact["references"])
-            .iter()
-            .any(|path| path.starts_with(shop.caller)),
-        "{impact:#}"
-    );
-    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
-    let spots: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        spots["outcome"]["blind_spots"]["unsupported_languages"],
-        json!([]),
-        "{spots:#}"
     );
 
     let touched = format!("{}{}", shop.text(shop.caller), shop.comment);
@@ -1015,7 +784,7 @@ fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
     shop.alice_makes(&w, "a1", private);
     w.wait_for(
         "the private change indexed",
-        "symbol",
+        "references",
         private.name,
         |outcome| outcome["symbols"][0]["signature"] == private.signature.1,
     );
@@ -1426,7 +1195,7 @@ fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_ses
 #[test]
 fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_index() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let (code, text) = w.cli(&[
@@ -1453,13 +1222,18 @@ fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_i
         "ws-again",
     ]);
     assert_eq!(code, 0, "{text}");
-    w.wait_for("the new signature indexed", "symbol", "upload", |outcome| {
-        outcome["symbols"].as_array().is_some_and(|symbols| {
-            symbols
-                .iter()
-                .any(|symbol| symbol["signature"].as_str().unwrap().contains("retries"))
-        })
-    });
+    w.wait_for(
+        "the new signature indexed",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"].as_array().is_some_and(|symbols| {
+                symbols
+                    .iter()
+                    .any(|symbol| symbol["signature"].as_str().unwrap().contains("retries"))
+            })
+        },
+    );
     // A later pass indexed: the earlier one has delivered any notices.
     // Only an addition, which is never a notice.
     fs::write(
@@ -1467,7 +1241,7 @@ fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_i
         "def unrelated():\n    return 1\n\ndef later():\n    return 1\n",
     )
     .unwrap();
-    w.wait_for("a later pass", "symbol", "later", |outcome| {
+    w.wait_for("a later pass", "references", "later", |outcome| {
         outcome["symbols"]
             .as_array()
             .is_some_and(|symbols| !symbols.is_empty())
@@ -1486,7 +1260,7 @@ fn gated_reporting_world() -> World {
         "LANGSPAN_TEST_INDEX_REPORT_GATE",
         REPORT_GATE.to_owned(),
     )]);
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     w
@@ -1500,13 +1274,18 @@ fn change_upload(w: &World, parameter: &str) {
         format!("pub fn upload(path: &str, {parameter}) -> bool {{\n    !path.is_empty()\n}}\n"),
     )
     .unwrap();
-    w.wait_for("the new signature indexed", "symbol", "upload", |outcome| {
-        outcome["symbols"].as_array().is_some_and(|symbols| {
-            symbols
-                .iter()
-                .any(|symbol| symbol["signature"].as_str().unwrap().contains(parameter))
-        })
-    });
+    w.wait_for(
+        "the new signature indexed",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"].as_array().is_some_and(|symbols| {
+                symbols
+                    .iter()
+                    .any(|symbol| symbol["signature"].as_str().unwrap().contains(parameter))
+            })
+        },
+    );
 }
 
 /// The `upload` signatures the workspace's interface notices hold.
@@ -1568,7 +1347,7 @@ fn no_stale_notice(w: &World) {
     fs::remove_file(w.base.join(REPORT_GATE)).unwrap();
     w.wait_for(
         "the new registration indexed",
-        "symbol",
+        "references",
         "upload",
         |outcome| outcome["coverage"]["current_files"] == 3,
     );
@@ -1617,7 +1396,7 @@ const ORIGINAL_UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    !path.is
 #[test]
 fn the_same_change_in_a_later_registration_is_noticed_again() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     a_delayed_notice_is_recorded(&w);
@@ -1642,14 +1421,19 @@ fn the_same_change_in_a_later_registration_is_noticed_again() {
         "ws-again",
     ]);
     assert_eq!(code, 0, "{text}");
-    w.wait_for("version A indexed again", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-            && outcome["symbols"].as_array().is_some_and(|symbols| {
-                symbols.iter().any(|symbol| {
-                    symbol["signature"].as_str().unwrap() == "pub fn upload(path: &str) -> bool"
+    w.wait_for(
+        "version A indexed again",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["coverage"]["current_files"] == 3
+                && outcome["symbols"].as_array().is_some_and(|symbols| {
+                    symbols.iter().any(|symbol| {
+                        symbol["signature"].as_str().unwrap() == "pub fn upload(path: &str) -> bool"
+                    })
                 })
-            })
-    });
+        },
+    );
     a_delayed_notice_is_recorded(&w);
 }
 
@@ -1659,7 +1443,7 @@ fn the_same_change_in_a_later_registration_is_noticed_again() {
 #[test]
 fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let (code, text) = w.cli(&[
@@ -1683,11 +1467,7 @@ fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
         "ws-plain",
     ]);
     assert_eq!(code, 0, "{text}");
-    for args in [
-        &["graph", "symbol", "app", "upload", "--json"][..],
-        &["graph", "references", "app", "upload", "--json"][..],
-        &["graph", "blind-spots", "app", "--json"][..],
-    ] {
+    for args in [&["graph", "references", "app", "upload", "--json"][..]] {
         let (code, text) = w.cli(args);
         assert_eq!(code, 0, "{args:?}: {text}");
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
@@ -1714,7 +1494,7 @@ fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
 #[test]
 fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan() {
     let mut w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     w.stop_daemon();
@@ -1730,7 +1510,7 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     w.daemon_env
         .push(("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0".into()));
     w.start_daemon();
-    let before = w.wait_for("the persisted index", "symbol", "upload", |outcome| {
+    let before = w.wait_for("the persisted index", "references", "upload", |outcome| {
         outcome["coverage"]["indexable_files"] == 3
     });
     let assert_signature = |answer: &Value, signature: &str| {
@@ -1748,7 +1528,7 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     assert_eq!(before["coverage"]["current_files"], 0, "{before:#}");
 
     fs::rename(parked, w.work()).unwrap();
-    let scanned = w.wait_for("the startup scan", "symbol", "upload", |outcome| {
+    let scanned = w.wait_for("the startup scan", "references", "upload", |outcome| {
         outcome["coverage"]["indexable_files"] == 3
             && outcome["coverage"].get("scan_running").is_none()
     });
@@ -1761,7 +1541,7 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     w.start_daemon();
     let indexed = w.wait_for(
         "all three files to be current",
-        "symbol",
+        "references",
         "upload",
         |outcome| outcome["coverage"]["current_files"] == 3,
     );
@@ -1795,7 +1575,7 @@ fn told(w: &World, session: &str, text: &str) -> String {
 #[test]
 fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let upload = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
@@ -1813,7 +1593,7 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
         "src/main.rs",
         &main.replace("fn main() {", "fn main() {\n    let _ = upload::A.text();"),
     );
-    w.wait_for("one text method", "symbol", "text", |outcome| {
+    w.wait_for("one text method", "references", "text", |outcome| {
         outcome["symbols"].as_array().is_some_and(|d| d.len() == 1)
             && outcome["coverage"]["current_files"] == 3
     });
@@ -1846,313 +1626,33 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
     );
 }
 
-/// `graph history app NAME --json`, waiting until it holds `count` entries.
-fn history(w: &World, name: &str, count: usize) -> Value {
+/// The interface changes the event log holds for `name`, newest first, each
+/// with the `path` of its notice, once there are `count`.
+fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["graph", "history", "app", name, "--json"]);
+        let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["history"]["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.len() >= count)
-        {
-            return outcome["history"].clone();
+        let mut found = Vec::new();
+        for event in outcome["events"].as_array().into_iter().flatten().rev() {
+            let notice = &event["event"]["notice"];
+            for change in notice["changes"].as_array().into_iter().flatten() {
+                if change["name"] == name {
+                    let mut change = change.clone();
+                    change["path"] = notice["path"].clone();
+                    found.push(change);
+                }
+            }
+        }
+        if found.len() >= count {
+            return found;
         }
         assert!(
             Instant::now() < deadline,
-            "never saw {count} entries for {name}: {outcome:#}"
+            "never saw {count} changes of {name}: {outcome:#}"
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-#[test]
-fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let before = "pub fn upload(path: &str) -> bool";
-    let after = "pub fn upload(path: &str, retries: u32) -> bool";
-
-    w.hook(
-        json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
-                  "prompt": "add retries to upload"}),
-    );
-    w.edits(
-        "alice",
-        "a1",
-        "src/upload.rs",
-        &original.replace(before, after),
-    );
-    history(&w, "upload", 1);
-    let (code, _) = w.cli(&[
-        "remember",
-        "app",
-        "retries make the uploader deadlock under load",
-        "src/upload.rs",
-        "--request-id",
-        "note-1",
-    ]);
-    assert_eq!(code, 0);
-
-    w.hook_with(
-        json!({"session_id": "bob", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
-               "prompt": "put upload back the way it was"}),
-        &["--prompt-summary", "off"],
-    );
-    let (coverage, _, detail) = w.hook(json!({
-        "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
-        "tool_name": "Read", "tool_use_id": "b0",
-        "tool_input": {"file_path": w.work().join("src/upload.rs")},
-    }));
-    assert_eq!(coverage, "read_recorded", "Read b0: {detail}");
-    w.edits("bob", "b1", "src/upload.rs", &original);
-    let found = history(&w, "upload", 2);
-    let entries = found["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 2, "{found:#}");
-    let (newest, oldest) = (&entries[0], &entries[1]);
-    assert!(newest["seq"].as_u64() > oldest["seq"].as_u64());
-
-    assert_eq!(newest["change"], "signature_changed");
-    assert_eq!(newest["before"], after);
-    assert_eq!(newest["after"], before);
-    assert!(
-        newest["by_session"].as_str().unwrap().ends_with("bob"),
-        "{newest:#}"
-    );
-    assert_eq!(newest["reverted"], true);
-    assert_eq!(newest["task"], Value::Null, "Bob recorded no task line");
-
-    assert_eq!(oldest["before"], before);
-    assert_eq!(oldest["after"], after);
-    assert!(
-        oldest["by_session"].as_str().unwrap().ends_with("alice"),
-        "{oldest:#}"
-    );
-    assert_eq!(oldest["reverted"], false);
-    assert_eq!(oldest["task"], "add retries to upload");
-    assert_eq!(
-        oldest["notes"][0]["text"],
-        "retries make the uploader deadlock under load"
-    );
-    assert!(oldest["age_ms"].as_u64().is_some());
-    assert!(
-        found["attribution"]
-            .as_str()
-            .unwrap()
-            .contains("not proof of authorship")
-    );
-
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(
-        lines[0].contains(&format!(
-            r#""src/upload.rs" function signature changed from {after:?} to {before:?} by session "#
-        )) && lines[0].contains("(reverted: back to an earlier signature)")
-            && !lines[0].contains("task:"),
-        "{text}"
-    );
-    let note = r#"  note (note-1): "retries make the uploader deadlock under load""#;
-    assert_eq!(lines[1], note, "{text}");
-    assert!(
-        lines[2].contains(&format!(
-            r#""src/upload.rs" function signature changed from {before:?} to {after:?} by session "#
-        )) && lines[2].contains(r#"; task: "add retries to upload""#),
-        "{text}"
-    );
-    assert_eq!(lines[3], note, "{text}");
-    assert_eq!(
-        lines.last().copied(),
-        Some("Sessions are the last reported editors of the file, not proof of authorship.")
-    );
-    let (_, text) = w.cli(&[
-        "graph", "history", "app", "upload", "--limit", "1", "--json",
-    ]);
-    let page = serde_json::from_str::<Value>(&text).unwrap()["outcome"]["history"].clone();
-    assert_eq!(page["truncated"], true);
-    assert_eq!(page["next_seq"], newest["seq"]);
-    let next = newest["seq"].to_string();
-    let (_, text) = w.cli(&[
-        "graph", "history", "app", "upload", "--before", &next, "--json",
-    ]);
-    let rest = serde_json::from_str::<Value>(&text).unwrap()["outcome"]["history"].clone();
-    assert_eq!(rest["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(rest["entries"][0]["seq"], oldest["seq"]);
-
-    w.edits(
-        "bob",
-        "b2",
-        "src/upload.rs",
-        &format!(
-            "{original}\npub fn upload_all(paths: &[&str]) -> usize {{\n    paths.len()\n}}\n"
-        ),
-    );
-    let added = history(&w, "upload_all", 1);
-    assert_eq!(added["entries"][0]["change"], "added");
-    assert_eq!(
-        added["entries"][0]["after"],
-        "pub fn upload_all(paths: &[&str]) -> usize"
-    );
-    let (_, text) = w.cli(&["status", "--json"]);
-    let status: Value = serde_json::from_str(&text).unwrap();
-    let notices = status["outcome"]["state"]["interface_notices"].to_string();
-    assert!(!notices.contains("upload_all"), "{notices}");
-}
-
-#[test]
-fn history_requests_match_the_committed_golden_vector() {
-    let wire: &[u8] = include_bytes!("../../fixtures/history-request-v10.json");
-    let request: langspan::protocol::Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, langspan::protocol::PROTOCOL_VERSION);
-    assert_eq!(langspan::protocol::encode(&request).unwrap(), wire);
-    assert!(matches!(
-        &request.command,
-        langspan_core::Command::History {
-            workspace_id,
-            name,
-            path: Some(path),
-            limit: 10,
-            before_seq: Some(812),
-        } if workspace_id == "demo" && name == "save" && path == "src/store.rs"
-    ));
-    let unknown = String::from_utf8_lossy(wire).replace(r#""limit":10"#, r#""limit":10,"tag":"x""#);
-    assert!(serde_json::from_str::<langspan::protocol::Request>(&unknown).is_err());
-}
-
-#[test]
-fn blind_spots_name_the_files_the_index_cannot_answer_for() {
-    let w = World::new();
-    fs::write(w.work().join("src/lonely.rs"), "pub fn lonely() {}\n").unwrap();
-    fs::write(
-        w.work().join("src/broken.rs"),
-        "fn caller() { lonely(); }\nfn half( {{{\n",
-    )
-    .unwrap();
-    let impact = w.wait_for(
-        "the partial file indexed",
-        "impact",
-        "src/lonely.rs",
-        |outcome| outcome["coverage"]["current_files"] == 5,
-    );
-    assert_eq!(
-        paths(&impact["references"]),
-        ["src/broken.rs:1"],
-        "{impact:#}"
-    );
-    assert_eq!(impact["coverage"]["blind_in_scope"], 1, "{impact:#}");
-    assert_eq!(impact["coverage"]["partial_files"], 1);
-
-    fs::write(
-        w.work().join("src/big.rs"),
-        format!("// {}\n", "x".repeat(1536 * 1024)),
-    )
-    .unwrap();
-    fs::write(
-        w.work().join("src/huge.rs"),
-        format!("// {}\n", "x".repeat(5 * 1024 * 1024)),
-    )
-    .unwrap();
-    fs::create_dir_all(w.work().join("scala")).unwrap();
-    for n in 0..10 {
-        fs::write(
-            w.work().join(format!("scala/C{n}.scala")),
-            "class C { fun lonely() {} }\n",
-        )
-        .unwrap();
-    }
-    let blind = |limit: &str| {
-        let (code, text) = w.cli(&["graph", "blind-spots", "app", "--limit", limit, "--json"]);
-        assert_eq!(code, 0, "{text}");
-        serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
-    };
-    let deadline = Instant::now() + WAIT;
-    let spots = loop {
-        let outcome = blind("50");
-        if outcome["blind_spots"]["too_large"].as_array().map(Vec::len) == Some(2)
-            && outcome["blind_spots"]["unsupported_languages"] != json!([])
-        {
-            break outcome;
-        }
-        assert!(Instant::now() < deadline, "never saw them: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let lists = &spots["blind_spots"];
-    assert_eq!(lists["partial"][0]["path"], "src/broken.rs", "{spots:#}");
-    assert!(lists["partial"][0]["since_ms"].as_u64().unwrap() > 0);
-    assert_eq!(lists["never_clean"], json!(["src/broken.rs"]));
-    assert_eq!(lists["too_large"], json!(["src/big.rs", "src/huge.rs"]));
-    assert_eq!(lists["waiting"], json!([]), "too large is not waiting");
-    assert_eq!(
-        lists["unsupported_languages"],
-        json!([{"extension": ".scala", "files": 10}])
-    );
-    assert_eq!(spots["coverage"]["blind_in_scope"], 3);
-    assert_eq!(spots["truncated"], false);
-    assert!(
-        !spots.to_string().contains("class C"),
-        "no file content is returned"
-    );
-
-    let first = blind("1");
-    assert_eq!(first["blind_spots"]["too_large"], json!(["src/big.rs"]));
-    assert_eq!(first["blind_spots"]["totals"]["too_large"], 2);
-    assert_eq!(first["truncated"], true);
-    assert_eq!(blind("1")["blind_spots"], first["blind_spots"]);
-
-    let human = w.cli(&["graph", "blind-spots", "app"]).1;
-    assert!(
-        human.contains(r#"partial (1): "src/broken.rs" (since "#),
-        "{human}"
-    );
-    assert!(
-        human.contains(r#"too large (2): "src/big.rs", "src/huge.rs""#),
-        "{human}"
-    );
-    assert!(
-        human.contains("not indexed, other languages: .scala 10"),
-        "{human}"
-    );
-    for args in [
-        &["graph", "blind-spots", "app", "--limit", "0"][..],
-        &["graph", "blind-spots", "app", "--limit", "201"][..],
-        &["graph", "blind-spots", "nowhere"][..],
-    ] {
-        let (code, text) = w.cli(args);
-        assert_eq!(code, 1, "{args:?}: {text}");
-    }
-
-    let plain = w.base.join("plain");
-    fs::create_dir_all(&plain).unwrap();
-    let (code, text) = w.cli(&[
-        "workspace",
-        "add",
-        "plain",
-        plain.to_str().unwrap(),
-        "--request-id",
-        "ws-plain",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    let deadline = Instant::now() + WAIT;
-    let failed = loop {
-        let (_, text) = w.cli(&["graph", "blind-spots", "plain", "--json"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome.get("scan_failure").is_some() {
-            break outcome;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "never saw the failure: {outcome:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert_eq!(failed["coverage"]["scanned"], false, "{failed:#}");
-    assert_eq!(failed["blind_spots"]["partial"], json!([]));
-    let human = w.cli(&["graph", "blind-spots", "plain"]).1;
-    assert!(human.contains("The last scan failed"), "{human}");
-    assert!(human.contains("nothing is known"), "{human}");
 }
 
 #[test]
@@ -2179,7 +1679,7 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
     for n in 0..30 {
         let id = format!("other-{n:02}");
         support::wait_for(&format!("the first scan of {id}"), WAIT, || {
-            let (_, text) = w.cli(&["graph", "symbol", &id, "other", "--json"]);
+            let (_, text) = w.cli(&["graph", "references", &id, "other", "--json"]);
             let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
             if outcome["coverage"]["current_files"] == 1 {
                 Ok(())
@@ -2193,7 +1693,7 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
         content.push_str(&format!("pub fn {name}() {{}}\n"));
         let started = Instant::now();
         w.edits("alice", call, "src/main.rs", &content);
-        w.wait_for(&format!("{name} indexed"), "symbol", name, |outcome| {
+        w.wait_for(&format!("{name} indexed"), "references", name, |outcome| {
             outcome["symbols"]
                 .as_array()
                 .is_some_and(|symbols| !symbols.is_empty())
@@ -2206,32 +1706,11 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
     }
 }
 
-/// The in-flight names `graph inflight` lists, as `name: signature`.
-fn inflight_names(outcome: &Value) -> Vec<String> {
-    outcome["inflight"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| {
-            format!(
-                "{}: {}",
-                item["name"].as_str().unwrap(),
-                item["signature"].as_str().unwrap()
-            )
-        })
-        .collect()
-}
-
-/// `graph inflight` of `app` lists nothing for 1 s: five index passes at
+/// No worktree has anything in flight for 1 s: five index passes at
 /// the daemon's 200 ms `LANGSPAN_TEST_SCAN_EVERY_MS`.
 fn nothing_in_flight_over_several_passes(w: &World) {
     support::holds_for("nothing in flight", Duration::from_secs(1), || {
-        let outcome = w.inflight("app");
-        assert_eq!(
-            inflight_names(&outcome),
-            Vec::<String>::new(),
-            "{outcome:#}"
-        );
+        assert_eq!(w.inflight(), Vec::<String>::new());
         true
     });
 }
@@ -2275,7 +1754,7 @@ const CALLS_QUOTA: &str =
 fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it() {
     let w = World::new();
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     w.edits("bob", "b1", "src/main.rs", CALLS_QUOTA);
@@ -2288,21 +1767,9 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
     w.edits_in("tree", &tree, "alice", "a1", "src/quota.rs", QUOTA);
     w.edits_in("tree", &tree, "dave", "d1", "src/main.rs", CALLS_QUOTA);
 
-    let listed = w.wait_for_inflight("quota in flight", "app", |outcome| {
-        !inflight_names(outcome).is_empty()
+    w.wait_for_inflight("quota in flight", |found| {
+        found == ["quota: pub fn quota(user: &str) -> u64"]
     });
-    assert_eq!(
-        inflight_names(&listed),
-        ["quota: pub fn quota(user: &str) -> u64"],
-        "{listed:#}"
-    );
-    let item = &listed["inflight"][0];
-    assert_eq!(item["path"], "src/quota.rs");
-    assert_eq!(item["worktree"], tree.to_str().unwrap());
-    assert_eq!(item["kind"], "function");
-    assert_eq!(item["session"], "claude-code.alice");
-    assert_eq!(item["mentioned_in"], json!(["src/main.rs"]));
-    assert_eq!(inflight_names(&w.inflight("tree")), Vec::<String>::new());
 
     let context = told_inflight(&w, "bob");
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "quota" in "src/quota.rs": "pub fn quota(user: &str) -> u64". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
@@ -2342,13 +1809,11 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
 
     git(&tree, &["add", "src/quota.rs"]);
     git(&tree, &["commit", "--quiet", "-m", "quota"]);
-    w.wait_for_inflight("quota committed", "app", |outcome| {
-        inflight_names(outcome).is_empty()
-    });
+    w.wait_for_inflight("quota committed", |found| found.is_empty());
     let again = "pub fn quota(user: &str, limit: u32) -> u64 {\n    0\n}\n";
     w.edits_in("tree", &tree, "alice", "a4", "src/quota.rs", again);
-    w.wait_for_inflight("the committed function changed", "app", |outcome| {
-        inflight_names(outcome) == ["quota: pub fn quota(user: &str, limit: u32) -> u64"]
+    w.wait_for_inflight("the committed function changed", |found| {
+        found == ["quota: pub fn quota(user: &str, limit: u32) -> u64"]
     });
 }
 
@@ -2358,7 +1823,7 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
 fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later() {
     let w = World::new();
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let names: Vec<String> = (0..7).map(|n| format!("limit_number_{n}")).collect();
@@ -2381,8 +1846,9 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
         })
         .collect();
     w.edits_in("tree", &tree, "alice", "a1", "src/limits.rs", &definitions);
-    w.wait_for_inflight("seven in flight", "app", |outcome| {
-        inflight_names(outcome).len() == 7
+    w.wait_for_inflight("seven in flight", |found| found.len() == 7);
+    w.wait_for("bob's calls", "references", "limit_number_6", |outcome| {
+        paths(&outcome["references"]) == ["src/main.rs:9"]
     });
     let mut told: Vec<String> = Vec::new();
     let deadline = Instant::now() + WAIT;
@@ -2412,7 +1878,7 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
         let left = 7 - told.len() - batch.len();
         if left > 0 {
             assert!(
-                context.contains(&format!("({left} more notice(s) not shown.)")),
+                context.contains(&format!("({left} other change(s): `langspan brief`)")),
                 "{context}"
             );
         }
@@ -2447,7 +1913,7 @@ fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_na
     );
     git(&work, &["commit", "--quiet", "-m", "callers"]);
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 7
     });
     w.edits(
@@ -2467,11 +1933,7 @@ fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_na
          pub fn spec_two() -> u8 { 2 }\n\
          pub fn spec_three() -> u8 { 3 }\n",
     );
-    w.wait_for_inflight(
-        "four in flight listed by graph inflight",
-        "app",
-        |outcome| inflight_names(outcome).len() == 4,
-    );
+    w.wait_for_inflight("four in flight", |found| found.len() == 4);
 
     let context = told_inflight(&w, "bob");
     let lines = inflight_lines(&context);
@@ -2498,79 +1960,11 @@ fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_na
     }
 }
 
-/// An empty in-flight answer still carries the asking workspace's
-/// coverage, so "nothing in flight" is told apart from "not indexed yet"
-/// (review comment 4703615489).
-#[test]
-fn an_empty_inflight_answer_still_reports_the_asking_workspaces_coverage() {
-    let w = World::new();
-    let _tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let outcome = w.inflight("app");
-    assert_eq!(outcome["inflight"], json!([]), "{outcome:#}");
-    assert_eq!(outcome["coverage"]["scanned"], true, "{outcome:#}");
-    assert_eq!(outcome["coverage"]["current_files"], 3, "{outcome:#}");
-    let (code, text) = w.cli(&["graph", "inflight", "app"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains("No other worktree of this repository has an uncommitted signature"),
-        "{text}"
-    );
-}
-
 /// `count` exported Rust functions named `{prefix}_000` and on, one line each.
 fn definitions(prefix: &str, count: usize) -> String {
     (0..count)
         .map(|n| format!("pub fn {prefix}_{n:03}() -> u8 {{ 0 }}\n"))
         .collect()
-}
-
-/// A worktree with more in-flight signatures than one worktree's candidate
-/// limit: `graph inflight` lists what it read and says the answer is
-/// partial, while a worktree exactly at the limit is complete (review
-/// comment 4704149471).
-#[test]
-fn inflight_reports_truncation_when_one_worktree_has_more_than_its_candidate_limit() {
-    let w = World::new();
-    let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let calls: String = (0..129)
-        .map(|n| format!("    let _ = many_{n:03}();\n"))
-        .collect();
-    w.edits(
-        "bob",
-        "b1",
-        "src/main.rs",
-        &format!("mod upload;\nfn main() {{\n{calls}}}\n"),
-    );
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a1",
-        "src/many.rs",
-        &definitions("many", 128),
-    );
-    let full = w.wait_for_inflight("128 in flight", "app", |outcome| {
-        inflight_names(outcome).len() == 128
-    });
-    assert_eq!(full["truncated"], false, "exactly at the limit is complete");
-    w.edits_in(
-        "tree",
-        &tree,
-        "alice",
-        "a2",
-        "src/many.rs",
-        &definitions("many", 129),
-    );
-    let cut = w.wait_for_inflight("the 129th cut", "app", |outcome| {
-        outcome["truncated"] == true
-    });
-    assert_eq!(inflight_names(&cut).len(), 128, "{cut:#}");
 }
 
 /// Every quoted definition name in each in-flight line of `context` (single or
@@ -2626,7 +2020,7 @@ fn tell_all(w: &World, session: &str, wanted: &[String]) {
 fn every_inflight_signature_past_the_briefing_window_is_told_once() {
     let w = World::new();
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let calls: String = (0..129)
@@ -2648,9 +2042,7 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
         "src/many.rs",
         &definitions("many", 128),
     );
-    w.wait_for_inflight("128 in flight", "app", |outcome| {
-        inflight_names(outcome).len() == 128
-    });
+    w.wait_for_inflight("128 in flight", |found| found.len() == 128);
     tell_all(&w, "bob", &names(128));
     w.edits_in(
         "tree",
@@ -2660,9 +2052,7 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
         "src/many.rs",
         &definitions("many", 129),
     );
-    w.wait_for_inflight("129 in flight", "app", |outcome| {
-        outcome["truncated"] == true
-    });
+    w.wait_for_inflight("129 in flight", |found| found.len() == 129);
     tell_all(&w, "bob", &names(129)[128..]);
     for _ in 0..5 {
         assert!(not_told_inflight(w.prompt("bob")), "told again");
@@ -2678,7 +2068,7 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
     let a = w.linked_tree_named("wa", "feature-a");
     let b = w.linked_tree_named("wb", "feature-b");
     let c = w.linked_tree_named("wc", "feature-c");
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     w.edits(
@@ -2718,58 +2108,6 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
     }
 }
 
-/// Worktrees left out by the candidate limit across all worktrees make the
-/// answer partial even when nothing that was read is mentioned (review
-/// comment 4704149471).
-#[test]
-fn inflight_reports_truncation_when_worktrees_are_left_out_by_the_total_candidate_limit() {
-    let w = World::new();
-    let a = w.linked_tree_named("wa", "feature-a");
-    let b = w.linked_tree_named("wb", "feature-b");
-    let c = w.linked_tree_named("wc", "feature-c");
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    w.edits(
-        "bob",
-        "b1",
-        "src/main.rs",
-        "mod upload;\nfn main() {\n    let _ = wanted_000();\n}\n",
-    );
-    w.edits_in(
-        "wa",
-        &a,
-        "alice",
-        "a1",
-        "src/a.rs",
-        &definitions("alpha", 128),
-    );
-    w.edits_in(
-        "wb",
-        &b,
-        "carol",
-        "c1",
-        "src/b.rs",
-        &definitions("beta", 128),
-    );
-    w.edits_in(
-        "wc",
-        &c,
-        "dave",
-        "d1",
-        "src/c.rs",
-        &definitions("wanted", 1),
-    );
-    let partial = w.wait_for_inflight("a partial comparison", "app", |outcome| {
-        outcome["truncated"] == true
-    });
-    assert_eq!(
-        inflight_names(&partial),
-        Vec::<String>::new(),
-        "{partial:#}"
-    );
-}
-
 /// One definition written three ways on a linked worktree: as committed,
 /// `respaced`, which is not in flight, and `changed`, which is.
 struct Respelled {
@@ -2794,15 +2132,13 @@ fn only_a_changed_signature_is_in_flight(case: &Respelled) {
     }
     git(&work, &["commit", "--quiet", "-m", case.name]);
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", case.name, |outcome| {
+    w.wait_for("the first index", "references", case.name, |outcome| {
         outcome["coverage"]["current_files"] == case.indexed
     });
     w.edits_in("tree", &tree, "alice", "a1", path, case.respaced);
     nothing_in_flight_over_several_passes(&w);
     w.edits_in("tree", &tree, "alice", "a2", path, case.changed);
-    w.wait_for_inflight("the changed signature", "app", |outcome| {
-        inflight_names(outcome) == [case.in_flight]
-    });
+    w.wait_for_inflight("the changed signature", |found| found == [case.in_flight]);
 }
 
 /// Whitespace inside a string literal is part of a signature: a Python
@@ -2868,69 +2204,13 @@ fn a_go_channel_type_joined_into_one_name_is_in_flight() {
     });
 }
 
-/// Many long in-flight notices are trimmed to one response frame and
-/// marked truncated, not replaced by an error (review comment 4703451948).
-#[test]
-fn many_long_inflight_notices_are_trimmed_to_one_response_frame() {
-    let w = World::new();
-    let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let names: Vec<String> = (0..128)
-        .map(|n| format!("a_rather_long_exported_function_number_{n:03}"))
-        .collect();
-    let calls: String = names
-        .iter()
-        .map(|name| format!("    let _ = {name}(\"bob\", 1, 2, 3);\n"))
-        .collect();
-    let work = w.work();
-    for file in ["first", "second", "third", "fourth"] {
-        fs::write(
-            work.join(format!("src/calls_every_limit_from_the_{file}_file.rs")),
-            format!("pub fn {file}() {{\n{calls}}}\n"),
-        )
-        .unwrap();
-    }
-    w.wait_for("the callers indexed", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 7
-    });
-    let parameters: String = (0..12)
-        .map(|n| format!("parameter_with_a_long_name_{n}: u64, "))
-        .collect();
-    let definitions: String = names
-        .iter()
-        .map(|name| format!("pub fn {name}(user: &str, {parameters}) -> u64 {{ 0 }}\n"))
-        .collect();
-    fs::write(
-        tree.join("src/a_module_with_a_rather_long_name_for_limits.rs"),
-        definitions,
-    )
-    .unwrap();
-    let outcome = w.wait_for_inflight("many in flight", "app", |outcome| {
-        !inflight_names(outcome).is_empty()
-    });
-    assert_eq!(outcome["truncated"], true, "{outcome:#}");
-    assert_eq!(outcome["coverage"]["current_files"], 7, "{outcome:#}");
-    let listed = inflight_names(&outcome).len();
-    assert!((1..128).contains(&listed), "{listed} listed");
-    assert_eq!(
-        outcome["inflight"][0]["mentioned_in"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4,
-        "{outcome:#}"
-    );
-}
-
 /// A HEAD version that cannot be read is compared again on a later pass,
 /// not recorded as having nothing in flight (review comment 4703451937).
 #[test]
 fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     let w = World::new();
     let tree = w.linked_tree();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let object = Process::new("git")
@@ -2951,7 +2231,7 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     w.edits_in("tree", &tree, "alice", "a1", "src/upload.rs", changed);
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["graph", "symbol", "tree", "gate", "--json"]);
+        let (_, text) = w.cli(&["graph", "references", "tree", "gate", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
         if outcome["symbols"][0]["signature"]
             .as_str()
@@ -2964,52 +2244,17 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     }
     nothing_in_flight_over_several_passes(&w);
     fs::rename(&aside, &loose).unwrap();
-    w.wait_for_inflight("the changed gate", "app", |outcome| {
-        inflight_names(outcome) == ["gate: pub fn gate(user: &str, role: &str) -> bool"]
+    w.wait_for_inflight("the changed gate", |found| {
+        found == ["gate: pub fn gate(user: &str, role: &str) -> bool"]
     });
-}
-
-#[test]
-fn a_rename_is_in_the_history_of_both_names_with_both_signatures() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let renamed = original.replace("pub fn upload(", "pub fn send(");
-    w.edits("alice", "a1", "src/upload.rs", &renamed);
-    for name in ["upload", "send"] {
-        let found = history(&w, name, 1);
-        let entries = found["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 1, "{name}: {found:#}");
-        let entry = &entries[0];
-        assert_eq!(entry["change"], "renamed", "{name}: {found:#}");
-        assert_eq!(
-            entry["before"], "pub fn upload(path: &str) -> bool",
-            "{name}"
-        );
-        assert_eq!(entry["after"], "pub fn send(path: &str) -> bool", "{name}");
-        let by = entry["by_session"].as_str();
-        assert!(
-            by.is_some_and(|by| by.ends_with("alice")),
-            "{name}: {found:#}"
-        );
-    }
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""src/upload.rs" function renamed from "pub fn upload(path: &str) -> bool" to "pub fn send(path: &str) -> bool""#),
-        "{text}"
-    );
 }
 
 /// Roadmap D7: a rename with an unchanged body is told to the session whose
-/// file calls the old name, with both names and the evidence, and is
-/// recorded so in the old name's history.
+/// file calls the old name, with both names and the evidence.
 #[test]
 fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_dependent() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
@@ -3028,12 +2273,11 @@ fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_depend
     );
     assert!(context.contains("claude-code.bob"), "{context}");
     assert!(!context.contains("removed or renamed"), "{context}");
-    let found = history(&w, "upload", 1);
-    let entry = &found["entries"][0];
+    let entry = &recorded(&w, "upload", 1)[0];
     assert_eq!(
         (&entry["change"], &entry["after_name"], &entry["evidence"]),
         (&json!("renamed"), &json!("send"), &json!("same_body")),
-        "{found:#}"
+        "{entry:#}"
     );
 }
 
@@ -3042,7 +2286,7 @@ fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_depend
 #[test]
 fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rename() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
@@ -3054,145 +2298,20 @@ fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rena
             .replace("pub fn upload(", "pub fn send(")
             .replace("!path.is_empty()", "path.len() > 1"),
     );
-    let found = history(&w, "upload", 1);
-    let entry = &found["entries"][0];
+    let entry = &recorded(&w, "upload", 1)[0];
     assert_eq!(
         (&entry["change"], &entry["after_name"], &entry["evidence"]),
         (&json!("renamed"), &json!("send"), &json!("same_signature")),
-        "{found:#}"
+        "{entry:#}"
     );
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#"function renamed from "pub fn upload(path: &str) -> bool" to "pub fn send(path: &str) -> bool" (same signature)"#),
-        "{text}"
-    );
-}
-
-/// Roadmap D7: `graph symbol OLD --renamed` answers with the definition
-/// under its new name, and says which rename led there.
-#[test]
-fn a_symbol_lookup_with_renamed_follows_a_rename_to_the_new_name() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "bob",
-        "b1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    history(&w, "upload", 1);
-    let plain = w.graph("symbol", "upload");
-    assert_eq!(upload_function(&plain), None, "{plain:#}");
-    assert!(plain.get("renamed").is_none(), "{plain:#}");
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(
-        outcome["renamed"],
-        json!([{"name": "upload", "after_name": "send", "kind": "function",
-                "path": "src/upload.rs", "evidence": "same_body",
-                "after": "pub fn send(path: &str) -> bool"}]),
-        "{outcome:#}"
-    );
-    assert_eq!(outcome["symbols"][0]["name"], "send", "{outcome:#}");
-    assert_eq!(
-        outcome["symbols"][0]["path"], "src/upload.rs",
-        "{outcome:#}"
-    );
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""upload" was renamed to "send" in "src/upload.rs" (same body)"#),
-        "{text}"
-    );
-    let gate = w
-        .cli(&["graph", "symbol", "app", "gate", "--renamed", "--json"])
-        .1;
-    let gate = serde_json::from_str::<Value>(&gate).unwrap()["outcome"].clone();
-    assert!(gate.get("renamed").is_none(), "{gate:#}");
-    assert_eq!(gate["symbols"][0]["name"], "gate", "{gate:#}");
-}
-
-/// Roadmap D7: once a new file defines the old name again, `graph symbol
-/// OLD --renamed` answers with that definition. A file's first indexing
-/// tells no addition, so the lookup checks the index, not only notices.
-#[test]
-fn a_symbol_lookup_with_renamed_answers_an_old_name_a_new_file_defines_again() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    w.edits(
-        "bob",
-        "b1",
-        "src/upload.rs",
-        &original.replace("pub fn upload(", "pub fn send("),
-    );
-    history(&w, "upload", 1);
-    w.edits(
-        "bob",
-        "b2",
-        "src/again.rs",
-        "pub fn upload(path: &str) -> bool {\n    path.len() > 2\n}\n",
-    );
-    w.wait_for("the new file", "symbol", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["path"] == "src/again.rs")
-    });
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert!(outcome.get("renamed").is_none(), "{outcome:#}");
-    assert_eq!(
-        upload_function(&outcome).map(|symbol| &symbol["path"]),
-        Some(&json!("src/again.rs")),
-        "{outcome:#}"
-    );
-}
-
-/// Roadmap D7: a definition of another kind under the old name does not
-/// erase a remembered rename. After `upload` the function becomes `send`,
-/// adding `pub struct upload` to the same indexed file tells an addition
-/// of a type, and `graph symbol upload --renamed` still follows the
-/// function's rename to `send`.
-#[test]
-fn a_symbol_lookup_with_renamed_keeps_a_rename_when_another_kind_takes_the_old_name() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let renamed = original.replace("pub fn upload(", "pub fn send(");
-    w.edits("bob", "b1", "src/upload.rs", &renamed);
-    history(&w, "upload", 1);
-    w.edits(
-        "bob",
-        "b2",
-        "src/upload.rs",
-        &format!("{renamed}\n#[allow(non_camel_case_types)]\npub struct upload;\n"),
-    );
-    w.wait_for("the struct", "symbol", "upload", |outcome| {
-        outcome["symbols"]
-            .as_array()
-            .is_some_and(|symbols| symbols.iter().any(|symbol| symbol["kind"] == "type"))
-    });
-    let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--renamed", "--json"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(outcome["renamed"][0]["after_name"], "send", "{outcome:#}");
-    assert_eq!(outcome["renamed"][0]["kind"], "function", "{outcome:#}");
 }
 
 /// Roadmap D7: after `git mv src/upload.rs src/transfer.rs`, the file's
-/// notes and its definitions' history are found under the new path.
+/// notes are found under the new path.
 #[test]
-fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
+fn a_git_mv_keeps_notes_under_the_new_path() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let (code, text) = w.cli(&[
@@ -3211,100 +2330,24 @@ fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
         "src/upload.rs",
         &original.replace("upload(path: &str)", "upload(path: &str, retries: u32)"),
     );
-    history(&w, "upload", 1);
+    recorded(&w, "upload", 1);
     git(&w.work(), &["mv", "src/upload.rs", "src/transfer.rs"]);
 
-    let deadline = Instant::now() + WAIT;
-    let found = loop {
-        let (_, text) = w.cli(&[
-            "graph",
-            "history",
-            "app",
-            "upload",
-            "--path",
-            "src/transfer.rs",
-            "--json",
-        ]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["history"]["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.len() >= 2)
-        {
-            break outcome["history"].clone();
-        }
-        assert!(Instant::now() < deadline, "never saw the move: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let entries: Vec<(Value, Value, Value)> = found["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| {
-            (
-                entry["path"].clone(),
-                entry["change"].clone(),
-                entry["evidence"].clone(),
-            )
-        })
-        .collect();
+    let moved = &recorded(&w, "upload", 2)[0];
     assert_eq!(
-        entries,
-        [
-            (
-                json!("src/transfer.rs"),
-                json!("renamed"),
-                json!("file_moved")
-            ),
-            (
-                json!("src/upload.rs"),
-                json!("signature_changed"),
-                Value::Null
-            ),
-        ],
-        "{found:#}"
+        (&moved["path"], &moved["before_path"], &moved["evidence"]),
+        (
+            &json!("src/transfer.rs"),
+            &json!("src/upload.rs"),
+            &json!("file_moved")
+        ),
+        "{moved:#}"
     );
-    assert_eq!(found["entries"][0]["before_path"], "src/upload.rs");
-    for entry in 0..2 {
-        assert_eq!(
-            found["entries"][entry]["notes"][0]["note_id"], "note-upload",
-            "{found:#}"
-        );
-    }
-    let detail = w.detail("upload under its new path", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| symbol["path"] == "src/transfer.rs")
-    });
-    assert_eq!(
-        upload_function(&detail).unwrap()["notes"],
-        json!([{"id": "note-upload", "text": "upload must stay idempotent"}]),
-        "{detail:#}"
-    );
-    let (code, text) = w.cli(&[
-        "graph",
-        "history",
-        "app",
-        "upload",
-        "--path",
-        "src/transfer.rs",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""src/transfer.rs" function "pub fn upload(path: &str, retries: u32) -> bool" moved with its file from "src/upload.rs""#),
-        "{text}"
-    );
-    let all = history(&w, "upload", 2);
-    assert!(
-        all["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["change"] != "removed"),
-        "{all:#}"
-    );
+    w.wait_for_note("note-upload", "src/transfer.rs");
 }
 
 /// Roadmap D7: a file with only private definitions, moved whole, takes its
-/// notes along too, so a detailed lookup of a private helper at its new
-/// path still shows them.
+/// notes along too.
 #[test]
 fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     let w = World::with_files(
@@ -3317,7 +2360,7 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod helper;\nfn main() {}\n"),
         ],
     );
-    w.wait_for("the first index", "symbol", "helper", |outcome| {
+    w.wait_for("the first index", "references", "helper", |outcome| {
         outcome["coverage"]["current_files"] == 2
             && outcome["symbols"][0]["path"] == "src/helper.rs"
     });
@@ -3331,15 +2374,7 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     ]);
     assert_eq!(code, 0, "{text}");
     git(&w.work(), &["mv", "src/helper.rs", "src/assist.rs"]);
-    let detail = w.detail("helper under its new path", "helper", |outcome| {
-        outcome["symbols"][0]["path"] == "src/assist.rs"
-            && outcome["symbols"][0]["notes"] != json!([])
-    });
-    assert_eq!(
-        detail["symbols"][0]["notes"],
-        json!([{"id": "note-helper", "text": "helper must stay pure"}]),
-        "{detail:#}"
-    );
+    w.wait_for_note("note-helper", "src/assist.rs");
 }
 
 /// Roadmap D7 (review comment 4709958639): a file with no definitions at
@@ -3354,7 +2389,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod prelude;\nfn main() {}\n"),
         ],
     );
-    w.wait_for("the first index", "symbol", "main", |outcome| {
+    w.wait_for("the first index", "references", "main", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
     let (code, text) = w.cli(&[
@@ -3367,27 +2402,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
     ]);
     assert_eq!(code, 0, "{text}");
     git(&w.work(), &["mv", "src/prelude.rs", "src/common.rs"]);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["status", "--json"]);
-        let status: Value = serde_json::from_str(&text).unwrap();
-        let notes = status["outcome"]["state"]["notes"]["app"].clone();
-        let paths: Vec<Value> = notes
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|note| note["note_id"] == "note-prelude")
-            .map(|note| note["paths"].clone())
-            .collect();
-        if paths == [json!(["src/common.rs"])] {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the note never moved to src/common.rs: {notes:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.wait_for_note("note-prelude", "src/common.rs");
 }
 
 /// Roadmap D7 (review comment 4707328127): an unchanged file moved
@@ -3397,7 +2412,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
 #[test]
 fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
+    w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let (code, text) = w.cli(&[
@@ -3416,21 +2431,14 @@ fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     ];
     for (count, (from, to)) in moves.into_iter().enumerate() {
         git(&w.work(), &["mv", from, to]);
-        let found = history(&w, "upload", count + 1);
-        assert_eq!(found["entries"][0]["path"], to, "{found:#}");
-        assert_eq!(found["entries"][0]["before_path"], from, "{found:#}");
-        assert_eq!(found["entries"][0]["evidence"], "file_moved", "{found:#}");
+        let found = &recorded(&w, "upload", count + 1)[0];
+        assert_eq!(
+            (&found["path"], &found["before_path"], &found["evidence"]),
+            (&json!(to), &json!(from), &json!("file_moved")),
+            "{found:#}"
+        );
     }
-    let detail = w.detail("upload back under the new path", "upload", |outcome| {
-        upload_function(outcome).is_some_and(|symbol| {
-            symbol["path"] == "src/transfer.rs" && symbol["notes"] != json!([])
-        })
-    });
-    assert_eq!(
-        upload_function(&detail).unwrap()["notes"],
-        json!([{"id": "note-upload", "text": "upload must stay idempotent"}]),
-        "{detail:#}"
-    );
+    w.wait_for_note("note-upload", "src/transfer.rs");
 }
 
 const PARSE_CONFIG: &[(&str, &str)] = &[
@@ -3471,7 +2479,7 @@ fn renamed_in_another_worktree(
     for workspace in ["app", "tree"] {
         let deadline = Instant::now() + WAIT;
         loop {
-            let (_, text) = w.cli(&["graph", "symbol", workspace, old, "--json"]);
+            let (_, text) = w.cli(&["graph", "references", workspace, old, "--json"]);
             let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
             if outcome["coverage"]["current_files"] == 3 {
                 break;
@@ -3536,7 +2544,7 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
 fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a_stale_refusal() {
     let w = World::with_files(Vec::new(), PARSE_CONFIG);
     let root = w.work();
-    w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
+    w.wait_for("app indexed", "references", "parse_config", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let hook = |event: &Value| {
@@ -3654,22 +2662,7 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
         ),
         "{notice:#}"
     );
-    let listed = w.wait_for_inflight("load_config in flight", "app", |outcome| {
-        !inflight_names(outcome).is_empty()
-    });
-    assert_eq!(
-        (
-            &listed["inflight"][0]["name"],
-            &listed["inflight"][0]["renamed_from"],
-            &listed["inflight"][0]["mentioned_in"]
-        ),
-        (
-            &json!("load_config"),
-            &json!("parse_config"),
-            &json!(["src/main.rs"])
-        ),
-        "{listed:#}"
-    );
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
     let root = w.work();
     let (_, context, detail) = w.hook_in(
         "app",
@@ -3700,13 +2693,7 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
 #[test]
 fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
     let (w, _) = parse_config_renamed_in_another_worktree();
-    w.wait_for_inflight("load_config in flight", "app", |outcome| {
-        outcome["inflight"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|notice| notice["name"] == "load_config")
-    });
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
     for session in ["lost", "control"] {
         let id = format!("claude-code.{session}");
         assert_eq!(
@@ -3782,13 +2769,7 @@ fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
 #[test]
 fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
     let (w, _) = parse_config_renamed_in_another_worktree();
-    w.wait_for_inflight("load_config in flight", "app", |outcome| {
-        outcome["inflight"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|notice| notice["name"] == "load_config")
-    });
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
     let session = "claude-code.bob";
     assert_eq!(
         w.cli(&[
@@ -3853,9 +2834,7 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
 #[test]
 fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     let (w, _) = parse_config_renamed_in_another_worktree();
-    w.wait_for_inflight("load_config in flight", "app", |outcome| {
-        !inflight_names(outcome).is_empty()
-    });
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
     let root = w.work();
     let (_, context, detail) = w.hook_in(
         "app",
@@ -4056,7 +3035,7 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     git(&w.work(), &["merge", "--quiet", "--no-edit", "feature"]);
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["graph", "symbol", "app", "load_config", "--json"]);
+        let (_, text) = w.cli(&["graph", "references", "app", "load_config", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
         if outcome["coverage"]["current_files"] == 3
             && outcome.to_string().contains("pub fn load_config")
@@ -4181,7 +3160,7 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
     git(&root, &["merge", "--quiet", "--no-edit", "feature"]);
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["graph", "symbol", "app", "LoadConfig", "--json"]);
+        let (_, text) = w.cli(&["graph", "references", "app", "LoadConfig", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
         if outcome["coverage"]["current_files"] == 3
             && outcome["symbols"][0]["name"] == "LoadConfig"
@@ -4248,41 +3227,6 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
         "{line}"
     );
     assert!(!line.contains("is editing it"), "{line}");
-
-    let (code, text) = w.cli(&[
-        "graph",
-        "symbol",
-        "tree",
-        "parse_config",
-        "--renamed",
-        "--rank",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
-    assert_eq!(
-        (
-            &outcome["renamed"][0]["name"],
-            &outcome["renamed"][0]["after_name"]
-        ),
-        (&json!("parse_config"), &json!("load_config")),
-        "{outcome:#}"
-    );
-    let symbol = &outcome["symbols"][0];
-    assert_eq!(
-        (&symbol["name"], &symbol["path"], &symbol["rank_reasons"]),
-        (
-            &json!("load_config"),
-            &json!("src/config.rs"),
-            &json!([{"reason": "exported"}])
-        ),
-        "{outcome:#}"
-    );
-    assert_eq!(
-        (&symbol["dependents"], &symbol["dependent_count"]),
-        (&json!([]), &json!(0)),
-        "{outcome:#}"
-    );
 }
 
 /// Issue #217, fourth acceptance criterion: an uncommitted change keeps its
@@ -4304,393 +3248,11 @@ fn an_uncommitted_rename_whose_session_ended_is_not_told() {
     );
 }
 
-/// `graph path app FROM TO --json`'s exit code and outcome, with `extra`
-/// options. A reply that is not JSON comes back as `{"text": ...}`.
-fn path_query(w: &World, from: &str, to: &str, extra: &[&str]) -> (i32, Value) {
-    let mut args = vec!["graph", "path", "app", from, to];
-    args.extend_from_slice(extra);
-    args.push("--json");
-    let (code, text) = w.cli(&args);
-    let outcome = serde_json::from_str::<Value>(&text).map_or_else(
-        |_| json!({"text": text}),
-        |reply: Value| reply["outcome"].clone(),
-    );
-    (code, outcome)
-}
-
-/// Wait until all `files` supported files are indexed at their current
-/// content and `graph path FROM TO` finds a chain.
-fn wait_for_path(w: &World, from: &str, to: &str, files: u64) -> Value {
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (code, outcome) = path_query(w, from, to, &[]);
-        if code == 0
-            && outcome["coverage"]["current_files"] == files
-            && outcome["coverage"]["indexable_files"] == files
-            && outcome["paths"]
-                .as_array()
-                .is_some_and(|paths| !paths.is_empty())
-        {
-            return outcome;
-        }
-        assert!(Instant::now() < deadline, "never found a path: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-/// Each step of each chain as `PATH:LINE NAME EDGE CALLEE RESOLUTION
-/// AMBIGUOUS`, `-` for no callee.
-fn chain_steps(outcome: &Value) -> Vec<Vec<String>> {
-    outcome["paths"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|chain| {
-            chain["steps"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|step| {
-                    format!(
-                        "{}:{} {} {} {} {} {}",
-                        step["path"].as_str().unwrap(),
-                        step["line"],
-                        step["name"].as_str().unwrap(),
-                        step["edge"].as_str().unwrap(),
-                        step["callee"].as_str().unwrap_or("-"),
-                        step["resolution"].as_str().unwrap(),
-                        step["ambiguous"]
-                    )
-                })
-                .collect()
-        })
-        .collect()
-}
-
-/// Issue #52, first criterion, in each of the four languages it names:
-/// `handler` calls `service` calls `save`, and the chain names each step's
-/// file and line. Rust, Python and TypeScript import the callee's file, so
-/// those steps are found by path; Go names packages, not files, so its steps
-/// are found by name.
-#[test]
-fn a_call_chain_from_handler_to_save_is_found_in_each_of_four_languages() {
-    let rust = [
-        ("src/lib.rs", "mod api;\nmod service;\nmod store;\n"),
-        (
-            "src/api.rs",
-            "use crate::service::service;\n\npub fn handler() {\n    service();\n}\n",
-        ),
-        (
-            "src/service.rs",
-            "use crate::store::save;\n\npub fn service() {\n    save();\n}\n",
-        ),
-        ("src/store.rs", "pub fn save() {}\n"),
-    ];
-    let python = [
-        (
-            "app/api.py",
-            "from .service import service\n\ndef handler():\n    return service()\n",
-        ),
-        (
-            "app/service.py",
-            "from .store import save\n\ndef service():\n    return save()\n",
-        ),
-        ("app/store.py", "def save():\n    return 1\n"),
-    ];
-    let typescript = [
-        (
-            "src/api.ts",
-            "import { service } from \"./service\";\nexport function handler() {\n  return service();\n}\n",
-        ),
-        (
-            "src/service.ts",
-            "import { save } from \"./store\";\nexport function service() {\n  return save();\n}\n",
-        ),
-        ("src/store.ts", "export function save() {\n  return 1;\n}\n"),
-    ];
-    let go = [
-        (
-            "api/api.go",
-            "package api\n\nimport \"example.com/demo/service\"\n\nfunc handler() {\n\tservice.service()\n}\n",
-        ),
-        (
-            "service/service.go",
-            "package service\n\nimport \"example.com/demo/store\"\n\nfunc service() {\n\tstore.save()\n}\n",
-        ),
-        ("store/store.go", "package store\n\nfunc save() {}\n"),
-    ];
-    /// A language, its repository's files, and the chain expected in it.
-    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], [&'a str; 3]);
-    let cases: [Case; 4] = [
-        (
-            "rust",
-            &rust,
-            [
-                "src/api.rs:4 handler calls service name false",
-                "src/service.rs:4 service calls save path false",
-                "src/store.rs:1 save defines - path false",
-            ],
-        ),
-        (
-            "python",
-            &python,
-            [
-                "app/api.py:4 handler calls service name false",
-                "app/service.py:4 service calls save path false",
-                "app/store.py:1 save defines - path false",
-            ],
-        ),
-        (
-            "typescript",
-            &typescript,
-            [
-                "src/api.ts:3 handler calls service name false",
-                "src/service.ts:3 service calls save path false",
-                "src/store.ts:1 save defines - path false",
-            ],
-        ),
-        (
-            "go",
-            &go,
-            [
-                "api/api.go:6 handler calls service name false",
-                "service/service.go:6 service calls save name false",
-                "store/store.go:3 save defines - name false",
-            ],
-        ),
-    ];
-    for (language, files, expected) in cases {
-        let w = World::with_files(Vec::new(), files);
-        let outcome = wait_for_path(&w, "handler", "save", files.len() as u64);
-        assert_eq!(chain_steps(&outcome), [expected], "{language}: {outcome:#}");
-        assert_eq!(outcome["truncated"], false, "{language}");
-        assert_eq!(outcome["paths"][0]["ambiguous"], false, "{language}");
-        assert_eq!(outcome["coverage"]["scanned"], true, "{language}");
-    }
-}
-
-/// Issue #52, its example's text: one line per step with its quoted path
-/// and line, then how the steps were found.
-#[test]
-fn a_call_chain_is_printed_one_step_per_line_with_how_each_was_found() {
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("src/lib.rs", "mod api;\nmod service;\nmod store;\n"),
-            ("src/api.rs", "pub fn handler() {\n    service();\n}\n"),
-            (
-                "src/service.rs",
-                "use crate::store::save;\n\npub fn service() {\n    save();\n}\n",
-            ),
-            ("src/store.rs", "pub fn save() {}\n"),
-        ],
-    );
-    wait_for_path(&w, "handler", "save", 4);
-    let (code, human) = w.cli(&["graph", "path", "app", "handler", "save"]);
-    assert_eq!(code, 0, "{human}");
-    assert_eq!(
-        human,
-        concat!(
-            "1. \"src/api.rs\":2 handler calls service\n",
-            "2. \"src/service.rs\":4 service calls save\n",
-            "3. \"src/store.rs\":1 save (defined)\n",
-            "Found by name (2 steps) and by import path (1 step); not type-checked.\n",
-        )
-    );
-    let (code, none) = w.cli(&["graph", "path", "app", "save", "handler"]);
-    assert_eq!(code, 0, "{none}");
-    assert!(
-        none.contains("No chain of calls from save to handler within 4 calls"),
-        "{none}"
-    );
-}
-
-/// Issue #52, second criterion: `service` has two definitions and the
-/// caller imports neither, so both chains are told and each is ambiguous.
-#[test]
-fn a_chain_through_a_name_with_two_definitions_is_marked_ambiguous() {
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            (
-                "src/lib.rs",
-                "mod api;\nmod legacy;\nmod service;\nmod store;\n",
-            ),
-            ("src/api.rs", "pub fn handler() {\n    service();\n}\n"),
-            ("src/legacy.rs", "pub fn service() {\n    save();\n}\n"),
-            ("src/service.rs", "pub fn service() {\n    save();\n}\n"),
-            ("src/store.rs", "pub fn save() {}\n"),
-        ],
-    );
-    let outcome = wait_for_path(&w, "handler", "save", 5);
-    assert_eq!(
-        chain_steps(&outcome),
-        [
-            [
-                "src/api.rs:2 handler calls service name false",
-                "src/legacy.rs:2 service calls save name true",
-                "src/store.rs:1 save defines - name false",
-            ],
-            [
-                "src/api.rs:2 handler calls service name false",
-                "src/service.rs:2 service calls save name true",
-                "src/store.rs:1 save defines - name false",
-            ],
-        ],
-        "{outcome:#}"
-    );
-    assert_eq!(outcome["paths"][0]["ambiguous"], true);
-    assert_eq!(outcome["paths"][1]["ambiguous"], true);
-    let (_, human) = w.cli(&["graph", "path", "app", "handler", "save"]);
-    assert!(
-        human.contains("service calls save (ambiguous: the name has other definitions)"),
-        "{human}"
-    );
-}
-
-/// Issue #52, third and fourth criteria: `./store` in TypeScript resolves to
-/// `src/store.ts`, so the call of `save` is told by path and the other
-/// `save` is no second chain; the map at depth 1 lists `src/api` and
-/// `src/store` and the edges between them with counts.
-#[test]
-fn a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges() {
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            (
-                "src/api.ts",
-                "import { save, load } from \"./store\";\nexport function handler() {\n  save();\n  return load();\n}\n",
-            ),
-            (
-                "src/store.ts",
-                "export function save() {}\nexport function load() {\n  return 1;\n}\n",
-            ),
-            ("src/legacy.ts", "export function save() {}\n"),
-            ("tools/build.py", "def build():\n    return 1\n"),
-        ],
-    );
-    let outcome = wait_for_path(&w, "handler", "save", 4);
-    assert_eq!(
-        chain_steps(&outcome),
-        [[
-            "src/api.ts:3 handler calls save name false",
-            "src/store.ts:1 save defines - path false",
-        ]],
-        "{outcome:#}"
-    );
-
-    let map = |extra: &[&str]| {
-        let mut args = vec!["graph", "map", "app"];
-        args.extend_from_slice(extra);
-        args.push("--json");
-        w.cli(&args)
-    };
-    let (code, text) = map(&["--depth", "1"]);
-    assert_eq!(code, 0, "{text}");
-    let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(
-        outcome["areas"],
-        json!([
-            {"path": "src/api", "files": 1, "exported": 1, "languages": ["typescript"]},
-            {"path": "src/legacy", "files": 1, "exported": 1, "languages": ["typescript"]},
-            {"path": "src/store", "files": 1, "exported": 2, "languages": ["typescript"]},
-            {"path": "tools/build", "files": 1, "exported": 1, "languages": ["python"]},
-        ]),
-        "{outcome:#}"
-    );
-    assert_eq!(
-        outcome["edges"],
-        json!([
-            {"from": "src/api", "to": "src/store", "kind": "calls", "resolution": "name", "count": 1},
-            {"from": "src/api", "to": "src/store", "kind": "imports", "resolution": "path", "count": 1},
-        ]),
-        "{outcome:#}"
-    );
-    assert_eq!(outcome["depth"], 1);
-    assert_eq!(outcome["truncated"], false);
-    assert_eq!(outcome["coverage"]["scanned"], true);
-
-    let (_, text) = map(&[]);
-    let plain = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-    assert_eq!(plain["depth"], 1, "the default depth is 1");
-    for depth in ["0", "4"] {
-        let (code, text) = map(&["--depth", depth]);
-        assert_eq!(code, 1, "{text}");
-        assert!(text.contains("depth must be between 1 and 3"), "{text}");
-    }
-    let (code, human) = w.cli(&["graph", "map", "app", "--depth", "1"]);
-    assert_eq!(code, 0, "{human}");
-    for line in [
-        "\"src/store\": 1 files, 2 exported, typescript",
-        "\"src/api\" -> \"src/store\": 1 imports (by path)",
-        "\"src/api\" -> \"src/store\": 1 calls (by name)",
-    ] {
-        assert!(human.contains(line), "{line}: {human}");
-    }
-}
-
-/// Issue #52, fifth criterion: hops outside 1 to 6 are refused, saying the
-/// allowed range, before anything is searched.
-#[test]
-fn max_hops_outside_one_to_six_is_refused_with_the_allowed_range() {
-    let w = World::new();
-    for hops in ["0", "7"] {
-        let (code, text) = w.cli(&["graph", "path", "app", "a", "b", "--max-hops", hops]);
-        assert_eq!(code, 1, "{text}");
-        assert!(
-            text.contains("max_hops must be between 1 and 6"),
-            "{hops}: {text}"
-        );
-    }
-    let (code, outcome) = path_query(&w, "main", "upload", &["--max-hops", "6"]);
-    assert_eq!(code, 0, "{outcome:#}");
-}
-
-/// Issue #52, sixth criterion: a search past its 10,000-edge bound stops at
-/// a bound and says `truncated: true`. The daemon's 500 ms budget can stop
-/// it before the edge bound on a loaded machine (macOS CI did, at 8,503),
-/// so this checks only that it never goes past 10,000; the exact count is
-/// `a_search_never_late_stops_at_exactly_its_edge_bound` in `src/graph.rs`,
-/// with the clock held still.
-#[test]
-fn a_path_search_capped_at_its_edge_bound_says_truncated() {
-    let mut hub = String::from("def hub():\n");
-    for index in 0..10_001 {
-        hub.push_str(&format!("    f{index}()\n"));
-    }
-    let w = World::with_files(
-        Vec::new(),
-        &[
-            ("hub.py", hub.as_str()),
-            ("goal.py", "def goal():\n    return 1\n"),
-        ],
-    );
-    let deadline = Instant::now() + WAIT;
-    let outcome = loop {
-        let (code, outcome) = path_query(&w, "hub", "goal", &[]);
-        if code == 0 && outcome["coverage"]["current_files"] == 2 {
-            break outcome;
-        }
-        assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    assert_eq!(outcome["paths"], json!([]), "{outcome:#}");
-    assert_eq!(outcome["truncated"], true, "{outcome:#}");
-    let edges = outcome["edges_visited"].as_u64().unwrap_or(0);
-    assert!((1..=10_000).contains(&edges), "{outcome:#}");
-    let (_, human) = w.cli(&["graph", "path", "app", "hub", "goal"]);
-    assert!(
-        human.contains("The search stopped at a bound; a chain may still exist."),
-        "{human}"
-    );
-}
-
 /// The index in process, through its public functions only: the tests
 /// that were in `src/graph.rs` without needing its private items (issue
 /// #328), so splitting that file moves no test.
 mod library {
-    use langspan::graph::{Index, MAX_RESULTS, NAMES_PER_LEVEL, Notice, ScanView};
-    use langspan_core::SymbolRef;
+    use langspan::graph::{Index, Notice, ScanView};
     use std::{
         fs,
         path::{Path, PathBuf},
@@ -4757,13 +3319,10 @@ mod library {
                 &dir.0,
                 0,
                 &scan,
-                NOW,
                 Instant::now() + Duration::from_secs(10),
             )
             .unwrap()
     }
-
-    const NOW: u64 = 1_700_000_000_000;
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
 
@@ -4780,285 +3339,6 @@ mod library {
         assert_eq!(found[0].signature, "pub fn upload(x: u8)");
         let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
         assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
-    }
-
-    #[test]
-    fn impact_finds_exports_after_many_private_definitions() {
-        let (dir, mut index) = setup("impact");
-        pass(
-            &dir,
-            &mut index,
-            &[
-                (
-                    "src/api.rs",
-                    "fn a() {}\nfn b() {}\nfn c() {}\npub fn upload() {}\n",
-                ),
-                CALLER,
-            ],
-        );
-        let (symbols, references) = index.impact("w", "src/api.rs", 1).unwrap();
-        assert_eq!(symbols[0].name, "upload");
-        assert_eq!(references[0].path, "src/main.rs");
-    }
-
-    fn levels(index: &Index, path: &str, depth: u32) -> Vec<langspan_core::ImpactLevel> {
-        index
-            .impact_levels("w", path, depth, Instant::now() + Duration::from_secs(10))
-            .unwrap()
-    }
-
-    fn reached(level: &langspan_core::ImpactLevel) -> Vec<(&str, &str, &str)> {
-        level
-            .files
-            .iter()
-            .map(|file| (file.path.as_str(), file.via.as_str(), file.from.as_str()))
-            .collect()
-    }
-
-    /// `a.rs` exports `alpha`, `b.rs` mentions it and exports `beta`,
-    /// `c.rs` mentions `beta` and exports `gamma`, which `a.rs` mentions.
-    const CHAIN: [(&str, &str); 3] = [
-        ("src/a.rs", "pub fn alpha() { gamma(); }\n"),
-        ("src/b.rs", "pub fn beta() { alpha(); }\n"),
-        ("src/c.rs", "pub fn gamma() { beta(); }\n"),
-    ];
-
-    #[test]
-    fn impact_levels_follow_a_caller_of_a_caller_and_name_the_way() {
-        let (dir, mut index) = setup("levels");
-        pass(&dir, &mut index, &CHAIN);
-        let two = levels(&index, "src/a.rs", 2);
-        assert_eq!(two.len(), 2);
-        assert_eq!((two[0].level, two[1].level), (1, 2));
-        assert_eq!(reached(&two[0]), [("src/b.rs", "alpha", "src/a.rs")]);
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
-        assert!(!two[0].truncated && !two[1].truncated);
-
-        let three = levels(&index, "src/a.rs", 3);
-        assert_eq!(three.len(), 3);
-        assert_eq!(three[2].files, []);
-        assert!(!three[2].truncated);
-        let one = levels(&index, "src/a.rs", 1);
-        assert_eq!(one.len(), 1);
-        assert_eq!(reached(&one[0]), [("src/b.rs", "alpha", "src/a.rs")]);
-    }
-
-    /// `symbol_paths` from `from` to `to` in workspace `w`, with the real
-    /// bounds and a generous deadline: (chains as `PATH:LINE NAME` steps,
-    /// edges visited, truncated).
-    fn chains(index: &Index, from: &str, to: &str, hops: u32) -> (Vec<Vec<String>>, u32, bool) {
-        let (paths, edges, truncated) = index
-            .symbol_paths(
-                "w",
-                (from, to),
-                hops,
-                langspan_core::MAX_PATH_EDGES,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .unwrap();
-        let steps = paths
-            .iter()
-            .map(|path| {
-                path.steps
-                    .iter()
-                    .map(|step| format!("{}:{} {}", step.path, step.line, step.name))
-                    .collect()
-            })
-            .collect();
-        (steps, edges, truncated)
-    }
-
-    #[test]
-    fn more_shortest_chains_than_the_limit_are_cut_and_said_to_be() {
-        let (dir, mut index) = setup("paths-many");
-        let mut files = vec![(
-            "src/a.rs".to_owned(),
-            "fn handler() {\n    service();\n}\n".to_owned(),
-        )];
-        for n in 0..6 {
-            files.push((
-                format!("src/s{n}.rs"),
-                "fn service() {\n    save();\n}\n".into(),
-            ));
-        }
-        files.push(("src/z.rs".into(), "fn save() {}\n".into()));
-        let files: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(p, t)| (p.as_str(), t.as_str()))
-            .collect();
-        pass(&dir, &mut index, &files);
-        let (found, edges, truncated) = chains(&index, "handler", "save", 4);
-        assert_eq!(found.len(), langspan_core::MAX_PATHS);
-        assert!(truncated, "six chains, five listed");
-        assert_eq!(
-            found[0],
-            [
-                "src/a.rs:2 handler",
-                "src/s0.rs:2 service",
-                "src/z.rs:1 save"
-            ]
-        );
-        assert_eq!(found[4][1], "src/s4.rs:2 service");
-        assert_eq!(edges, 6 + 6);
-    }
-
-    #[test]
-    fn a_cycle_is_visited_once_and_the_start_can_be_the_end() {
-        let (dir, mut index) = setup("paths-cycle");
-        pass(
-            &dir,
-            &mut index,
-            &[
-                ("src/a.rs", "fn ping() {\n    pong();\n    ping();\n}\n"),
-                ("src/b.rs", "fn pong() {\n    ping();\n}\n"),
-            ],
-        );
-        let (found, edges, truncated) = chains(&index, "ping", "pong", 6);
-        assert_eq!(found, [["src/a.rs:2 ping", "src/b.rs:1 pong"]]);
-        assert!(!truncated);
-        assert_eq!(edges, 2, "`ping` and `pong` from `ping`; `pong` is the end");
-        let (found, _, truncated) = chains(&index, "pong", "absent", 6);
-        assert!(found.is_empty() && !truncated);
-        let (found, edges, _) = chains(&index, "ping", "ping", 6);
-        assert_eq!(
-            (found, edges),
-            (vec![vec!["src/a.rs:1 ping".to_owned()]], 0)
-        );
-        let (found, edges, truncated) = chains(&index, "absent", "ping", 6);
-        assert!(found.is_empty() && edges == 0 && !truncated);
-    }
-
-    #[test]
-    fn a_chain_longer_than_the_hops_asked_for_is_not_found() {
-        let (dir, mut index) = setup("paths-hops");
-        pass(&dir, &mut index, &CHAIN);
-        assert_eq!(chains(&index, "gamma", "alpha", 2).0.len(), 1);
-        let (found, _, truncated) = chains(&index, "gamma", "alpha", 1);
-        assert!(found.is_empty() && !truncated, "{found:?}");
-    }
-
-    #[test]
-    fn every_imported_definition_is_reached_however_many_others_share_the_name() {
-        let (dir, mut index) = setup("paths-imported-past-bound");
-        let caller = "import { save } from './a/store';\nimport { save as keep } from './z/store';\n\
-                      export function handler() {\n  save();\n}\n";
-        let mut files = vec![
-            ("src/caller.ts".to_owned(), caller.to_owned()),
-            (
-                "src/a/store.ts".into(),
-                "export function save() {}\n".into(),
-            ),
-            (
-                "src/z/store.ts".into(),
-                "export function save() {}\n".into(),
-            ),
-            (
-                "src/loose.ts".into(),
-                "export function loose() {\n  save();\n}\n".into(),
-            ),
-        ];
-        for n in 0..=MAX_RESULTS {
-            files.push((
-                format!("src/m/s{n:03}.ts"),
-                "export function save() {}\n".into(),
-            ));
-        }
-        let borrowed: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str()))
-            .collect();
-        pass(&dir, &mut index, &borrowed);
-        pass(&dir, &mut index, &borrowed);
-        let (found, edges, truncated) = chains(&index, "handler", "save", 1);
-        assert_eq!(
-            found,
-            [
-                ["src/caller.ts:4 handler", "src/a/store.ts:1 save"],
-                ["src/caller.ts:4 handler", "src/z/store.ts:1 save"]
-            ]
-        );
-        assert_eq!(edges, 2);
-        assert!(!truncated, "both imported definitions were reached");
-        let (_, edges, truncated) = chains(&index, "loose", "save", 1);
-        assert_eq!(edges, MAX_RESULTS, "cut at the bound");
-        assert!(truncated, "more definitions of `save` than the bound");
-    }
-
-    #[test]
-    fn a_file_appears_once_at_its_first_level() {
-        let (dir, mut index) = setup("levels-once");
-        let both = ("src/d.rs", "fn d() { alpha(); beta(); }\n");
-        pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], both]);
-        let two = levels(&index, "src/a.rs", 2);
-        assert_eq!(
-            reached(&two[0]),
-            [
-                ("src/b.rs", "alpha", "src/a.rs"),
-                ("src/d.rs", "alpha", "src/a.rs")
-            ]
-        );
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
-    }
-
-    #[test]
-    fn impact_levels_expand_at_most_fifty_names_per_level_and_say_so() {
-        let (dir, mut index) = setup("levels-names");
-        let exports: String = (0..NAMES_PER_LEVEL + 1)
-            .map(|n| format!("pub fn n{n:02}() {{}}\n"))
-            .collect();
-        let last = format!("fn x() {{ n{NAMES_PER_LEVEL:02}(); }}\n");
-        let first = "fn y() { n00(); }\n";
-        pass(
-            &dir,
-            &mut index,
-            &[
-                ("src/api.rs", &exports),
-                ("src/first.rs", first),
-                ("src/last.rs", &last),
-            ],
-        );
-        let one = levels(&index, "src/api.rs", 2);
-        assert_eq!(reached(&one[0]), [("src/first.rs", "n00", "src/api.rs")]);
-        assert!(one[0].truncated, "the 51st name was not expanded");
-        assert!(!one[1].truncated);
-    }
-
-    #[test]
-    fn impact_levels_stop_at_two_hundred_files_in_total() {
-        let (dir, mut index) = setup("levels-total");
-        let mut files: Vec<(String, String)> = vec![
-            ("src/api.rs".into(), "pub fn root() {}\n".into()),
-            ("src/hub.rs".into(), "pub fn hub() { root(); }\n".into()),
-        ];
-        for n in 0..150 {
-            files.push((format!("src/l1_{n:03}.rs"), "fn f() { root(); }\n".into()));
-            files.push((format!("src/l2_{n:03}.rs"), "fn f() { hub(); }\n".into()));
-        }
-        let borrowed: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str()))
-            .collect();
-        pass(&dir, &mut index, &borrowed);
-        pass(&dir, &mut index, &borrowed);
-        let two = levels(&index, "src/api.rs", 2);
-        assert_eq!(two[0].files.len(), 151, "hub and 150 more");
-        assert!(!two[0].truncated);
-        assert_eq!(
-            two[0].files.len() + two[1].files.len(),
-            MAX_RESULTS as usize
-        );
-        assert!(two[1].truncated);
-    }
-
-    #[test]
-    fn a_passed_deadline_returns_the_levels_so_far_marked_truncated() {
-        let (dir, mut index) = setup("levels-deadline");
-        pass(&dir, &mut index, &CHAIN);
-        let late = index
-            .impact_levels("w", "src/a.rs", 3, Instant::now())
-            .unwrap();
-        assert!(late.len() <= 3);
-        assert!(late.last().is_some_and(|level| level.truncated), "{late:?}");
     }
 
     #[test]
@@ -5284,46 +3564,20 @@ mod library {
         "src/api.rs",
         "pub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\npub fn other() -> u8 { 1 }\n",
     );
-    const CLI: (&str, &str) = ("src/cli.rs", "fn main() {\n    api::upload(\"a\");\n}\n");
-    const WEB: (&str, &str) = (
-        "src/web.rs",
-        "fn serve() {\n\n    upload(\"b\");\n    upload(\"c\");\n}\n",
-    );
-
-    fn upload_with_detail(index: &Index) -> SymbolRef {
-        let mut symbol = index.symbol("w", "upload", 10).unwrap().remove(0);
-        index.add_detail("w", &mut symbol).unwrap();
-        symbol
-    }
 
     #[test]
-    fn a_body_digest_changes_only_with_the_definitions_own_bytes() {
-        let (dir, mut index) = setup("body");
-        pass(&dir, &mut index, &[UPLOAD, CLI]);
-        let before = upload_with_detail(&index);
-        let elsewhere = UPLOAD.1.replace("{ 1 }", "{ 2 }");
-        pass(&dir, &mut index, &[(UPLOAD.0, &elsewhere), CLI]);
-        let after = upload_with_detail(&index);
-        assert_ne!(before.digest, after.digest, "the file changed");
-        assert_eq!(before.body_digest, after.body_digest, "upload did not");
-        assert_eq!(before.body_digest.as_ref().unwrap().len(), 64);
-        let inside = UPLOAD.1.replace("hash(a, b)", "hash(b, a)");
-        pass(&dir, &mut index, &[(UPLOAD.0, &inside), CLI]);
-        assert_ne!(upload_with_detail(&index).body_digest, after.body_digest);
-    }
-
-    #[test]
-    fn a_deleted_index_is_rebuilt_with_the_same_calls() {
+    fn a_deleted_index_is_rebuilt_with_the_same_answer() {
         let (dir, mut index) = setup("rebuild");
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        let before = upload_with_detail(&index);
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        let before = index.symbol("w", "upload", 10).unwrap();
+        assert_eq!(before.len(), 1);
         drop(index);
         for suffix in ["", "-wal", "-shm"] {
             let _ = fs::remove_file(dir.0.join(format!("graph.sqlite3{suffix}")));
         }
         let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        assert_eq!(upload_with_detail(&index), before);
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        assert_eq!(index.symbol("w", "upload", 10).unwrap(), before);
     }
 
     #[test]
@@ -5367,147 +3621,6 @@ mod library {
     }
 }
 
-/// `plan` through the real CLI, daemon and indexer (roadmap B18, issue #34).
-fn plan(w: &World, units: &Value) -> Value {
-    let file = w.base.join("units.json");
-    fs::write(&file, units.to_string()).unwrap();
-    let (code, text) = w.cli(&["plan", "app", "--units", file.to_str().unwrap(), "--json"]);
-    assert_eq!(code, 0, "{text}");
-    serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
-}
-
-#[test]
-fn planned_units_on_unrelated_files_are_separate_and_a_mention_joins_them() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let plan_of = plan(
-        &w,
-        &json!([
-            {"id": "net", "paths": ["src/upload.rs"]},
-            {"id": "cli", "paths": ["src/main.rs"]},
-            {"id": "py", "paths": ["src/other.py"]},
-        ]),
-    );
-    assert_eq!(plan_of["type"], "plan_work", "{plan_of:#}");
-    assert_eq!(plan_of["groups"], json!([["net", "cli"], ["py"]]));
-    let edge = &plan_of["edges"][0];
-    assert_eq!(
-        (&edge["from"], &edge["to"], &edge["reason"]),
-        (&json!("net"), &json!("cli"), &json!("mentions"))
-    );
-    assert_eq!(plan_of["coverage"]["scanned"], true, "the coverage is told");
-    assert_eq!(plan_of["by_files_only"], false);
-    assert_eq!(plan_of["live"], json!([]));
-
-    let by_symbol = plan(
-        &w,
-        &json!([
-            {"id": "a", "paths": ["src/other.py"], "symbols": ["gate"]},
-            {"id": "cli", "paths": ["src/main.rs"]},
-        ]),
-    );
-    assert_eq!(by_symbol["groups"], json!([["a", "cli"]]), "{by_symbol:#}");
-}
-
-#[test]
-fn a_planned_file_held_by_a_live_admission_or_intent_is_listed_under_live() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    for (session, request) in [("alice", "s-a"), ("bob", "s-b")] {
-        assert_eq!(
-            w.cli(&["session", "start", session, "app", "--request-id", request])
-                .0,
-            0
-        );
-    }
-    for args in [
-        &[
-            "admit",
-            "alice",
-            "src/other.py",
-            "--ttl-ms",
-            "60000",
-            "--request-id",
-            "adm-a",
-        ][..],
-        &[
-            "intent",
-            "set",
-            "bob",
-            "src/main.rs",
-            "--request-id",
-            "int-b",
-        ][..],
-    ] {
-        let (code, text) = w.cli(args);
-        assert_eq!(code, 0, "{args:?}: {text}");
-    }
-    let planned = plan(
-        &w,
-        &json!([
-            {"id": "py", "paths": ["src/other.py"]},
-            {"id": "cli", "paths": ["src/main.rs", "src/free.rs"]},
-        ]),
-    );
-    let live = planned["live"].as_array().unwrap();
-    let held: Vec<(&str, &str, &str)> = live
-        .iter()
-        .map(|held| {
-            (
-                held["unit"].as_str().unwrap(),
-                held["path"].as_str().unwrap(),
-                held["holder"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert!(
-        held.contains(&("py", "src/other.py", "alice")),
-        "{planned:#}"
-    );
-    assert!(held.contains(&("cli", "src/main.rs", "bob")), "{planned:#}");
-    assert_eq!(held.len(), 2, "src/free.rs is held by no one: {planned:#}");
-}
-
-#[test]
-fn a_plan_with_no_complete_scan_groups_by_shared_files_and_says_so() {
-    let mut w = World::new();
-    w.stop_with_empty_index();
-    let parked = w.base.join("parked");
-    fs::rename(w.work(), &parked).unwrap();
-    w.start_daemon();
-    let units = json!([
-        {"id": "net", "paths": ["src/upload.rs"]},
-        {"id": "cli", "paths": ["src/main.rs"]},
-        {"id": "again", "paths": ["src/main.rs"]},
-    ]);
-    let planned = plan(&w, &units);
-    assert_eq!(planned["by_files_only"], true);
-    assert_eq!(planned["groups"], json!([["net"], ["cli", "again"]]));
-    assert_eq!(planned["edges"][0]["reason"], "same_file");
-    assert_eq!(planned["coverage"]["scanned"], false);
-
-    fs::rename(parked, w.work()).unwrap();
-    w.wait_for("the complete scan", "symbol", "upload", |answer| {
-        answer["coverage"]["current_files"] == 3
-    });
-    assert_eq!(plan(&w, &units)["groups"], json!([["net", "cli", "again"]]));
-}
-
-#[test]
-fn a_bad_plan_is_refused_with_what_to_fix() {
-    let w = World::new();
-    let file = w.base.join("units.json");
-    fs::write(&file, r#"[{"id":"a"},{"id":"a"}]"#).unwrap();
-    let (code, text) = w.cli(&["plan", "app", "--units", file.to_str().unwrap(), "--json"]);
-    assert_ne!(code, 0);
-    let reply: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(reply["outcome"]["code"], "invalid_request", "{text}");
-}
-
 fn graph_row_count(state_dir: &Path, workspace_id: &str) -> i64 {
     let conn = rusqlite::Connection::open_with_flags(
         state_dir.join("graph.sqlite3"),
@@ -5520,9 +3633,6 @@ fn graph_row_count(state_dir: &Path, workspace_id: &str) -> i64 {
         "files",
         "unread",
         "scan_summary",
-        "symbols",
-        "imports",
-        "baselines",
         "inflight_files",
         "inflight",
         "retries",
@@ -5563,7 +3673,7 @@ fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &
     ]);
     assert_eq!(code, 0, "{text}");
     support::wait_for("the worktree workspace to be indexed", WAIT, || {
-        let (code, text) = w.cli(&["graph", "symbol", workspace_id, "upload", "--json"]);
+        let (code, text) = w.cli(&["graph", "references", workspace_id, "upload", "--json"]);
         if code != 0 {
             return Err(text);
         }
@@ -5580,7 +3690,7 @@ fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &
 #[test]
 fn removing_a_workspace_prunes_its_graph_rows_while_keeping_other_workspaces() {
     let w = World::new();
-    w.wait_for("app indexed", "symbol", "upload", |outcome| {
+    w.wait_for("app indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let _wt = add_indexed_worktree(&w, "ephemeral", "ephemeral", "wt-unregister");
@@ -5637,7 +3747,7 @@ fn removing_a_workspace_prunes_its_graph_rows_while_keeping_other_workspaces() {
 #[test]
 fn removing_a_worktree_directory_prunes_its_graph_rows() {
     let w = World::new();
-    w.wait_for("app indexed", "symbol", "upload", |outcome| {
+    w.wait_for("app indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let wt = add_indexed_worktree(&w, "ephemeral", "ephemeral-wt", "wt-removed");

@@ -4,8 +4,8 @@
 its reference.
 **Covers:** the parts of LangSpan, what happens on one hook call, and where the
 CLI and the MCP tools fit.
-**Before you start:** no setup needed. To see the flow on your machine, run
-`langspan demo` ([quickstart](../quickstart.md)).
+**Before you start:** no setup needed. To see the flow on your machine, follow
+the [quickstart](../quickstart.md).
 
 ## Terms
 
@@ -43,7 +43,7 @@ coordinator, which is the only writer of the state.*
 | Part | Runs as | Does |
 | --- | --- | --- |
 | Hooks | `langspan hook HOST`, started by the host for each tool call | Turn the host's event into a request, and carry the answer back to the agent as a briefing, a refusal or a notice. |
-| Coordinator | `langspan daemon`, a login service that `langspan setup` installs | Decides holds, keeps sessions, messages and checks, and answers only your user, on an owner-only Unix socket. |
+| Coordinator | `langspan daemon`, which the first hook starts and which ends when nobody needs it | Decides holds, keeps sessions, messages and checks, and answers only your user, on an owner-only Unix socket. |
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it without writing your index: around a shell command it asks Git with its own copy of the index, kept in the state directory. It changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
@@ -94,8 +94,7 @@ workspace can instead [wait briefly for an active hold](../usage/coordination-po
 If a hook can't reach the coordinator within its deadline, it makes no
 decision. The host then applies its own permission rules, and the hook
 records the call's coverage as `unavailable`. A hook that finds no coordinator
-starts one, unless `LANGSPAN_AUTOSTART=off` is set or a login service owns that
-state directory.
+starts one, unless `LANGSPAN_AUTOSTART=off` is set.
 
 ## What an agent sees
 

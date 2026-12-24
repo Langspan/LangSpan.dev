@@ -41,8 +41,8 @@ bounds under which the coordinator may start one.
 
 Until Codex has that capture, `wake enable` refuses `--host codex` as an
 unknown host. `CLAUDE` and `CODEX` are absolute paths the CLI resolves on its
-own `PATH` when the owner turns wake on, and records. The coordinator runs under the
-login service with a short `PATH` and doesn't search it. The command line is
+own `PATH` when the owner turns wake on, and records. The coordinator
+doesn't search its own `PATH`. The command line is
 exactly the two or three arguments shown. No trust, bypass, permission,
 sandbox, model or configuration flag is ever added, so each host applies the
 owner's own permission settings and sign-in. With no person to answer, Claude

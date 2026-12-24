@@ -1,4 +1,4 @@
-use crate::py::{self, is_digits, read_text, repr};
+use crate::py::{self, read_text, repr};
 use crate::re;
 use crate::ws::{ARCHITECTURE, LAYERS, MAX_DEPTH, NAMESPACES};
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,31 +147,4 @@ pub fn load_module_map(root: &str) -> Result<Option<ModuleMap>, String> {
         }
     }
     Ok(Some((names, holds)))
-}
-
-pub fn load_crate_rows(root: &str, name: &str) -> Result<BTreeMap<String, i64>, String> {
-    let path = py::join(root, name);
-    let mut out = BTreeMap::new();
-    if !path.exists() {
-        return Ok(out);
-    }
-    let text = read_text(&path)?;
-    for (number, line) in text.split('\n').enumerate() {
-        let row: Vec<&str> = line.split('\t').collect();
-        if py::strip(line).is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if row.len() != 2
-            || !is_digits(row[1])
-            || crate::rules::common::has_embedded_line_break(line)
-        {
-            return Err(format!(
-                "{name}:{}: expected `CRATE N`, tab-separated; got {}",
-                number + 1,
-                repr(line)
-            ));
-        }
-        out.insert(row[0].to_string(), row[1].parse().unwrap_or(0));
-    }
-    Ok(out)
 }

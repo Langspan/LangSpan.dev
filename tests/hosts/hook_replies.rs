@@ -110,7 +110,7 @@ impl Fixture {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .arg("--state-dir")
                 .arg(self.state())
-                .args(["graph", "symbol", "work", "greet", "--json"])
+                .args(["graph", "references", "work", "greet", "--json"])
                 .output()
                 .unwrap();
             let answer: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
@@ -358,7 +358,7 @@ folders! {
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.
-const OTHER_FOLDERS: [&str; 4] = ["capabilities", "event-types", "requests", "wire-fields"];
+const OTHER_FOLDERS: [&str; 2] = ["capabilities", "event-types"];
 
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
 const OTHER_GOLDENS: [&str; 3] = [

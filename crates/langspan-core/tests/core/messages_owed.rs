@@ -121,6 +121,23 @@ fn a_message_to_everyone_reaches_the_other_folders_of_the_repository() {
 }
 
 #[test]
+fn a_removed_folder_keeps_no_message_waiting_for_its_sessions() {
+    let mut state = records::ready_with("work", "/repos/work", &["bob"]);
+    let folder = records::workspace("folder", "/repos/folder");
+    records::run_ok(&mut state, "folder", folder, 0);
+    records::run_ok(&mut state, "carol", records::session("carol", "folder"), 0);
+    is_repository(&mut state, "work", "repo");
+    is_repository(&mut state, "folder", "repo");
+    send(&mut state, "m1", "folder", Some("carol"), None);
+    let remove = Command::WorkspaceRemove {
+        workspace_id: "work".into(),
+        apply: true,
+    };
+    records::run_ok(&mut state, "remove", remove, 10);
+    assert!(state.messages().values().all(|held| held.is_empty()));
+}
+
+#[test]
 fn a_restart_drops_nothing_a_session_has_not_heard() {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob", "carol"]);
     send(&mut state, "m1", "work", Some("alice"), None);

@@ -6,7 +6,7 @@ folder. Part of #87 (part 2, acceptance 7).
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
 live --run-ignored only claude_land_skill::`
-([test](../../../tests/live/claude_land_skill.rs)).
+(the test went on 24 December 2026 with the queue it drove).
 
 ## Observed
 

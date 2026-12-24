@@ -22,11 +22,10 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
             .collect(),
         overlap: Vec::new(),
         target_overlap: Vec::new(),
-        same_task: false,
+        more_shared: 0,
         relation: None,
         looking: Vec::new(),
         place_told: false,
-        limited: None,
     }
 }
 
@@ -43,7 +42,7 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_changes: Vec::new(),
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
-        omitted_inflight: 0,
+        omitted_changes: 0,
         inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
@@ -115,7 +114,7 @@ fn a_peer_line_that_does_not_fit_is_not_placed() {
             .collect(),
     );
     let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
-    assert!(text.contains("more session(s) not shown"), "{text}");
+    assert!(text.contains("other session(s)"), "{text}");
     assert!(placed.peers.len() < delivered.peers.len(), "{text}");
     assert_placed_items_are_shown(&text, &placed);
     let unplaced = unplaced_keys(&delivered, Some(&placed));
@@ -203,7 +202,7 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
         })
         .collect();
     let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
-    assert!(text.contains("more notice(s) not shown"), "{text}");
+    assert!(text.contains("other change(s)"), "{text}");
     assert!(placed.notes.len() < delivered.notes.len(), "{text}");
     assert!(!placed.stale_reads.is_empty(), "{text}");
     assert!(
@@ -213,21 +212,4 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
     assert_placed_items_are_shown(&text, &placed);
     let next = &delivered.stale_reads[placed.stale_reads.len()].path;
     assert!(!text.contains(&quoted(next)), "{text}");
-}
-
-#[test]
-fn a_limited_peer_is_named_with_its_limit_and_its_task() {
-    let mut limited = peer("bob", &[]);
-    limited.limited = Some(langspan_core::Limited {
-        kind: langspan_core::LimitKind::UsageLimit,
-        resets_at_ms: Some(19 * 3_600_000),
-        at_ms: (14 * 60 + 10) * 60_000,
-    });
-    limited.intent = Some("Rename upload fields".into());
-    let (text, _) = render_briefing_placed(&briefing(vec![limited]), BRIEFING_LIMIT, None);
-    assert!(
-        text.contains("stopped on a usage limit at 14:10 UTC, resets 19:00 UTC"),
-        "{text}"
-    );
-    assert!(text.contains("Rename upload fields"), "{text}");
 }

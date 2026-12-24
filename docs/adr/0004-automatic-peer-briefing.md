@@ -74,7 +74,7 @@ stops adding peers once the result would pass 40 KiB, so a briefing always fits
 one 64 KiB frame.
 
 S's own work is what it holds, its declared intent, and every file it wrote in
-this daemon generation (the newest 32), however long ago (added 28 November
+this daemon generation, however long ago (added 28 November
 2026, issue #686). In a shared checkout those writes stay uncommitted in S's
 tree, so a peer's later edit of one, or an interface change to a name one of
 them uses, reaches S at its next tool call. A peer's side is unchanged: S
@@ -292,22 +292,6 @@ what the remote setup publishes. The comparison is by file, not by meaning or
 symbol: two tasks naming different functions in one file are told, and a name
 defined in several files points at each of them.
 
-**Same task (added later, issue #537).** Two running sessions are on the same
-task when a file one's prompt targets name is one the other's targets name or
-the other holds (a live admission). The rule is symmetric, so both sessions
-are told, and it reads only those records, never a model's judgment. Files
-both sessions merely edited or hold are `overlap`, not the same task; disjoint
-targets never match. A subagent's line to its parent and an ended session
-never carry it. The peer gets `same_task: true` (additive and defaulted on the
-wire, so an older daemon's briefing reads as false), and the line starts with
-`same task as yours: take a different part or agree who does it;` and keeps the
-peer's task line even when that line was told before. It has its own told key
-and joins the delivery signature only when true, so each session is told it
-once. That key stays told while the peer runs, even through a briefing in
-which the match lapsed (a hold expired, or a prompt pointed elsewhere), and
-goes when the peer ends. Like targets, it is a file match: two tasks naming
-different functions in one file are reported as the same task.
-
 **Presence (added later, roadmap A13).** Where a session is looking is shown
 to its peers before it writes. Reads come from the existing `source_observed`
 records with origin `read` (Claude Code `Read`, Cursor `Read`; Gemini CLI
@@ -514,3 +498,15 @@ Claim a cache saving only after comparing provider cache reads on equivalent run
 Revisit when the host changes its end events or a comparison measures the cache
 effect. [ADR 0027](0027-turn-and-batch-events.md)
 [Prompt-cache measurement](../feature-map.md#prompt-cache-effect-of-briefings)
+
+**Amended 24 December 2026.** What touches a session's files is always told,
+first; everything else is a number and `langspan brief`. The core takes out what
+was told before it chooses, so there is no longer a most-of-six that hides a
+seventh session sharing a file. 2,400 bytes stay the size of one delivery; what
+does not fit was not told and comes with the next. Sessions that share nothing
+are named at a start, and later only while there are at most six. The record of
+what was told is a set of item keys, added to and pruned; the fingerprint of the
+last text is gone. Interface changes, moves of the checkout and unreported
+changes stay on record as long as a briefing may name them (30 minutes), not for
+a number of entries, and a session's own files for the whole generation. An
+in-flight line no longer waits until no message is owed.

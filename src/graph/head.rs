@@ -172,15 +172,12 @@ impl Index {
                     .collect(),
                 None => BTreeMap::new(),
             };
-        let symbols: Vec<(String, String, String)> = self.query_all(
-            "SELECT name, kind, signature FROM symbols
-             WHERE workspace_id = ?1 AND path = ?2 AND exported = 1 ORDER BY line",
-            params![workspace_id, path],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
-        Ok(symbols
+        Ok(self
+            .symbols_in(workspace_id, path, u32::MAX)?
             .into_iter()
-            .filter_map(|(name, kind, sig)| {
+            .filter(|s| s.exported)
+            .filter_map(|s| {
+                let (name, kind, sig) = (s.name, s.kind, s.signature);
                 let kind = SymbolKind::parse(&kind)?;
                 if before.contains(&(name.as_str(), kind, signature_tokens(path, &sig))) {
                     return None;
@@ -192,17 +189,8 @@ impl Index {
             .collect())
     }
 
-    /// The workspace's in-flight symbols, in path, name, kind and signature
-    /// order, at most `limit`.
-    pub(crate) fn inflight(
-        &self,
-        workspace_id: &str,
-        limit: usize,
-    ) -> Result<Vec<InflightRow>, Failure> {
-        self.inflight_after(workspace_id, None, limit)
-    }
-
-    /// As `inflight`, from the first row after `after` in that order.
+    /// The workspace's in-flight symbols after `after`, in path, name, kind and
+    /// signature order, at most `limit`.
     pub(crate) fn inflight_after(
         &self,
         workspace_id: &str,
@@ -231,8 +219,10 @@ impl Index {
     ) -> Result<bool, Failure> {
         let enough = max_files.saturating_add(1);
         let mut files: BTreeSet<String> = self.query_all(
-            "SELECT DISTINCT path FROM symbols INDEXED BY symbols_by_name
-             WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+            &format!(
+                "SELECT DISTINCT path FROM {} WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+                self.defining(name)?
+            ),
             params![workspace_id, name, enough as i64],
             |r| r.get(0),
         )?;

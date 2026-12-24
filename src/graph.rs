@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 7;
+const SCHEMA: i64 = 11;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -72,7 +72,6 @@ mod query;
 mod write;
 
 pub use head::InflightRow;
-pub use query::{LAST_CHECK_RECORDS, MAP_ROWS, NAMES_PER_LEVEL, last_checks};
 pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
 
 impl Index {
@@ -82,8 +81,7 @@ impl Index {
     /// partial scan, a file over the size bound): it keeps what the index
     /// already holds for it and is not treated as removed. Parses at most
     /// `FILES_PER_PASS` files and stops at `deadline`; what is left is picked
-    /// up by the next call. `now_ms` (wall clock) dates a file that becomes
-    /// partial. `revision` is the workspace's registration revision when
+    /// up by the next call. `revision` is the workspace's registration revision when
     /// the scan was taken (`daemon::Registration`). Returns the interface
     /// changes it found.
     pub fn update(
@@ -92,7 +90,6 @@ impl Index {
         root: &Path,
         revision: u32,
         scan: &ScanView,
-        now_ms: u64,
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
@@ -102,7 +99,7 @@ impl Index {
             return Ok(Vec::new());
         }
         self.settled.remove(workspace_id);
-        let done = self.pass(workspace_id, root, revision, scan, now_ms, deadline);
+        let done = self.pass(workspace_id, root, revision, scan, deadline);
         let restored = self.cache_for(0);
         let notices = done?;
         restored?;
@@ -115,7 +112,6 @@ impl Index {
         root: &Path,
         revision: u32,
         scan: &ScanView,
-        now_ms: u64,
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.start_again_at(workspace_id, root, revision)?;
@@ -220,7 +216,7 @@ impl Index {
             };
             retries.clear(&batch, path)?;
             let before = self.baseline(workspace_id, path)?;
-            write_file(&batch, workspace_id, path, digest, &file, now_ms)?;
+            write_file(&batch, workspace_id, path, digest, &file)?;
             if file.graph.partial {
                 return Ok(());
             }
@@ -267,20 +263,16 @@ impl Index {
     ) -> Result<(), Failure> {
         let transaction = self.connection.transaction()?;
         for path in removed {
-            for table in ["files", "symbols", "imports", "baselines"] {
-                match moved.get(path) {
-                    Some(to) => transaction.execute(
-                        &format!(
-                            "UPDATE {table} SET path = ?3 WHERE workspace_id = ?1 AND path = ?2"
-                        ),
-                        params![workspace_id, path, to],
-                    )?,
-                    None => transaction.execute(
-                        &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                        params![workspace_id, path],
-                    )?,
-                };
-            }
+            match moved.get(path) {
+                Some(to) => transaction.execute(
+                    "UPDATE files SET path = ?3 WHERE workspace_id = ?1 AND path = ?2",
+                    params![workspace_id, path, to],
+                )?,
+                None => transaction.execute(
+                    "DELETE FROM files WHERE workspace_id = ?1 AND path = ?2",
+                    params![workspace_id, path],
+                )?,
+            };
             for table in ["inflight_files", "inflight", "retries"] {
                 transaction.execute(
                     &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
@@ -329,9 +321,9 @@ impl Index {
 #[cfg(test)]
 mod review_regressions {
     use super::*;
-    use super::{head::*, query::*, write::*};
-    use langspan_core::{GraphCoverage, SymbolRef};
-    use langspan_graph::{Language, MAX_SOURCE_BYTES};
+    use super::{head::*, write::*};
+    use langspan_core::GraphCoverage;
+    use langspan_graph::MAX_SOURCE_BYTES;
     use rusqlite::OptionalExtension;
     use std::fs;
     use std::time::Duration;
@@ -353,14 +345,13 @@ mod review_regressions {
 
     /// Write files and index the whole set, as a scan would.
     fn pass(dir: &Dir, index: &mut Index, files: &[(&str, &str)]) -> Vec<Notice> {
-        pass_at(dir, index, files, NOW, Duration::from_secs(10))
+        pass_at(dir, index, files, Duration::from_secs(10))
     }
 
     fn pass_at(
         dir: &Dir,
         index: &mut Index,
         files: &[(&str, &str)],
-        now_ms: u64,
         budget: Duration,
     ) -> Vec<Notice> {
         let mut digests = BTreeMap::new();
@@ -378,7 +369,7 @@ mod review_regressions {
             ..ScanView::default()
         };
         index
-            .update("w", &dir.0, 0, &scan, now_ms, Instant::now() + budget)
+            .update("w", &dir.0, 0, &scan, Instant::now() + budget)
             .unwrap()
     }
 
@@ -409,7 +400,7 @@ mod review_regressions {
         }
         let far = Instant::now() + Duration::from_secs(30);
         let failed = index
-            .update("w", &dir.0, 0, &scan, NOW, far)
+            .update("w", &dir.0, 0, &scan, far)
             .map(|notices| notices.len())
             .unwrap_err();
         assert!(failed.to_string().contains("on purpose"), "{failed}");
@@ -422,12 +413,13 @@ mod review_regressions {
         let path = dir.0.join("graph.sqlite3");
         let wal = dir.0.join("graph.sqlite3-wal");
         let reader = Index::open_reader(&path).unwrap();
+        let upload = ("src/api.rs", "pub fn upload() {}\n");
         pass(&dir, &mut writer, &[CALLER]);
         for round in 0..8 {
             let snapshot = reader.connection.unchecked_transaction().unwrap();
             let symbols = reader.symbol("w", "upload", 10).unwrap();
             assert!(symbols.is_empty());
-            pass(&dir, &mut writer, &[UPLOAD, CALLER]);
+            pass(&dir, &mut writer, &[upload, CALLER]);
             let pinned = fs::metadata(&wal).unwrap().len();
             assert!(pinned > 0);
             assert!(reader.symbol("w", "upload", 10).unwrap().is_empty());
@@ -436,7 +428,6 @@ mod review_regressions {
                 &dir.0,
                 0,
                 &ScanView::default(),
-                NOW,
                 Instant::now() + Duration::from_secs(10),
             );
             let error = deferred.unwrap_err().to_string();
@@ -458,10 +449,10 @@ mod review_regressions {
         }
     }
 
-    fn blind(index: &Index, root: &Path, limit: u32) -> (langspan_core::BlindSpots, GraphCoverage) {
-        index
-            .with_coverage(&of(root), |index| index.blind_spots("w", limit))
-            .unwrap()
+    /// How many supported files the index cannot answer for.
+    fn blind(index: &Index, root: &Path) -> u32 {
+        let ((), coverage) = index.with_coverage(&of(root), |_| Ok(())).unwrap();
+        coverage.blind_in_scope
     }
 
     /// Answers are for the workspace's current registration: until the
@@ -534,62 +525,38 @@ mod review_regressions {
     const BROKEN: (&str, &str) = ("src/broken.rs", "pub fn half( {{{\n");
 
     #[test]
-    fn blind_spots_name_partial_never_clean_and_waiting_files() {
+    fn partial_and_waiting_files_are_counted_as_blind() {
         let (dir, mut index) = setup("blind");
         let api = ("src/api.rs", "pub fn upload() {}\n");
         pass(&dir, &mut index, &[api, BROKEN, CALLER]);
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert_eq!(
-            spots.partial,
-            [langspan_core::PartialFile {
-                path: "src/broken.rs".into(),
-                since_ms: NOW
-            }]
-        );
-        assert_eq!(spots.never_clean, ["src/broken.rs"], "no clean parse yet");
-        assert!(spots.waiting.is_empty() && spots.too_large.is_empty());
-        assert_eq!(coverage.blind_in_scope, 1);
+        assert_eq!(blind(&index, &dir.0), 1);
 
         let later = ("src/broken.rs", "pub fn half( {{{ x\n");
         pass_at(
             &dir,
             &mut index,
             &[api, later, CALLER],
-            NOW + 60_000,
             Duration::from_secs(10),
         );
-        assert_eq!(blind(&index, &dir.0, 10).0.partial[0].since_ms, NOW);
+        assert_eq!(blind(&index, &dir.0), 1);
 
         let fixed = ("src/broken.rs", "pub fn half() {}\n");
         pass(&dir, &mut index, &[api, fixed, CALLER]);
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert_eq!(spots, langspan_core::BlindSpots::default());
-        assert_eq!(coverage.blind_in_scope, 0);
+        assert_eq!(blind(&index, &dir.0), 0);
 
         let changed = ("src/api.rs", "pub fn upload(x: u8) {}\n");
-        pass_at(
-            &dir,
-            &mut index,
-            &[changed, fixed, CALLER],
-            NOW,
-            Duration::ZERO,
-        );
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert_eq!(spots.waiting, ["src/api.rs"]);
-        assert_eq!((spots.totals.waiting, coverage.blind_in_scope), (1, 1));
+        pass_at(&dir, &mut index, &[changed, fixed, CALLER], Duration::ZERO);
+        assert_eq!(blind(&index, &dir.0), 1);
         pass(&dir, &mut index, &[changed, fixed, CALLER]);
-        assert!(blind(&index, &dir.0, 10).0.waiting.is_empty());
+        assert_eq!(blind(&index, &dir.0), 0);
     }
 
     #[test]
-    fn a_file_over_the_parse_bound_is_too_large_and_not_waiting() {
+    fn a_file_over_the_parse_bound_is_counted_as_blind() {
         let (dir, mut index) = setup("oversize");
         let big = format!("// {}\n", "x".repeat(MAX_SOURCE_BYTES));
         pass(&dir, &mut index, &[("src/big.rs", &big), CALLER]);
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert_eq!(spots.too_large, ["src/big.rs"]);
-        assert!(spots.waiting.is_empty(), "{spots:?}");
-        assert_eq!(coverage.blind_in_scope, 1);
+        assert_eq!(blind(&index, &dir.0), 1);
         let oversize: Option<String> = index
             .connection
             .query_row(
@@ -604,9 +571,7 @@ mod review_regressions {
             &mut index,
             &[("src/big.rs", "pub fn small() {}\n"), CALLER],
         );
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert!(spots.too_large.is_empty(), "{spots:?}");
-        assert_eq!(coverage.blind_in_scope, 0);
+        assert_eq!(blind(&index, &dir.0), 0);
     }
 
     #[test]
@@ -621,7 +586,7 @@ mod review_regressions {
             ..ScanView::default()
         };
         let far = Instant::now() + Duration::from_secs(10);
-        index.update("w", &dir.0, 0, &scan, NOW, far).unwrap();
+        index.update("w", &dir.0, 0, &scan, far).unwrap();
         let oversize: Option<String> = index
             .connection
             .query_row(
@@ -636,37 +601,18 @@ mod review_regressions {
         );
         fs::write(dir.0.join("src/api.rs"), small).unwrap();
         let far = Instant::now() + Duration::from_secs(10);
-        index.update("w", &dir.0, 0, &scan, NOW, far).unwrap();
-        let (spots, coverage) = blind(&index, &dir.0, 10);
-        assert_eq!(spots, langspan_core::BlindSpots::default());
-        assert_eq!(coverage.blind_in_scope, 0);
+        index.update("w", &dir.0, 0, &scan, far).unwrap();
+        assert_eq!(blind(&index, &dir.0), 0);
     }
 
     #[test]
-    fn a_capped_list_is_the_same_on_every_call() {
-        let (dir, mut index) = setup("cap");
-        let names: Vec<String> = (0..5).map(|n| format!("src/b{n}.rs")).collect();
-        let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), BROKEN.1)).collect();
-        pass(&dir, &mut index, &files);
-        let first = blind(&index, &dir.0, 2).0;
-        assert_eq!(first, blind(&index, &dir.0, 2).0);
-        let paths: Vec<&str> = first
-            .partial
-            .iter()
-            .map(|file| file.path.as_str())
-            .collect();
-        assert_eq!(paths, ["src/b0.rs", "src/b1.rs"]);
-        assert_eq!(first.totals.partial, 5);
-    }
-
-    #[test]
-    fn impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file() {
+    fn a_name_mentioned_only_by_a_partial_file_counts_one_blind_file() {
         let (dir, mut index) = setup("scope");
         let api = ("src/api.rs", "pub fn lonely() {}\n");
         let user = ("src/user.rs", "fn caller() { lonely(); }\nfn half( {{{\n");
         pass(&dir, &mut index, &[api, user]);
-        let ((_, references), coverage) = index
-            .with_coverage(&of(&dir.0), |index| index.impact("w", "src/api.rs", 10))
+        let (references, coverage) = index
+            .with_coverage(&of(&dir.0), |index| index.references("w", "lonely", 10))
             .unwrap();
         assert_eq!(coverage.partial_files, 1);
         assert_eq!(coverage.blind_in_scope, 1);
@@ -678,7 +624,7 @@ mod review_regressions {
     }
 
     #[test]
-    fn files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan() {
+    fn files_a_real_scan_did_not_read_are_counted_as_blind() {
         let (dir, mut index) = setup("scan");
         let root = fs::canonicalize(&dir.0).unwrap();
         let status = std::process::Command::new("git")
@@ -691,11 +637,6 @@ mod review_regressions {
         for name in ["a", "b", "c"] {
             fs::write(root.join(format!("src/{name}.rs")), "pub fn f() {}\n").unwrap();
         }
-        fs::create_dir_all(root.join("z")).unwrap();
-        for n in 0..10 {
-            fs::write(root.join(format!("z/C{n}.scala")), "class C {}\n").unwrap();
-        }
-        fs::write(root.join("z/README.md"), "notes\n").unwrap();
         let limits = crate::git::observer::Limits {
             max_file_bytes: 100,
             ..crate::git::observer::Limits::default()
@@ -708,77 +649,13 @@ mod review_regressions {
                 &root,
                 0,
                 &scan,
-                NOW,
                 Instant::now() + Duration::from_secs(10),
             )
             .unwrap();
-        let (spots, coverage) = blind(&index, &root, 10);
-        assert_eq!(spots.too_large, ["src/0huge.rs"]);
-        assert_eq!(spots.unscanned, ["src/c.rs"]);
-        assert_eq!(
-            spots.unsupported_languages,
-            [langspan_core::LanguageCount {
-                extension: ".scala".into(),
-                files: 10
-            }]
-        );
-        assert_eq!((spots.totals.too_large, spots.totals.unscanned), (1, 1));
-        assert_eq!(coverage.blind_in_scope, 2);
+        assert_eq!(blind(&index, &root), 2);
     }
-
-    /// A language gains a grammar: its files are indexed and counted in
-    /// coverage, so they are no longer reported as another language.
-    #[test]
-    fn no_indexed_extension_is_reported_as_another_language() {
-        for extension in OTHER_SOURCE {
-            assert_eq!(
-                Language::for_path(&format!("src/a.{extension}")),
-                None,
-                ".{extension} is indexed"
-            );
-        }
-        assert_eq!(
-            Language::for_path("src/main/java/shop/Orders.java"),
-            Some(Language::Java)
-        );
-        assert_eq!(
-            Language::for_path("src/Shop/Orders.cs"),
-            Some(Language::CSharp)
-        );
-        assert_eq!(Language::for_path("lib/orders.rb"), Some(Language::Ruby));
-        assert_eq!(Language::for_path("src/Orders.php"), Some(Language::Php));
-        assert_eq!(Language::for_path("src/orders.cpp"), Some(Language::Cpp));
-        assert_eq!(Language::for_path("src/Orders.kt"), Some(Language::Kotlin));
-        assert_eq!(
-            Language::for_path("build.gradle.kts"),
-            Some(Language::Kotlin)
-        );
-        assert_eq!(
-            Language::for_path("Sources/Shop/Orders.swift"),
-            Some(Language::Swift)
-        );
-        assert_eq!(
-            Language::for_path("include/orders.hpp"),
-            Some(Language::CppHeader)
-        );
-        assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
-        assert_eq!(
-            Language::for_path("include/orders.h"),
-            Some(Language::CHeader)
-        );
-    }
-
-    const NOW: u64 = 1_700_000_000_000;
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
-
-    fn reached(level: &langspan_core::ImpactLevel) -> Vec<(&str, &str, &str)> {
-        level
-            .files
-            .iter()
-            .map(|file| (file.path.as_str(), file.via.as_str(), file.from.as_str()))
-            .collect()
-    }
 
     /// `a.rs` exports `alpha`, `b.rs` mentions it and exports `beta`,
     /// `c.rs` mentions `beta` and exports `gamma`, which `a.rs` mentions.
@@ -788,152 +665,25 @@ mod review_regressions {
         ("src/c.rs", "pub fn gamma() { beta(); }\n"),
     ];
 
-    /// `symbol_paths` from `from` to `to` in workspace `w`, with the real
-    /// bounds and a generous deadline: (chains as `PATH:LINE NAME` steps,
-    /// edges visited, truncated).
-    fn chains(index: &Index, from: &str, to: &str, hops: u32) -> (Vec<Vec<String>>, u32, bool) {
-        let (paths, edges, truncated) = index
-            .symbol_paths(
-                "w",
-                (from, to),
-                hops,
-                langspan_core::MAX_PATH_EDGES,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .unwrap();
-        let steps = paths
-            .iter()
-            .map(|path| {
-                path.steps
-                    .iter()
-                    .map(|step| format!("{}:{} {}", step.path, step.line, step.name))
-                    .collect()
-            })
-            .collect();
-        (steps, edges, truncated)
-    }
-
     #[test]
-    fn a_deadline_passed_while_expanding_callees_stops_the_search_and_says_so() {
-        let (dir, mut index) = setup("paths-late-callee");
-        pass(
-            &dir,
-            &mut index,
-            &[
-                (
-                    "src/a.rs",
-                    "fn handler() {\n    one();\n    two();\n    three();\n}\n",
-                ),
-                ("src/b.rs", "fn one() {}\nfn two() {}\nfn three() {}\n"),
-            ],
-        );
-        let mut asked = 0;
-        let (paths, edges, truncated) = index
-            .symbol_paths_by(
-                "w",
-                ("handler", "three"),
-                1,
-                langspan_core::MAX_PATH_EDGES,
-                || {
-                    asked += 1;
-                    asked > 1
-                },
-            )
-            .unwrap();
-        assert!(paths.is_empty(), "{paths:?}");
-        assert_eq!(edges, 0);
-        assert!(truncated, "the deadline cut the search");
-        let (found, edges, truncated) = chains(&index, "handler", "three", 1);
-        assert_eq!(found, [["src/a.rs:4 handler", "src/b.rs:3 three"]]);
-        assert!(edges == 3 && !truncated);
-    }
-
-    /// Issue #52, sixth criterion, with the clock held still: a search with
-    /// more edges than `MAX_PATH_EDGES` stops at exactly that many and says
-    /// `truncated`. The daemon's time budget can stop the same search sooner
-    /// on a loaded machine, so the exact count is checked here.
-    #[test]
-    fn a_search_never_late_stops_at_exactly_its_edge_bound() {
-        let (dir, mut index) = setup("paths-edge-bound");
-        let mut hub = String::from("def hub():\n");
-        for n in 0..=langspan_core::MAX_PATH_EDGES {
-            hub.push_str(&format!("    f{n}()\n"));
-        }
-        let files = [
-            ("hub.py", hub.as_str()),
-            ("goal.py", "def goal():\n    return 1\n"),
-        ];
-        pass(&dir, &mut index, &files);
-        let (paths, edges, truncated) = index
-            .symbol_paths_by(
-                "w",
-                ("hub", "goal"),
-                4,
-                langspan_core::MAX_PATH_EDGES,
-                || false,
-            )
-            .unwrap();
-        assert!(paths.is_empty(), "{paths:?}");
-        assert_eq!(edges, langspan_core::MAX_PATH_EDGES);
-        assert!(truncated, "the edge bound cut the search");
-    }
-
-    #[test]
-    fn a_map_area_is_a_module_path_cut_to_its_depth() {
-        for (path, depth, area) in [
-            ("src/api.ts", 1, "src/api"),
-            ("src/api/index.ts", 1, "src/api"),
-            ("src/api/handler.ts", 1, "src/api"),
-            ("src/api/handler.ts", 2, "src/api/handler"),
-            ("src/lib.rs", 1, "src"),
-            ("src/store/mod.rs", 3, "src/store"),
-            ("pkg/store/store.go", 1, "pkg/store"),
-            ("app/__init__.py", 1, "app"),
-            ("main.go", 1, "."),
-            ("setup.py", 2, "setup"),
-            ("src/api.v1.ts", 1, "src/api.v1"),
-            ("src/api.v2.ts", 1, "src/api.v2"),
-            ("src/api.test.ts", 1, "src/api.test"),
-            ("src/.eslintrc.js", 1, "src/.eslintrc"),
-            ("src/api.d.ts", 1, "src/api"),
-            ("src/api/index.d.ts", 1, "src/api"),
-            ("src/api/index.test.ts", 2, "src/api/index.test"),
-            ("src/README", 1, "src/README"),
-            ("src/lib.ts", 1, "src/lib"),
-            ("tools/main.py", 1, "tools/main"),
-            ("src/index.py", 1, "src/index"),
-            ("src/main.rs", 1, "src"),
-        ] {
-            assert_eq!(map_area(path, depth), area, "{path} at {depth}");
-        }
-    }
-
-    #[test]
-    fn levels_and_coverage_come_from_one_snapshot() {
-        let (dir, mut index) = setup("levels-snapshot");
+    fn an_answer_and_its_coverage_come_from_one_snapshot() {
+        let (dir, mut index) = setup("snapshot");
         pass(&dir, &mut index, &CHAIN);
         let reader = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
-        let (two, coverage) = reader
+        let (found, coverage) = reader
             .with_coverage(&of(&dir.0), |reader| {
-                let two = reader.impact_levels(
-                    "w",
-                    "src/a.rs",
-                    2,
-                    Instant::now() + Duration::from_secs(10),
-                )?;
+                let found = reader.references("w", "beta", 10)?;
                 let more = ("src/d.rs", "fn d() { beta(); }\n");
                 pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], more]);
-                Ok(two)
+                Ok(found)
             })
             .unwrap();
-        assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
+        assert_eq!(found.len(), 1);
         assert_eq!(coverage.indexable_files, 3, "{coverage:?}");
         let (after, coverage) = reader
-            .with_coverage(&of(&dir.0), |reader| {
-                reader.impact_levels("w", "src/a.rs", 2, Instant::now() + Duration::from_secs(10))
-            })
+            .with_coverage(&of(&dir.0), |reader| reader.references("w", "beta", 10))
             .unwrap();
-        assert_eq!(after[1].files.len(), 2);
+        assert_eq!(after.len(), 2);
         assert_eq!(coverage.indexable_files, 4);
     }
 
@@ -1276,54 +1026,6 @@ mod review_regressions {
         assert_eq!((coverage.indexable_files, coverage.current_files), (2, 2));
     }
 
-    const UPLOAD: (&str, &str) = (
-        "src/api.rs",
-        "pub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\npub fn other() -> u8 { 1 }\n",
-    );
-    const CLI: (&str, &str) = ("src/cli.rs", "fn main() {\n    api::upload(\"a\");\n}\n");
-    const WEB: (&str, &str) = (
-        "src/web.rs",
-        "fn serve() {\n\n    upload(\"b\");\n    upload(\"c\");\n}\n",
-    );
-
-    fn upload_with_detail(index: &Index) -> SymbolRef {
-        let mut symbol = index.symbol("w", "upload", 10).unwrap().remove(0);
-        index.add_detail("w", &mut symbol).unwrap();
-        symbol
-    }
-
-    #[test]
-    fn detail_counts_the_calls_inside_a_definition_and_its_callers_elsewhere() {
-        let (dir, mut index) = setup("detail");
-        pass(&dir, &mut index, &[UPLOAD, CLI, WEB]);
-        let upload = upload_with_detail(&index);
-        let call = |name: &str, count, line| langspan_core::CallCount {
-            name: name.into(),
-            count,
-            line,
-        };
-        assert_eq!(
-            upload.calls.as_deref(),
-            Some(&[call("open", 2, 2), call("hash", 1, 4)][..])
-        );
-        assert_eq!(
-            upload.callers,
-            Some(langspan_core::Callers {
-                count: 3,
-                sites: vec![
-                    "src/cli.rs:2".into(),
-                    "src/web.rs:3".into(),
-                    "src/web.rs:4".into()
-                ],
-            })
-        );
-        let plain = index.symbol("w", "upload", 10).unwrap().remove(0);
-        assert_eq!(
-            (plain.body_digest, plain.calls, plain.callers),
-            (None, None, None)
-        );
-    }
-
     /// Run Git in `dir` and return its trimmed standard output.
     fn git(dir: &Path, args: &[&str]) -> String {
         let output = std::process::Command::new("git")
@@ -1384,7 +1086,7 @@ mod review_regressions {
 
     fn update(dir: &Dir, index: &mut Index, scan: &ScanView) {
         let far = Instant::now() + Duration::from_secs(30);
-        index.update("w", &dir.0, 0, scan, NOW, far).unwrap();
+        index.update("w", &dir.0, 0, scan, far).unwrap();
     }
 
     /// The in-flight set, as `path: name`.

@@ -1,4 +1,4 @@
-//! `langspan install`, `uninstall`, `hooks`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
+//! `langspan install`, `uninstall`, `hooks` and `setup`: the user-level and project installs.
 
 mod brand;
 mod grok_flag;
@@ -12,7 +12,7 @@ mod plan;
 use super::doctor::doctor;
 use super::options::{no_unused_options, presence, switch};
 use super::skill;
-use super::task_skills::{SHARED, plan_all, plan_retired};
+use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -50,7 +50,6 @@ pub fn hooks(
         executable: registration.executable.clone(),
         state_dir: registration.state_dir.clone(),
         hooked_host: None,
-        accept_push: false,
     });
     let registration = registration.as_ref();
     let server = server.as_ref();
@@ -236,8 +235,6 @@ pub enum Mode {
     Plan,
     /// One line per file, no file's text: `setup` says how to apply it.
     Brief,
-    /// The same lines, returned and not printed.
-    List,
     Apply,
     /// Apply, and leave how to work to setup's last lines.
     ApplyInSetup,
@@ -287,19 +284,6 @@ fn hooked_tools_option(
         None | Some("all") => Ok(false),
         Some("hooked") => Ok(true),
         Some(other) => Err(format!("--mcp-tools takes all or hooked, not {other:?}").into()),
-    }
-}
-
-/// `install --accept-push on|off` (ADR 0048), default off.
-fn accept_push_option(
-    options: &mut BTreeMap<String, String>,
-    install: bool,
-) -> Result<bool, crate::Error> {
-    match options.remove("--accept-push").as_deref() {
-        Some(_) if !install => Err("--accept-push is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
-        Some(other) => Err(format!("--accept-push takes on or off, not {other:?}").into()),
     }
 }
 
@@ -400,13 +384,13 @@ fn grok_status_line<'a>(
 }
 
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
-/// for each chosen host, and on uninstall the coordinator's login service.
+/// for each chosen host, and on uninstall the coordinator.
 /// Every file is planned, and every refusal raised, before anything is
-pub fn user_install(
+fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
-) -> Result<(usize, Option<serde_json::Value>, Vec<String>), crate::Error> {
+) -> Result<(usize, Option<serde_json::Value>), crate::Error> {
     use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
@@ -431,7 +415,6 @@ pub fn user_install(
         );
     }
     let hooked_tools = hooked_tools_option(options, install)?;
-    let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
@@ -515,7 +498,6 @@ pub fn user_install(
                         executable: executable.clone(),
                         state_dir: state_dir.clone(),
                         hooked_host,
-                        accept_push: accept_push && vendor == Vendor::ClaudeCode,
                     },
                 )
             })
@@ -640,7 +622,7 @@ pub fn user_install(
                 if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 } else if let Some(settings) = hooks::read(&files.hooks)?.filter(|_| !install) {
-                    notes.extend(crate::swarm::requirements::codex::kept_approval(
+                    notes.extend(crate::cli::codex_hooks::kept_approval(
                         &files.hooks,
                         &files.mcp,
                         &settings,
@@ -662,9 +644,6 @@ pub fn user_install(
         notes.extend(note);
     }
     let (mut skills, mut task_skills) = (Vec::new(), Vec::new());
-    if vendors.contains(&Vendor::ClaudeCode) {
-        task_skills.extend(plan_retired(&home.files(Vendor::ClaudeCode).config_dir)?);
-    }
     let program = install.then_some(executable.as_path());
     let shared = with_skill && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
     for &vendor in vendors.iter().filter(|_| with_skill || !install) {
@@ -690,7 +669,7 @@ pub fn user_install(
         changed += push_hook(&home, program, install, &output)?;
     }
     if !install {
-        changed += remove_service(&home, apply)? + stop_coordinator(&state_dir, apply)?;
+        changed += stop_coordinator(&state_dir, apply)?;
     }
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
@@ -703,7 +682,7 @@ pub fn user_install(
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    for note in notes.iter().filter(|_| mode != Mode::List) {
+    for note in &notes {
         println!("{}", brand::literal(note));
     }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
@@ -715,7 +694,7 @@ pub fn user_install(
         );
     }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
-    Ok((changed, codex_hooks, output.lines.into_inner()))
+    Ok((changed, codex_hooks))
 }
 
 fn claude_tools<'a>(
@@ -819,120 +798,41 @@ fn show_grok_import(home: &UserHome) {
     }
 }
 
-/// Starts a coordinator for `state_dir` if none runs and no login service is
-/// installed for it, waiting at most until `until`. Never fails: what
-/// happened goes to stderr as one structured line.
-pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) {
-    start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
-}
-
-fn start_for(home: Option<&UserHome>, state_dir: &std::path::Path, until: std::time::Instant) {
-    if crate::ipc::autostart::disabled() {
-        return;
-    }
-    let Ok(state_dir) = std::path::absolute(state_dir) else {
-        return;
-    };
-    if crate::ipc::client::accepts(
-        &state_dir,
-        until.min(std::time::Instant::now() + std::time::Duration::from_millis(100)),
-    ) {
-        return;
-    }
-    let executable = std::env::current_exe()
-        .map_err(crate::Error::from)
-        .and_then(|exe| Ok(crate::install::installed_executable(&exe)?));
-    let outcome = match executable {
-        Ok(executable) => {
-            let service =
-                home.is_some_and(|home| crate::install::service::installed_for(home, &state_dir));
-            let explicit = home
-                .filter(|home| home.explicit())
-                .map(|home| home.home.as_path());
-            crate::ipc::autostart::ensure(&state_dir, &executable, explicit, service, until)
-        }
-        Err(error) => {
-            crate::ipc::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
-        }
-    };
-    if let Some(line) = outcome.log_line(&state_dir) {
+/// Whether a coordinator accepts connections, started here if none did.
+pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
+    let _ = crate::hook_workspace::START.set(start_coordinator);
+    let outcome = start_for(None, state_dir, until);
+    if let Some(line) = outcome.log_line(state_dir) {
         crate::text::log_line::log_json(&line);
     }
+    outcome.is_ready()
 }
 
-/// The login service `setup` would install, as planned.
-enum ServicePlan {
-    /// No service: why, and so the coordinator is started on demand.
-    None(String),
-    /// The file and the manager already match.
-    Unchanged(PathBuf),
-    /// The file to write, its text, and what is there now.
-    Install {
-        manager: crate::install::service::Manager,
-        path: PathBuf,
-        text: String,
-        existing: Option<String>,
-    },
+pub fn start_for_a_command(state_dir: &std::path::Path) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    start_for(None, state_dir, until);
 }
 
-fn plan_service(
-    home: &UserHome,
-    executable: &std::path::Path,
+fn start_for(
+    home: Option<&UserHome>,
     state_dir: &std::path::Path,
-    restart: bool,
-) -> Result<ServicePlan, crate::Error> {
-    use crate::install::service::{self, Manager};
-    let Some(manager) = Manager::current() else {
-        return Ok(ServicePlan::None(
-            "this platform has no supported login service".into(),
-        ));
-    };
-    if home.explicit() {
-        return Ok(ServicePlan::None(
-            "--home names a home other than the login user's, whose service manager setup does not change".into(),
-        ));
-    }
-    let path = manager.file(home);
-    let existing = service::read(&path)?;
-    if let Some(existing) = &existing {
-        let named = manager.state_dir_of(existing).ok_or_else(|| {
-            format!(
-                "{} exists and LangSpan did not write it; move it aside, then run setup again",
-                path.display()
-            )
-        })?;
-        if manager == Manager::Launchd && !crate::install::same_directory(&named, state_dir) {
-            return Err(format!(
-                "{} specifies another state directory ({})",
-                path.display(),
-                named.display()
-            )
-            .into());
-        }
-    }
-    if let Err(reason) = service::manager_available(manager) {
-        return Ok(ServicePlan::None(reason));
-    }
-    let text = manager.render(executable, state_dir, &|name| std::env::var(name).ok())?;
-    let matches = existing.as_deref() == Some(text.as_str());
-    let unchanged = match manager {
-        Manager::Launchd => service::launch_agent_running_for(state_dir)? == Some(true) && matches,
-        Manager::Systemd => matches && service::systemd_running(),
-    };
-    if unchanged && !restart {
-        return Ok(ServicePlan::Unchanged(path));
-    }
-    Ok(ServicePlan::Install {
-        manager,
-        path,
-        text,
-        existing,
-    })
+    until: std::time::Instant,
+) -> crate::ipc::autostart::Outcome {
+    use crate::ipc::autostart::{Outcome, ensure};
+    let explicit = home
+        .filter(|home| home.explicit())
+        .map(|home| home.home.as_path());
+    std::path::absolute(state_dir)
+        .and_then(|state_dir| {
+            let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+            Ok(ensure(&state_dir, &executable, explicit, until))
+        })
+        .unwrap_or_else(|error| Outcome::Failed(format!("cannot find this executable: {error}")))
 }
 
 /// `setup`: one plan for the user-level install with the skill, the
-/// coordinator's login service and the state directory; one question; then
-/// the install, the service, a running coordinator and `doctor`.
+/// state directory; one question; then the install, a running coordinator
+/// and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
     if json {
         return Err(
@@ -1000,7 +900,7 @@ fn plan_and_apply(
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
-    let (files, codex_hooks, _) = user_install(true, &mut plan_options, mode)?;
+    let (files, codex_hooks) = user_install(true, &mut plan_options, mode)?;
     if options
         .get("--statusline")
         .is_some_and(|choice| choice == "on")
@@ -1010,20 +910,15 @@ fn plan_and_apply(
         );
     }
     let earlier = earlier_coordinator(&state_dir);
-    let service = plan_service(&home, &executable, &state_dir, earlier.is_some())?;
-    plan::show_service(&service, verbose);
+    println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     if let Some(version) = &earlier {
         println!(
             "  The coordinator that runs now is version {version}; it is replaced by this one, version {VERSION}."
         );
     }
-    let service_changes = matches!(service, ServicePlan::Install { .. });
-    let running = earlier.is_none()
-        && crate::ipc::client::accepts(
-            &state_dir,
-            std::time::Instant::now() + std::time::Duration::from_millis(500),
-        );
-    let set_up = files == 0 && !service_changes && running;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let set_up =
+        files == 0 && earlier.is_none() && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
     if let Some(digest) = &digest
@@ -1039,7 +934,7 @@ fn plan_and_apply(
         next_steps(&tools);
         return Ok(u8::from(!codex.settle(digest.as_deref())?));
     }
-    if !verbose && (files > 0 || service_changes) {
+    if !verbose && files > 0 {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if preview {
@@ -1069,37 +964,20 @@ fn plan_and_apply(
     if files > 0 {
         user_install(true, options, Mode::ApplyInSetup)?;
     }
-    crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    let named = home.explicit().then_some(home.home.as_path());
+    crate::ipc::autostart::remember_environment(&state_dir, named)?;
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
     }
-    match service {
-        ServicePlan::Install {
-            manager,
-            path,
-            text,
-            existing,
-        } => {
-            install_service(manager, &path, existing.as_deref(), &text, &state_dir)?;
-        }
-        ServicePlan::Unchanged(_) => {}
-        ServicePlan::None(_) => {
-            let outcome = crate::ipc::autostart::ensure(
-                &state_dir,
-                &executable,
-                home.explicit().then_some(home.home.as_path()),
-                false,
-                std::time::Instant::now() + std::time::Duration::from_secs(5),
-            );
-            plan::show_start(outcome, &state_dir);
-        }
-    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let started = crate::ipc::autostart::ensure(&state_dir, &executable, named, deadline);
+    plan::show_start(started, &state_dir);
     check_setup(&state_dir, &home)?;
     next_steps(&tools);
     if !approved {
         println!(
-            "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` or `langspan swarm start` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
+            "LangSpan is set up, except that Codex has not approved its hooks and runs none of them yet. The next `langspan setup` asks again. To take LangSpan out of Codex, run `langspan uninstall --hosts codex --apply`."
         );
     }
     Ok(u8::from(!approved))
@@ -1115,36 +993,6 @@ fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
     };
     let order = crate::install::binary_version::order(&version, VERSION);
     (order == Some(std::cmp::Ordering::Less)).then_some(version)
-}
-
-/// What `setup --hosts codex` would write and start, a line each.
-pub(super) fn codex_adds(
-    home: &UserHome,
-    state_dir: &std::path::Path,
-) -> Result<Vec<String>, crate::Error> {
-    let mut options: BTreeMap<String, String> = [("--hosts", "codex"), ("--skill", "")]
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .into();
-    if home.explicit() {
-        options.insert("--home".into(), home.home.to_string_lossy().into_owned());
-    }
-    options.insert(
-        "--state-dir".into(),
-        state_dir.to_string_lossy().into_owned(),
-    );
-    let (_, _, mut lines) = user_install(true, &mut options, Mode::List)?;
-    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    lines.push(plan::service_line(&plan_service(
-        home,
-        &executable,
-        state_dir,
-        false,
-    )?));
-    lines.push(format!(
-        "LangSpan keeps its own data in {}.",
-        state_dir.display()
-    ));
-    Ok(lines)
 }
 
 fn chosen_tools(options: &BTreeMap<String, String>) -> String {
@@ -1176,71 +1024,6 @@ fn next_steps(tools: &str) {
 const ONE_CHECKOUT: &str =
     "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
 
-/// Writes the login service file, unless it changed from `planned` since
-/// the plan was shown, and starts it, then waits up to five seconds for the
-/// coordinator to accept connections.
-fn install_service(
-    manager: crate::install::service::Manager,
-    path: &std::path::Path,
-    planned: Option<&str>,
-    text: &str,
-    state_dir: &std::path::Path,
-) -> Result<(), crate::Error> {
-    use crate::install::service;
-    use std::time::{Duration, Instant};
-    let reload = manager == service::Manager::Launchd
-        && service::launch_agent_running_for(state_dir)?.is_some();
-    // The manager creates the log as it starts the service: owner-only first.
-    drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
-        state_dir,
-    )?)?);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    crate::install::service::write(path, planned, text)?;
-    println!("Wrote {}.", path.display());
-    for step in service::start_commands(manager, path, reload) {
-        let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
-        let ran = service::run(&step.program, &args)?;
-        if !ran.success && !step.ignore_failure {
-            return Err(format!(
-                "`{} {}` failed: {}. {} is written; run that command again, or `langspan daemon` to start the coordinator by hand",
-                step.program,
-                args.join(" "),
-                ran.said,
-                path.display()
-            )
-            .into());
-        }
-    }
-    let deadline = Instant::now() + service_starts();
-    let mut ready = false;
-    while Instant::now() < deadline {
-        if crate::ipc::client::accepts(state_dir, deadline) {
-            ready = true;
-            break;
-        }
-        let next_probe = Instant::now() + Duration::from_millis(50);
-        crate::process::bounded::wait_for_deadline(next_probe.min(deadline));
-    }
-    if ready {
-        println!("Started the login service; the coordinator accepts connections.");
-    } else {
-        println!(
-            "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            brand::literal(crate::ipc::client::log_path(state_dir).display())
-        );
-    }
-    Ok(())
-}
-
-fn service_starts() -> std::time::Duration {
-    crate::text::test_setting::at_most(
-        "LANGSPAN_TEST_SERVICE_START_MS",
-        std::time::Duration::from_secs(5),
-    )
-}
-
 /// An uninstall then leaves Git's push check and the start skill.
 fn others_connected(
     home: &UserHome,
@@ -1268,7 +1051,7 @@ fn push_hook(
 ) -> Result<usize, crate::Error> {
     use crate::ownership::commit::git_hook as hook;
     if !hook::git_is_installed() {
-        output.say("Git was not found, so its settings are unchanged.".into());
+        println!("Git was not found, so its settings are unchanged.");
         return Ok(0);
     }
     let apply = output.mode.applies();
@@ -1284,63 +1067,17 @@ fn push_hook(
     };
     for change in &changes {
         let path = brand::literal(change.path.display());
-        output.say(match (install, apply) {
+        let line = match (install, apply) {
             (true, true) => format!("Added {path}."),
             (true, false) => format!(
                 "{path} would be added. It gets LangSpan's check, which Git runs before each push."
             ),
             (false, true) => format!("Removed {path}."),
             (false, false) => format!("{path} would be removed."),
-        });
+        };
+        println!("{line}");
     }
     Ok(changes.len())
-}
-
-/// On uninstall, stops and removes the login service LangSpan wrote, if
-/// any. Returns 1 when there is one to remove, else 0.
-fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
-    use crate::install::service::{self, Manager};
-    let Some(manager) = Manager::current() else {
-        return Ok(0);
-    };
-    let path = manager.file(home);
-    match service::read(&path)? {
-        None => return Ok(0),
-        Some(text) if manager.state_dir_of(&text).is_none() => {
-            println!(
-                "{} was not written by LangSpan; it was left in place.",
-                path.display()
-            );
-            return Ok(0);
-        }
-        Some(_) => {}
-    }
-    if !apply {
-        println!(
-            "The coordinator's login service {} would be stopped and removed.",
-            path.display()
-        );
-        return Ok(1);
-    }
-    if !home.explicit() {
-        for (program, args) in service::stop_commands(manager) {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            match service::run(&program, &args) {
-                Ok(ran) if ran.success => {}
-                Ok(ran) => println!("`{program} {}` said: {}", args.join(" "), ran.said),
-                Err(error) => println!("{error}"),
-            }
-        }
-    }
-    std::fs::remove_file(&path)?;
-    if !home.explicit() && manager == Manager::Systemd {
-        let _ = service::run("systemctl", &["--user", "daemon-reload"]);
-    }
-    println!(
-        "Stopped and removed the coordinator's login service {}.",
-        path.display()
-    );
-    Ok(1)
 }
 
 /// On uninstall, stops the coordinator for `state_dir`, however it was
@@ -1367,11 +1104,6 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_login_service_has_five_seconds_to_start_the_coordinator() {
-        assert_eq!(service_starts().as_secs(), 5);
-    }
 
     #[test]
     fn remove_policy_never_keeps_empty_files() {

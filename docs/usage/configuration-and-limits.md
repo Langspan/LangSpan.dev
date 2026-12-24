@@ -73,7 +73,7 @@ the CLI's; the CLI's answers are unchanged.
 | The `status` view | It leaves more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
 | A result no rule can cut, such as an oversized landing report | Replaced by the error `reply_too_large`, which keeps the operation's `exit_code` and outcome; the CLI's `--json` gives the whole answer. |
 
-History is read in bounded pages; large status snapshots remain subject to the
+Large status snapshots remain subject to the
 IPC response limit. Git observation also has explicit file, byte, branch, and
 deadline bounds; an incomplete scan does not become a complete snapshot. See
 [implementation status](../IMPLEMENTATION_STATUS.md) and the
@@ -103,7 +103,7 @@ flowchart LR
 *Figure 2. The coordinator carries out one of these commands only while
 `owner_grants` is true in `config.json`.*
 
-A dry run of `compact` or `workspace remove` is refused too.
+A dry run of `workspace remove` is refused too.
 On Unix, go to the state directory named in the refusal
 (usually `~/.local/state/langspan`).
 If `config.json` is missing, create it with mode `0600`:
@@ -206,8 +206,7 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-Stores last written before `0.70.0` are refused on open. Start `0.70.0` once on
-the store, then this build. To begin again instead, stop the daemon and move only
+Stores last written before `0.70.0` are refused on open. To begin again, stop the daemon and move only
 these files out of the state directory: `state.sqlite3`, and
 `state.sqlite3-wal` and `state.sqlite3-shm` if present
 ([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).

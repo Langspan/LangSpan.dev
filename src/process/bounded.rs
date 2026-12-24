@@ -1,6 +1,5 @@
 //! Runs a process group to a deadline, draining both pipes concurrently.
 
-use super::group::ProcessGroup;
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
@@ -17,9 +16,7 @@ pub(crate) enum BoundedOutput {
         stdout: Vec<u8>,
         stderr: Vec<u8>,
     },
-    TimedOut {
-        stderr: Vec<u8>,
-    },
+    TimedOut,
 }
 
 #[derive(Clone, Copy)]
@@ -82,17 +79,10 @@ fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, 
         .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReadPolicy {
-    ReadToEnd,
-    SingleReadBestEffort,
-}
-
 /// Keeps the bytes read so far available to the caller at its deadline.
 fn read_pipe(
     pipe: Option<impl Read + Send + 'static>,
     limit: Capture,
-    policy: ReadPolicy,
     done: mpsc::Sender<Result<(), RunError>>,
 ) -> Arc<Mutex<Vec<u8>>> {
     let bytes = Arc::new(Mutex::new(Vec::new()));
@@ -110,13 +100,10 @@ fn read_pipe(
                         {
                             break Err(e);
                         }
-                        if policy == ReadPolicy::SingleReadBestEffort
-                            || Arc::strong_count(&kept) == 1
-                        {
+                        if Arc::strong_count(&kept) == 1 {
                             break Ok(());
                         }
                     }
-                    Err(_) if policy == ReadPolicy::SingleReadBestEffort => break Ok(()),
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => break Err(RunError::Read(e)),
                 }
@@ -309,26 +296,7 @@ pub(crate) fn run_with_input(
     stderr: Capture,
 ) -> Result<BoundedOutput, RunError> {
     command.stdin(input);
-    execute(command, deadline, stdout, stderr, false)
-}
-
-/// Reads one prefix per selected pipe after the host exits. A helper may
-/// still hold the pipe open after the host has answered.
-pub(crate) fn probe(
-    mut command: super::group::GroupCommand,
-    deadline: Instant,
-    stdout: usize,
-    stderr: usize,
-) -> io::Result<BoundedOutput> {
-    command.0.stdin(Stdio::null());
-    execute(
-        &mut command.0,
-        deadline,
-        Capture::Prefix(stdout),
-        Capture::Prefix(stderr),
-        true,
-    )
-    .map_err(io::Error::from)
+    execute(command, deadline, stdout, stderr)
 }
 
 fn execute(
@@ -336,40 +304,24 @@ fn execute(
     deadline: Instant,
     stdout_limit: Capture,
     stderr_limit: Capture,
-    after_exit: bool,
 ) -> Result<BoundedOutput, RunError> {
     if Instant::now() >= deadline {
-        return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+        return Ok(BoundedOutput::TimedOut);
     }
     command
         .stdout(stdout_limit.stdio())
         .stderr(stderr_limit.stdio());
     let (mut child, group) = super::group::spawn(command).map_err(RunError::Spawn)?;
     let result = (|| {
-        let mut status = None;
-        if after_exit {
-            status = poll_until(deadline, Duration::from_millis(1), || child.try_wait())
-                .map_err(RunError::Wait)?;
-            if status.is_none() {
-                return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
-            }
-        }
         let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
         let (tx, rx) = mpsc::channel();
-        let policy = if after_exit {
-            ReadPolicy::SingleReadBestEffort
-        } else {
-            ReadPolicy::ReadToEnd
-        };
-        let stdout = read_pipe(child.stdout.take(), stdout_limit, policy, tx.clone());
-        let stderr = read_pipe(child.stderr.take(), stderr_limit, policy, tx);
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, tx);
         for _ in 0..pipes {
             match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(read) => read?,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    return Ok(BoundedOutput::TimedOut {
-                        stderr: std::mem::take(&mut *buffer(&stderr)?),
-                    });
+                    return Ok(BoundedOutput::TimedOut);
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(RunError::Read(io::Error::other(
@@ -379,160 +331,26 @@ fn execute(
             }
         }
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
-        let status = match status {
-            Some(status) => Some(status),
-            None => poll_until(deadline, Duration::from_millis(1), || child.try_wait())
-                .map_err(RunError::Wait)?,
-        };
-        Ok(match status {
+        Ok(match wait_until(&mut child, deadline)? {
             Some(status) => BoundedOutput::Exited {
                 status,
                 stdout: std::mem::take(&mut *buffer(&stdout)?),
                 stderr,
             },
-            None => BoundedOutput::TimedOut { stderr },
+            None => BoundedOutput::TimedOut,
         })
     })();
 
-    // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
+    // Successful helpers (a Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
         stop(child, &group).map_err(RunError::Wait)?;
     }
     result
 }
 
-pub(super) struct OwnedChild {
-    child: Child,
-    group: Option<ProcessGroup>,
-    _parent_watch: parent_watch::ParentWatch,
-}
-
-impl OwnedChild {
-    pub(super) fn start(
-        program: impl AsRef<std::ffi::OsStr>,
-        configure: impl FnOnce(&mut Command),
-    ) -> io::Result<Self> {
-        let mut command = Command::new(program);
-        configure(&mut command);
-        let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
-        Ok(Self {
-            child,
-            group: Some(group),
-            _parent_watch: watch,
-        })
-    }
-
-    pub(super) fn has_exited(&mut self) -> io::Result<bool> {
-        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-        let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
-    }
-
-    pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
-        self.cancel();
-        self.child.wait()
-    }
-
-    pub(super) fn cancel(&mut self) {
-        if let Some(group) = self.group.take() {
-            let _ = group.kill();
-            let _ = self.child.kill();
-        }
-    }
-}
-
-impl Drop for OwnedChild {
-    fn drop(&mut self) {
-        let _ = self.stop_and_reap();
-    }
-}
-
-mod parent_watch {
-    use crate::process::group::{ProcessGroup, spawn};
-    use rustix::process::Pid;
-    use std::{
-        io,
-        os::unix::process::CommandExt,
-        process::{Child, Command, Stdio},
-    };
-
-    pub(super) struct ParentWatch {
-        monitor: Child,
-        group_leader: Child,
-    }
-
-    impl ParentWatch {
-        pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup, Self)> {
-            let (until_monitor_exits, keep_group_alive) = io::pipe()?;
-            let (mut group_leader, group) = spawn(
-                Command::new("/bin/cat")
-                    .env_clear()
-                    .stdin(until_monitor_exits)
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null()),
-            )?;
-            let monitor = Command::new("/bin/sh")
-                .env_clear()
-                .args([
-                    "-c",
-                    "read -r end; kill -9 \"-$1\"",
-                    "langspan-parent-watch",
-                ])
-                .arg(group_leader.id().to_string())
-                .stdin(Stdio::piped())
-                .stdout(keep_group_alive)
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn();
-            let monitor = match monitor {
-                Ok(monitor) => monitor,
-                Err(error) => {
-                    let _ = group_leader.wait();
-                    return Err(error);
-                }
-            };
-            let watch = Self {
-                monitor,
-                group_leader,
-            };
-            let child = command
-                .process_group(Pid::from_child(&watch.group_leader).as_raw_pid())
-                .spawn()?;
-            Ok((child, group, watch))
-        }
-    }
-
-    impl Drop for ParentWatch {
-        fn drop(&mut self) {
-            let _ = self.monitor.wait();
-            let _ = self.group_leader.wait();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A swarm host's probe has answered once the host exits, even while a
-    /// helper it started still holds its stdout.
-    #[test]
-    fn a_finished_probe_does_not_wait_for_a_helper_holding_stdout() {
-        let command =
-            crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
-                command.args(["-c", "sleep 30 & echo $!"]);
-            });
-        let deadline = Instant::now() + Duration::from_secs(15);
-        let BoundedOutput::Exited { status, stdout, .. } =
-            probe(command, deadline, 512, 0).unwrap()
-        else {
-            panic!("the probe exited and wrote its reply");
-        };
-        assert!(status.success());
-        let pid = String::from_utf8(stdout).unwrap().trim().parse().unwrap();
-        let pid = rustix::process::Pid::from_raw(pid).unwrap();
-        rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
-    }
 
     #[test]
     fn captures_bounded_stdout_and_stderr_without_deadlocking() {
@@ -560,7 +378,7 @@ mod tests {
                 assert_eq!(stderr.len(), 4096);
                 assert!(stderr.iter().all(|b| *b == b'b'));
             }
-            BoundedOutput::TimedOut { .. } => panic!("unexpected timeout"),
+            BoundedOutput::TimedOut => panic!("unexpected timeout"),
         }
     }
 
@@ -576,7 +394,7 @@ mod tests {
             Capture::Prefix(4096),
         )
         .unwrap();
-        assert!(matches!(result, BoundedOutput::TimedOut { .. }));
+        assert!(matches!(result, BoundedOutput::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 

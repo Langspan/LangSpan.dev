@@ -55,7 +55,6 @@ jobs:
             tools/gate-checks
             scripts/gate-checks.sh
             scripts/content-blocklist.txt
-            scripts/ratchets/file-ceilings.tsv
             .github/workflows/decision-oracle.yml
             scripts/frozen-decision-oracle.sh
             .langspan/decision-approvals.json
@@ -65,13 +64,11 @@ jobs:
             scripts/check.sh
             scripts/test-foreign-home.sh
             .config/nextest.toml
-            scripts/demo-two-developers.sh
             scripts/ci-changes.sh
             scripts/install-ci-tools.sh
             .github/workflows/macos-postmerge.yml
             scripts/ci-shard-results.sh
             .github/workflows/test-integrity.yml
-            scripts/verify-promotion.sh
             scripts/land-gate.sh
             scripts/green-sha.sh
             .github/workflows/incident-guard.yml
@@ -81,7 +78,7 @@ jobs:
           # Land also requires review for repository policy, settings and security code.
           one_way=(
             "${hosted_policy[@]}" .github .langspan SECURITY.md src/security
-            crates/langspan-core/src/authority.rs src/swarm/codex_sandbox.rs
+            crates/langspan-core/src/authority.rs
             src/install/settings.rs src/fs/settings_file.rs
           )
           if ! paths=$(git diff --name-only origin/main...HEAD --no-renames --ignore-submodules=none -- "${one_way[@]}"); then

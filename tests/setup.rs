@@ -1,13 +1,6 @@
 #![cfg(unix)]
-//! `langspan setup`, the coordinator's login service and the on-demand
-//! start (issue #159), against a temporary home, real hook processes and a
-//! real daemon.
-//!
-//! The systemd test puts a stand-in `systemctl` first on `PATH`: the
-//! machine's own user manager is never touched. The stand-in records each
-//! call and, on `restart`, runs the unit's `ExecStart` line, so the daemon
-//! the unit names is the one that runs. `systemd-analyze verify`, where
-//! installed, checks the unit as systemd parses it.
+//! `langspan setup` and the on-demand start (issue #159), against a temporary
+//! home, real hook processes and a real daemon.
 
 #[path = "setup/codex_approval.rs"]
 mod codex_approval;
@@ -16,10 +9,10 @@ mod guide;
 mod support;
 
 use langspan::ipc::client;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
@@ -46,7 +39,6 @@ impl Base {
     fn home(&self) -> PathBuf {
         self.0.join("home")
     }
-    #[cfg(target_os = "linux")]
     fn state_dir(&self) -> PathBuf {
         self.home().join(".local/state/langspan")
     }
@@ -286,13 +278,13 @@ fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
 }
 
 #[test]
-fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_nothing() {
+fn setup_yes_starts_a_coordinator_and_a_second_run_changes_nothing() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
     let output = base.run(&["setup", "--home", &home, "--yes"], None);
     let shown = text(&output);
     assert!(shown.contains("Wrote "), "{shown}");
-    assert!(shown.contains("No login service: --home names"), "{shown}");
+    assert!(shown.contains("starts it when it finds none"), "{shown}");
     assert!(
         shown.contains("Started a coordinator in the background"),
         "{shown}"
@@ -441,211 +433,6 @@ fn setup_refuses_apply_and_json() {
     }
 }
 
-/// A stand-in `systemctl` in `bin` that records its arguments in `calls`
-/// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
-/// `ExecStart` in the background, as the user manager would.
-#[cfg(target_os = "macos")]
-#[test]
-fn setup_refuses_another_state_dirs_loaded_launch_agent() {
-    let home = support::scratch_dir("ls-agent");
-    fs::create_dir(home.join(".claude")).unwrap();
-    let bin = home.join("bin");
-    fs::create_dir(&bin).unwrap();
-    support::write_executable(
-        bin.join("launchctl"),
-        r#"#!/bin/sh
-echo "$1" >> "$HOME/calls"
-case "$1" in
-  print) printf '%s\n' 'gui/501/dev.langspan.coordinator = {' ' arguments = {' '  /opt/bin/langspan' '  daemon' '  --state-dir' '  /other/state' ' }' '}';;
-  *) exit 1;;
-esac
-"#,
-    );
-    let output = support::in_home(&mut Process::new(env!("CARGO_BIN_EXE_langspan")), &home)
-        .env("PATH", &bin)
-        .args(["setup", "--yes"])
-        .output()
-        .unwrap();
-    let calls = fs::read_to_string(home.join("calls")).unwrap();
-    assert_eq!(calls.lines().collect::<Vec<_>>(), ["print"]);
-    assert!(!output.status.success());
-    assert!(text(&output).contains("/other/state"), "{}", text(&output));
-    assert!(
-        !home
-            .join("Library/LaunchAgents/dev.langspan.coordinator.plist")
-            .exists()
-    );
-    fs::remove_dir_all(home).unwrap();
-}
-
-#[cfg(target_os = "linux")]
-fn stand_in_systemctl(bin: &Path, unit: &Path) {
-    fs::create_dir_all(bin).unwrap();
-    let script = format!(
-        r#"#!/bin/sh
-dir='{dir}'
-echo "$*" >> "$dir/calls"
-case "$*" in
-  "--user show --property=Version") echo Version=255; exit 0 ;;
-  "--user daemon-reload") exit 0 ;;
-  "--user enable langspan.service") touch "$dir/enabled"; exit 0 ;;
-  "--user restart langspan.service")
-    line=$(grep '^ExecStart=' '{unit}' | cut -d= -f2-)
-    eval "set -- $line"
-    "$@" >/dev/null 2>&1 </dev/null &
-    touch "$dir/active"; exit 0 ;;
-  "--user is-active --quiet langspan.service") test -e "$dir/active"; exit $? ;;
-  "--user is-enabled --quiet langspan.service") test -e "$dir/enabled"; exit $? ;;
-  "--user disable --now langspan.service") rm -f "$dir/active" "$dir/enabled"; exit 0 ;;
-esac
-echo "unexpected: $*" >&2
-exit 1
-"#,
-        dir = bin.display(),
-        unit = unit.display()
-    );
-    let path = bin.join("systemctl");
-    support::write_executable(&path, script);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn setup_installs_a_systemd_user_unit_that_uninstall_removes() {
-    let base = Base::new();
-    let bin = base.0.join("bin");
-    let unit = base.home().join(".config/systemd/user/langspan.service");
-    stand_in_systemctl(&bin, &unit);
-    let output = base.run(&["setup", "--yes"], Some(&bin));
-    let shown = text(&output);
-    assert!(output.status.success(), "{shown}");
-    assert!(
-        shown.contains("so the coordinator runs at every login"),
-        "{shown}"
-    );
-    let written = fs::read_to_string(&unit).unwrap();
-    let state_dir = base.state_dir();
-    assert!(
-        written.contains(&format!(
-            "ExecStart=\"{}\" daemon --state-dir \"{}\"\n",
-            fs::canonicalize(env!("CARGO_BIN_EXE_langspan"))
-                .unwrap()
-                .display(),
-            state_dir.display()
-        )),
-        "{written}"
-    );
-    assert_eq!(
-        fs::metadata(&unit).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    if let Ok(verified) = Process::new("systemd-analyze")
-        .args(["verify", "--user"])
-        .arg(&unit)
-        .output()
-    {
-        let said = String::from_utf8_lossy(&verified.stderr);
-        // Only what concerns this unit: the machine's other units may warn.
-        let ours: Vec<&str> = said
-            .lines()
-            .filter(|line| line.contains("langspan.service"))
-            .collect();
-        assert!(ours.is_empty(), "systemd-analyze: {said}");
-    }
-    let calls = fs::read_to_string(bin.join("calls")).unwrap();
-    assert!(
-        calls.contains(
-            "--user daemon-reload\n--user enable langspan.service\n--user restart langspan.service\n"
-        ),
-        "{calls}"
-    );
-    assert_eq!(daemons_for(&base.0).len(), 1, "{shown}");
-    let log = state_dir.join("daemon.log");
-    assert_eq!(
-        fs::metadata(&log).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-
-    let again = base.run(&["setup", "--yes"], Some(&bin));
-    let shown = text(&again);
-    assert!(
-        shown.contains("Already set up; nothing to change."),
-        "{shown}"
-    );
-    assert_eq!(fs::read_to_string(&unit).unwrap(), written);
-
-    for pid in daemons_for(&base.0) {
-        rustix::process::kill_process(
-            rustix::process::Pid::from_raw(pid).unwrap(),
-            rustix::process::Signal::KILL,
-        )
-        .unwrap();
-    }
-    wait_until_gone(&base.0);
-    let (_, stderr) = run_hook(&base.0, &state_dir, 1500, &bin);
-    assert!(
-        stderr.contains("\"reason\":\"service_installed\""),
-        "{stderr}"
-    );
-    assert!(daemons_for(&base.0).is_empty());
-
-    let dry = base.run(&["uninstall"], Some(&bin));
-    let shown = text(&dry);
-    assert!(
-        shown.contains("login service") && shown.contains("would be stopped and removed"),
-        "{shown}"
-    );
-    assert!(unit.is_file());
-    let removed = base.run(&["uninstall", "--apply"], Some(&bin));
-    let shown = text(&removed);
-    assert!(removed.status.success(), "{shown}");
-    assert!(
-        shown.contains("Stopped and removed the coordinator's login service"),
-        "{shown}"
-    );
-    assert!(!unit.exists());
-    let calls = fs::read_to_string(bin.join("calls")).unwrap();
-    assert!(
-        calls.ends_with("--user disable --now langspan.service\n--user daemon-reload\n"),
-        "{calls}"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn setup_refuses_a_unit_langspan_did_not_write() {
-    let base = Base::new();
-    let bin = base.0.join("bin");
-    let unit = base.home().join(".config/systemd/user/langspan.service");
-    stand_in_systemctl(&bin, &unit);
-    fs::create_dir_all(unit.parent().unwrap()).unwrap();
-    fs::write(&unit, "[Service]\nExecStart=/bin/true\n").unwrap();
-    let before = base.snapshot();
-    let output = base.run(&["setup", "--yes"], Some(&bin));
-    assert!(!output.status.success());
-    assert!(
-        text(&output).contains("LangSpan did not write it"),
-        "{}",
-        text(&output)
-    );
-    assert_eq!(base.snapshot(), before);
-    let output = base.run(&["uninstall", "--apply"], Some(&bin));
-    assert!(
-        text(&output).contains("was not written by LangSpan"),
-        "{}",
-        text(&output)
-    );
-    assert!(unit.is_file());
-}
-
-#[cfg(target_os = "linux")]
-fn wait_until_gone(base: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !daemons_for(base).is_empty() {
-        assert!(Instant::now() < deadline, "daemon did not stop");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// One Claude Code `PreToolUse` hook for an edit under the home, as the host
 /// runs it: user-level, with `budget_ms`. Returns its run time and stderr.
 fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Duration, String) {
@@ -774,6 +561,292 @@ fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
     assert!(first.contains("\"ready\":false"), "{first}");
     let next = run_hook(&base.0, &state_dir, 1500, &bin).1;
     assert!(next.contains("started_recently"), "{next}");
+}
+
+#[test]
+fn a_start_waits_only_as_long_as_another_process_holds_the_lock() {
+    let base = Base::new();
+    let state_dir = base.0.join("state");
+    let bin = base.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(base.0.join("repo")).unwrap();
+    fs::write(base.0.join("repo/a.txt"), "a\n").unwrap();
+    support::git(&base.0.join("repo"), &["init", "--quiet"]);
+    langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
+    let open = |name: &str| {
+        let mut options = fs::File::options();
+        options.create(true).truncate(false).write(true).mode(0o600);
+        options.open(state_dir.join(name)).unwrap()
+    };
+    let stopping = open("daemon.lock");
+    stopping.try_lock().unwrap();
+    let (_, first) = run_hook(&base.0, &state_dir, 1000, &bin);
+    assert!(!first.contains("\"admitted\""), "{first}");
+    std::thread::scope(|scope| {
+        let next = scope.spawn(|| run_hook(&base.0, &state_dir, 4000, &bin).1);
+        let starting = open("autostart.lock");
+        support::wait_until("a caller to start one", Duration::from_secs(10), || {
+            let free = starting.try_lock().is_ok() && starting.unlock().is_ok();
+            !free || next.is_finished()
+        });
+        stopping.unlock().unwrap();
+        let next = next.join().unwrap();
+        assert!(next.contains("coordinator_started"), "{next}");
+        assert!(next.contains("\"coverage\":\"admitted\""), "{next}");
+    });
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
+fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_inside_a_sandbox() {
+    let base = Base::new();
+    let home = base.home();
+    let state_dir = home.join(".local/state/langspan");
+    let (of_setup, of_hook) = (base.0.join("setup-bin"), base.0.join("hook-bin"));
+    let set_up = base.run(
+        &["setup", "--home", &home.to_string_lossy(), "--yes"],
+        Some(&of_setup),
+    );
+    assert!(set_up.status.success(), "{}", text(&set_up));
+    let end = || {
+        for pid in daemons_for(&base.0) {
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        let limit = Duration::from_secs(10);
+        support::wait_until("the coordinator to end", limit, || {
+            !client::accepts(&state_dir, Instant::now() + Duration::from_secs(1))
+        });
+    };
+    end();
+    for sandbox in [
+        "CODEX_SANDBOX",
+        "CODEX_SANDBOX_NETWORK_DISABLED",
+        "SANDBOX_RUNTIME",
+    ] {
+        let output = base
+            .command(&["hook", "claude-code", "--state-dir"], Some(&of_hook))
+            .arg(&state_dir)
+            .env(sandbox, "1")
+            .output()
+            .unwrap();
+        let said = text(&output);
+        assert!(said.contains("inside_a_sandbox"), "{sandbox}: {said}");
+        assert!(daemons_for(&base.0).is_empty(), "{sandbox}");
+    }
+    let said = run_hook(&base.0, &state_dir, 4000, &of_hook).1;
+    assert!(said.contains("coordinator_started"), "{said}");
+    let started = daemons_for(&base.0);
+    let shown = Process::new("ps")
+        .args(["eww", "-o", "command=", "-p", &started[0].to_string()])
+        .output()
+        .unwrap();
+    let shown = text(&shown);
+    let path = shown.split(' ').find(|word| word.starts_with("PATH="));
+    let path = path.unwrap_or_else(|| panic!("{shown}"));
+    assert!(path.contains("/setup-bin:"), "{path}");
+    assert!(!path.contains("/hook-bin"), "{path}");
+}
+
+/// Stands in for a coordinator at the moment it ends: it takes the hook's
+/// request, then is gone without an answer.
+#[test]
+fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let base = Base::new();
+    let root = base.0.canonicalize().unwrap();
+    support::git(&root, &["init", "--quiet"]);
+    fs::write(root.join("a.txt"), "one\n").unwrap();
+    let state_dir = root.join("state");
+    langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
+    let socket = state_dir.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let ending = std::thread::spawn(move || {
+        loop {
+            let mut asked = [0; 1];
+            let (mut client, _) = listener.accept().unwrap();
+            if client.read(&mut asked).unwrap() == 1 {
+                return;
+            }
+        }
+    });
+    let said = run_hook(&root, &state_dir, 4000, &root.join("bin")).1;
+    ending.join().unwrap();
+    assert!(said.contains("coordinator_started"), "{said}");
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+}
+
+#[test]
+fn an_edit_whose_coordinator_is_killed_after_it_registered_is_checked_by_the_next_one() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener, net::UnixStream};
+    let base = Base::new();
+    let root = base.0.canonicalize().unwrap();
+    let repo = root.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    let state_dir = root.join("state");
+    let hook = || run_hook(&root, &state_dir, 4000, &root.join("bin")).1;
+    let said = hook();
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+    let [daemon] = daemons_for(&root)[..] else {
+        panic!("one coordinator");
+    };
+    let (socket, real) = (state_dir.join("daemon.sock"), state_dir.join("real.sock"));
+    fs::rename(&socket, &real).unwrap();
+    let relay = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let frame = |stream: &UnixStream| {
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line
+    };
+    let killing = std::thread::spawn(move || {
+        loop {
+            let (mut client, _) = relay.accept().unwrap();
+            let asked = frame(&client);
+            if asked.contains(r#""op":"admit_tool""#) {
+                let pid = rustix::process::Pid::from_raw(daemon).unwrap();
+                rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+                fs::remove_file(&socket).unwrap();
+                return;
+            }
+            if !asked.is_empty() {
+                let mut coordinator = UnixStream::connect(&real).unwrap();
+                coordinator.write_all(asked.as_bytes()).unwrap();
+                client.write_all(frame(&coordinator).as_bytes()).unwrap();
+            }
+        }
+    });
+    let said = hook();
+    killing.join().unwrap();
+    assert!(said.contains("coordinator_started"), "{said}");
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+}
+
+#[test]
+fn a_coordinator_keeps_none_of_the_files_of_the_hook_that_started_it() {
+    let base = Base::new();
+    let mut hook = base.command(&["status"], None);
+    let hooked = hook
+        .get_args()
+        .map(|arg| arg.to_owned())
+        .collect::<Vec<_>>();
+    let mut shell = Process::new("/bin/sh");
+    let envs = hook
+        .get_envs()
+        .map(|(name, value)| (name.to_owned(), value.map(|v| v.to_owned())));
+    for (name, value) in envs.collect::<Vec<_>>() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
+    shell
+        .args(["-c", "exec 9>&1; exec >/dev/null 2>&1; exec \"$0\" \"$@\""])
+        .arg(hook.get_program())
+        .args(hooked)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    hook.stdin(Stdio::null());
+    let mut held = shell.spawn().unwrap().stdout.take().unwrap();
+    let (tell, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        std::io::Read::read_to_end(&mut held, &mut Vec::new()).unwrap();
+        let _ = tell.send(());
+    });
+    assert!(ended.recv_timeout(Duration::from_secs(15)).is_ok());
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_throttled_caller_starts_a_coordinator_of_normal_priority_or_doctor_says_so() {
+    let says = "runs at background priority";
+    for (throttle, is_lifted) in [(&["-b"][..], true), (&["-c", "background"], false)] {
+        let base = Base::new();
+        let status = base.command(&["status"], None);
+        let mut throttled = Process::new("/usr/sbin/taskpolicy");
+        throttled.args(throttle).arg(status.get_program());
+        for (name, value) in status.get_envs() {
+            match value {
+                Some(value) => throttled.env(name, value),
+                None => throttled.env_remove(name),
+            };
+        }
+        let output = throttled.args(status.get_args()).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        let [pid] = daemons_for(&base.0)[..] else {
+            panic!("one coordinator");
+        };
+        let listed = Process::new("/bin/ps")
+            .args(["-M", "-o", "pri=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let listed = text(&listed);
+        let priorities = listed.lines().filter_map(|line| {
+            let last = line.split_whitespace().next_back()?;
+            last.trim_end_matches(char::is_alphabetic)
+                .parse::<u32>()
+                .ok()
+        });
+        let throttled = priorities.filter(|priority| *priority <= 4).count();
+        assert_eq!(throttled == 0, is_lifted, "{throttle:?}: {listed}");
+        let doctor = text(&base.run(&["doctor"], None));
+        assert_eq!(doctor.contains(says), !is_lifted, "{doctor}");
+    }
+}
+
+#[test]
+fn an_mcp_call_that_finds_no_coordinator_starts_one_and_is_answered() {
+    let base = Base::new();
+    let state_dir = base.state_dir();
+    let mut mcp = support::Owned::spawn(
+        base.command(&["mcp"], None)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    );
+    let mut input = mcp.child().stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(mcp.child().stdout.take().unwrap()).lines();
+    let mut say = |message: Value| writeln!(input, "{message}").unwrap();
+    say(
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}
+        }}),
+    );
+    output.next().unwrap().unwrap();
+    say(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let until = Instant::now() + Duration::from_secs(10);
+    assert!(langspan::ipc::autostart::stop(&state_dir, until).unwrap());
+    say(
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"langspan_workspace_register",
+            "arguments":{"request_id":"r1","workspace_id":"w1","root":base.home()}
+        }}),
+    );
+    let answer = output.next().unwrap().unwrap();
+    assert!(answer.contains(r#""isError":false"#), "{answer}");
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
+fn setup_with_the_on_demand_start_off_says_who_must_start_the_coordinator() {
+    let base = Base::new();
+    let mut setup = base.command(&["setup", "--yes"], None);
+    let said = text(
+        &setup
+            .env(langspan::ipc::autostart::ENV, "off")
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        said.contains("LANGSPAN_AUTOSTART is off: start `langspan daemon"),
+        "{said}"
+    );
+    assert!(!said.contains("starts it when it finds none"), "{said}");
 }
 
 #[test]

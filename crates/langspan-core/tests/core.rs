@@ -15,6 +15,8 @@ mod architecture;
 mod briefing;
 #[path = "core/briefing_changes.rs"]
 mod briefing_changes;
+#[path = "core/briefing_reach.rs"]
+mod briefing_reach;
 #[path = "core/call_breaks.rs"]
 mod call_breaks;
 #[path = "core/checkout_runs.rs"]
@@ -75,8 +77,6 @@ mod mutants_kill;
 mod notices_told;
 #[path = "core/observation.rs"]
 mod observation;
-#[path = "core/plan_work.rs"]
-mod plan_work;
 #[path = "core/properties.rs"]
 mod properties;
 #[path = "core/recall.rs"]

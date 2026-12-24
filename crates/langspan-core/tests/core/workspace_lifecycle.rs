@@ -139,7 +139,6 @@ fn list_shows_each_workspace_with_what_it_holds() {
     assert_eq!(work.notes, 1);
     assert_eq!(work.messages_pending, 1);
     assert_eq!(work.checks, 1);
-    assert!(!work.remote_sharing);
     assert!(!work.root_exists);
     let other = &workspaces[0];
     assert_eq!((other.sessions_current, other.notes), (1, 0));

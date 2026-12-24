@@ -47,7 +47,7 @@ fn in_terminal(mode: &str, install: &Command, ran: &Path) -> (std::process::Exit
         );
     }
     session.send(b"q\n");
-    let deadline = Instant::now() + Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(

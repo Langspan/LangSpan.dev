@@ -1,10 +1,10 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::ask;
+use crate::cli::codex_hooks as codex_trust;
 use crate::install::user_install::detect::UserHome;
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
-use crate::swarm::requirements::codex as codex_trust;
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
@@ -33,11 +33,7 @@ fn status_timeout() -> std::time::Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", real)
 }
 
-fn status_failure(
-    state_dir: &std::path::Path,
-    home: &UserHome,
-    error: crate::ipc::client::ClientError,
-) -> String {
+fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::ClientError) -> String {
     let directory = state_dir.display();
     match error {
         crate::ipc::client::ClientError::Refused(detail) if detail.contains("state owner") => {
@@ -47,13 +43,13 @@ fn status_failure(
         }
         error if accepts_connections(state_dir) => format!(
             "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
-            restart_hint(home, state_dir, None)
+            restart_hint(None)
         ),
         error if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
             format!("Coordinator not ready at {directory}: {error}.")
         }
         error => format!(
-            "Coordinator not reachable at {directory}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it."
+            "Coordinator not reachable at {directory}: {error}. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here."
         ),
     }
 }
@@ -84,12 +80,12 @@ pub fn findings(
         REQUIRED_STATUS_PARTS,
     ) {
         Err(error) => {
-            note(false, status_failure(state_dir, home, error));
+            note(false, status_failure(state_dir, error));
             None
         }
         Ok((state, _)) => {
             in_use = Some(InUse::new(&state));
-            let (old, answered) = version_of_the_running(state_dir, home);
+            let (old, answered) = version_of_the_running(state_dir);
             old.into_iter().for_each(|text| note(false, text));
             running = answered;
             let shown = others::shown(&state, root);
@@ -251,9 +247,7 @@ pub fn findings(
     {
         note(ok, text);
     }
-    let restart = running
-        .as_ref()
-        .map(|(_, pid)| restart_hint(home, state_dir, Some(*pid)));
+    let restart = running.as_ref().map(|(_, pid)| restart_hint(Some(*pid)));
     if let Some(((version, _), restart)) = running.as_ref().zip(restart.as_deref()) {
         for text in version_findings((version, restart), &binaries) {
             note(false, text);
@@ -296,22 +290,24 @@ fn hook_problems(
     problems
 }
 
-fn version_of_the_running(
-    state_dir: &std::path::Path,
-    home: &UserHome,
-) -> (Option<String>, Option<(String, u32)>) {
+fn version_of_the_running(state_dir: &std::path::Path) -> (Option<String>, Option<(String, u32)>) {
     let cli = crate::install::binary_version::VERSION;
     let answer = match ask(state_dir, "read".into(), Command::Version) {
         Ok(Outcome::Version { version, pid }) => {
-            let restart = restart_hint(home, state_dir, Some(pid));
-            let finding = coordinator_version(&version, pid, cli, &restart);
+            let restart = restart_hint(Some(pid));
+            let mut finding = coordinator_version(&version, pid, cli, &restart);
+            if crate::process::is_throttled(pid) {
+                finding
+                    .get_or_insert_with(|| format!("Coordinator version {version}, process {pid}."))
+                    .push_str(" It runs at background priority, a limit of the program that started it, so every agent waits longer. Stop it; a hook from a normal terminal then starts one without the limit.");
+            }
             return (finding, Some((version, pid)));
         }
         Ok(Outcome::Error { message, .. }) => message,
         Ok(other) => format!("unexpected answer {other:?}"),
         Err(error) => error.to_string(),
     };
-    let restart = restart_hint(home, state_dir, None);
+    let restart = restart_hint(None);
     let text = format!(
         "The coordinator does not report its version ({answer}), so it runs a build from before this one, {cli}; restart it: {restart}."
     );
@@ -572,21 +568,13 @@ fn accepts_connections(state_dir: &std::path::Path) -> bool {
     client::accepts(state_dir, deadline)
 }
 
-/// How to restart the coordinator for `state_dir`: through the login
-/// service when `setup` installed one, otherwise by stopping process `pid`
-/// (when known) and starting it again. Never run by `doctor` itself.
-fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
-    if let Some(command) = crate::install::service::restart_command(home, state_dir) {
-        return format!("{command} ({then})");
-    }
+fn restart_hint(pid: Option<u32>) -> String {
+    let stop = match pid {
+        Some(pid) => format!("`kill {pid}`"),
+        None => "stop the `langspan daemon` process".to_owned(),
+    };
     format!(
-        "stop it ({}) and start it with `langspan daemon --state-dir {}` ({then})",
-        match pid {
-            Some(pid) => format!("`kill {pid}`"),
-            None => "the `langspan daemon` process".to_owned(),
-        },
-        state_dir.display()
+        "{stop}, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts)"
     )
 }
 
@@ -667,32 +655,25 @@ fn user_skill_findings(
             findings.push((false, format!("{name}: {problem}.")));
         }
     }
-    if vendor == crate::install::Vendor::ClaudeCode
-        && let Ok(Some(plan)) = crate::cli::task_skills::plan_retired(&files.config_dir)
-    {
-        findings.push((
-            false,
-            format!(
-                "{name}: the skill in {} names commands that are gone; run `langspan install --hosts {name} --apply` to remove it.",
-                plan.path.display()
-            ),
-        ));
-    }
 }
 
-fn default_state_dir_finding(
+fn outdated_entry_findings(
     vendor: crate::install::Vendor,
     files: &crate::install::user_install::HostFiles,
-) -> Option<(bool, String)> {
+) -> impl Iterator<Item = (bool, String)> {
+    use crate::install::user_install;
     let name = vendor.name();
-    crate::install::user_install::detect::names_default_state_dir(vendor, files).then(|| {
-        (
-            false,
-            format!(
-                "{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; run `langspan install --hosts {name} --apply` again."
-            ),
+    let again = format!("run `langspan install --hosts {name} --apply` again.");
+    let default = user_install::detect::names_default_state_dir(vendor, files).then(|| {
+        format!("{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; {again}")
+    });
+    let removed = user_install::mcp_has_removed_option(vendor, &files.mcp).then(|| {
+        format!(
+            "{name}: the MCP server in {} has an option this version does not take, so it does not start; {again}",
+            files.mcp.display()
         )
-    })
+    });
+    default.into_iter().chain(removed).map(|text| (false, text))
 }
 
 fn user_level_findings(
@@ -815,7 +796,7 @@ fn user_level_findings(
                 server.executable.clone(),
             ));
         }
-        findings.extend(default_state_dir_finding(vendor, &files));
+        findings.extend(outdated_entry_findings(vendor, &files));
         let again = format!("run `langspan install --hosts {name} --apply` again");
         let mut found = |file: &std::path::Path, problems: Vec<String>| {
             for problem in problems {

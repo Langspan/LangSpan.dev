@@ -38,16 +38,16 @@ state directories, or a host that doesn't run the hooks.*
 ### The coordinator isn't reachable
 
 ```text
-FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
+FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here.
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no
 decision, and the host's own permission rules apply. Each agent session is told
 once that its edits are not coordinated, and once when they are again.
 
-**Fix:** run `langspan setup` to install the coordinator as a login service.
-To run it once in the foreground instead, run `langspan daemon`. A hook also
-starts one when it finds none, unless `LANGSPAN_AUTOSTART=off` is set.
+**Fix:** read the end of `daemon.log` in the state directory for why it did not
+start: a hook and `doctor` itself start one when they find none, unless
+`LANGSPAN_AUTOSTART=off` is set. `langspan daemon` runs it in the foreground.
 
 ### A hook or MCP server uses another state directory
 
@@ -105,16 +105,14 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 ### The store was written before 0.70.0
 
 ```text
-open coordination store: this store was last written by LangSpan 0.69.0; this version opens stores last written by LangSpan 0.70.0 or later; stop the daemon, start LangSpan 0.70.0 once, then this version, and nothing is lost; to begin with an empty store instead, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart
+open coordination store: this store was last written by LangSpan 0.69.0; this version opens stores last written by LangSpan 0.70.0 or later; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart
 ```
 
 **Cause:** the store was last written by a release before `0.70.0`, or names no
 release. The coordinator checks the store read-only and leaves `state.sqlite3`
 and `state.sqlite3-wal` untouched.
 
-**Fix:** stop the coordinator, start 0.70.0 once on the store and then this
-build; nothing is lost. 0.70.0 opens stores of 0.53.0 or later. Or stop the
-coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
+**Fix:** stop the coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
 `state.sqlite3-shm` if present) out of the state directory so `config.json`,
 `graph.sqlite3`, and landing state stay intact, and restart the coordinator to
 start with an empty store. See
@@ -164,8 +162,7 @@ a newer LangSpan wrote".
 
 A file you edit by hand keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
-repository file LangSpan reads from Git, such as `.langspan/land.json`,
-`.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
+repository file LangSpan reads from Git, `.langspan/land.json`, ends with `; if a newer LangSpan wrote it,
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.
 
@@ -231,10 +228,9 @@ lists them.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `land` prints the end of the gate's output and exits 1 | The repository's gate failed on the combined result. Nothing was pushed. | Fix the failure and land again. The full output is in `STATE_DIR/land-gate-WORKSPACE.log`. |
-| `land` exits 2 and prints hunks | Your commits conflict with the integration branch. | Edit the files so your change fits the branch, commit with `commit --mine`, and land again. |
-| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. |
-| `land` exits 7 | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
+| `land` says a commit fails the check and exits 1 | The repository's check failed with that commit. Nothing of it was pushed. | Repair it, commit and land that commit. |
+| `land` says a commit clashes | It changes lines that changed on the integration branch. | Edit the named files so your change fits the branch, commit with `commit --mine`, and land again. |
+| `land` names a key of `.langspan/land.json` it doesn't know | The key is misspelled, or it was removed. | Correct or remove it, commit and land. |
 
 ## Still stuck
 

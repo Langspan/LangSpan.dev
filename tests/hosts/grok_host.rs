@@ -176,11 +176,7 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
         let cwd = h.base.join("cwd");
         fs::create_dir(&cwd).unwrap();
         let bin = h.base.join("bin");
-        support::fake_services(&bin);
-        support::write_executable(
-            bin.join("launchctl"),
-            "#!/bin/sh\nif [ \"$1\" = print ]; then echo 'Could not find service \"dev.langspan.coordinator\" in domain' >&2; exit 1; fi\n",
-        );
+        fs::create_dir(&bin).unwrap();
         support::write_executable(bin.join("grok"), "#!/bin/sh\nexit 0\n");
         let grok_home = match value {
             "missing-absolute" => h.base.join(value),
@@ -198,7 +194,6 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             .current_dir(&cwd)
             .env("PATH", &bin)
             .env("GROK_HOME", &grok_home)
-            .env("LANGSPAN_TEST_SERVICE_START_MS", "200")
             .output()
             .unwrap();
         assert!(output.status.success(), "{value}: {output:?}");
@@ -333,6 +328,10 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     }
     expected["SubagentStart"] = expected["SubagentStop"].clone();
     expected["PermissionDenied"] = expected["PreToolUse"].clone();
+    for event in ["PostToolUse", "PostToolUseFailure"] {
+        let every_tool = expected[event][0].as_object_mut().unwrap();
+        every_tool.remove("matcher").unwrap();
+    }
     let mut native = h.settings(NATIVE);
     for groups in native["hooks"].as_object_mut().unwrap().values_mut() {
         for group in groups.as_array_mut().unwrap() {
@@ -469,40 +468,6 @@ fn prompt_count(events: &[RecordedEvent], attributed: &str) -> usize {
     events.iter().filter(|record| {
         matches!(&record.event, Event::SessionPrompted { session_id, .. } if session_id == attributed)
     }).count()
-}
-
-/// An earlier build's settings start its watcher beside each prompt until the
-/// next install: in Claude Code, and in Grok, which imports them.
-#[test]
-fn an_earlier_builds_watcher_entry_ends_without_a_word_and_an_install_removes_it() {
-    let h = Home::with_grok();
-    let (_daemon, repo) = h.start();
-    let mut settings = h.settings(CLAUDE);
-    let installed = settings.clone();
-    let hook = h.prompt_command(CLAUDE);
-    let command = hook.replace(CLAUDE_MARK, &format!(" --mode between-steps{CLAUDE_MARK}"));
-    assert_ne!(command, hook);
-    settings["hooks"]["UserPromptSubmit"][0]["hooks"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"type": "command", "command": command, "asyncRewake": true, "timeout": 1260}));
-    fs::write(h.home.join(CLAUDE), settings.to_string()).unwrap();
-    let before = h.events().len();
-    let unreadable = command.replace(
-        CLAUDE_MARK,
-        &format!(" --no-such x --ttl-ms soon{CLAUDE_MARK}"),
-    );
-    for (command, grok) in [(&command, false), (&command, true), (&unreadable, false)] {
-        let result = h.prompt(command, &repo, "old", grok).wait_with_output();
-        assert_eq!(result.status.code(), Some(0), "{result:?}");
-        assert!(
-            result.stdout.is_empty() && result.stderr.is_empty(),
-            "{result:?}"
-        );
-    }
-    assert_eq!(h.events().len(), before, "it asks the coordinator nothing");
-    h.cli(&["install", "--apply"]);
-    assert_eq!(h.settings(CLAUDE), installed);
 }
 
 #[test]

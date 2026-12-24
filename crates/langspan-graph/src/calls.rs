@@ -6,8 +6,8 @@
 //! of one name) is `None`, and callers say nothing about it.
 
 use crate::{
-    FileGraph, Language, MAX_SOURCE_BYTES, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol,
-    SymbolKind, end_line, has_child_kind, line, one_line, text,
+    Language, MAX_SOURCE_BYTES, NAME_BYTES, Symbol, SymbolKind, end_line, has_child_kind, line,
+    text,
 };
 use tree_sitter::{Node, Parser};
 
@@ -95,12 +95,6 @@ pub(crate) fn is_field_child(parent: Node, field: &str, target: Node) -> bool {
         .any(|child| child.id() == target.id())
 }
 
-pub(crate) fn plain_string<'a>(node: Node, source: &'a [u8]) -> Option<&'a str> {
-    let part = (node.kind() == "string" && node.named_child_count() == 1)
-        .then(|| node.named_child(0))??;
-    (part.kind() == "string_content").then(|| text(part, source))
-}
-
 /// The declaration's first part after leading metadata (`skip`) and comments.
 pub(crate) fn first_non_meta<'a>(declaration: Node<'a>, skip: &str) -> Node<'a> {
     let mut cursor = declaration.walk();
@@ -130,13 +124,6 @@ pub(crate) fn enclosing_hidden(
         || std::iter::successors(declaration.parent(), Node::parent)
             .take(16)
             .any(|parent| containers.contains(&parent.kind()) && hidden(parent))
-}
-
-pub(crate) fn push_import(graph: &mut FileGraph, target: &str, node: Node) {
-    graph.imports.push(Reference {
-        name: one_line(target, SIGNATURE_BYTES),
-        line: line(node),
-    });
 }
 
 pub(crate) fn make_symbol(

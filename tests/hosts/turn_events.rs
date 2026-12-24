@@ -13,8 +13,8 @@
 use crate::support;
 use support::{HookRun, World};
 
-use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, LeaseStatus, Outcome, State};
+use langspan::ipc::client;
+use langspan_core::{Event, LeaseStatus, State};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -32,29 +32,17 @@ const FILES: &[(&str, &str)] = &[
 ];
 
 const CART: &str = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
+crate::fixture!(Fixture);
 
-impl World {
+impl Fixture {
     /// These files in a plain directory: no Git here.
     fn in_a_plain_directory() -> Self {
-        World::files("ls-turn", FILES).started(&[])
+        Fixture(World::files("ls-turn", FILES).started(&[]))
     }
     /// Every record: these tests read closed admissions, which `status`
     /// only counts.
     fn state(&self) -> State {
         client::full_state(&self.state_dir()).unwrap()
-    }
-    fn events(&self) -> Vec<Event> {
-        let request = Request::new(
-            "read",
-            Command::Events {
-                after: 0,
-                limit: 1000,
-            },
-        );
-        match client::call(&self.state_dir(), &request).unwrap().outcome {
-            Outcome::Events { events } => events.into_iter().map(|e| e.event).collect(),
-            other => panic!("{other:?}"),
-        }
     }
     /// Lease statuses of one LangSpan session, by path.
     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
@@ -134,9 +122,7 @@ impl World {
         serde_json::from_str(&line).unwrap()
     }
     fn grok(&self, event: &Value) -> HookRun {
-        let (state, work) = (self.state_dir(), self.work());
-        let extra = ["--caller", "grok"];
-        support::hook_run(&state, "claude-code", "work", &work, &extra, event)
+        self.hook_with("claude-code", &["--caller", "grok"], event)
     }
     fn grok_edits(&self, number: usize) {
         let input = &self.grok_captured(number)["tool_input"];
@@ -268,7 +254,7 @@ const GROK_SECOND: &str = "grok.00000000-0000-7000-8000-00000000000c";
 
 #[test]
 fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let mut answers = Vec::new();
     for number in 1..=29 {
         let event = f.grok_captured(number);
@@ -326,7 +312,7 @@ fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
 #[test]
 fn a_grok_parents_commit_says_how_to_take_an_ended_subagents_file() {
     let f = World::files("ls-turn-grok-adopt", &[("cart.py", CART)]);
-    let f = f.committed().started(&[]);
+    let f = Fixture(f.committed().started(&[]));
     let work = f.work();
     for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
         support::git(&work, &["config", key, value]);
@@ -361,7 +347,7 @@ fn a_grok_parents_commit_says_how_to_take_an_ended_subagents_file() {
 
 #[test]
 fn another_agent_is_refused_a_file_a_grok_subagent_edits_until_it_read_the_result() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     for number in 1..=9 {
         f.grok(&f.grok_captured(number));
     }
@@ -380,7 +366,7 @@ fn another_agent_is_refused_a_file_a_grok_subagent_edits_until_it_read_the_resul
 
 #[test]
 fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.grok(&f.grok_captured(4));
     let held = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
     assert_eq!(held.coverage, "admitted", "{held:?}");
@@ -395,7 +381,7 @@ fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
 
 #[test]
 fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let events: Vec<Value> = include_str!("../../fixtures/grok-build-1.0.116-refused.jsonl")
         .replace("/work/demo", f.work().to_str().unwrap())
         .lines()
@@ -419,7 +405,7 @@ fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
 #[test]
 fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
     let regions = |cut: bool| {
-        let f = World::in_a_plain_directory();
+        let f = Fixture::in_a_plain_directory();
         f.grok(&f.grok_captured(8));
         let mut event = f.grok_captured(9);
         event["toolInputTruncated"] = json!(cut);
@@ -432,7 +418,7 @@ fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
     assert!(regions(true).is_empty(), "the cut text was read");
 }
 
-fn grok_write(f: &World, cut: bool) -> String {
+fn grok_write(f: &Fixture, cut: bool) -> String {
     let mut event = f.grok_captured(9);
     event["tool_name"] = json!("write");
     event["tool_use_id"] = json!("call-write");
@@ -446,7 +432,7 @@ fn grok_write(f: &World, cut: bool) -> String {
 fn a_cut_grok_write_of_a_file_the_agent_never_read_is_refused_too() {
     for cut in [false, true] {
         assert_eq!(
-            grok_write(&World::in_a_plain_directory(), cut),
+            grok_write(&Fixture::in_a_plain_directory(), cut),
             "denied_stale",
             "cut: {cut}"
         );
@@ -498,7 +484,7 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
         (EDIT, json!("Wrote file successfully to cart.py"), true),
         (READ, json!("1\u{2192}TAX = 0.2"), true),
     ] {
-        let f = World::in_a_plain_directory();
+        let f = Fixture::in_a_plain_directory();
         if number == EDIT {
             assert_eq!(f.grok(&f.grok_captured(9)).coverage, "admitted");
         }
@@ -512,7 +498,7 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
 
 #[test]
 fn a_grok_edit_whose_result_has_an_unknown_form_is_told_each_time_and_holds_nothing() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     for result in [Value::Null, json!({"EditsMade": {}})] {
         let call = json!(f.call_id());
         let [mut edit, mut done] = [9, 10].map(|number| f.grok_captured(number));
@@ -530,7 +516,7 @@ fn a_grok_edit_whose_result_has_an_unknown_form_is_told_each_time_and_holds_noth
 
 #[test]
 fn a_grok_read_by_hash_lines_is_not_called_a_change() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     for tool in ["hashline_read", "hashline_grep"] {
         let mut read = f.grok_captured(8);
         read["tool_name"] = json!(tool);
@@ -543,7 +529,7 @@ fn a_grok_read_by_hash_lines_is_not_called_a_change() {
 
 #[test]
 fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.grok(&f.grok_captured(8));
     let mut event = f.grok_captured(9);
     assert_eq!(f.grok(&event).coverage, "admitted");
@@ -556,7 +542,7 @@ fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
 #[test]
 fn a_grok_command_its_own_permissions_deny_is_credited_with_no_change() {
     let f = World::files("ls-turn-denied", FILES);
-    let f = f.committed().started(&[]);
+    let f = Fixture(f.committed().started(&[]));
     let mut event = f.grok_captured(25);
     event["tool_input"] = json!({"command": "python3 check.py"});
     assert_eq!(f.grok(&event).coverage, "shell_observing");
@@ -580,7 +566,7 @@ fn a_fixture_leaves_a_previous_process_directory_intact() {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
         Err(error) => panic!("create {}: {error}", leftover.display()),
     };
-    let fixture = World::in_a_plain_directory();
+    let fixture = Fixture::in_a_plain_directory();
     assert_eq!(fixture.base.parent(), Some(tmp.as_path()));
     assert_ne!(fixture.base, leftover);
     assert_eq!(
@@ -596,7 +582,7 @@ fn a_fixture_leaves_a_previous_process_directory_intact() {
 
 #[test]
 fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     assert_eq!(
         f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt")
             .coverage,
@@ -637,7 +623,7 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
 
 #[test]
 fn an_edit_the_person_rejects_at_the_prompt_no_longer_holds_the_file() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let edit = |session, call| f.claude_tool(session, None, "PreToolUse", call, "a.txt");
     assert_eq!(edit(ALICE, "call-a").coverage, "admitted");
     assert_eq!(edit(BOB, "call-b").coverage, "denied");
@@ -653,7 +639,7 @@ fn an_edit_the_person_rejects_at_the_prompt_no_longer_holds_the_file() {
 
 #[test]
 fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.claude_tool(ALICE, None, "PreToolUse", "call-parent", "a.txt");
     f.claude_tool(
         ALICE,
@@ -680,7 +666,7 @@ fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
 
 #[test]
 fn a_subagent_stop_releases_and_ends_that_subagent_only() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.claude_tool(ALICE, None, "PreToolUse", "call-parent", "a.txt");
     f.claude_tool(
         ALICE,
@@ -714,7 +700,7 @@ fn a_subagent_stop_releases_and_ends_that_subagent_only() {
 
 #[test]
 fn a_stop_failure_releases_and_records_only_the_error_type() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
     let stop = f.hook("claude-code", f.captured("stop-failure", ALICE));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
@@ -734,7 +720,7 @@ fn a_stop_failure_releases_and_records_only_the_error_type() {
 
 #[test]
 fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let stop = f.hook("claude-code", f.captured("stop", BOB));
     assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
     assert!(stop.stdout.is_empty());
@@ -743,7 +729,7 @@ fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
 
 #[test]
 fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let start = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "SessionStart",
                        "source": "startup", "transcript_path": "/dev/null"});
     f.hook("claude-code", start);
@@ -772,7 +758,7 @@ fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
 
 #[test]
 fn a_subagent_tool_batch_is_the_subagents_own() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let batch = f.hook("claude-code", f.captured("post-tool-batch-subagent", ALICE));
     assert_eq!(batch.coverage, "batch_recorded", "{}", batch.detail);
     let subagent = format!("{}.{CAPTURED_AGENT}", claude(ALICE));
@@ -787,7 +773,7 @@ fn a_subagent_tool_batch_is_the_subagents_own() {
 
 #[test]
 fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     assert_eq!(f.codex_replay(1..=5).coverage, "admitted");
     assert_eq!(
         f.leases(CODEX_A),
@@ -831,7 +817,7 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
 fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
     let cart = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
     let f = World::files("ls-turn-sub", &[("cart.py", cart)]);
-    let f = f.committed().started(&[]);
+    let f = Fixture(f.committed().started(&[]));
     let captured = |number: usize| -> Value {
         let line = include_str!("../../fixtures/codex-0.174.0-subagents.jsonl")
             .lines()
@@ -907,7 +893,7 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
 #[test]
 fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
     let f = World::files("ls-turn-told", &[("cart.py", CART)]);
-    let f = f.committed().started(&[]);
+    let f = Fixture(f.committed().started(&[]));
     let work = f.work();
     for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
         support::git(&work, &["config", key, value]);
@@ -985,7 +971,7 @@ fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
 
 #[test]
 fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.codex_replay(1..=4);
     let first = f.hook("codex", f.codex_captured(5));
     assert_eq!(first.coverage, "admitted");
@@ -1052,7 +1038,7 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
 
 #[test]
 fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.codex_replay(1..=7);
     f.capture_holder();
     f.codex_replay(21..=24);
@@ -1075,7 +1061,7 @@ fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
 /// where the script ran them, coordinates exactly as the real run did.
 #[test]
 fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     f.codex_replay(1..=7);
     f.capture_peer();
     f.codex_replay(8..=15);
@@ -1096,7 +1082,7 @@ fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
 
 #[test]
 fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let pre = f.hook(
         "claude-code",
         json!({
@@ -1117,83 +1103,25 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
 }
 
 #[test]
-fn a_background_tasks_notification_ends_the_limit_and_keeps_the_task() {
-    let f = World::in_a_plain_directory();
+fn a_background_tasks_notification_keeps_the_task() {
+    let f = Fixture::in_a_plain_directory();
     let prompt = |text: &str| {
         let event = json!({"session_id": ALICE, "cwd": f.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": text});
         f.hook("claude-code", event)
     };
     prompt("Fix the upload retry");
-    let mut stop = f.captured("stop-failure", ALICE);
-    stop["error"] = json!("rate_limit");
-    f.hook("claude-code", stop);
-    assert!(f.state().activity()[&claude(ALICE)].limited.is_some());
+    f.hook("claude-code", f.captured("stop-failure", ALICE));
     prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>");
     let state = f.state();
     let alice = &state.activity()[&claude(ALICE)];
-    assert!(alice.limited.is_none(), "{alice:?}");
     assert_eq!(alice.summary.as_deref(), Some("Fix the upload retry"));
 }
 
 #[test]
-fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
-    let f = World::in_a_plain_directory();
-    f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
-    let intent = Request::new(
-        "intent",
-        Command::IntentSet {
-            ttl_ms: None,
-            session_id: claude(ALICE),
-            paths: vec!["a.txt".into()],
-            summary: "Rename upload fields".into(),
-        },
-    );
-    client::call(&f.state_dir(), &intent).unwrap();
-    let limited = |f: &World| {
-        f.events()
-            .iter()
-            .filter(|event| matches!(event, Event::SessionLimited { .. }))
-            .count()
-    };
-    let mut other = f.captured("stop-failure", ALICE);
-    other["error"] = json!("server_error");
-    f.hook("claude-code", other);
-    assert_eq!(limited(&f), 0, "another error type records none");
-
-    let mut stop = f.captured("stop-failure", ALICE);
-    stop["error"] = json!("rate_limit");
-    assert_eq!(f.hook("claude-code", stop).coverage, "stopped");
-    assert_eq!(limited(&f), 1);
-    let at_edit = f.claude_tool(BOB, None, "PreToolUse", "call-b", "a.txt");
-
-    let prompt = |f: &World, session: &str| {
-        let run = f.hook(
-            "claude-code",
-            json!({"session_id": session, "cwd": f.work(),
-                   "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
-        );
-        format!("[{}: {}] {}", run.coverage, run.detail, run.stdout)
-    };
-    let told = format!("{} {}", at_edit.stdout, prompt(&f, BOB));
-    assert_eq!(told.matches("stopped on a rate limit").count(), 1, "{told}");
-    assert!(
-        !prompt(&f, BOB).contains("stopped on a rate limit"),
-        "told once"
-    );
-    prompt(&f, ALICE);
-    let state = f.state();
-    assert!(state.activity().values().all(|a| a.limited.is_none()));
-    assert!(
-        state.intents().contains_key(&claude(ALICE)),
-        "the intent stays set"
-    );
-}
-
-#[test]
 fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
-    let f = World::in_a_plain_directory();
-    let (state, work) = (f.state_dir(), f.work());
+    let f = Fixture::in_a_plain_directory();
+    let work = f.work();
     let claude = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"];
     let grok = ["search_replace", "write", "run_terminal_command"];
     for (vendor, extra, tools) in [
@@ -1204,7 +1132,7 @@ fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
         for (tool, time) in tools.iter().flat_map(|tool| [(tool, 1), (tool, 2)]) {
             let event = json!({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": work,
                 "tool_name": tool, "tool_use_id": f.call_id(), "tool_input": {}});
-            let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+            let run = f.hook_with(vendor, extra, &event);
             let says = format!("LangSpan could not read this {tool} call");
             assert!(
                 run.stdout.contains(&says),
@@ -1216,13 +1144,13 @@ fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
 
 #[test]
 fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let (state, work) = (f.state_dir(), f.work());
     let says = "LangSpan could not read this rewrite_all call, so this change was not checked: read the file again before you write it.";
     let calls = |vendor: &str, extra: &[&str], session: &str| {
         let event = json!({"session_id": session, "hook_event_name": "PreToolUse", "cwd": work,
             "tool_name": "rewrite_all", "tool_use_id": f.call_id(), "tool_input": {}});
-        let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+        let run = f.hook_with(vendor, extra, &event);
         assert_eq!(run.coverage, "unknown_tool", "{run:?}");
         assert_eq!(run.decision(), None, "{run:?}");
         run.stdout.matches(says).count()
@@ -1238,7 +1166,7 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
     let event = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [work],
         "toolCall": {"name": "rewrite_all", "args": {}}});
     let args = ["--event", "PreToolUse"];
-    let run = support::hook_run(&state, "antigravity", "work", &work, &args, &event);
+    let run = f.hook_with("antigravity", &args, &event);
     assert_eq!(run.stdout, r#"{"decision":"allow"}"#, "{run:?}");
     let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
     assert!(
@@ -1257,7 +1185,7 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
 
 #[test]
 fn a_read_that_names_no_file_is_not_called_a_change() {
-    let f = World::in_a_plain_directory();
+    let f = Fixture::in_a_plain_directory();
     let read = json!({"session_id": ALICE, "hook_event_name": "PostToolUse", "cwd": f.work(),
         "tool_name": "Read", "tool_use_id": "r1", "tool_input": {}});
     let read = f.hook("claude-code", read);
@@ -1265,7 +1193,6 @@ fn a_read_that_names_no_file_is_not_called_a_change() {
     let step = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [f.work()],
         "toolCall": {"name": "view_file", "args": {}}});
     let args = ["--event", "PostToolUse"];
-    let state = f.state_dir();
-    let step = support::hook_run(&state, "antigravity", "work", &f.work(), &args, &step);
+    let step = f.hook_with("antigravity", &args, &step);
     assert_eq!(step.coverage, "unsupported", "{step:?}");
 }

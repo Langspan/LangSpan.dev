@@ -22,11 +22,10 @@ It runs on macOS and Linux. The script checks the download, installs one program
 
 ## The first minute
 
-1. Run `langspan demo`. It needs no agent: two example sessions edit one file, and you see the second one refused with the reason.
-2. Open two agent sessions in one checkout and give them work. Each is told what the other is changing.
-3. If both edit the same function, the second edit is refused. The agent is told who holds the function and what to reread.
-4. When an agent changes a function's signature, the agents working on files that use it are told, with the lines to fix.
-5. `langspan commit --mine` commits one agent's lines and leaves the others' alone. `langspan land` runs your check on the result and pushes only if it passes, never with force.
+1. Open two agent sessions in one checkout and give them work. Each is told what the other is changing.
+2. If both edit the same function, the second edit is refused. The agent is told who holds the function and what to reread.
+3. When an agent changes a function's signature, the agents working on files that use it are told, with the lines to fix.
+4. `langspan commit --mine` commits one agent's lines and leaves the others' alone. `langspan land` runs your check on the result and pushes only if it passes, never with force.
 
 The [quickstart](docs/quickstart.md) goes through this step by step.
 
@@ -36,30 +35,29 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 
 | You want | Use |
 | --- | --- |
-| Who works, who waits and what needs you | `langspan` |
+| Who works, their open edits and what was refused | `langspan` |
 | The same in Claude Code's status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
-## Start a swarm
+## Start a team
 
-A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
+A team is a lead plus the agents it starts for one goal. The conversation you are in leads.
 
 1. If the install didn't, run `langspan setup`, read its plan and answer yes. It connects the tools it finds.
-2. In your checkout, run `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`. It needs `tmux` 3.2 or later.
-3. Answer each agent in its pane. `langspan swarm attach` returns to the agent waiting for you.
+2. In your checkout, tell your coding tool: "Start a team on this: Fix the failing parser test and run the parser suite."
 
-[Start a swarm](docs/usage/start-a-swarm.md) covers adding agents and recovery.
+[Start a team](docs/usage/start-a-team.md) says how it works in each tool.
 
 <a id="supported-agents"></a>
 
 ## Hosts
 
-| Agent | Setup | Swarm role |
+| Agent | Setup | Starts a team |
 | --- | --- | --- |
-| [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Lead or member |
-| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Lead or member |
-| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | Lead or member |
-| [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Lead or member |
+| [Claude Code](docs/hosts/claude-code.md) | Installed by `langspan setup` | Yes |
+| [Codex](docs/hosts/codex.md) | Turn on `features.hooks`; `langspan setup` shows LangSpan's hooks and asks you to approve them | Yes |
+| [Grok Build](docs/hosts/grok-build.md) | Installed by `langspan setup` | You open the windows |
+| [Antigravity](docs/hosts/antigravity.md) | Installed by `langspan setup` | Yes |
 
 <a id="limits"></a>
 

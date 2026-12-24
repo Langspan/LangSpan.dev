@@ -1,6 +1,5 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame, read_request};
+use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// A committed vector: its text, exactly as it is on the wire.
@@ -66,14 +65,11 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
             continue;
         };
         assert_eq!(read_as.to_string(), version, "{name}");
-        // What an earlier release sent is read, and never sent again.
-        if !kind.contains("0.70.0") {
-            let encoded = String::from_utf8(encoded.unwrap()).unwrap();
-            assert_eq!(encoded, wire(&name), "{name}");
-        }
+        let encoded = String::from_utf8(encoded.unwrap()).unwrap();
+        assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 70, "{walked} vectors");
+    assert!(walked >= 60, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -132,9 +128,6 @@ briefing-response-v10.json            "changed":true       ,"allow":true
 recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
-graph-blind-spots-response-v10.json   "files":10           ,"x":1
-graph-path-response-v10.json          "edge":"defines"     ,"x":1
-graph-symbol-detail-response-v10.json "count":1            ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
 "#,
     );
@@ -330,13 +323,12 @@ fn the_briefing_vectors_keep_their_meaning() {
     assert_eq!(looking[1].age_s, 200);
     let targeted = &briefing("target-briefing-response-v10.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
-    assert!(briefing("same-task-briefing-response-v10.json").peers[0].same_task);
     assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
 }
 
-/// Issues #537 and #624: what a briefing says of a peer is additive. From a
+/// Issue #624: what a briefing says of a peer is additive. From a
 /// daemon or stored receipt without the field, the peer reads as having
-/// none: not on the same task, and its place untold, so it is said again.
+/// none: its place untold, so it is said again.
 #[test]
 fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let peer = |name: &str, field: &str| match before::<Response>(name, field).outcome {
@@ -349,8 +341,6 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
     let present = peer("presence-briefing-response-v10.json", looking);
     assert!(present.looking.is_empty());
-    let same_task = r#","same_task":true"#;
-    assert!(!peer("same-task-briefing-response-v10.json", same_task).same_task);
     let place_told = r#","place_told":true"#;
     assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
 }
@@ -476,124 +466,7 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
     assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
     assert!(coverage.scanned);
-    assert_eq!(coverage.blind_in_scope, 0, "absent before blind spots");
-
-    assert!(matches!(
-        command("graph-blind-spots-request-v10.json"),
-        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
-    ));
-    let Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    } = outcome("graph-blind-spots-response-v10.json")
-    else {
-        panic!("blind spots");
-    };
-    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
-    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
-    assert_eq!((coverage.blind_in_scope, truncated), (3, false));
-    assert!(scan_failure.is_none(), "absent when no scan failed");
-
-    let symbol = "graph-symbol-detail-request-v10.json";
-    assert!(matches!(
-        command(symbol),
-        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
-    ));
-    assert!(matches!(
-        before::<Request>(symbol, r#","detail":true"#).command,
-        Command::GraphSymbol { detail: false, .. }
-    ));
-    let Outcome::Graph {
-        symbols,
-        resolution,
-        ..
-    } = outcome("graph-symbol-detail-response-v10.json")
-    else {
-        panic!("a symbol");
-    };
-    assert_eq!(resolution.as_deref(), Some("name"));
-    let symbol = &symbols[0];
-    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
-    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
-    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
-    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
-}
-
-/// An impact request says what it asks beyond the plain one, and its
-/// encoding is its own text either way.
-#[test]
-fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
-    for (asked, blind, deep) in [
-        ("", false, 1),
-        (r#","blind_in_scope":true"#, true, 1),
-        (r#","blind_in_scope":true,"depth":2"#, true, 2),
-    ] {
-        let text = format!(
-            r#"{{"version":10,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
-        );
-        let request: Request = read(&text);
-        assert!(
-            matches!(request.command, Command::GraphImpact { blind_in_scope, depth, .. }
-                if (blind_in_scope, depth) == (blind, deep)),
-            "{asked}: {request:?}"
-        );
-        assert_eq!(
-            encode(&request).unwrap(),
-            format!("{text}\n").as_bytes(),
-            "{asked}"
-        );
-    }
-}
-
-/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
-#[test]
-fn the_path_and_map_vectors_keep_their_meaning() {
-    let path = "graph-path-request-v10.json";
-    assert_eq!(
-        command(path),
-        Command::GraphPath {
-            workspace_id: "app".into(),
-            from: "handler".into(),
-            to: "save".into(),
-            max_hops: 4,
-        }
-    );
-    let plain: Request = read(&edited(path, r#","max_hops":4"#, ""));
-    assert!(matches!(
-        plain.command,
-        Command::GraphPath { max_hops: 4, .. }
-    ));
-    let Outcome::GraphPath {
-        paths,
-        edges_visited,
-        truncated,
-        ..
-    } = outcome("graph-path-response-v10.json")
-    else {
-        panic!("a path");
-    };
-    assert_eq!((paths.len(), edges_visited, truncated), (1, 2, false));
-    assert_eq!(paths[0].steps[2].edge, "defines");
-    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
-    assert_eq!(paths[0].steps[1].resolution, "path");
-
-    let map = "graph-map-request-v10.json";
-    assert_eq!(
-        command(map),
-        Command::GraphMap {
-            workspace_id: "app".into(),
-            depth: 1,
-        }
-    );
-    let plain: Request = read(&edited(map, r#","depth":1"#, ""));
-    assert!(matches!(plain.command, Command::GraphMap { depth: 1, .. }));
-    let Outcome::GraphMap { areas, edges, .. } = outcome("graph-map-response-v10.json") else {
-        panic!("a map");
-    };
-    assert_eq!((areas.len(), edges.len()), (2, 2));
-    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
+    assert_eq!(coverage.blind_in_scope, 0, "absent when none");
 }
 
 /// Each refusal event is stored as its own line of JSON.
@@ -748,105 +621,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
     ));
 }
 
-/// The keys of `value`'s objects, at any depth.
-fn keys_of(value: &serde_json::Value, into: &mut BTreeSet<String>) {
-    match value {
-        serde_json::Value::Object(fields) => {
-            for (key, inner) in fields {
-                into.insert(key.clone());
-                keys_of(inner, into);
-            }
-        }
-        serde_json::Value::Array(items) => items.iter().for_each(|item| keys_of(item, into)),
-        _ => {}
-    }
-}
-
-/// Keys in the vectors that 0.70.0 does not declare and need not: the IDs,
-/// names and reasons that key a map, and any field added since to an object
-/// that only answers carry, which it ignores (ADR 0015).
-const NOT_DECLARED: [&str; 7] = [
-    "app",
-    "by-kind-1",
-    "claude-code.alice",
-    "intent-1",
-    "lease-1",
-    "refusal-1",
-    "stale_base",
-];
-
-/// Issue #412: a hook or MCP server of 0.70.0 that is still running reads
-/// this build's answers. `fixtures/wire-fields/0.70.0.txt` holds the field
-/// names and outcome types that release declares, and
-/// `fixtures/event-types/0.70.0.txt` its event types. A name it declares for
-/// another type passes: the list catches a new name, not a moved one.
-#[test]
-fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
-    let lines = |text: &'static str| text.lines().collect::<BTreeSet<_>>();
-    let declared = lines(include_str!("../../fixtures/wire-fields/0.70.0.txt"));
-    let event_types = lines(include_str!("../../fixtures/event-types/0.70.0.txt"));
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    let (mut checked, mut unknown) = (0, Vec::new());
-    for entry in std::fs::read_dir(fixtures).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
-        let is = |kind: &str| name.contains(&format!("-{kind}-v10"));
-        if !is("event") && !is("outcome") && !is("response") {
-            continue;
-        }
-        let value: serde_json::Value = read(&wire(&name));
-        let read_by_type = if is("event") {
-            event_types.contains(value["type"].as_str().unwrap())
-        } else {
-            let kind = value["outcome"]["type"].as_str().unwrap();
-            declared.contains(format!("outcome:{kind}").as_str())
-        };
-        if !read_by_type {
-            continue;
-        }
-        checked += 1;
-        let mut sent = BTreeSet::new();
-        keys_of(&value, &mut sent);
-        unknown.extend(
-            sent.into_iter()
-                .filter(|key| key != "type" && !declared.contains(key.as_str()))
-                .filter(|key| !NOT_DECLARED.contains(&key.as_str()))
-                .map(|key| format!("{key} in {name}")),
-        );
-    }
-    assert!(checked > 200, "{checked} vectors checked");
-    assert!(
-        unknown.is_empty(),
-        "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
-         stored object; one that only answers carry belongs in NOT_DECLARED"
-    );
-}
-
-const REFUSED_OF_0_70_0: &str = "between_steps check_write collision_resolve collisions count examples git_trouble graph_export graph_import forget_remote intent_plan observe_remote observe_wake outline_read record_git_trouble \
-    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
-    trails usage wake_answer wake_attach wake_disable wake_enable";
-
-#[test]
-fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
-    let refused: BTreeSet<_> = include_str!("../../fixtures/requests/0.70.0.jsonl")
-        .lines()
-        .filter(|frame| read_request(frame.as_bytes()).is_err())
-        .filter_map(|frame| frame.split(r#""op":""#).nth(1)?.split('"').next())
-        .collect();
-    let named = REFUSED_OF_0_70_0.split(' ').collect();
-    assert_eq!(refused, named, "name a request 0.70.0 sends to refuse it");
-}
-
-#[test]
-fn the_summary_of_a_coordinator_of_0_70_0_is_still_read() {
-    let answer: Response = read(
-        r#"{"version":10,"request_id":"summary-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"state_summary","summary":{"active":2,"waiting":1,"needs_human":1,"total":4,"settled":3,"snoozed":1,"collisions_avoided_today":5,"shipped_today":2,"broken_builds_today":0}}}"#,
-    );
-    let Outcome::StateSummary { summary, .. } = answer.outcome else {
-        panic!("a summary");
-    };
-    assert_eq!((summary.total, summary.refusals_today), (4, 0));
-}
-
 /// Issue #283: two features each add a capability on a line of its own, in
 /// name order, and Git merges the two additions without a conflict.
 #[test]
@@ -971,19 +745,11 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a landing, a renamed name's history and a recall tell
+/// What a landing and a recall tell
 /// beyond their first form.
 #[test]
-fn the_history_landing_and_recall_vectors_keep_their_meaning() {
+fn the_landing_and_recall_vectors_keep_their_meaning() {
     use langspan_core::AnchorState;
-    let Outcome::History { history } = outcome("rename-history-response-v10.json") else {
-        panic!("a history");
-    };
-    assert_eq!(history.entries[0].evidence.as_deref(), Some("same_body"));
-    assert_eq!(
-        history.entries[1].before_path.as_deref(),
-        Some("app/old_users.py")
-    );
     let Outcome::Landed { landing } = outcome("landed-response-v10.json") else {
         panic!("a landing");
     };

@@ -4,9 +4,8 @@
 use crate::generators as g;
 use langspan::hook::PromptLines;
 use langspan_core::{
-    BRIEF_HORIZON_MS, Command, Event, FileKind, FileState, InflightSymbol, MAX_TOUCHED,
-    ObservedFile, Outcome, SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys,
-    decide,
+    BRIEF_HORIZON_MS, Command, Event, FileKind, FileState, InflightSymbol, ObservedFile, Outcome,
+    SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
 use std::collections::BTreeSet;
@@ -647,7 +646,7 @@ proptest! {
     }
 
     /// Issue #686: every file a session wrote in the current daemon generation
-    /// (up to the newest `MAX_TOUCHED`) stays in its own `briefing_concern`
+    /// stays in its own `briefing_concern`
     /// set even long after `BRIEF_HORIZON_MS`, while peers only see touches
     /// within the horizon.
     #[test]
@@ -666,7 +665,6 @@ proptest! {
             newest.retain(|p| p != &path);
             newest.insert(0, path);
         }
-        newest.truncate(MAX_TOUCHED);
         let expected_own: BTreeSet<String> = newest.into_iter().collect();
 
         let now = 1_000 + 20 * 10 + BRIEF_HORIZON_MS + extra_age_ms;

@@ -19,10 +19,9 @@ use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
 use crate::{ipc::client, process::bounded::wait_for_deadline_async};
 
 mod args;
-mod channel;
+mod commits;
 mod coordination;
 mod frame;
-mod landing;
 mod messages;
 mod observe;
 mod tool_list;
@@ -45,8 +44,6 @@ struct McpAdapter {
     /// by the watcher task; `false` until it has looked.
     hooked: Arc<AtomicBool>,
     quiet_ms: u64,
-    /// `--accept-push`: messages sent with `now` are pushed in (ADR 0048).
-    accept_push: bool,
 }
 
 impl McpAdapter {
@@ -99,9 +96,6 @@ impl McpAdapter {
                 HOOK_QUIET_MS / 60_000
             ));
         }
-        if self.accept_push {
-            text.push_str(channel::CHANNEL_INSTRUCTIONS);
-        }
         text
     }
 }
@@ -131,7 +125,18 @@ impl McpAdapter {
         // the async protocol loop; the daemon alone serializes state changes.
         let call = move || {
             crate::shell::sender::sign(&state_dir, None, &mut request)?;
-            Ok::<_, crate::Error>(client::call(&state_dir, &request)?)
+            let answer = client::call(&state_dir, &request);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            Ok::<_, crate::Error>(match answer {
+                Err(client::ClientError::Unavailable(_))
+                    if crate::hook_workspace::START
+                        .get()
+                        .is_some_and(|start| start(&state_dir, until)) =>
+                {
+                    client::call(&state_dir, &request)
+                }
+                answer => answer,
+            }?)
         };
         match tokio::task::spawn_blocking(call).await {
             Ok(Ok(response)) => Ok(response),
@@ -198,25 +203,9 @@ impl McpAdapter {
 }
 
 impl McpAdapter {
-    /// Run a landing operation here, in the adapter process, not in the
-    /// daemon: a check can take minutes, and the daemon answers each request
-    /// within seconds. The operation asks the daemon for state as it goes.
-    async fn locally<T: serde::Serialize + Send + 'static>(
-        &self,
-        request_id: String,
-        work: impl FnOnce(PathBuf) -> Result<(T, u8), crate::Error> + Send + 'static,
-    ) -> Result<CallToolResult, ErrorData> {
-        self.locally_as(
-            request_id,
-            ("landing_failed", "landing_task_failed"),
-            ". No push was started, or the remote refused it: a push that \
-             may have changed the remote is always a result, never this error.",
-            work,
-        )
-        .await
-    }
-
-    /// As `locally`, with the error codes and the note an error carries.
+    /// Run `work` in the adapter process, not in the daemon, which answers
+    /// each request within seconds; `code` names the error, and the note is
+    /// added to it.
     async fn locally_as<T: serde::Serialize + Send + 'static>(
         &self,
         request_id: String,
@@ -259,7 +248,7 @@ impl McpAdapter {
 impl McpAdapter {
     fn tool_router() -> ToolRouter<Self> {
         Self::coordination_router()
-            + Self::landing_router()
+            + Self::commits_router()
             + Self::messages_router()
             + Self::observe_router()
     }
@@ -269,11 +258,10 @@ impl McpAdapter {
 impl ServerHandler for McpAdapter {
     fn get_info(&self) -> rmcp::model::ServerConfig {
         let tools = rmcp::model::ServerCapabilities::builder().enable_tools();
-        let mut capabilities = match self.list {
+        let capabilities = match self.list {
             ToolList::All => tools.build(),
             ToolList::Hooked { .. } => tools.enable_tool_list_changed().build(),
         };
-        channel::declare(&mut capabilities, self.accept_push);
         rmcp::model::ServerConfig::new(capabilities)
             .with_server_info(rmcp::model::Implementation::new(
                 "langspan",
@@ -308,10 +296,7 @@ impl ServerHandler for McpAdapter {
 
     async fn on_initialized(&self, context: rmcp::service::NotificationContext<rmcp::RoleServer>) {
         if let ToolList::Hooked { host } = &self.list {
-            tokio::spawn(self.clone().watch(host.clone(), context.peer.clone()));
-        }
-        if self.accept_push {
-            tokio::spawn(self.clone().relay_pushes(context.peer));
+            tokio::spawn(self.clone().watch(host.clone(), context.peer));
         }
     }
 }
@@ -319,7 +304,6 @@ impl ServerHandler for McpAdapter {
 pub async fn serve(
     state_dir: PathBuf,
     list: ToolList,
-    accept_push: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (input, output) = stdio();
     let transport =
@@ -332,7 +316,6 @@ pub async fn serve(
         cwd,
         hooked: Arc::new(AtomicBool::new(false)),
         quiet_ms: quiet_ms(),
-        accept_push,
     };
     let service = adapter.serve(transport).await?;
     service.waiting().await?;

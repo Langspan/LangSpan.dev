@@ -142,7 +142,7 @@ pub struct SessionActivity {
     /// The owner's own words for the current task, capped by the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// Most recent successful edits, newest first, at most `MAX_TOUCHED`.
+    /// Most recent successful edits, newest first, one per file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
     /// For a touched file, the names of the definitions this session's edits
@@ -151,17 +151,16 @@ pub struct SessionActivity {
     /// it may have changed any.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
-    /// File versions this session last read or wrote, newest first, at most
-    /// `MAX_KNOWN`. A path that falls off the end is unknown again.
+    /// File versions this session last read or wrote, newest first: all of
+    /// the last half hour, and `SPARE_KNOWN`. Any other path is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<KnownVersion>,
-    /// Signature of the last briefing delivered to this session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub briefed: Option<String>,
-    /// Keys of the briefing items this session was last told, in briefing
-    /// order, at most `MAX_TOLD` (issue #222). A briefing asked for with
-    /// `changes_only` leaves out an item whose key is here. An item past
-    /// the bound is not remembered, so it is told again: never dropped.
+    /// A removed signature: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub briefed: Removed,
+    /// Keys of the briefing items this session was told and that still hold
+    /// (issue #222). A briefing asked for with `changes_only` leaves out an
+    /// item whose key is here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub told: Vec<u64>,
     /// When a briefing last placed items in this session's context: a
@@ -174,11 +173,11 @@ pub struct SessionActivity {
     #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
     pub context: ContextUse,
     /// Interface notices this session was alerted to at a write, newest
-    /// first, at most `MAX_ALERTED`. Each is alerted once (ADR 0029).
+    /// first. Each is alerted once (ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerted: Vec<String>,
     /// Interface notices told to this session by a briefing or a hold,
-    /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
+    /// newest first (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
     /// This and the next are a removed watcher's: read past, not kept.
@@ -212,40 +211,13 @@ pub struct SessionActivity {
     /// Of a removed feature.
     #[serde(default, skip_serializing)]
     pub outlined: Removed,
-    /// The last reply ended on a usage or rate limit (issue #93); the
-    /// session's next prompt clears it. Its intent stays set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<Limited>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub limited: Removed,
     /// The host's error type when the last reply ended on one; the next
     /// reply and the next prompt clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
-}
-
-/// Which limit stopped a session (issue #93).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LimitKind {
-    /// The plan's usage allowance ran out.
-    UsageLimit,
-    /// The host's error type for a rate or usage limit (`rate_limit`).
-    RateLimit,
-}
-
-/// A session's reply ended on a limit; its next prompt clears the mark.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Limited {
-    pub kind: LimitKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resets_at_ms: Option<u64>,
-    pub at_ms: u64,
-}
-
-/// The host error types that mean a limit (Claude Code's `StopFailure`
-/// `rate_limit`; every other type, such as `server_error`, is not one).
-pub(crate) fn limit_kind(failure: &str) -> Option<LimitKind> {
-    (failure == "rate_limit").then_some(LimitKind::RateLimit)
 }
 
 /// How a session came to look at a path, for presence (roadmap A13).
@@ -980,31 +952,26 @@ pub(crate) fn decide_confirm_told(
             "Confirm at most 256 briefing item keys at once",
         ));
     }
-    let mut events = Vec::new();
-    let mut confirmed = 0_usize;
-    if let Some(activity) = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        && let Some(signature) = &activity.briefed
-    {
-        let mut told = activity.told.clone();
-        for key in keys {
-            if told.len() < MAX_TOLD && !told.contains(key) {
-                told.push(*key);
-                confirmed += 1;
-            }
-        }
-        if confirmed > 0 {
-            events.push(Event::BriefingDelivered {
-                session_id: session_id.clone(),
-                signature: signature.clone(),
-                told,
-                told_at_ms: None,
-                paths: Vec::new(),
-            });
-        }
-    }
+    let activity = (state.activity.get(session_id))
+        .filter(|a| a.generation == state.generation && a.told_at_ms > 0);
+    let mut seen: BTreeSet<u64> = activity
+        .map(|activity| activity.told.iter().copied().collect())
+        .unwrap_or_default();
+    let told: Vec<u64> = (keys.iter().copied())
+        .filter(|key| activity.is_some() && seen.insert(*key))
+        .collect();
+    let confirmed = told.len();
+    let events = if told.is_empty() {
+        Vec::new()
+    } else {
+        vec![Event::BriefingDelivered {
+            session_id: session_id.clone(),
+            signature: None,
+            told,
+            told_at_ms: None,
+            paths: Vec::new(),
+        }]
+    };
     Ok(Decision {
         events,
         outcome: Outcome::ToldConfirmed {
@@ -1202,15 +1169,6 @@ pub(crate) fn decide_session_stop(
         generation: state.generation,
         prompt_id: prompt_id.clone(),
     });
-    if let Some(kind) = failure.as_deref().and_then(limit_kind) {
-        events.push(Event::SessionLimited {
-            session_id: session_id.clone(),
-            kind,
-            resets_at_ms: None,
-            at_ms: now_ms,
-            generation: state.generation,
-        });
-    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionStopped {
@@ -1309,7 +1267,6 @@ pub(crate) fn apply_session_prompted(
     activity.summary = Some(summary.clone());
     activity.line_digests = line_digests.clone();
     activity.last_ms = activity.last_ms.max(*at_ms);
-    activity.limited = None;
     activity.failed = None;
     Ok(())
 }

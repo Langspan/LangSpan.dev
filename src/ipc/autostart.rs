@@ -1,7 +1,6 @@
 //! Starting a coordinator on demand (issue #159). A hook or `langspan mcp`
-//! that finds no coordinator for its state directory, where no login service
-//! is installed for that directory, starts `langspan daemon` detached in the
-//! background and goes on within its own budget.
+//! that finds no coordinator for its state directory starts `langspan daemon`
+//! detached in the background and goes on within its own budget.
 //!
 //! Exactly one coordinator per state directory: the daemon's own lock on
 //! `daemon.lock` already makes a second one exit before it touches the
@@ -56,6 +55,11 @@ const KEPT_ENV: [&str; 19] = [
     "DBUS_SESSION_BUS_ADDRESS",
     "LANGSPAN_STATE_DIR",
 ];
+const SET_BY_HOSTS_IN_THEIR_SANDBOX: [&str; 3] = [
+    "CODEX_SANDBOX",
+    "CODEX_SANDBOX_NETWORK_DISABLED",
+    "SANDBOX_RUNTIME",
+];
 /// The variables `UserHome` reads to find directories in a home. An
 /// explicit home ignores them, so a coordinator started for one gets none.
 const HOME_OVERRIDES: [&str; 5] = [
@@ -102,6 +106,52 @@ pub fn child_environment(
     kept
 }
 
+const SETUP_ENVIRONMENT: &str = "setup-environment.json";
+
+fn chosen_at_setup(name: &OsString) -> bool {
+    name == "PATH" || crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
+}
+
+pub(crate) fn remember_environment(
+    state_dir: &Path,
+    home: Option<&Path>,
+) -> Result<(), crate::Error> {
+    prepare_state_dir(state_dir)?;
+    let mut chosen = std::collections::BTreeMap::new();
+    for (name, value) in child_environment(std::env::vars_os(), home) {
+        if let (true, Some(name), Some(value)) =
+            (chosen_at_setup(&name), name.to_str(), value.to_str())
+        {
+            let value = match name {
+                "PATH" => {
+                    let absolute = value.split(':').filter(|dir| dir.starts_with('/'));
+                    absolute.collect::<Vec<_>>().join(":")
+                }
+                _ => value.to_owned(),
+            };
+            chosen.insert(name.to_owned(), value);
+        }
+    }
+    local::replace_private(state_dir, SETUP_ENVIRONMENT, &serde_json::to_vec(&chosen)?)
+}
+
+fn environment(directory: &Path, home: Option<&Path>) -> Vec<(OsString, OsString)> {
+    let mut environment = child_environment(std::env::vars_os(), home);
+    let chosen = local::read_private(&directory.join(SETUP_ENVIRONMENT), 64 << 10);
+    let chosen = chosen.ok().flatten().and_then(|bytes| {
+        serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes).ok()
+    });
+    if let Some(chosen) = chosen {
+        environment.retain(|(name, _)| !chosen_at_setup(name));
+        environment.extend(
+            chosen
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into())),
+        );
+    }
+    environment
+}
+
 /// What `ensure` found or did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -117,6 +167,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(
+            self,
+            Outcome::Running | Outcome::Started { ready: true, .. }
+        )
+    }
+
     /// One structured log line for stderr, or none when nothing happened.
     pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
@@ -153,29 +210,30 @@ pub fn disabled() -> bool {
 }
 
 /// Makes sure a coordinator runs for `state_dir`, starting one if none
-/// accepts connections and `service_installed` is false. Waits at most until
-/// `deadline`, and returns at once when another caller holds the start lock
-/// past it. `executable` is the `langspan` binary to start; `home` is an
+/// accepts connections. Waits at most until `deadline`, and returns at once
+/// when another caller holds the start lock past it. `executable` is the `langspan` binary to start; `home` is an
 /// explicit `--home`, which the coordinator's host checks then read instead
 /// of `HOME`.
 pub fn ensure(
     state_dir: &Path,
     executable: &Path,
     home: Option<&Path>,
-    service_installed: bool,
     deadline: Instant,
 ) -> Outcome {
-    if Instant::now() >= deadline {
-        return Outcome::Skipped("no_time_left");
-    }
     if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
         return Outcome::Running;
     }
     if disabled() {
         return Outcome::Skipped("disabled");
     }
-    if service_installed {
-        return Outcome::Skipped("service_installed");
+    if Instant::now() >= deadline {
+        return Outcome::Skipped("no_time_left");
+    }
+    if SET_BY_HOSTS_IN_THEIR_SANDBOX
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        return Outcome::Skipped("inside_a_sandbox");
     }
     match start(state_dir, executable, home, deadline) {
         Ok(outcome) => outcome,
@@ -278,6 +336,18 @@ fn probe_deadline(deadline: Instant) -> Instant {
     deadline.min(Instant::now() + Duration::from_millis(100))
 }
 
+/// Only bash reads a descriptor of two digits here.
+const WITHOUT_OTHER_FILES: &str = r#"for f in /dev/fd/*; do f=${f##*/}
+case $f in [0-2] | *[!0-9]*) ;; ?) eval "exec $f>&-" ;; *) [ -z "$BASH_VERSION" ] || eval "exec $f>&-" ;; esac; done
+"#;
+#[cfg(target_os = "macos")]
+const WITHOUT_THROTTLE: &str = r#"background=4
+[ "$(/bin/ps -o pri= -p $$)" -gt $background ] || [ ! -x /usr/bin/perl ] ||
+exec /usr/bin/perl -e 'my $PRIO_DARWIN_PROCESS = 4; setpriority($PRIO_DARWIN_PROCESS, 0, 0); exec @ARGV' /usr/sbin/taskpolicy -a "$0" "$@"
+"#;
+#[cfg(not(target_os = "macos"))]
+const WITHOUT_THROTTLE: &str = "";
+
 fn start(
     state_dir: &Path,
     executable: &Path,
@@ -312,18 +382,32 @@ fn start(
     {
         return Ok(Outcome::Skipped("started_recently"));
     }
+    while let Some(coordinator) = open_lock(&directory)?
+        && held(&coordinator)?
+    {
+        if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
+            return Ok(Outcome::Running);
+        }
+        if Instant::now() >= deadline {
+            return Ok(Outcome::Skipped("another_coordinator_holds_the_lock"));
+        }
+        wait_for_deadline(Instant::now() + Duration::from_millis(10));
+    }
     lock.set_len(0)?;
     lock.rewind()?;
     lock.write_all(now.to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
-    let child = crate::process::group::GroupCommand::configured(executable, |command| {
+    let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
         command
+            .arg("-c")
+            .arg([WITHOUT_OTHER_FILES, WITHOUT_THROTTLE, r#"exec "$0" "$@""#].concat())
+            .arg(executable)
             .arg("daemon")
             .arg("--state-dir")
             .arg(&directory)
             .env_clear()
-            .envs(child_environment(std::env::vars_os(), home))
+            .envs(environment(&directory, home))
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -365,7 +449,7 @@ pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
 
 /// Refuses a state directory too long for the coordinator's socket, before
 /// anything is changed for it.
-pub fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::check_socket_fits(state_dir)
 }
 

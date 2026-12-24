@@ -14,11 +14,11 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 use crate::support;
+use support::World;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -79,103 +79,45 @@ fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
     }
     found
 }
-
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<support::Owned>,
-    calls: AtomicU64,
-}
+crate::fixture!(Fixture);
 
 impl Fixture {
     fn new() -> Self {
-        let base = base("statusline");
-        fs::create_dir(base.join("work")).unwrap();
-        fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();
-        let daemon = support::coordinator(&base.join("state"));
-        Self {
-            base,
-            daemon: Some(daemon),
-            calls: AtomicU64::new(0),
-        }
-    }
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
+        let text = "line 1\nline 2\nline 3\n";
+        Fixture(World::files("ls-statusline", &[("a.txt", text)]).started(&[]))
     }
     /// The recorded input as Claude Code would send it from this checkout.
     fn input(&self) -> String {
         INPUT.replace("__CWD__", &self.work().to_string_lossy())
     }
     fn line(&self) -> String {
-        let (output, _) = status_line(&self.state(), &[], Some(&self.input()));
+        let (output, _) = status_line(&self.state_dir(), &[], Some(&self.input()));
         text(&output)
     }
-    fn hook(&self, event: &Value) -> String {
-        let output = support::hook_call(
-            &self.state(),
-            "claude-code",
-            "work",
-            &self.work(),
-            &[],
-            event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        diagnostic["coverage"].as_str().unwrap().to_owned()
+    /// What the hook made of `event`.
+    fn coverage(&self, event: &Value) -> String {
+        self.hook("claude-code", event).coverage
     }
     fn prompt(&self, session: &str) {
-        self.hook(&json!({
-            "session_id": session, "cwd": self.work(),
-            "hook_event_name": "UserPromptSubmit", "prompt": "work on the api",
-        }));
+        self.claude_prompts(session, "work on the api");
     }
     /// A pre-tool Edit of the second line, with its own tool-use ID.
     fn edit(&self, session: &str) -> (Value, String) {
         self.edit_line(session, "line 2")
     }
     fn edit_line(&self, session: &str, old: &str) -> (Value, String) {
-        let event = json!({
-            "session_id": session, "cwd": self.work(),
-            "hook_event_name": "PreToolUse", "tool_name": "Edit",
-            "tool_use_id": format!("call-{}", self.calls.fetch_add(1, Ordering::Relaxed)),
-            "tool_input": {
-                "file_path": self.work().join("a.txt"),
-                "old_string": old, "new_string": format!("{old} {session}"),
-            },
+        let input = json!({
+            "file_path": self.work().join("a.txt"),
+            "old_string": old, "new_string": format!("{old} {session}"),
         });
-        let coverage = self.hook(&event);
+        let event = self.tool_event(session, "PreToolUse", &self.call_id(), "Edit", input);
+        let coverage = self.coverage(&event);
         (event, coverage)
     }
     fn refusals(&self) -> Vec<Event> {
-        let response = client::call(
-            &self.state(),
-            &Request::new(
-                "read",
-                Command::Events {
-                    after: 0,
-                    limit: 1000,
-                },
-            ),
-        )
-        .unwrap();
-        let Outcome::Events { events } = response.outcome else {
-            panic!("{:?}", response.outcome);
-        };
+        let mut events = self.events();
+        events.retain(|event| matches!(event, Event::WriteRefused { .. }));
         events
-            .into_iter()
-            .map(|recorded| recorded.event)
-            .filter(|event| matches!(event, Event::WriteRefused { .. }))
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.daemon = None;
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -194,7 +136,10 @@ fn the_line_reads_the_zone_without_starting_date() {
     let path = std::env::var("PATH").unwrap_or_default();
     let run = |args: &[&str], zone: Option<&str>| {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        command.arg("--state-dir").arg(fixture.state()).args(args);
+        command
+            .arg("--state-dir")
+            .arg(fixture.state_dir())
+            .args(args);
         command.env("PATH", format!("{}:{path}", bin.display()));
         command.envs(zone.map(|zone| ("TZ", zone)));
         command.stdin(Stdio::null());
@@ -212,18 +157,6 @@ fn the_line_reads_the_zone_without_starting_date() {
     assert!(!calls.exists(), "`date` was started");
 }
 
-/// Nothing lists or clears such a record any more, so it must hold nobody.
-#[test]
-fn a_landing_record_of_an_earlier_version_keeps_no_session_waiting() {
-    let fixture = Fixture::new();
-    fixture.prompt(ALICE);
-    let queue = fixture.state().join("land-queue");
-    std::fs::create_dir_all(&queue).unwrap();
-    let held = json!({"session": format!("claude-code.{ALICE}"), "commits": [], "queued_ms": 1});
-    std::fs::write(queue.join("held.json"), held.to_string()).unwrap();
-    assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
-}
-
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
@@ -231,7 +164,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
     }
-    fixture.hook(&json!({
+    fixture.coverage(&json!({
         "session_id": DAVE, "cwd": fixture.work(),
         "hook_event_name": "SessionEnd", "reason": "exit",
     }));
@@ -263,19 +196,19 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         "◆ langspan  2 working · 1 waiting · 1 refusal today"
     );
     let (output, _) = status_line(
-        &fixture.state(),
+        &fixture.state_dir(),
         &["--json", "--root", &fixture.work().to_string_lossy()],
         None,
     );
     let blocked: Value = serde_json::from_str(&text(&output)).unwrap();
     assert_eq!(blocked["summary"]["waiting"], 1);
-    assert_eq!(fixture.hook(&alice_event), "unknown");
+    assert_eq!(fixture.coverage(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
     let mut bob_post = bob_event.clone();
     bob_post["hook_event_name"] = json!("PostToolUse");
     fs::write(fixture.work().join("a.txt"), "line 1\nline 2 bob\nline 3\n").unwrap();
-    fixture.hook(&bob_post);
-    fixture.hook(&json!({
+    fixture.coverage(&bob_post);
+    fixture.coverage(&json!({
         "session_id": ALICE, "cwd": fixture.work(),
         "hook_event_name": "PostToolUse", "tool_name": "Read",
         "tool_use_id": "read-alice",
@@ -291,7 +224,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     assert_eq!(fixture.refusals().len(), 1);
 
     let (output, _) = status_line(
-        &fixture.state(),
+        &fixture.state_dir(),
         &["--json", "--root", &fixture.work().to_string_lossy()],
         None,
     );
@@ -302,7 +235,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
             "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
-            "refusals_today":1,"collisions_avoided_today":0,"shipped_today":0,"broken_builds_today":0},
+            "refusals_today":1},
         })
     );
     assert!(!fixture.line().contains("a.txt"));
@@ -320,7 +253,7 @@ fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
             root: root.to_string_lossy().into_owned(),
             from_ms: 0,
         };
-        match client::call(&fixture.state(), &Request::new("read", command))
+        match client::call(&fixture.state_dir(), &Request::new("read", command))
             .unwrap()
             .outcome
         {
@@ -349,14 +282,14 @@ fn the_command_writes_nothing_to_the_state_directory() {
         "the state directory",
         Duration::from_millis(500),
         Duration::from_secs(20),
-        || listing(&fixture.state()),
+        || listing(&fixture.state_dir()),
     );
     let events = fixture.refusals();
-    let before = listing(&fixture.state());
+    let before = listing(&fixture.state_dir());
     for _ in 0..3 {
         fixture.line();
     }
-    assert_eq!(listing(&fixture.state()), before);
+    assert_eq!(listing(&fixture.state_dir()), before);
     assert_eq!(fixture.refusals(), events);
 }
 
@@ -365,9 +298,9 @@ fn statusline_outside_a_registered_workspace_keeps_the_coordinator_running() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
     let input = INPUT.replace("__CWD__", &fixture.base.to_string_lossy());
-    let (out, _) = status_line(&fixture.state(), &[], Some(&input));
+    let (out, _) = status_line(&fixture.state_dir(), &[], Some(&input));
     assert_eq!(text(&out), "◆ langspan  0 working · all clear");
-    let (out, _) = status_line(&fixture.state(), &["--json"], Some(&input));
+    let (out, _) = status_line(&fixture.state_dir(), &["--json"], Some(&input));
     let answer: Value = serde_json::from_str(&text(&out)).unwrap();
     assert_eq!(answer["coordinator"], "running");
     assert!(answer["workspace_id"].is_null());
@@ -567,7 +500,7 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
     let render = |width: Option<&str>, no_color: bool| {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.arg("--state-dir")
-            .arg(fixture.state())
+            .arg(fixture.state_dir())
             .args(["statusline", "--root"])
             .arg(fixture.work())
             .env("COLUMNS", "1");
@@ -636,9 +569,13 @@ fn the_line_counts_this_repository_only() {
             .to_string_lossy()
             .into_owned(),
     };
-    client::call(&fixture.state(), &Request::new("register-other", command)).unwrap();
+    client::call(
+        &fixture.state_dir(),
+        &Request::new("register-other", command),
+    )
+    .unwrap();
     let input = INPUT.replace("__CWD__", &other.to_string_lossy());
-    let (output, _) = status_line(&fixture.state(), &[], Some(&input));
+    let (output, _) = status_line(&fixture.state_dir(), &[], Some(&input));
     assert_eq!(text(&output), "◆ langspan  0 working · all clear");
     assert!(fixture.line().ends_with("1 refusal today"));
 }

@@ -94,7 +94,8 @@ pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
     let command = serde_json::to_value(command).unwrap_or_default();
     let op = command.get("op").unwrap_or(&Value::Null);
     format!(
-        "the running daemon cannot read the request {op}: it and this program are different versions of LangSpan; restart the daemon, then this program"
+        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan; restart the daemon, then this program",
+        env!("CARGO_PKG_VERSION")
     )
 }
 
@@ -107,30 +108,6 @@ pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, crate::Error> {
     }
     bytes.push(b'\n');
     Ok(bytes)
-}
-
-/// What 0.70.0 sends and this build has removed: the operation and the field.
-const REMOVED_FIELDS: [(&str, &str); 3] = [
-    ("session_end", "trail"),
-    ("brief", "remote_messages"),
-    ("send_message", "remote"),
-];
-
-/// The request one frame holds, without the `REMOVED_FIELDS`.
-pub fn read_request(frame: &[u8]) -> serde_json::Result<Request> {
-    serde_json::from_slice(frame).or_else(|error| {
-        let mut request: Value = serde_json::from_slice(frame)?;
-        let command = request.get_mut("command").and_then(Value::as_object_mut);
-        let removed = command.and_then(|command| {
-            let op = command.get("op")?.as_str()?.to_owned();
-            let (_, field) = REMOVED_FIELDS.iter().find(|(of, _)| *of == op)?;
-            command.remove(*field)
-        });
-        match removed {
-            Some(_) => serde_json::from_value(request),
-            None => Err(error),
-        }
-    })
 }
 
 pub fn read_frame(reader: impl Read) -> io::Result<Vec<u8>> {

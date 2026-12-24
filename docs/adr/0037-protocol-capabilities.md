@@ -56,19 +56,15 @@ gen-docs`).
 | `landing_held` | the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739) |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) |
 | `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) |
-| `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
+| `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` (issue #63) |
 | `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
-| `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |
-| `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) |
-| `same_task` | a briefing peer's `same_task` (issue #537) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
 | `sender_terminal` | the `sender_source` value `terminal`, and the field on `decide`: who asked without a session (24 December 2026) |
-| `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) |
 | `state_summary` | the `state_summary` command and outcome, reporting current session buckets and counts since the requested wall time |
@@ -133,12 +129,8 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest. A request it withdraws is another matter: a client that
-  outlives the update may rest a guard on the answer, so
-  `REFUSED_OF_0_70_0` in `tests/quick/protocol.rs` names each request of the last
-  release that is refused on purpose, and `recap` is still answered with the
-  live sessions for one release, as the state summary still carries three
-  counts of removed features, always 0, which 0.70.0 needs to read it. `briefing_outcomes`, `git_trouble`,
+  granted the rest. A request it withdraws is refused, as any other
+  request this build does not know. `briefing_outcomes`, `git_trouble`,
   `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
   `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart

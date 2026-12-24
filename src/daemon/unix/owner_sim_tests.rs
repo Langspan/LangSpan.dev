@@ -5,7 +5,7 @@ use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::sync::{
     Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 const SEEDS: u64 = 24;
@@ -62,6 +62,7 @@ struct SimProcessTable {
     entered: mpsc::Sender<()>,
     gate: Mutex<mpsc::Receiver<()>>,
     virtual_ms: Arc<AtomicU64>,
+    ended: Arc<AtomicBool>,
 }
 
 impl ProcessTable for SimProcessTable {
@@ -77,7 +78,9 @@ impl ProcessTable for SimProcessTable {
         processes
             .iter()
             .map(|_| {
-                if rng.below(1000) < self.unknown_per_mille {
+                if self.ended.load(Ordering::SeqCst) {
+                    LivenessStatus::Exited
+                } else if rng.below(1000) < self.unknown_per_mille {
                     LivenessStatus::Unknown
                 } else {
                     LivenessStatus::Alive
@@ -264,12 +267,14 @@ fn run_seed(seed: u64) -> Reach {
     };
     let (entered, entered_rx) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
+    let agents_ended = Arc::new(AtomicBool::new(false));
     let table = Arc::new(SimProcessTable {
         rng: Mutex::new(SplitMix64(rng.next())),
         unknown_per_mille: rng.below(1000),
         entered,
         gate: Mutex::new(gate),
         virtual_ms,
+        ended: agents_ended.clone(),
     });
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
@@ -393,6 +398,15 @@ fn run_seed(seed: u64) -> Reach {
     assert_eq!(answers, statuses + probes - refusals, "seed {seed}");
 
     drop(connected);
+    agents_ended.store(true, Ordering::SeqCst);
+    let hang = Instant::now() + HANG_GUARD;
+    while (sim.owner.parts.store.state().session_liveness().values())
+        .any(|agent| agent.status != LivenessStatus::Exited)
+    {
+        assert!(Instant::now() < hang, "seed {seed}: an agent never ended");
+        sim.continues(None);
+        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(1));
+    }
     let quiet_from = sim.clock.ms();
     *activity.0.lock().unwrap() = sim.clock.at(quiet_from);
     let expected = match ending {

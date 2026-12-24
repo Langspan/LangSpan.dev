@@ -117,51 +117,6 @@ fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     assert!(!output.status.success(), "{text}");
 }
 
-/// Needs a real coordinator: `land-queue` reads its state.
-/// The coordinator gets the test's home too, so its host worker never
-/// reads the machine's own host files.
-#[test]
-fn queue_and_cancel_against_a_coordinator() {
-    let base = Base::new();
-    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut daemon, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(support::socket_fits(base.state()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _daemon = support::Owned::spawn(&mut daemon);
-    support::daemon_ready(&base.state());
-    let gone = base.0.join("gone");
-    fs::create_dir(&gone).unwrap();
-    base.stdout(&[
-        "workspace",
-        "add",
-        "app",
-        gone.to_str().unwrap(),
-        "--request-id",
-        "r-app",
-    ]);
-
-    let queue = base.stdout(&["land-queue", "app", "--onto", "main"]);
-    assert_eq!(
-        queue,
-        "The push turn of \"main\" is free.\nNobody is waiting for it.\n"
-    );
-    let cancel = base.stdout(&[
-        "land-cancel",
-        "app",
-        "--onto",
-        "main",
-        "--request-id",
-        "t-1",
-        "--json",
-    ]);
-    let cancel: serde_json::Value = serde_json::from_str(&cancel).unwrap();
-    assert_eq!(cancel, serde_json::json!({"ticket": "t-1", "left": false}));
-}
-
 struct Registered {
     base: Base,
     _daemon: support::Owned,
@@ -185,7 +140,7 @@ impl Registered {
 
     fn add(&self, id: &str) -> PathBuf {
         let root = self.base.0.join(id);
-        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let root = fs::canonicalize(root).unwrap();
         let (text, request) = (root.to_str().unwrap(), format!("add-{id}"));
         self.base
@@ -211,8 +166,8 @@ impl Registered {
 #[test]
 fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
     let f = Registered::start();
+    support::git(&f.base.0, &["init", "--quiet", "own"]);
     let own = f.add("own");
-    support::git(&own, &["init", "--quiet"]);
     for n in 0..50 {
         fs::remove_dir(f.add(&format!("gone-{n:02}"))).unwrap();
     }

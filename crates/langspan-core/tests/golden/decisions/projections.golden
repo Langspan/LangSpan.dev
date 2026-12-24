@@ -117,7 +117,6 @@
     "dashboard": {
       "agents": [
         {
-          "local": true,
           "host": "claude-code",
           "session": "alice",
           "session_id": "claude-code.alice",
@@ -128,35 +127,11 @@
             "src/api.rs"
           ],
           "state": "editing",
-          "active_age_ms": null,
-          "recent": [],
-          "more_files": 0
+          "active_age_ms": null
         }
       ],
       "denials": null,
-      "push_turns": [],
-      "generation": 0,
-      "active_agents": 0,
-      "teammates_heard": 0,
-      "teammates_known": 0,
-      "more_agents": 0,
-      "editing": [],
-      "more_editing": 0,
-      "overlaps": [],
-      "more_overlaps": 0,
-      "interface_changes": [],
-      "more_interface_changes": 0,
-      "checks": [],
-      "more_checks": 0,
-      "landings": [],
-      "more_landings": 0,
-      "more_push_turns": 0,
-      "messages": [],
-      "more_messages": 0,
-      "notes": [],
-      "more_notes": 0,
-      "workspaces": [],
-      "more_workspaces": 0
+      "push_turns": []
     }
   }
 }
@@ -212,15 +187,6 @@
   }
 }
 ## compact
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## history
 {
   "events": [],
   "outcome": {

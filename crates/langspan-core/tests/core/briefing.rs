@@ -316,7 +316,7 @@ fn current_admissions_intents_and_prompt_summaries_are_reported() {
     assert_eq!(briefing.peers[1].intent.as_deref(), Some("plan"));
     let later = brief(&mut state, "alice", "b2", 2_000);
     assert!(later.peers[0].editing.is_empty() || later.peers[0].session_id != "bob");
-    assert!(later.changed);
+    assert!(!later.changed, "an end alone is no news");
 }
 
 #[test]
@@ -452,7 +452,6 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
     };
     assert!(!briefing.peers.is_empty());
     assert_eq!(briefing.peers.len() + briefing.omitted_peers as usize, 16);
-    assert!(state.activity()["alice"].briefed.as_ref().unwrap().len() <= 64);
 }
 
 #[test]
@@ -952,7 +951,7 @@ fn the_next_prompts_targets_supersede_the_last() {
     );
     targets(&mut state, "alice", &["src/other.rs"], 400);
     let after = brief(&mut state, "bob", "b2", 500);
-    assert!(after.changed, "the overlap ended");
+    assert!(!after.changed, "an end alone is no news");
     assert!(peer(&after, "alice").target_overlap.is_empty());
     let recorded = state.activity()["alice"].prompt_targets.as_ref().unwrap();
     assert_eq!(recorded.paths, ["src/other.rs"]);
@@ -1305,11 +1304,6 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
     assert!(brief(&mut state, "bob", "b1", 2_000).changed);
-    let briefed = state.activity()["bob"].briefed.clone().unwrap();
-    assert!(
-        !briefed.contains('+'),
-        "no presence, the signature as before"
-    );
     read(&mut state, "alice", "src/auth.rs", 3_000);
     let mid_turn = |state: &mut State, id: &str, now| match ok(run(
         state,
@@ -1318,6 +1312,7 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
             max_peers: 8,
             deliver: true,
             mid_turn: true,
+            changes_only: true,
             ..Brief::default()
         }
         .of("bob"),
@@ -1327,7 +1322,6 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
         other => panic!("{other:?}"),
     };
     assert!(!mid_turn(&mut state, "m1", 4_000).changed);
-    assert_eq!(state.activity()["bob"].briefed.as_ref(), Some(&briefed));
     let prompt = brief(&mut state, "bob", "b2", 5_000);
     assert!(prompt.changed);
     assert_eq!(
@@ -1339,13 +1333,11 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     assert!(!quiet.changed, "{quiet:?}");
     read(&mut state, "carol", "src/tree.rs", 11 * MINUTE);
     let later = mid_turn(&mut state, "m3", 11 * MINUTE + 1);
-    assert_eq!(looking(&later, "carol").len(), 1);
     assert!(!later.changed, "{later:?}");
     assert!(brief(&mut state, "bob", "b5", 11 * MINUTE + 2).changed);
     edited(&mut state, "alice", "src/b.rs", 11 * MINUTE + 3);
     let news = mid_turn(&mut state, "m2", 11 * MINUTE + 4);
     assert!(news.changed);
-    assert_eq!(looking(&news, "carol").len(), 1);
 }
 
 #[test]
@@ -1582,7 +1574,7 @@ fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
 
 /// Roadmap C7, as the core decides it: what the daemon found in flight in
 /// another worktree is told to a session whose own files mention it, once
-/// per signature, and waits while a message takes the briefing.
+/// per signature, beside any message.
 #[test]
 fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_worktree() {
     let mut state = ready();
@@ -1621,20 +1613,15 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             text: "hello".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
-            now: false,
         },
         3_500,
     ));
     let v2 = "pub fn quota(user: &User, limit: u64) -> u64";
     let busy = brief_with(&mut state, "alice", "b4", 4_000, found(v2));
     assert_eq!(busy.messages.len(), 1);
-    assert!(busy.inflight.is_empty());
-    assert_eq!(busy.omitted_inflight, 1);
-    let next = brief_with(&mut state, "alice", "b5", 5_000, found(v2));
-    assert_eq!(next.inflight.len(), 1);
-    assert_eq!(next.inflight[0].signature, v2);
+    assert_eq!(busy.inflight.len(), 1, "beside the message");
+    assert_eq!(busy.inflight[0].signature, v2);
     assert!(
         brief_with(&mut state, "alice", "b6", 6_000, found(v2))
             .inflight
@@ -1692,7 +1679,7 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
         langspan_core::INFLIGHT_LINES,
         "one worktree's changes group into one notice up to INFLIGHT_LINES: {told:?}"
     );
-    assert_eq!(told.omitted_inflight as usize, 10 - told.inflight.len());
+    assert_eq!(told.omitted_changes as usize, 10 - told.inflight.len());
     let too_many: Vec<_> = (0..=langspan_core::INFLIGHT_CANDIDATES)
         .map(|n| langspan_core::InflightSymbol {
             name: format!("q{n}"),
@@ -1848,7 +1835,7 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             recent: false,
             recent_window_ms: None,
             mcp: false,
-            changes_only: false,
+            changes_only: true,
             confirm: false,
             confirm_messages: false,
             confirm_inflight: false,
@@ -2289,193 +2276,17 @@ fn hold(state: &mut State, session: &str, path: &str, now: u64) {
     ));
 }
 
-/// Whether `briefing` tells its session that `other` is on the same task.
-fn told_same_task(briefing: &Briefing, other: &str) -> bool {
-    briefing
-        .peers
-        .iter()
-        .any(|peer| peer.session_id == other && peer.same_task)
-}
-
 #[test]
-fn two_sessions_whose_targets_share_a_file_are_each_told_same_task_once() {
-    let mut state = ready();
-    prompted(
-        &mut state,
-        "alice",
-        "make parse_header accept folded lines",
-        100,
-    );
-    edited(&mut state, "alice", "src/other.rs", 100);
-    let first = brief_changes(&mut state, "bob", "b0", 150);
-    assert!(
-        !peer(&first, "alice").same_task,
-        "no targets yet: {first:?}"
-    );
-    targets(&mut state, "alice", &["src/http.rs", "src/lib.rs"], 200);
-    prompted(&mut state, "bob", "fix the 400 from parse_header", 300);
-    targets(&mut state, "bob", &["src/http.rs"], 300);
-
-    let bobs = brief_changes(&mut state, "bob", "b1", 400);
-    assert!(bobs.changed);
-    let alice = peer(&bobs, "alice");
-    assert!(alice.same_task, "{bobs:?}");
-    assert_eq!(
-        alice.summary.as_deref(),
-        Some("make parse_header accept folded lines")
-    );
-    let alices = brief_changes(&mut state, "alice", "a1", 400);
-    let bob = peer(&alices, "bob");
-    assert!(bob.same_task, "{alices:?}");
-    assert_eq!(
-        bob.summary.as_deref(),
-        Some("fix the 400 from parse_header")
-    );
-
-    for (session, other, id) in [("bob", "alice", "b2"), ("alice", "bob", "a2")] {
-        let again = brief_changes(&mut state, session, id, 500);
-        assert!(!told_same_task(&again, other), "told twice: {again:?}");
-        assert!(!again.changed, "{again:?}");
-    }
-}
-
-#[test]
-fn a_whole_briefing_carries_same_task_in_its_signature_once() {
-    let mut state = ready();
-    prompted(&mut state, "alice", "parse_header", 100);
-    targets(&mut state, "alice", &["src/http.rs"], 100);
-    prompted(&mut state, "bob", "parse_header too", 100);
-    targets(&mut state, "bob", &["src/http.rs"], 100);
-    let bobs = brief(&mut state, "bob", "b1", 200);
-    assert!(bobs.changed && told_same_task(&bobs, "alice"), "{bobs:?}");
-    assert!(!brief(&mut state, "bob", "b2", 300).changed);
-    assert!(!told_same_task(
-        &brief_changes(&mut state, "bob", "b3", 400),
-        "alice"
-    ));
-}
-
-#[test]
-fn a_task_pointing_at_a_file_a_peer_holds_is_the_same_task_on_both_sides() {
+fn a_task_that_points_at_a_file_a_peer_holds_is_told_to_both() {
     let mut state = ready();
     prompted(&mut state, "carol", "rework the session store", 100);
     hold(&mut state, "carol", "src/store.rs", 100);
     prompted(&mut state, "alice", "add expiry to the session store", 200);
     targets(&mut state, "alice", &["src/store.rs"], 200);
-    assert!(told_same_task(
-        &brief(&mut state, "alice", "a1", 300),
-        "carol"
-    ));
-    assert!(told_same_task(
-        &brief(&mut state, "carol", "c1", 300),
-        "alice"
-    ));
-}
-
-#[test]
-fn disjoint_targets_and_shared_edits_alone_are_never_the_same_task() {
-    let mut state = ready();
-    prompted(&mut state, "alice", "parse_header", 100);
-    targets(&mut state, "alice", &["src/http.rs"], 100);
-    hold(&mut state, "alice", "src/http.rs", 100);
-    prompted(&mut state, "bob", "render the footer", 100);
-    targets(&mut state, "bob", &["src/footer.rs"], 100);
-    hold(&mut state, "bob", "src/footer.rs", 100);
-    edited(&mut state, "alice", "src/shared.rs", 150);
-    edited(&mut state, "bob", "src/shared.rs", 160);
-    let bobs = brief(&mut state, "bob", "b1", 200);
-    let alice = peer(&bobs, "alice");
-    assert_eq!(alice.overlap, ["src/shared.rs"], "{bobs:?}");
-    assert!(!alice.same_task, "disjoint targets matched: {bobs:?}");
-    assert!(!told_same_task(
-        &brief(&mut state, "alice", "a1", 200),
-        "bob"
-    ));
-    let json = serde_json::to_value(&bobs).unwrap();
-    assert!(json["peers"][0].get("same_task").is_none(), "{json}");
-}
-
-#[test]
-fn a_subagent_on_its_parents_request_is_not_the_same_task_to_the_parent() {
-    let mut state = ready();
-    register(&mut state, "alice.a1", Some("alice"), false);
-    prompted(&mut state, "alice", "parse_header", 5);
-    targets(&mut state, "alice", &["src/http.rs"], 5);
-    prompted(&mut state, "alice.a1", "parse_header, relayed", 6);
-    targets(&mut state, "alice.a1", &["src/http.rs"], 6);
-    edited(&mut state, "alice.a1", "src/http.rs", 10);
-    let parent = brief(&mut state, "alice", "p1", 20);
-    assert!(!peer(&parent, "alice.a1").same_task, "{parent:?}");
-}
-
-/// Bob is told alice's task, `lapse` removes the match for one delivered
-/// briefing (a whole view or changes only), and `restore` brings it back.
-fn told_once_across_a_lapse(
-    whole_view: bool,
-    lapse: impl Fn(&mut State),
-    restore: impl Fn(&mut State),
-) {
-    let mut state = ready();
-    prompted(&mut state, "alice", "rework the session store", 100);
-    hold(&mut state, "alice", "src/store.rs", 100);
-    edited(&mut state, "alice", "src/other.rs", 100);
-    prompted(&mut state, "bob", "add expiry to the session store", 100);
-    targets(&mut state, "bob", &["src/store.rs"], 100);
-    let tell = |state: &mut State, id: &str, now: u64| {
-        if whole_view {
-            brief(state, "bob", id, now)
-        } else {
-            brief_changes(state, "bob", id, now)
-        }
-    };
-    assert!(told_same_task(&tell(&mut state, "b1", 200), "alice"));
-    lapse(&mut state);
-    let gap = tell(&mut state, "b2", 70_000);
-    assert!(!told_same_task(&gap, "alice"), "{gap:?}");
-    restore(&mut state);
-    let back = brief_changes(&mut state, "bob", "b3", 71_000);
-    assert!(!told_same_task(&back, "alice"), "told again: {back:?}");
-}
-
-#[test]
-fn a_peer_whose_hold_lapses_and_returns_is_not_told_same_task_again() {
-    for whole_view in [false, true] {
-        told_once_across_a_lapse(
-            whole_view,
-            |_| {},
-            |state| hold(state, "alice", "src/store.rs", 70_500),
-        );
-    }
-}
-
-#[test]
-fn a_session_whose_targets_lapse_and_return_is_not_told_same_task_again() {
-    for whole_view in [false, true] {
-        told_once_across_a_lapse(
-            whole_view,
-            |state| {
-                hold(state, "alice", "src/store.rs", 69_000);
-                targets(state, "bob", &["src/footer.rs"], 69_000);
-            },
-            |state| targets(state, "bob", &["src/store.rs"], 70_500),
-        );
-    }
-}
-
-#[test]
-fn another_peer_on_the_same_task_is_told_after_the_first_one_ended() {
-    let mut state = ready();
-    prompted(&mut state, "alice", "rework the session store", 100);
-    hold(&mut state, "alice", "src/store.rs", 100);
-    prompted(&mut state, "bob", "add expiry to the session store", 100);
-    targets(&mut state, "bob", &["src/store.rs"], 100);
-    let first = brief_changes(&mut state, "bob", "b1", 200);
-    assert!(told_same_task(&first, "alice"), "{first:?}");
-    end(&mut state, "alice", 300);
-    prompted(&mut state, "carol", "rework the session store", 400);
-    hold(&mut state, "carol", "src/store.rs", 400);
-    let carols = brief_changes(&mut state, "bob", "b2", 500);
-    assert!(told_same_task(&carols, "carol"), "{carols:?}");
+    let alices = brief(&mut state, "alice", "a1", 300);
+    assert_eq!(peer(&alices, "carol").overlap, ["src/store.rs"]);
+    let carols = brief(&mut state, "carol", "c1", 300);
+    assert_eq!(peer(&carols, "alice").target_overlap, ["src/store.rs"]);
 }
 
 #[test]

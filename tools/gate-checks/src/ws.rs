@@ -3,7 +3,7 @@ use crate::paths::{named_paths, normpath};
 use crate::py::{self, finds, read_text, repr};
 use crate::re;
 use crate::source::Source;
-use crate::tables::{Namespaces, load_crate_rows, load_module_map, load_namespaces};
+use crate::tables::{Namespaces, load_module_map, load_namespaces};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -12,8 +12,9 @@ pub const LAYERS: [&str; 4] = ["utility", "infrastructure", "application", "inte
 pub const NAMESPACES: &str = "scripts/ratchets/namespaces.tsv";
 pub const ARCHITECTURE: &str = "docs/architecture.md";
 pub const MAX_DEPTH: usize = 3;
-pub type Edges = BTreeMap<String, BTreeSet<String>>;
-pub type Debt = BTreeMap<String, BTreeMap<String, String>>;
+type Site = (String, usize);
+type Edges = BTreeMap<String, BTreeMap<String, Site>>;
+type Debt = Vec<(String, String, String, Site)>;
 
 pub struct Workspace {
     pub root: String,
@@ -230,12 +231,6 @@ impl Workspace {
             .filter_map(|p| self.sources.get(p).map(|s| (p, s)))
     }
 
-    pub fn sorted(&self) -> Vec<(&String, &Source)> {
-        let mut all: Vec<_> = self.iter().collect();
-        all.sort_by(|a, b| a.0.cmp(b.0));
-        all
-    }
-
     pub fn crate_of(&self, path: &str) -> &str {
         self.crate_of.get(path).map_or("", String::as_str)
     }
@@ -309,7 +304,7 @@ impl Workspace {
                 .modules
                 .iter()
                 .chain(self.roles.keys())
-                .map(|n| (n.clone(), BTreeSet::new()))
+                .map(|n| (n.clone(), BTreeMap::new()))
                 .collect();
             for (path, source) in self.iter() {
                 let Some(node) = self.module_of(path) else {
@@ -327,11 +322,13 @@ impl Workspace {
                         MAX_DEPTH,
                     )
                 };
-                for segs in found {
+                for (at, segs) in found {
                     if let Some(target) = self.resolve(&segs, true)
                         && target != node
                     {
-                        edges.entry(node.clone()).or_default().insert(target);
+                        let site = || (path.clone(), py::count_nl(&source.text, at) + 1);
+                        let targets = edges.entry(node.clone()).or_default();
+                        targets.entry(target).or_insert_with(site);
                     }
                 }
             }
@@ -487,9 +484,9 @@ impl Workspace {
         }
         let mut out = Debt::new();
         for (a, targets) in edges {
-            for b in targets {
+            for (b, site) in targets {
                 if let Some(reason) = self.reason(a, b, &comp)? {
-                    out.entry(a.clone()).or_default().insert(b.clone(), reason);
+                    out.push((a.clone(), b.clone(), reason, site.clone()));
                 }
             }
         }
@@ -533,8 +530,6 @@ impl Workspace {
 
     pub fn layout(&self) -> Result<Vec<String>, String> {
         let mut failures = Vec::new();
-        let host_counts = load_crate_rows(&self.root, "scripts/ratchets/hook-identities.tsv")?;
-        let patch_counts = load_crate_rows(&self.root, "scripts/ratchets/patch-directives.tsv")?;
         for path in &self.paths {
             let parts: Vec<&str> = path.split('/').collect();
             if parts.len() > MAX_DEPTH + 1 {
@@ -549,13 +544,13 @@ impl Workspace {
             failures.extend(self.namespace_failures(ns, &tops)?);
         }
         for path in &self.paths {
-            failures.extend(self.file_layout(path, &host_counts, &patch_counts)?);
+            failures.extend(self.file_layout(path)?);
         }
         let mut tests = Vec::new();
         walk(Path::new(&self.root), "tests", &no_skip, &mut tests);
         for path in tests.iter().filter(|p| p.ends_with(".rs")) {
             let text = strip(&read_text(&py::join(&self.root, path))?, lex::PLAIN);
-            for segs in named_paths(&text, None, &[], &["langspan"], MAX_DEPTH) {
+            for (_, segs) in named_paths(&text, None, &[], &["langspan"], MAX_DEPTH) {
                 self.resolve(&segs, true);
             }
         }
@@ -618,12 +613,7 @@ impl Workspace {
         Ok(failures)
     }
 
-    fn file_layout(
-        &self,
-        path: &str,
-        host_counts: &BTreeMap<String, i64>,
-        patch_counts: &BTreeMap<String, i64>,
-    ) -> Result<Vec<String>, String> {
+    fn file_layout(&self, path: &str) -> Result<Vec<String>, String> {
         let mut failures = Vec::new();
         let raw = read_text(&py::join(&self.root, path))?;
         let text = strip(&raw, lex::PLAIN);
@@ -641,8 +631,7 @@ impl Workspace {
                         ..lex::PLAIN
                     },
                 ));
-                let count = marked.bytes().filter(|&c| c == PATCH_MARK).count() as i64;
-                if count > patch_counts.get(path).copied().unwrap_or(0) {
+                if marked.as_bytes().contains(&PATCH_MARK) {
                     let sites: Vec<String> = marked
                         .split('\n')
                         .enumerate()
@@ -671,28 +660,13 @@ impl Workspace {
                         (py::count_nl(&marked, m.get(0).map_or(0, |x| x.start())) + 1).to_string()
                     })
                     .collect();
-                if lines.len() as i64 > host_counts.get(path).copied().unwrap_or(0) {
+                if !lines.is_empty() {
                     failures.push(format!(
                         "{path}:{}: get host identity from the host catalog; interpret host-specific events in the adapter",
                         lines.join(", ")
                     ));
                 }
             }
-        }
-        if module.first().is_some_and(|m| m == "swarm") && re!(r"\.\s*exec\s*\(").is_match(&text) {
-            failures.push(format!("{path}: move interactive exec to the tmux adapter"));
-        }
-        if [
-            "src/cli/swarm.rs",
-            "src/cli/setup/overview.rs",
-            "src/cli/swarm_view.rs",
-        ]
-        .contains(&path)
-            && named_paths(&text, Some(&module), &[], &["crate", "langspan"], 2)
-                .iter()
-                .any(|p| p[0] == "tmux")
-        {
-            failures.push(format!("{path}: request terminal handoff through swarm"));
         }
         if hook
             && re!(r"\b(SwarmGet|ObserveSwarm|SwarmMemberState|SwarmMemberRebound)\b")
@@ -711,7 +685,7 @@ impl Workspace {
             }
             named_paths(&text, Some(&module), &kids, &["crate"], MAX_DEPTH)
         };
-        for segs in found {
+        for (_, segs) in found {
             self.resolve(&segs, true);
         }
         Ok(failures)
@@ -736,12 +710,12 @@ pub fn components(edges: &Edges) -> HashMap<String, String> {
     let mut on: HashSet<&str> = HashSet::new();
     let mut comp = HashMap::new();
     let mut counter = 0;
-    let empty = BTreeSet::new();
+    let empty = BTreeMap::new();
     let targets = |n: &str| {
         edges
             .get(n)
             .unwrap_or(&empty)
-            .iter()
+            .keys()
             .map(String::as_str)
             .collect::<Vec<_>>()
     };

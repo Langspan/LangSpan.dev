@@ -1,6 +1,6 @@
 use super::{
     host_worker::panic_in_thread_for_test,
-    unix::{Job, ask},
+    unix::{Activity, Job, ask},
 };
 use std::{
     path::PathBuf,
@@ -11,6 +11,7 @@ use std::{
 pub(super) fn start_line_worker(
     sender: mpsc::SyncSender<Job>,
     directory: PathBuf,
+    activity: Activity,
 ) -> std::io::Result<()> {
     const EVERY: Duration = Duration::from_millis(500);
     let mut keeper = crate::checks::landing::Keeper::new(directory);
@@ -25,7 +26,9 @@ pub(super) fn start_line_worker(
     let work = move || {
         panic_in_thread_for_test();
         loop {
-            keeper.look();
+            if keeper.look() {
+                activity.touch();
+            }
             keeper.clear(&state);
             crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
         }

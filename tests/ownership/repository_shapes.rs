@@ -6,17 +6,17 @@
 
 use langspan::git::observer::Snapshot;
 use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, Outcome, State};
+use langspan_core::{Command, Event};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
+    path::Path,
+    process::Command as Process,
     time::{Duration, Instant},
 };
 
 use crate::support;
+use support::{HookRun, World};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -25,66 +25,15 @@ const WAIT: Duration = Duration::from_secs(60);
 fn ok(root: &Path, args: &[&str]) -> String {
     support::git(root, args).trim().to_owned()
 }
+crate::fixture!(Fixture);
 
-struct World {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
-
-#[derive(Debug)]
-struct Run {
-    coverage: String,
-    reason: Option<String>,
-    context: Option<String>,
-}
-
-impl World {
-    /// A Git checkout at `work`, filled by `setup`, then a daemon.
+impl Fixture {
+    /// A Git checkout at `work`, filled by `setup`, then a coordinator.
     fn new(setup: impl FnOnce(&Path)) -> Self {
-        let base = support::scratch_dir("ls-shapes");
-        let work = base.join("work");
-        fs::create_dir_all(&work).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-        ok(&work, &["init", "--quiet", "--initial-branch=main"]);
-        setup(&work);
-        let mut world = Self { base, daemon: None };
-        world.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(world.state_dir()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let started = Instant::now();
-        while let Err(error) = client::call(&world.state_dir(), &request(Command::Status)) {
-            if let Some(status) = world.daemon.as_mut().unwrap().try_wait().unwrap() {
-                panic!("the daemon exited before it answered ({status}): {error:?}");
-            }
-            assert!(
-                started.elapsed() < WAIT,
-                "the daemon did not answer within {WAIT:?}: {error:?}"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        world
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn state(&self) -> State {
-        match client::call(&self.state_dir(), &request(Command::Status))
-            .unwrap()
-            .outcome
-        {
-            Outcome::Status { state, .. } => state,
-            other => panic!("{other:?}"),
-        }
+        let world = World::files("ls-shapes", &[] as &[(&str, &str)]);
+        ok(&world.work(), &["init", "--quiet", "--initial-branch=main"]);
+        setup(&world.work());
+        Fixture(world.started(&[]))
     }
     fn changes(&self) -> (Vec<Event>, Option<Snapshot>) {
         let database = self.state_dir().join("state.sqlite3");
@@ -112,7 +61,7 @@ impl World {
             (scan?.head? == head).then_some(())
         });
     }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
+    fn home_cli(&self, args: &[&str]) -> (i32, String) {
         let output = support::in_home(
             &mut Process::new(env!("CARGO_BIN_EXE_langspan")),
             &self.base.join("home"),
@@ -131,93 +80,24 @@ impl World {
             ),
         )
     }
-    fn hook(&self, event: Value) -> Run {
-        let output = support::hook_call(
-            &self.state_dir(),
+    fn tool(&self, session: &str, phase: &str, tool: &str, call: &str, file: &str) -> HookRun {
+        let input = json!({"file_path": self.work().join(file), "content": "replacement\n"});
+        self.hook(
             "claude-code",
-            "work",
-            &self.work(),
-            &[],
-            &event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
-        let field = |name: &str| {
-            reply
-                .as_ref()
-                .and_then(|reply| reply["hookSpecificOutput"][name].as_str())
-                .map(str::to_owned)
-        };
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            reason: field("permissionDecisionReason"),
-            context: field("additionalContext"),
-        }
-    }
-    fn tool(&self, session: &str, name: &str, tool: &str, call: &str, file: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": name,
-            "tool_name": tool, "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": "replacement\n"},
-        }))
-    }
-    fn read(&self, session: &str, call: &str, file: &str) {
-        let run = self.tool(session, "PostToolUse", "Read", call, file);
-        assert_eq!(run.coverage, "read_recorded");
-    }
-    /// A complete Write by `session`: admitted, written to disk, reported.
-    fn writes(&self, session: &str, call: &str, file: &str, content: &str) {
-        if self.work().join(file).is_file() {
-            self.read(session, &format!("{call}-read"), file);
-        }
-        let pre = self.tool(session, "PreToolUse", "Write", call, file);
-        assert_eq!(pre.coverage, "admitted", "{:?}", pre.reason);
-        fs::write(self.work().join(file), content).unwrap();
-        let post = self.tool(session, "PostToolUse", "Write", call, file);
-        assert_eq!(post.coverage, "observed");
+            self.tool_event(session, phase, call, tool, input),
+        )
     }
     /// A shell call by `session` through its hooks: `run` stands for the
     /// command running between the pre- and post-tool hooks.
-    fn shell(&self, session: &str, call: &str, command: &str, run: impl FnOnce()) -> Run {
-        let pre = self.shell_hook(session, call, command, "PreToolUse");
+    fn shell(&self, session: &str, call: &str, command: &str, run: impl FnOnce()) -> HookRun {
+        let pre = self.claude_bash(session, "PreToolUse", call, command);
         assert!(
             !matches!(pre.coverage.as_str(), "denied" | "denied_stale"),
             "{pre:?}"
         );
         run();
-        self.shell_hook(session, call, command, "PostToolUse")
+        self.claude_bash(session, "PostToolUse", call, command)
     }
-    /// One hook event of `session`'s shell call `call`.
-    fn shell_hook(&self, session: &str, call: &str, command: &str, name: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": name, "tool_name": "Bash", "tool_use_id": call,
-            "tool_input": {"command": command, "description": "test command"},
-            "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-        }))
-    }
-    fn prompt(&self, session: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": "UserPromptSubmit", "prompt": "carry on",
-        }))
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
-fn request(command: Command) -> Request {
-    Request::new("read", command)
 }
 
 fn disk_paths(events: &[Event]) -> Vec<String> {
@@ -235,7 +115,7 @@ fn disk_paths(events: &[Event]) -> Vec<String> {
 /// large one is versioned.
 #[test]
 fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
-    let w = World::new(|work| {
+    let w = Fixture::new(|work| {
         fs::create_dir_all(work.join("a")).unwrap();
         fs::write(work.join("a/lib.rs"), "pub fn coverage_marker() {}\n").unwrap();
         for index in 0..4200 {
@@ -251,7 +131,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
         ok(work, &["add", "."]);
         ok(work, &["commit", "--quiet", "-m", "large"]);
     });
-    let (code, text) = w.cli(&[
+    let (code, text) = w.home_cli(&[
         "workspace",
         "add",
         "work",
@@ -286,7 +166,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     assert_eq!(coverage.too_large_paths, ["big.bin"], "{coverage:?}");
 
     w.wait("the index to hold a/lib.rs", || {
-        let (_, text) = w.cli(&["graph", "symbol", "work", "coverage_marker", "--json"]);
+        let (_, text) = w.home_cli(&["graph", "references", "work", "coverage_marker", "--json"]);
         let value: Value = serde_json::from_str(&text).ok()?;
         (!value["outcome"]["symbols"].as_array()?.is_empty()).then_some(())
     });
@@ -310,7 +190,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
 /// file, and an edit from the session's earlier read is refused once.
 #[test]
 fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
-    let w = World::new(|work| {
+    let w = Fixture::new(|work| {
         fs::write(work.join("shared.txt"), "base\n").unwrap();
         ok(work, &["add", "."]);
         ok(work, &["commit", "--quiet", "-m", "base"]);
@@ -321,7 +201,7 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
         fs::write(work.join("shared.txt"), "ours\n").unwrap();
         ok(work, &["commit", "--quiet", "-am", "ours"]);
     });
-    w.read(ALICE, "read-1", "shared.txt");
+    w.claude_reads(ALICE, "read-1", "shared.txt");
     w.wait_for_scan_of_head();
     let (merged, _) = support::try_git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
@@ -339,7 +219,7 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
     let denied = w.tool(ALICE, "PreToolUse", "Write", "alice-1", "shared.txt");
     assert_eq!(denied.coverage, "denied_stale");
     assert!(
-        denied.reason.unwrap().contains("\"shared.txt\""),
+        denied.reason().contains("\"shared.txt\""),
         "the refusal names the file"
     );
     let again = w.tool(ALICE, "PreToolUse", "Write", "alice-2", "shared.txt");
@@ -350,7 +230,7 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
 /// old and new branch; each file is refused once; nobody is named for it.
 #[test]
 fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file() {
-    let w = World::new(|work| {
+    let w = Fixture::new(|work| {
         for file in ["a.txt", "b.txt", "c.txt"] {
             fs::write(work.join(file), format!("main {file}\n")).unwrap();
         }
@@ -363,9 +243,9 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
         ok(work, &["commit", "--quiet", "-am", "other"]);
         ok(work, &["checkout", "--quiet", "main"]);
     });
-    w.read(ALICE, "read-a", "a.txt");
-    w.read(ALICE, "read-b", "b.txt");
-    w.writes(BOB, "bob-1", "a.txt", "bob a.txt\n");
+    w.claude_reads(ALICE, "read-a", "a.txt");
+    w.claude_reads(ALICE, "read-b", "b.txt");
+    w.claude_writes(BOB, "bob-1", "a.txt", "bob a.txt\n");
     ok(&w.work(), &["commit", "--quiet", "-am", "bob"]);
     w.wait_for_scan_of_head();
     let from = ok(&w.work(), &["rev-parse", "HEAD"]);
@@ -380,7 +260,10 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     assert_eq!(change.files, 2);
 
     for session in [ALICE, BOB] {
-        let context = w.prompt(session).context.unwrap_or_default();
+        let context = w
+            .claude_prompts(session, "carry on")
+            .context()
+            .unwrap_or_default();
         assert!(
             context.contains("The checkout changed under you"),
             "{session}: {context}"
@@ -395,7 +278,7 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     for file in ["a.txt", "b.txt"] {
         let denied = w.tool(ALICE, "PreToolUse", "Write", &format!("{file}-1"), file);
         assert_eq!(denied.coverage, "denied_stale", "{file}");
-        let reason = denied.reason.unwrap();
+        let reason = denied.reason();
         assert!(
             !reason.contains(BOB),
             "Bob did not make the checkout's version: {reason}"
@@ -406,7 +289,7 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
             "{file}: refused once per change"
         );
     }
-    w.read(ALICE, "read-c", "c.txt");
+    w.claude_reads(ALICE, "read-c", "c.txt");
     let untouched = w.tool(ALICE, "PreToolUse", "Write", "c-1", "c.txt");
     assert_eq!(untouched.coverage, "admitted");
 }
@@ -417,9 +300,9 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
 /// explains (the owner's terminal) is still told to both.
 #[test]
 fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
-    let w = World::new(upstream_to_merge);
-    w.read(ALICE, "read-a", "a.txt");
-    w.read(BOB, "read-b", "b.txt");
+    let w = Fixture::new(upstream_to_merge);
+    w.claude_reads(ALICE, "read-a", "a.txt");
+    w.claude_reads(BOB, "read-b", "b.txt");
     w.wait_for_scan_of_head();
 
     let mut seen = None;
@@ -431,15 +314,21 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     });
     let merged = seen.unwrap();
     assert_eq!(merged.files, 2);
-    let own = post.context.unwrap_or_default();
+    let own = post.context().unwrap_or_default();
     assert!(
         !own.contains("The checkout changed"),
         "Alice's own merge is not news to her: {own}"
     );
-    let own = w.prompt(ALICE).context.unwrap_or_default();
+    let own = w
+        .claude_prompts(ALICE, "carry on")
+        .context()
+        .unwrap_or_default();
     assert!(!own.contains("The checkout changed"), "{own}");
 
-    let theirs = w.prompt(BOB).context.unwrap_or_default();
+    let theirs = w
+        .claude_prompts(BOB, "carry on")
+        .context()
+        .unwrap_or_default();
     assert!(
         theirs.contains("The checkout changed under you"),
         "{theirs}"
@@ -457,7 +346,10 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
         (change.change_id != merged.change_id).then_some(())
     });
     for session in [ALICE, BOB] {
-        let context = w.prompt(session).context.unwrap_or_default();
+        let context = w
+            .claude_prompts(session, "carry on")
+            .context()
+            .unwrap_or_default();
         assert!(
             context.contains(r#"branch "main" became branch "other""#),
             "{session}: {context}"
@@ -479,17 +371,18 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
 /// own merge, as the single-frame status does.
 #[test]
 fn paged_status_records_carry_the_checkout_runs() {
-    let w = World::new(upstream_to_merge);
-    w.read(ALICE, "read-a", "a.txt");
+    let w = Fixture::new(upstream_to_merge);
+    w.claude_reads(ALICE, "read-a", "a.txt");
     w.wait_for_scan_of_head();
     w.shell(ALICE, "alice-merge", "git merge origin/main", || {
         ok(&w.work(), &["merge", "--quiet", "origin/main"]);
     });
     let runs = w.state().checkout_runs().clone();
     assert_eq!(runs.get("work").map(Vec::len), Some(1), "{runs:?}");
-    let paged =
-        client::read_all(|command| Ok(client::call(&w.state_dir(), &request(command))?.outcome))
-            .unwrap();
+    let paged = client::read_all(|command| {
+        Ok(client::call(&w.state_dir(), &Request::new("read", command))?.outcome)
+    })
+    .unwrap();
     assert_eq!(paged.checkout_runs(), &runs);
 }
 
@@ -500,8 +393,8 @@ fn paged_status_records_carry_the_checkout_runs() {
 /// Alice's commit: she is told of it, with nobody named.
 #[test]
 fn a_restore_after_a_sessions_own_commit_is_still_news_to_it() {
-    let w = World::new(upstream_to_merge);
-    w.writes(ALICE, "alice-a", "a.txt", "alice a.txt\n");
+    let w = Fixture::new(upstream_to_merge);
+    w.claude_writes(ALICE, "alice-a", "a.txt", "alice a.txt\n");
     fs::write(w.work().join("b.txt"), "owner b.txt\n").unwrap();
     fs::write(w.work().join("c.txt"), "owner c.txt\n").unwrap();
     w.wait("the owner's dirty files", || {
@@ -525,7 +418,10 @@ fn a_restore_after_a_sessions_own_commit_is_still_news_to_it() {
         w.state().checkouts().get("work")?.first().cloned()
     });
     assert_eq!(restore.from_head, restore.to_head);
-    let context = w.prompt(ALICE).context.unwrap_or_default();
+    let context = w
+        .claude_prompts(ALICE, "carry on")
+        .context()
+        .unwrap_or_default();
     let line = context
         .lines()
         .find(|line| line.contains("The checkout changed under you"))
@@ -564,14 +460,14 @@ fn upstream_to_merge(work: &Path) {
 /// (wall time and time since boot), which only the real binaries show.
 #[test]
 fn a_redelivered_merge_report_keeps_the_merges_own_window() {
-    let w = World::new(upstream_to_merge);
-    w.read(ALICE, "read-a", "a.txt");
-    w.read(BOB, "read-b", "b.txt");
+    let w = Fixture::new(upstream_to_merge);
+    w.claude_reads(ALICE, "read-a", "a.txt");
+    w.claude_reads(BOB, "read-b", "b.txt");
     w.wait_for_scan_of_head();
 
     let command = "git merge origin/main";
     let started = Instant::now();
-    let pre = w.shell_hook(ALICE, "alice-merge", command, "PreToolUse");
+    let pre = w.claude_bash(ALICE, "PreToolUse", "alice-merge", command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     ok(&w.work(), &["merge", "--quiet", "origin/main"]);
     let merged = w.wait("the merge's checkout change", || {
@@ -582,7 +478,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let socket = w.state_dir().join("daemon.sock");
     let aside = w.state_dir().join("daemon.sock.aside");
     fs::rename(&socket, &aside).unwrap();
-    let first = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
+    let first = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
     fs::rename(&aside, &socket).unwrap();
     assert_eq!(first.coverage, "unavailable", "{first:?}");
     let ids = langspan::hook::identities_for("claude-code", ALICE, "alice-merge");
@@ -596,12 +492,12 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         later + Duration::from_secs(5),
         || reported.elapsed() >= later,
     );
-    let mut post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
+    let mut post = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
     for _ in 0..3 {
         if post.coverage != "timeout" {
             break;
         }
-        post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
+        post = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
     }
     assert!(
         !matches!(post.coverage.as_str(), "timeout" | "unavailable"),
@@ -619,14 +515,14 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     );
     assert_eq!(run.started_ms, source_run.started_clock_ms);
     assert_eq!(Some(run.finished_ms), source_run.finished_clock_ms);
-    let own = post.context.unwrap_or_default();
+    let own = post.context().unwrap_or_default();
     assert!(!own.contains("The checkout changed"), "{own}");
-    let prompt = w.prompt(ALICE);
+    let prompt = w.claude_prompts(ALICE, "carry on");
     assert!(
         matches!(prompt.coverage.as_str(), "briefed" | "no_briefing"),
         "{prompt:?}"
     );
-    let own = prompt.context.unwrap_or_default();
+    let own = prompt.context().unwrap_or_default();
     assert!(
         !own.contains("The checkout changed"),
         "Alice's own merge is not news to her after a redelivery: {own}"
@@ -650,7 +546,10 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let again = client::call(&w.state_dir(), &report(5_000)).unwrap();
     assert_eq!(first.outcome, again.outcome);
 
-    let theirs = w.prompt(BOB).context.unwrap_or_default();
+    let theirs = w
+        .claude_prompts(BOB, "carry on")
+        .context()
+        .unwrap_or_default();
     assert!(
         theirs.contains("The checkout changed under you"),
         "{theirs}"
@@ -668,7 +567,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
 /// through: resolving the conflict is never held up by the version record.
 #[test]
 fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read() {
-    let w = World::new(|work| {
+    let w = Fixture::new(|work| {
         fs::write(work.join("shared.txt"), "base\n").unwrap();
         ok(work, &["add", "."]);
         ok(work, &["commit", "--quiet", "-m", "base"]);
@@ -679,14 +578,14 @@ fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read(
         fs::write(work.join("shared.txt"), "ours\n").unwrap();
         ok(work, &["commit", "--quiet", "-am", "ours"]);
     });
-    w.read(ALICE, "read-1", "shared.txt");
+    w.claude_reads(ALICE, "read-1", "shared.txt");
     w.wait_for_scan_of_head();
     let (merged, _) = support::try_git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
     let bob = w.tool(BOB, "PreToolUse", "Write", "bob-1", "shared.txt");
-    assert_eq!(bob.coverage, "denied_stale", "{:?}", bob.reason);
+    assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
     let bob_retry = w.tool(BOB, "PreToolUse", "Write", "bob-2", "shared.txt");
-    assert_eq!(bob_retry.coverage, "admitted", "{:?}", bob_retry.reason);
+    assert_eq!(bob_retry.coverage, "admitted", "{bob_retry:?}");
     w.tool(BOB, "PostToolUse", "Write", "bob-2", "shared.txt");
     let alice = w.tool(ALICE, "PreToolUse", "Write", "alice-1", "shared.txt");
     assert_eq!(alice.coverage, "denied_stale", "{alice:?}");

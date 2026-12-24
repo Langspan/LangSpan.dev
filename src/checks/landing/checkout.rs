@@ -1,17 +1,6 @@
-use super::{Check, GIT_BUDGET, Target};
-use crate::{Error, checks::integrate, fs::local, git};
+use super::GIT_BUDGET;
+use crate::{Error, checks::integrate, git, git::landing_policy::Policy};
 use std::{fs, path::Path, time::Instant};
-
-pub(super) fn policy_tree(root: &Path, base: &str) -> Result<String, Error> {
-    let spec = format!("{base}^{{tree}}");
-    let bytes = git::output(
-        root,
-        &["rev-parse", "--verify", &spec],
-        Instant::now() + GIT_BUDGET,
-        128,
-    )?;
-    Ok(String::from_utf8(bytes)?.trim().to_owned())
-}
 
 /// The word of a gate command that names its script, if it names one.
 fn gate_script(argv: &mut [String]) -> Option<&mut String> {
@@ -49,9 +38,8 @@ fn policy_paths(
             None => script.to_owned(),
         });
     }
-    let listed = crate::git::landing_policy::File::read(root, base, deadline)
-        .ok()
-        .and_then(|file| file.policy)
+    let listed = Policy::read(root, base, deadline)
+        .map(|file| file.policy)
         .unwrap_or_default();
     for path in listed {
         let bad = path.is_empty()
@@ -70,36 +58,6 @@ fn policy_paths(
     Ok(paths)
 }
 
-/// Whether a gate of `argv` would run the same policy taken from `a` as
-/// from `b`: the same policy paths, each with the same content (or absent
-/// from both).
-pub(super) fn same_policy(
-    root: &Path,
-    (a, b): (&str, &str),
-    argv: &[String],
-    deadline: Instant,
-) -> Result<bool, Error> {
-    let paths = policy_paths(root, a, argv, deadline)?;
-    if paths != policy_paths(root, b, argv, deadline)? {
-        return Ok(false);
-    }
-    let object = |revision: &str, path: &str| {
-        git::output(
-            root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{revision}:{path}"),
-            ],
-            deadline,
-            128,
-        )
-        .ok()
-    };
-    Ok(paths.iter().all(|path| object(a, path) == object(b, path)))
-}
-
 fn index_tree(dir: &Path, deadline: Instant) -> Result<String, Error> {
     let bytes = git::output(dir, &["write-tree"], deadline, 128)?;
     Ok(String::from_utf8(bytes)?.trim().to_owned())
@@ -112,7 +70,7 @@ pub(super) fn run_policy(
     limit: std::time::Duration,
     log: &fs::File,
     env: &[(&str, &Path)],
-) -> Result<(integrate::Ran, u64), Error> {
+) -> Result<integrate::Ran, Error> {
     let deadline = Instant::now() + GIT_BUDGET;
     if argv.is_empty() {
         return Err("gate policy has no command".into());
@@ -159,177 +117,77 @@ pub(super) fn run_policy(
     })
 }
 
-pub(super) fn execute(
-    state_dir: &Path,
-    dir: &Path,
-    merged: &integrate::Merged,
-    check: &Check,
-    before: &str,
-    failures: Option<&Path>,
-    quarantine: &super::quarantine::Quarantine,
-) -> Result<(integrate::Ran, u64), Error> {
-    let limit = std::time::Duration::from_secs(check.timeout_s);
-    let Some(path) = &check.log else {
-        return Ok(integrate::run_command(
-            dir,
-            &check.argv,
-            limit,
-            Some(state_dir),
-        )?);
-    };
-    if before != merged.tree {
-        super::baseline::empty(path)?;
-        return Ok((integrate::Ran::Unfinished, 0));
-    }
-    if !quarantine.problems.is_empty() {
-        return super::quarantine::refuse_before_the_gate(path, quarantine);
-    }
-    let env: Vec<(&str, &Path)> = failures
-        .into_iter()
-        .map(|failures| (super::baseline::FAILURES, failures))
-        .collect();
-    let log = crate::fs::local::private_file(path, true)?;
-    log.set_len(0)?;
-    if check.baseline {
-        let base = merged.inputs.first().ok_or("landing has no policy base")?;
-        run_policy(dir, base, &check.argv, limit, &log, &env)
-    } else {
-        integrate::run_command_logged(dir, &check.argv, limit, &log, &env)
-    }
-}
-
 pub(super) fn run<T>(
-    state_dir: &Path,
+    own: &Path,
     root: &Path,
-    target: &Target,
     commit: &str,
-    check: &Check,
     body: impl FnOnce(&Path) -> Result<T, Error>,
 ) -> Result<T, Error> {
+    super::disk::has_room(own)?;
+    let dir = fs::canonicalize(own)?.join("checkout");
+    if reuse(root, &dir, commit).is_err() {
+        make(root, &dir, commit)?;
+    }
+    body(&dir)
+}
+
+fn command(dir: &Path, args: &[&str]) -> Result<(), Error> {
+    let (status, said) = git::network(dir, args, Instant::now() + GIT_BUDGET)?;
+    match status.success() {
+        true => Ok(()),
+        false => Err(format!("Git could not prepare the check's checkout: {said}").into()),
+    }
+}
+
+fn make(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
+    let path = dir.to_str().ok_or("the check's checkout is not UTF-8")?;
+    let _ = command(root, &["worktree", "remove", "--force", path]);
+    if dir.try_exists()? {
+        fs::remove_dir_all(dir)?;
+    }
+    let add = ["worktree", "add", "-q", "-f", "--detach", path, commit];
+    command(root, &add)?;
+    is_exactly(root, dir, commit)
+}
+
+fn reuse(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
+    let there = git::identity(dir, Instant::now() + GIT_BUDGET)?;
+    let ours = git::identity(root, Instant::now() + GIT_BUDGET)?;
+    if there.root != dir || there.common_dir != ours.common_dir {
+        return Err("the check's checkout belongs to another repository".into());
+    }
+    let settings = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "config.worktree",
+    ];
+    let settings = git::output(dir, &settings, Instant::now() + GIT_BUDGET, 8192)?;
+    if dir.join(".gitmodules").try_exists()?
+        || Path::new(std::str::from_utf8(&settings)?.trim_end()).try_exists()?
+    {
+        return Err("a check left submodules or settings of its own".into());
+    }
+    command(dir, &["checkout", "--quiet", "--force", "--detach", commit])?;
+    command(dir, &["clean", "-ffdxq"])?;
+    is_exactly(root, dir, commit)
+}
+
+fn is_exactly(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
     let deadline = Instant::now() + GIT_BUDGET;
-    let key = check.log.as_ref().map(|_| {
-        crate::ids::wire_id(
-            "gate",
-            &[
-                &root.to_string_lossy(),
-                &target.workspace_id,
-                &target.remote,
-                &target.onto,
-            ],
-        )
-    });
-    let state = fs::canonicalize(state_dir)?;
-    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref())? else {
-        return integrate::with_checkout(root, commit, deadline, body);
-    };
-    let (name, reused) = take_checkout(&cache, commit)?;
-    let dir = cache.join(&name);
-    prepare(root, &dir, &name, reused, commit, deadline)?;
-    let result = body(&dir)?;
-    local::replace_private(&cache, "ready", name.as_bytes())?;
-    Ok(result)
-}
-
-fn take_checkout(cache: &Path, commit: &str) -> Result<(String, bool), Error> {
-    let ready = cache.join("ready");
-    match local::read_private(&ready, 64)? {
-        Some(bytes) => {
-            let name = String::from_utf8(bytes)?;
-            if !name
-                .strip_prefix("lsh1-tree-")
-                .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            {
-                return Err("the gate checkout record is invalid; inspect the gate cache".into());
-            }
-            fs::remove_file(ready)?;
-            Ok((name, true))
-        }
-        None => Ok((super::fresh_id(commit, "tree", &[]), false)),
-    }
-}
-
-fn prepare(
-    root: &Path,
-    dir: &Path,
-    name: &str,
-    reused: bool,
-    commit: &str,
-    deadline: Instant,
-) -> Result<(), Error> {
-    let path = dir.to_str().ok_or("gate checkout path is not UTF-8")?;
-    let create = || {
-        command(
-            root,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                "--no-checkout",
-                path,
-                commit,
-            ],
-            deadline,
-        )
-    };
-    if !reused || !dir.try_exists()? {
-        create()?;
-    }
-    let shared = git::identity(root, deadline)?.common_dir;
-    let checkout = git::identity(dir, deadline)?;
-    let admin = git::output(dir, &["rev-parse", "--absolute-git-dir"], deadline, 8192)?;
-    let admin = fs::canonicalize(std::str::from_utf8(&admin)?.trim_end())?;
-    if checkout.root != dir
-        || checkout.common_dir != shared
-        || admin != shared.join("worktrees").join(name)
-    {
-        return Err(
-            "the gate checkout no longer belongs to this workspace; inspect its Git registration"
-                .into(),
-        );
-    }
-    if reused
-        && (dir.join(".gitmodules").try_exists()? || admin.join("config.worktree").try_exists()?)
-    {
-        command(root, &["worktree", "remove", "--force", path], deadline)?;
-        create()?;
-    }
-    command(
-        dir,
-        &["checkout", "--quiet", "--force", "--detach", commit],
-        deadline,
-    )?;
-    command(dir, &["clean", "-ffdxq"], deadline)?;
     let head = git::output(dir, &["rev-parse", "HEAD"], deadline, 128)?;
-    if head.trim_ascii_end() != commit.as_bytes() {
-        return Err(
-            "the gate checkout is on a different commit; inspect its Git registration".into(),
-        );
-    }
-    let status = git::output(
-        dir,
-        &[
-            "status",
-            "--porcelain=v1",
-            "--ignored",
-            "--untracked-files=all",
-            "--ignore-submodules=none",
-        ],
-        deadline,
-        8192,
-    )?;
-    if !status.is_empty() {
-        return Err("the gate checkout still contains changes after cleanup; inspect the checkout before retrying".into());
-    }
-    Ok(())
-}
-
-fn command(cwd: &Path, args: &[&str], deadline: Instant) -> Result<(), Error> {
-    let (status, _, errors) = git::run_with_errors(cwd, args, &[], deadline, 8192)?;
-    if !status.success() {
+    let status = [
+        "status",
+        "--porcelain=v1",
+        "--ignored",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+    ];
+    let changed = git::output(dir, &status, deadline, 8192)?;
+    if head.trim_ascii_end() != commit.as_bytes() || !changed.is_empty() {
+        let root = root.display();
         return Err(format!(
-            "Git could not prepare the gate checkout: {}",
-            git::said(&errors)
+            "the check's checkout of {root} is not exactly {commit}; nothing was checked"
         )
         .into());
     }

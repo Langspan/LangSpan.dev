@@ -65,7 +65,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0037](0037-protocol-capabilities.md): Named protocol capabilities instead of one version per feature
 - [ADR 0038](0038-store-rollback.md): Rolling back a build, and the compatibility policy
 - [ADR 0039](0039-caller-authority.md): What authority each command needs
-- [ADR 0040](0040-one-command-setup.md): One command to set up, a login service and an on-demand coordinator
+- [ADR 0040](0040-one-command-setup.md): One command to set up and an on-demand coordinator
 - [ADR 0041](0041-cross-machine-messages.md): Messages to sessions on other machines (removed)
 - [ADR 0042](0042-semantic-layer.md): The semantic layer: deterministic awareness of how changes relate
 - [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1 (conformance suite and WCP removed)
@@ -73,7 +73,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources (removed)
 - [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode (delivery clauses superseded by ADR 0065)
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
-- [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
+- [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session (removed)
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken (withdrawn)
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host (removed)
 - [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065; promotion removed)

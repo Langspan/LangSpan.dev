@@ -10,8 +10,8 @@ use langspan::{
     store::Store,
 };
 use langspan_core::{
-    Command, Event, FileKind, FileState, Landing, Lease, LeaseStatus, ObservedFile, Outcome,
-    SourceOrigin, State, StatusRecord,
+    Command, Event, FileKind, FileState, Lease, LeaseStatus, ObservedFile, Outcome, SourceOrigin,
+    State, StatusRecord,
 };
 use rusqlite::{Connection, params};
 use std::{
@@ -51,7 +51,7 @@ impl Fixture {
             .to_owned()
     }
 
-    /// A real store with 10,000 completed admissions across 50 sessions,
+    /// A real store with 10,000 admissions a restart ended, across 50 sessions,
     /// written as the events the coordinator itself records, in one
     /// transaction so the fixture is quick to build.
     fn fill(&self) {
@@ -92,7 +92,7 @@ impl Fixture {
                 let lease_id = format!("edit-{session:02}-{edit:04}");
                 let granted = Event::LeaseGranted {
                     lease: Lease {
-                        lease_id: lease_id.clone(),
+                        lease_id,
                         session_id: format!("session-{session:02}"),
                         workspace_id: "w".into(),
                         paths: vec![format!("src/module_{session:02}/file_{edit:04}.rs")],
@@ -107,14 +107,12 @@ impl Fixture {
                         exclusive_files: false,
                     },
                 };
-                for event in [granted, Event::LeaseCompleted { lease_id }] {
-                    transaction
-                        .execute(
-                            "INSERT INTO events (event_json) VALUES (?1)",
-                            params![serde_json::to_string(&event).unwrap()],
-                        )
-                        .unwrap();
-                }
+                transaction
+                    .execute(
+                        "INSERT INTO events (event_json) VALUES (?1)",
+                        params![serde_json::to_string(&granted).unwrap()],
+                    )
+                    .unwrap();
             }
         }
         transaction.commit().unwrap();
@@ -371,7 +369,7 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Admission open-session-03"), "{text}");
     assert!(!text.contains("edit-00-0000"), "{text}");
-    assert!(text.contains("10000 closed admission(s)"), "{text}");
+    assert!(text.contains("10000 lately closed admission(s)"), "{text}");
     let (code, json) = f.cli(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     assert!(!json.contains("edit-00-0000"));
@@ -412,7 +410,7 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
         whole
             .leases()
             .values()
-            .filter(|lease| lease.status == LeaseStatus::Completed)
+            .filter(|lease| lease.status == LeaseStatus::Invalidated)
             .count(),
         SESSIONS * PER_SESSION
     );
@@ -526,54 +524,6 @@ impl Fixture {
                     params![serde_json::to_string(&observed).unwrap()],
                 )
                 .unwrap();
-        }
-        transaction.commit().unwrap();
-        drop(connection);
-        for entry in fs::read_dir(self.state_dir()).unwrap() {
-            fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
-        }
-    }
-
-    /// 150 recently prompted sessions (`last_ms` future-pinned inside
-    /// `STATUS_RECENT_MS`), so the bounded view exceeds one 64 KiB frame and
-    /// leaves out histories (`landings` and `workspace_git` included) while
-    /// every committed event stays within the event-page budget.
-    fn overflow(&self) {
-        let path = self.state_dir().join("state.sqlite3");
-        let generation = {
-            let store = Store::open(&path).unwrap();
-            store.state().generation()
-        };
-        let mut connection = Connection::open(&path).unwrap();
-        let transaction = connection.transaction().unwrap();
-        for index in 0..150 {
-            let session_id = format!("crowd-{index:03}");
-            let registered = Event::SessionRegistered {
-                session: langspan_core::Session {
-                    session_id: session_id.clone(),
-                    last_contact_wall_ms: 0,
-                    contact_origin_ms: None,
-                    workspace_id: "w".into(),
-                    generation,
-                    parent: None,
-                    headless: false,
-                },
-            };
-            let prompted = Event::SessionPrompted {
-                session_id,
-                summary: "x".repeat(500),
-                line_digests: Vec::new(),
-                at_ms: 4_000_000_000_000,
-                generation,
-            };
-            for event in [registered, prompted] {
-                transaction
-                    .execute(
-                        "INSERT INTO events (event_json) VALUES (?1)",
-                        params![serde_json::to_string(&event).unwrap()],
-                    )
-                    .unwrap();
-            }
         }
         transaction.commit().unwrap();
         drop(connection);
@@ -731,64 +681,6 @@ fn smaller_pages_asked_for_still_read_every_record() {
         "{small_pages} small pages, {pages} full"
     );
     assert_eq!(small, full);
-}
-
-#[test]
-fn a_retried_landing_is_recognised_when_status_leaves_landings_out() {
-    let mut f = Fixture::new();
-    f.fill();
-    let path = f.state_dir().join("state.sqlite3");
-    let landed = Event::Landed {
-        landing: Landing {
-            landing_id: "land-done".into(),
-            workspace_id: "w".into(),
-            onto: "main".into(),
-            commit_oid: "a".repeat(40),
-            tree_oid: "b".repeat(40),
-            inputs: vec!["c".repeat(40)],
-            check_id: "check-done".into(),
-            rebased: Vec::new(),
-            adapted: Vec::new(),
-        },
-    };
-    Connection::open(&path)
-        .unwrap()
-        .execute(
-            "INSERT INTO events (event_json) VALUES (?1)",
-            params![serde_json::to_string(&landed).unwrap()],
-        )
-        .unwrap();
-    f.overflow();
-    f.start();
-    let Outcome::Status { summary, .. } = f.call("read", Command::Status).outcome else {
-        panic!("status failed");
-    };
-    assert!(
-        summary
-            .unwrap()
-            .omitted
-            .iter()
-            .any(|name| name == "landings"),
-        "the fixture must make status leave landings out"
-    );
-
-    let (code, json) = f.cli(&[
-        "land",
-        "w",
-        "--onto",
-        "main",
-        "--name",
-        "unit",
-        "feature",
-        "--apply",
-        "--request-id",
-        "land-done",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "{json}");
-    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["replayed"], true, "{report}");
-    assert_eq!(report["landing"]["landing_id"], "land-done", "{report}");
 }
 
 #[test]

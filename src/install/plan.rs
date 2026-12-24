@@ -12,10 +12,10 @@ fn remove_managed(
     settings: &mut Map<String, Value>,
     prune_empty: bool,
     ours: &dyn Fn(&Value) -> bool,
-) -> usize {
+) {
     let mut removed = 0;
     let Some(Value::Object(hooks)) = settings.get_mut(table) else {
-        return 0;
+        return;
     };
     for &event in events {
         let Some(Value::Array(groups)) = hooks.get_mut(event) else {
@@ -48,7 +48,6 @@ fn remove_managed(
     {
         settings.shift_remove(table);
     }
-    removed
 }
 
 /// Return the settings with LangSpan's entries replaced (install) or removed.
@@ -90,22 +89,6 @@ pub fn plan_user_for(
     )
 }
 
-/// Whether `hook` is the background watcher an earlier build wrote beside
-/// its prompt hook: one of `ours` with `--mode between-steps` added. An
-/// install takes it out and writes none.
-fn is_watcher(vendor: Vendor, hook: &Value, user: bool, ours: &dyn Fn(&Value) -> bool) -> bool {
-    vendor == Vendor::ClaudeCode
-        && hook.get("asyncRewake") == Some(&json!(true))
-        && hook
-            .get("command")
-            .and_then(Value::as_str)
-            .and_then(|command| vendor.unmark(command, user))
-            .and_then(|body| body.strip_suffix(" --mode between-steps"))
-            .is_some_and(|body| {
-                ours(&json!({"type": "command", "command": vendor.mark(body, user)}))
-            })
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum HookFile {
     Project,
@@ -126,27 +109,12 @@ pub(super) fn plan_hooks(
         HookFile::Grok => super::grok::EVENTS.to_vec(),
         _ => vendor.hook_events(),
     };
-    let ours = &|hook: &Value| ours(hook) || is_watcher(vendor, hook, user, ours);
     let mut settings = match existing {
         None => Map::new(),
         Some(Value::Object(map)) => map,
         Some(_) => return Err("settings file must contain a JSON object".into()),
     };
     let table = if vendor == Vendor::Antigravity && !user {
-        let old = super::ANTIGRAVITY_HOOK_NAME;
-        if settings.get(old).is_some_and(|value| !value.is_object()) {
-            return Err(format!(
-                "settings `{old}` must be a JSON object; nothing was changed"
-            ));
-        }
-        let disabled =
-            settings.get(old).and_then(|group| group.get("enabled")) == Some(&Value::Bool(false));
-        let removed = remove_managed(vendor, &events, old, &mut settings, true, ours);
-        if command.is_some() && removed > 0 && disabled {
-            settings
-                .entry(super::ANTIGRAVITY_PROJECT_GROUP)
-                .or_insert(json!({"enabled":false}));
-        }
         super::ANTIGRAVITY_PROJECT_GROUP
     } else {
         vendor.table()
@@ -190,6 +158,7 @@ pub(super) fn plan_hooks(
                 &mut group
             };
             if index < tool_events
+                && !(file == HookFile::Grok && event.starts_with("PostToolUse"))
                 && let Some(matcher) = vendor.matcher(event)
             {
                 holder.insert("matcher".into(), matcher.into());

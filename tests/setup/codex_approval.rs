@@ -31,10 +31,6 @@ impl Codex {
         let script = format!(
             r#"#!/bin/sh
 dir=$(dirname "$0")
-case "$*" in
-  'login status') [ ! -f "$dir/signed-out" ] || {{ echo 'Not logged in' >&2; exit 1; }}; exit 0 ;;
-  login) rm "$dir/signed-out"; exit 0 ;;
-esac
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$dir/requests"
   case "$line" in
@@ -53,14 +49,6 @@ done
         support::write_executable(&path, script);
         let first = Process::new(path).stdin(Stdio::null()).output().unwrap();
         assert!(first.status.success(), "{first:?}");
-    }
-
-    /// No login service yet, and none that starts: `managed` holds what was asked.
-    fn no_login_service(&self) {
-        let script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/managed\"\n[ \"$1\" != print ] || echo \"Could not find service \\\"${2##*/}\\\" in domain\"\nexit 1\n";
-        for manager in ["launchctl", "systemctl"] {
-            support::write_executable(self.bin.join(manager), script);
-        }
     }
 
     fn lists(&self, rows: &Value) {
@@ -333,57 +321,6 @@ fn on_a_terminal_only_an_answer_about_the_hooks_approves_them() {
 }
 
 #[test]
-fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
-    let codex = Codex::new(ACCEPTS);
-    support::git(&codex.base.0, &["init", "-q"]);
-    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    codex.no_login_service();
-    let root = codex.base.0.canonicalize().unwrap();
-    let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
-    lists_in(&mut list, &root);
-    codex.lists(&list);
-    let start = ["swarm", "start", "--lead", "codex"];
-
-    let piped = Process::new("/bin/sh")
-        .args(["-c", "\"$@\" < /dev/null", "sh"])
-        .arg(env!("CARGO_BIN_EXE_langspan"))
-        .args(start)
-        .env_clear()
-        .env("HOME", codex.base.home())
-        .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let shown = text(&piped);
-    assert!(shown.contains("No swarm was started."), "{shown}");
-    assert!(
-        !piped.status.success() && shown.contains(NOT_YET),
-        "{shown}"
-    );
-    let set = shown_set(&shown);
-    assert!(
-        shown.contains(&format!("--trust-codex-hooks {set}")),
-        "{shown}"
-    );
-    assert_eq!(codex.writes(), Vec::<Value>::new());
-
-    let steps = [
-        ("1. Yes, approve and start", "1\n"),
-        ("1. I've done it, check again", "2\n"),
-    ];
-    let shown = on_terminal(&codex, &start, &steps);
-    assert!(shown.contains("2. Don't start"), "{shown}");
-    let (list, _) = shown.split_once("1. Yes, approve and start").unwrap();
-    assert!(
-        list.contains("what setup writes and starts:") && list.contains("at every login"),
-        "{shown}"
-    );
-    assert!(shown.contains("No swarm was started."), "{shown}");
-    assert!(shown.contains("status 1"), "{shown}");
-    assert_eq!(codex.writes().len(), 1);
-}
-
-#[test]
 fn a_hook_codex_reads_otherwise_than_shown_is_named_and_nothing_is_approved() {
     let codex = Codex::new(ACCEPTS);
     let (_, shown) = codex.setup(&[]);
@@ -424,248 +361,6 @@ fn an_approval_without_codex_on_path_changes_nothing_and_fails() {
 }
 
 #[test]
-fn one_check_gives_everything_missing_and_changes_nothing() {
-    let codex = Codex::new(ACCEPTS);
-    let home = codex.base.home();
-    let mut list = codex_rows_for(&home, "untrusted", "");
-    let root = codex.base.0.join("new project");
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-    codex.no_login_service();
-    let installed_since = codex.base.0.join("brew");
-    fs::create_dir(&installed_since).unwrap();
-    codex.stand_in("../brew/tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    fs::remove_file(home.join(".codex/hooks.json")).unwrap();
-    let _ = codex.writes();
-    let run = |line: &str| {
-        Process::new("/bin/sh")
-            .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
-            .env("LANGSPAN_TEST_TOOL_DIRS", &installed_since)
-            .current_dir(&root)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-    let check = || {
-        let before = codex.base.snapshot();
-        let found = run("\"$0\" swarm check --lead codex --json");
-        let mut after = codex.base.snapshot();
-        let coordinators = home.join(".local/state");
-        after.retain(|file| !before.contains(file) && !file.0.starts_with(&coordinators));
-        let changed: Vec<_> = after.into_iter().map(|(path, _)| path).collect();
-        assert_eq!(changed, Vec::<PathBuf>::new());
-        assert!(!codex.bin.join("requests").exists(), "check started Codex");
-        serde_json::from_slice::<Value>(&found.stdout)
-            .unwrap_or_else(|_| panic!("{}", text(&found)))
-    };
-    let found = check();
-    assert_eq!(found["ready"], false, "{found}");
-    let [git, need] = &found["missing"].as_array().unwrap()[..] else {
-        panic!("{found}")
-    };
-    assert_eq!(git["command"], "git init");
-    assert_eq!(
-        (&need["tool"], &need["after_yes"]),
-        (&json!("codex"), &json!(true))
-    );
-    let shown = need["show"].as_str().unwrap();
-    assert!(
-        shown.contains(NOT_YET) && shown.contains("at every login"),
-        "{shown}"
-    );
-    let command = need["command"].as_str().unwrap();
-    assert!(command.ends_with(&shown_set(shown)), "{command}");
-    for own in [command, found["start"].as_str().unwrap()] {
-        assert!(own.contains(env!("CARGO_BIN_EXE_langspan")), "{own}");
-    }
-
-    lists_in(&mut list, &root);
-    codex.lists(&list);
-    let home_option = format!(" --home '{}'", home.display());
-    let done = run(&format!("git init -q && {command}{home_option}"));
-    assert!(done.status.success(), "{}", text(&done));
-    assert_eq!(codex.writes().len(), 1, "{}", text(&done));
-    record_codex_hook_trust(&home);
-    assert_eq!(check()["ready"], true);
-
-    let stale = command.replace(&shown_set(shown), "0123456789abcdef");
-    let refused = run(&format!("{stale}{home_option}"));
-    assert!(!refused.status.success(), "{}", text(&refused));
-    assert!(text(&refused).contains("names another set of hooks"));
-
-    let config = home.join(".codex/config.toml");
-    let approved = fs::read_to_string(&config).unwrap();
-    let one_off = approved.replacen("trusted_hash", "enabled = false\ntrusted_hash", 1);
-    let all_off = format!("[features]\nhooks = false\n{approved}");
-    for off in [one_off, all_off] {
-        fs::write(&config, off).unwrap();
-        let found = check();
-        assert_eq!(found["ready"], false, "{found}");
-        let why = found["missing"][0]["missing"].as_str().unwrap();
-        assert!(why.contains("turn them on"), "{why}");
-    }
-}
-
-#[test]
-fn a_signed_out_codex_is_found_before_the_start_and_waited_for() {
-    let codex = Codex::new(ACCEPTS);
-    let home = codex.base.home();
-    let root = codex.base.0.canonicalize().unwrap();
-    support::git(&root, &["init", "-q"]);
-    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    record_codex_hook_trust(&home);
-    let signed_out = codex.bin.join("signed-out");
-    fs::write(&signed_out, "").unwrap();
-    let check = |more: &str| {
-        let line = format!("\"$0\" swarm check --lead codex --json{more}");
-        let mut command = Process::new("/bin/sh");
-        command
-            .args(["-c", &line, env!("CARGO_BIN_EXE_langspan")])
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
-            .current_dir(&root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped());
-        command
-    };
-    let found = |output: std::process::Output| {
-        serde_json::from_slice::<Value>(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"))
-    };
-    let first = found(check("").output().unwrap());
-    let [need] = &first["missing"].as_array().unwrap()[..] else {
-        panic!("{first}")
-    };
-    assert_eq!(
-        (&need["tool"], &need["missing"], &need["after_yes"]),
-        (
-            &json!("codex"),
-            &json!("Codex is not signed in."),
-            &json!(false)
-        )
-    );
-    assert_eq!(need["open"], need["command"], "it opens the browser itself");
-
-    let waiting = check(" --wait").spawn().unwrap();
-    let sign_in = Process::new("/bin/sh")
-        .args(["-c", need["open"].as_str().unwrap()])
-        .stdin(Stdio::null())
-        .status();
-    assert!(sign_in.unwrap().success());
-    assert!(!signed_out.exists());
-    let after = found(waiting.wait_with_output().unwrap());
-    assert_eq!(after["ready"], true, "{after}");
-
-    fs::write(&signed_out, "").unwrap();
-    let config = home.join(".codex/config.toml");
-    let own = fs::read_to_string(&config).unwrap();
-    fs::write(&config, format!("model_provider = \"mine\"\n{own}")).unwrap();
-    let another = found(check("").output().unwrap());
-    assert_eq!(another["ready"], true, "{another}");
-
-    let profile = "[profiles.work]\nmodel_provider = \"mine\"\n";
-    fs::write(&config, format!("profile = \"work\"\n{own}\n{profile}")).unwrap();
-    let another = found(check("").output().unwrap());
-    assert_eq!(another["ready"], true, "a profile's provider: {another}");
-}
-
-#[test]
-fn a_wait_for_a_sign_in_does_not_ask_the_signed_in_tools_again() {
-    let codex = Codex::new(ACCEPTS);
-    let root = codex.base.0.canonicalize().unwrap();
-    support::git(&root, &["init", "-q"]);
-    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    codex.stand_in(
-        "claude",
-        "#!/bin/sh\n[ \"$1\" != auth ] || echo asked >> \"$(dirname \"$0\")/claude-asked\"\n",
-    );
-    codex.stand_in(
-        "codex",
-        "#!/bin/sh\n[ \"$1\" = login ] || exit 0\ncd \"$(dirname \"$0\")\"\necho asked >> codex-asked\n[ $(wc -l < codex-asked) -gt 1 ] || echo 'Not logged in'\n",
-    );
-    codex.no_login_service();
-    let line = "\"$0\" swarm check --lead claude-code --with codex --json --wait";
-    let out = Process::new("/bin/sh")
-        .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
-        .env_clear()
-        .env("HOME", codex.base.home())
-        .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
-        .env("LANGSPAN_TEST_TOOL_DIRS", "")
-        .current_dir(&root)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    let asked = |tool: &str| {
-        let path = codex.bin.join(format!("{tool}-asked"));
-        fs::read_to_string(path).unwrap_or_default().lines().count()
-    };
-    assert_eq!((asked("codex"), asked("claude")), (2, 1), "{out:?}");
-}
-
-#[test]
-fn the_yes_names_everything_setup_then_writes_and_starts() {
-    let codex = Codex::new(ACCEPTS);
-    let home = codex.base.home();
-    let clean = Base::new();
-    fs::remove_dir_all(&home).unwrap();
-    fs::rename(clean.home(), &home).unwrap();
-    fs::create_dir(home.join(".codex")).unwrap();
-    support::git(&codex.base.0, &["init", "-q"]);
-    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    codex.no_login_service();
-    let run = |line: &str| {
-        Process::new("/bin/sh")
-            .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
-            .current_dir(&codex.base.0)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-    let unreadable = home.join(".codex/AGENTS.md");
-    fs::create_dir(&unreadable).unwrap();
-    let unnamed = run("\"$0\" swarm check --lead codex --json");
-    assert!(!unnamed.status.success(), "{}", text(&unnamed));
-    assert!(!text(&unnamed).contains("--trust-codex-hooks"));
-    fs::remove_dir(&unreadable).unwrap();
-    let before = codex.base.snapshot();
-    let found = run("\"$0\" swarm check --lead codex --json");
-    let found: Value =
-        serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
-    let need = &found["missing"][0];
-    let shown = need["show"].as_str().unwrap().to_owned();
-    fs::remove_file(codex.bin.join("managed")).unwrap();
-    let done = text(&run(need["command"].as_str().unwrap()));
-
-    let mut written = codex.base.snapshot();
-    written.retain(|file| !before.contains(file) && file.0.is_file());
-    assert!(written.len() > 4, "{written:?}\n{done}");
-    let own_data = home.join(".local/state/langspan");
-    assert!(shown.contains(&format!("its own data in {}", own_data.display())));
-    for (file, _) in written.iter().filter(|file| !file.0.starts_with(&own_data)) {
-        let named = shown.lines().any(|line| {
-            line.contains(file.to_str().unwrap())
-                && (line.contains(" It gets ") || line.contains(" and start it"))
-        });
-        assert!(named, "{} is not in:\n{shown}\n{done}", file.display());
-    }
-    let managed = fs::read_to_string(codex.bin.join("managed")).unwrap();
-    assert!(
-        managed.lines().any(|call| !call.starts_with("print")),
-        "{managed}"
-    );
-    assert!(
-        shown.contains("so the coordinator runs at every login"),
-        "{shown}"
-    );
-}
-
-#[test]
 fn uninstall_says_that_codex_keeps_the_approval() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
@@ -698,13 +393,6 @@ fn setup_keeps_its_own_hooks_and_server_beside_the_plugin() {
         let mcp = fs::read_to_string(base.home().join(".claude.json")).unwrap();
         assert!(mcp.contains("langspan"), "{mcp}");
     }
-}
-
-fn lists_in(list: &mut Value, cwd: &Path) {
-    let data = list["result"]["data"].as_array_mut().unwrap();
-    let mut there = data[0].clone();
-    there["cwd"] = cwd.to_str().into();
-    data.push(there);
 }
 
 fn codex_hash(event: &str, group: &Value, hook: &Value) -> String {

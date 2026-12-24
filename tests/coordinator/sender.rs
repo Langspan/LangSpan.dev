@@ -7,16 +7,14 @@
 #[path = "sender/who.rs"]
 mod who;
 use crate::support;
-use support::git;
+use support::World;
 
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Child, Command as Process, Output, Stdio},
-    time::{Duration, Instant},
+    process::{Command as Process, Output, Stdio},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -25,112 +23,26 @@ const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
 fn id(session: &str) -> String {
     format!("claude-code.{session}")
 }
-
-struct Fixture {
-    base: PathBuf,
-    child: Child,
-}
+crate::fixture!(Fixture);
 
 impl Fixture {
+    /// A checkout, a coordinator, and both sessions started.
     fn new() -> Self {
-        let base = support::scratch_dir("ls-sender");
-        let work = base.join("work");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("a.txt"), "alpha\n").unwrap();
-        git(&work, &["init", "-q"]);
-        git(&work, &["config", "user.name", "Owner"]);
-        git(&work, &["config", "user.email", "owner@example.invalid"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "start"]);
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let socket = base.join("state").join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let fixture = Self { base, child };
-        for session in [ALICE, BOB] {
-            fixture.host_event(json!({
-                "session_id": session, "transcript_path": "/dev/null",
-                "cwd": fixture.work(), "hook_event_name": "SessionStart",
-                "source": "startup",
-            }));
-        }
-        fixture
-    }
-
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-
-    /// The reply's additional context, when the hook sent one.
-    fn host_event(&self, event: Value) -> Option<String> {
-        self.host_event_of("claude-code", event)
-    }
-
-    fn host_event_of(&self, vendor: &str, event: Value) -> Option<String> {
-        let mut child = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
-            .arg("hook")
-            .args(vendor.split(' '))
-            .arg("--state-dir")
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+        let world = Fixture(
+            World::files("ls-sender", &[("a.txt", "alpha\n")])
+                .committed()
+                .owned()
+                .started(&[]),
         );
-        let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
-        reply.and_then(|reply| {
-            reply["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .map(str::to_owned)
-        })
-    }
-
-    fn bash(&self, session: &str, phase: &str, call: &str, command: &str) {
-        self.host_event(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-            "tool_name": "Bash", "tool_use_id": call,
-            "tool_input": {"command": command, "description": "test command"},
-            "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-        }));
-    }
-
-    fn command(&self, args: &str) -> String {
-        format!(
-            "'{}' --state-dir '{}' {args}",
-            env!("CARGO_BIN_EXE_langspan"),
-            self.state().display()
-        )
+        for session in [ALICE, BOB] {
+            let event = json!({
+                "session_id": session, "transcript_path": "/dev/null",
+                "cwd": world.work(), "hook_event_name": "SessionStart",
+                "source": "startup",
+            });
+            world.hook("claude-code", event);
+        }
+        world
     }
 
     fn shell(&self, command: &str) -> Output {
@@ -150,9 +62,9 @@ impl Fixture {
     /// command, the post hook.
     fn through(&self, session: &str, call: &str, args: &str) -> Output {
         let command = self.command(args);
-        self.bash(session, "PreToolUse", call, &command);
+        self.claude_bash(session, "PreToolUse", call, &command);
         let output = self.shell(&command);
-        self.bash(session, "PostToolUse", call, &command);
+        self.claude_bash(session, "PostToolUse", call, &command);
         output
     }
 
@@ -165,19 +77,7 @@ impl Fixture {
     }
 
     fn briefing(&self, session: &str) -> String {
-        self.host_event(json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": "UserPromptSubmit", "prompt": "continue",
-        }))
-        .unwrap_or_default()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = fs::remove_dir_all(&self.base);
+        self.claude_prompts(session, "continue").told()
     }
 }
 
@@ -242,8 +142,8 @@ fn from_naming_another_session_is_refused_and_nothing_is_sent() {
 fn two_sessions_running_it_at_once_are_refused_and_asked_for_from() {
     let f = Fixture::new();
     let command = f.command("message work 'x' --request-id m-1 --json");
-    f.bash(ALICE, "PreToolUse", "c1", &command);
-    f.bash(BOB, "PreToolUse", "c2", &command);
+    f.claude_bash(ALICE, "PreToolUse", "c1", &command);
+    f.claude_bash(BOB, "PreToolUse", "c2", &command);
     let error = refused(&f.shell(&command));
     assert!(error.contains("--from"), "{error}");
     assert_eq!(f.sent_messages(), 0);
@@ -252,8 +152,8 @@ fn two_sessions_running_it_at_once_are_refused_and_asked_for_from() {
         id(BOB)
     )));
     assert_eq!(sent(&picked)["from"], id(BOB));
-    f.bash(ALICE, "PostToolUse", "c1", &command);
-    f.bash(BOB, "PostToolUse", "c2", &command);
+    f.claude_bash(ALICE, "PostToolUse", "c1", &command);
+    f.claude_bash(BOB, "PostToolUse", "c2", &command);
 }
 
 #[test]
@@ -299,7 +199,7 @@ fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak()
             .matches(kind)
             .count()
     };
-    attach(BOB, f.child.id());
+    attach(BOB, f.daemon_pid());
     for n in [1, 2] {
         let person = sent(&f.terminal(&format!("message work 'hi' --request-id m-{n} --json")));
         assert!(person["from"].is_null(), "{person}");
@@ -392,7 +292,7 @@ fn a_codex_shell_call_names_its_own_session() {
             "tool_use_id": "k1", "tool_input": {"command": command},
         })
     };
-    f.host_event_of(
+    f.hook(
         "codex",
         json!({
             "session_id": raw, "transcript_path": null, "cwd": work,
@@ -400,9 +300,9 @@ fn a_codex_shell_call_names_its_own_session() {
             "source": "startup",
         }),
     );
-    f.host_event_of("codex", event("PreToolUse"));
+    f.hook("codex", event("PreToolUse"));
     let output = f.shell(&command);
-    f.host_event_of("codex", event("PostToolUse"));
+    f.hook("codex", event("PostToolUse"));
     let message = sent(&output);
     assert_eq!(message["from"], format!("codex.{raw}"));
     assert_eq!(message["sender_source"], "shell_hook");
@@ -418,7 +318,7 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
     let codex_raw = "00000000-0000-4000-8000-0000000000c3";
     let codex = format!("codex.{codex_raw}");
     let agy_conv = "00000000-0000-4000-8000-0000000000a9";
-    f.host_event_of(
+    f.hook(
         "codex",
         json!({
             "session_id": codex_raw, "transcript_path": null,
@@ -447,7 +347,7 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
             "PreToolUse",
             "--state-dir",
         ])
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["--workspace", "work", "--root"])
         .arg(&work)
         .args(["--budget-ms", "4000"])
@@ -492,7 +392,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     let codex_raw = "00000000-0000-4000-8000-0000000000c3";
     let codex = format!("codex.{codex_raw}");
     let agy_conv = "00000000-0000-4000-8000-0000000000a9";
-    f.host_event_of(
+    f.hook(
         "codex",
         json!({
             "session_id": codex_raw, "transcript_path": null,
@@ -537,7 +437,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         format!(
             "'{}' hook {vendor} {event_flag} --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < {name} >/dev/null; status=$?; exit $status",
             env!("CARGO_BIN_EXE_langspan"),
-            f.state().display(),
+            f.state_dir().display(),
             work.display()
         )
     };
@@ -565,7 +465,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     assert!(agy.child().try_wait().unwrap().is_none());
 
     let can_inspect_processes = langspan::process::identify(std::process::id()).is_ok();
-    let open_runs: Vec<Value> = fs::read_dir(f.state().join("shell"))
+    let open_runs: Vec<Value> = fs::read_dir(f.state_dir().join("shell"))
         .unwrap()
         .filter_map(Result::ok)
         .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("run"))
@@ -634,7 +534,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             "PreToolUse",
             "--state-dir",
         ])
-        .arg(f.state())
+        .arg(f.state_dir())
         .args(["--workspace", "work", "--root"])
         .arg(&work)
         .args(["--budget-ms", "4000"])
@@ -667,9 +567,9 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     let spoof_cmd = f.command(&format!(
         "message work 'spoof' --from {codex} --request-id spoof-1 --json"
     ));
-    f.bash(ALICE, "PreToolUse", "spoof-call", &spoof_cmd);
+    f.claude_bash(ALICE, "PreToolUse", "spoof-call", &spoof_cmd);
     let spoof_err = refused(&f.shell(&spoof_cmd));
-    f.bash(ALICE, "PostToolUse", "spoof-call", &spoof_cmd);
+    f.claude_bash(ALICE, "PostToolUse", "spoof-call", &spoof_cmd);
     assert!(
         spoof_err.contains("sender_differs")
             && spoof_err.contains(&id(ALICE))
@@ -696,7 +596,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
     let work = f.work();
     let codex_raw = "00000000-0000-4000-8000-0000000000c3";
     let codex = format!("codex.{codex_raw}");
-    f.host_event_of(
+    f.hook(
         "codex",
         json!({
             "session_id": codex_raw, "transcript_path": null,
@@ -704,7 +604,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
             "model": "example-model",
         }),
     );
-    let runs_dir = f.state().join("shell");
+    let runs_dir = f.state_dir().join("shell");
     fs::create_dir_all(&runs_dir).unwrap();
     fs::set_permissions(&runs_dir, fs::Permissions::from_mode(0o700)).unwrap();
     let legacy = json!({
@@ -749,57 +649,4 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
     )));
     assert_eq!(named["from"], codex);
     assert_eq!(named["sender_source"], "given");
-}
-
-#[test]
-fn a_swarm_message_from_an_agents_shell_names_that_agent() {
-    let f = Fixture::new();
-    let installed = f.terminal(&format!(
-        "hooks install claude-code --workspace work --root '{}' --apply",
-        f.work().display()
-    ));
-    assert!(installed.status.success(), "{installed:?}");
-    for words in [
-        &format!(
-            "session attach-pid {} {} --request-id p",
-            id(ALICE),
-            std::process::id()
-        ),
-        "session start claude-code.lead work --headless --request-id l",
-        "session start claude-code.worker work --headless --request-id w",
-        "swarm start --headless --lead claude-code.lead",
-        "swarm join --session claude-code.worker --request-id j",
-    ] {
-        let done = f.terminal(words);
-        assert!(done.status.success(), "{words}: {done:?}");
-    }
-    let senders = || {
-        let events = f.terminal("events --json");
-        assert!(events.status.success(), "{events:?}");
-        String::from_utf8_lossy(&events.stdout)
-            .split("\"message_sent\"")
-            .skip(1)
-            .map(|event| {
-                [ALICE, BOB]
-                    .into_iter()
-                    .find(|session| event.contains(&format!("\"from\":\"{}\"", id(session))))
-            })
-            .collect::<Vec<_>>()
-    };
-    for (n, words) in [
-        "swarm message 'one'",
-        "swarm --to claude-code.worker message 'two'",
-        "--json swarm message -- 'three'",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let sent = f.through(ALICE, &format!("s{n}"), words);
-        assert!(sent.status.success(), "{words}: {sent:?}");
-        assert_eq!(senders().last(), Some(&Some(ALICE)), "{words}");
-    }
-    let before = senders().len();
-    let hidden = refused(&f.terminal("swarm message 'no hook named me'"));
-    assert!(hidden.contains("cannot write as the owner"), "{hidden}");
-    assert_eq!(senders().len(), before);
 }

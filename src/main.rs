@@ -22,13 +22,6 @@ use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__swarm-pane")) {
-        let error = langspan::tmux::wait_for_start(std::env::args_os().skip(2));
-        log_line(&format!(
-            "LangSpan cancelled this pane's startup: {error}. Run langspan swarm stop before restarting."
-        ));
-        return ExitCode::FAILURE;
-    }
     let Ok(input) = std::env::args_os()
         .skip(1)
         .map(OsString::into_string)

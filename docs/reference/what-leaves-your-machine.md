@@ -15,8 +15,7 @@ Nothing leaves in the background.
 
 | Path | Trigger | What is sent | Where | Stop it |
 | --- | --- | --- | --- | --- |
-| Landing | `langspan land`, `catch-up` or `integrate check` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command. `land --onto` is a dry run without `--apply` |
-| Issue closing | A `close_issue` command in `.langspan/land.json`, after a landing pushes | Whatever that command sends, such as `gh issue close` | Wherever the command goes | Remove `close_issue` |
+| Landing | `langspan land` or `catch-up` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command |
 
 The `langspan` binary makes no network request of its own: it reaches the
 network only by running `git`, `gh` or a command you configured. It never

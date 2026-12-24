@@ -3,10 +3,8 @@
 **For:** developers who want to see admission, conflict and
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
-request, and how to read `status` and `changes`.
-**Before you start:** `langspan` [installed](../install.md). For a one-command version through
-the hook, run
-[`langspan demo`](set-up-in-one-command.md#see-a-refusal-without-an-agent).
+request, and how to read `status`.
+**Before you start:** `langspan` [installed](../install.md).
 
 ## Start a coordinator of its own
 
@@ -86,7 +84,7 @@ launch agents. Stop the demo coordinator with Ctrl+C when finished.
 `status` shows what matters now, in one answer however long the coordinator has
 run: workspaces, sessions that hold an open admission, were active in the last
 hour, are seen alive or have just registered, and the admissions still open.
-Completed, expired and invalidated admissions are counted per session in the
+Lately completed, expired and invalidated admissions are counted per session in the
 `summary` (`closed_admissions`), not listed.
 
 If the current state is still too large for one 64 KiB answer, the summary
@@ -121,13 +119,6 @@ Each record is `{"kind": ..., "key": ..., ...}` with the record's state-map key.
 | A record changed between pages | Read as it is when its page is answered. |
 
 MCP's `langspan_status` takes the same `all` and `after` arguments.
-
-### Read the changes
-
-`changes` reads persisted file and local-branch observations, with scan
-freshness information. A disk change is unattributed; related operation IDs are
-a correlation, not proof of authorship. Initial baselines and incomplete scans
-are kept distinct from newly observed changes.
 
 Process registration alone is not proof a process is alive; Linux process
 observation is available through `session attach-pid SESSION PID --request-id

@@ -12,12 +12,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
-    RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
-    current_session, error, interface_hold, is_hex_digest, known_session, known_versions,
-    last_peer_edit, lines, look, normalized_files, normalized_paths, policy, presence_setting,
-    recent, status_line, validate::ensure, validate_batch, validate_canonical_paths, validate_id,
-    validate_known_workspace, validate_tool_identity,
+    Command, CoreError, Decision, Event, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
+    RefusalKind, SPARE_KNOWN, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId,
+    activity_mut, current_session, drop_unowed, error, interface_hold, is_hex_digest,
+    known_session, known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths,
+    policy, presence_setting, recent, status_line, validate::ensure, validate_batch,
+    validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -870,7 +870,7 @@ pub(crate) fn decide_admit(
     lines::validate_overwrites(args.overwrites, &paths)?;
     let regions = trusted_regions(args.regions, &paths, args.base.iter().flatten())?;
     ensure(
-        (1..=60_000).contains(&args.ttl_ms),
+        (1..=MAX_TTL_MS).contains(&args.ttl_ms),
         "invalid_ttl",
         "Lease TTL must be between 1 and 60000 milliseconds",
     )?;
@@ -1239,6 +1239,8 @@ pub(crate) fn apply_write_refused(
     Ok(())
 }
 
+const MAX_TTL_MS: u64 = 60_000;
+
 pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<(), CoreError> {
     validate_id(&lease.lease_id, "lease ID")?;
     if let Some(operation) = &lease.operation {
@@ -1265,6 +1267,9 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
         "invalid_event",
         "A lease-granted event cannot reuse an existing lease ID",
     )?;
+    let is_past =
+        |held: &Lease| held.expires_at_ms.saturating_add(MAX_TTL_MS) <= lease.expires_at_ms;
+    (state.leases).retain(|_, held| held.status == LeaseStatus::Active || !is_past(held));
     state.leases.insert(lease.lease_id.clone(), lease.clone());
     Ok(())
 }
@@ -1313,7 +1318,9 @@ pub(crate) fn apply_source_observed(
             },
         );
     }
-    activity.known.truncate(MAX_KNOWN);
+    drop_unowed(&mut activity.known, SPARE_KNOWN, |version| {
+        (0, version.at_ms)
+    });
     if show_presence {
         let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
         look(activity, PresenceKind::Read, &paths, *at_ms);

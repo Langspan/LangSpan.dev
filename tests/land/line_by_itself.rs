@@ -101,6 +101,20 @@ fn a_killed_coordinator_or_lander_is_followed_by_the_next_one() {
     support::wait_until("the lander to end", LIMIT, || !waiting());
 }
 
+#[test]
+fn a_lander_that_cannot_reach_the_remote_ends_unless_a_piece_waits() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    fs::rename(world.base.join("hub"), world.base.join("away")).unwrap();
+    let _daemon = world.coordinator();
+    let waiting = || world.place().join("waiting").exists();
+    support::wait_until("the lander to give up", LIMIT, || !waiting());
+    world.piece(&folder, "a.txt");
+    fs::rename(world.base.join("away"), world.base.join("hub")).unwrap();
+    world.lands("the piece to land", "a.txt");
+}
+
 pub(crate) struct Agent<'a> {
     pub(crate) world: &'a World,
     session: &'a str,
