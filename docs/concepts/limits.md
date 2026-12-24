@@ -24,8 +24,7 @@ shows and doesn't show.
 ## What hasn't been measured
 
 LangSpan costs tokens, because agents read what their peers did. No current
-study compares agents with and without LangSpan. The studies of November 2026
-tested an earlier version and were removed; they are in the Git history. A
+study compares agents with and without LangSpan. A
 delivered notice establishes receipt. Showing that an agent changed its
 approach requires observing what it did next.
 
@@ -35,7 +34,5 @@ approach requires observing what it did next.
 | --- | --- |
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
-| Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](../usage/connect-a-native-agent.md#antigravity) |
-
-[Host evidence and versions](../reference-overview.md#current-availability) list
-what each run covered.
+| Grok Build | Edits, refusals and subagents seen in real sessions (Grok Build 1.0.116); no live swarm run |
+| Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), except linked worktrees |

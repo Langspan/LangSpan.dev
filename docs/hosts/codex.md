@@ -55,6 +55,7 @@ Setup writes these files:
 | `~/.codex/hooks.json` | Hooks for 9 events |
 | `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
+| `~/.codex/langspan.config.toml` | On macOS, a read-only profile for `codex -p langspan` that may reach LangSpan's coordinator |
 | `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a swarm, shared with the other tools that read this folder |
 
 `CODEX_HOME` is honored in place of `~/.codex`.
@@ -77,10 +78,8 @@ Codex runs `langspan hook codex` at these events:
 
 Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events, all but `SubagentStart`. A subagent uses the ID it is told when it calls LangSpan's MCP tools, so that a commit takes its own work alone.
 
-After an update from 0.70.0 or earlier, run `langspan install --apply` and approve the hooks again. Until then LangSpan does not see a Codex subagent end.
-
 A refused edit reaches the agent as Codex's own hook message. From a real
-Codex session on 25 November 2026
+Codex session
 ([full text](../evidence/codex-real-host/README.md#2-a-conflicting-edit)):
 
 ```text
@@ -100,7 +99,7 @@ With trusted user-level hooks, look for lines like these:
 
 ```text
 ok codex: the LangSpan skill is installed and up to date in ~/.codex/AGENTS.md.
-ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan.
+ok codex: user-level hooks installed in ~/.codex/hooks.json for 9 event(s), state directory ~/.local/state/langspan.
 ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state directory ~/.local/state/langspan.
 ```
 

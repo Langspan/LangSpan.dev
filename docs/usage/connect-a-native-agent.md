@@ -16,7 +16,7 @@ host configuration only; it does not start the daemon. Preview the user-level
 hooks and MCP registration with:
 
 ```sh
-./target/release/langspan install
+langspan install
 ```
 
 ```mermaid
@@ -41,7 +41,7 @@ With the default host configuration locations, installation updates:
 | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | `mcpServers.langspan` in `~/.claude.json` |
 | Codex | `~/.codex/hooks.json` | A marked `[mcp_servers.langspan]` table in `~/.codex/config.toml` |
-| Antigravity (verified on a real Antigravity CLI 1.5.14) | `~/.gemini/config/hooks.json` | `mcpServers.langspan` in `~/.gemini/config/mcp_config.json` |
+| Antigravity | `~/.gemini/config/hooks.json` | `mcpServers.langspan` in `~/.gemini/config/mcp_config.json` |
 
 ### Which hosts and what is kept
 
@@ -113,7 +113,7 @@ LangSpan settings for this coordinator.
 ```mermaid
 flowchart LR
     Check["Coordinator host check<br/>at start, then every hour"] -->|"host present, no install anywhere"| Event["host_not_installed event"]
-    Event -->|"shown by"| Status["langspan status, dashboard Health, doctor"]
+    Event -->|"shown by"| Status["langspan status and doctor"]
     Person["Person runs the install"] -->|"covered"| Cleared["host_cleared at the next check"]
 ```
 
@@ -135,7 +135,7 @@ hosts: detected codex without LangSpan hooks; run `langspan install --hosts code
 
 The command always names this coordinator's state directory, so the hooks it
 installs talk to the coordinator that reported the host, whatever the shell's
-own default. The dashboard shows the same command under Health.
+own default.
 
 `langspan doctor` marks the host as needing attention once sessions of another
 host use this coordinator. Agents are not told. LangSpan never installs or
@@ -162,14 +162,14 @@ input stay visible.
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install` without
 `--statusline` leaves the setting as it is; `--statusline off` and
-`uninstall --apply` remove LangSpan's line and nothing else. Other hosts have
-no status-line command; a shell prompt or terminal multiplexer can show the
+`uninstall --apply` remove LangSpan's line and nothing else. Grok Build gets the
+same line when its home exists. Codex and Antigravity have no status-line
+command; a shell prompt or terminal multiplexer can show the
 same line with:
 
 ```sh
 langspan statusline --root /path/to/checkout
 langspan statusline --root /path/to/checkout --json
-
 ```
 
 | Behavior | Detail |
@@ -177,7 +177,7 @@ langspan statusline --root /path/to/checkout --json
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
 | Deadline | The whole command has a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
 | Coordinator down or slow | With no coordinator it prints `◆ langspan  paused · run langspan to restart`; with one that starts or is busy, `◆ langspan  starting or busy · wait a moment`. It exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
-| Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
+| Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
 | JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
 
 ### A shorter MCP tool list
@@ -196,27 +196,15 @@ server in; see [the MCP section](mcp.md#mcp).
 | Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
 | Default | `all`; LangSpan never switches it by itself. |
 
-### What has been verified
-
-User-level installation has been tested with a temporary home and real daemon,
-Git and hook executable. It has not been observed in a native Claude Code or
-Codex session.
-
-Claude's user-scope MCP key remains inferred from its
-documentation; `doctor` inspecting the entry does not prove the host loaded it.
-A real Claude session listing `langspan` in `/mcp` remains an acceptance check.
-[ADR 0010](../adr/0010-user-level-install.md) records the host configuration
-details and remaining verification.
-
 ## One project
 
 First inspect the proposed project settings. Replace `/path/to/checkout` with
 the project your agent is editing:
 
 ```sh
-./target/release/langspan hooks install claude-code --workspace demo --root /path/to/checkout
-./target/release/langspan hooks install codex --workspace demo --root /path/to/checkout
-./target/release/langspan hooks install antigravity --workspace demo --root /path/to/checkout
+langspan hooks install claude-code --workspace demo --root /path/to/checkout
+langspan hooks install codex --workspace demo --root /path/to/checkout
+langspan hooks install antigravity --workspace demo --root /path/to/checkout
 ```
 
 These commands are dry runs. Once reviewed, add `--apply` to write the entries.
@@ -294,9 +282,9 @@ drops out of the line. Without a registered Codex session nothing is recorded.
 Remove the managed entries with the matching vendor:
 
 ```sh
-./target/release/langspan hooks remove claude-code --root /path/to/checkout --apply
-./target/release/langspan hooks remove codex --root /path/to/checkout --apply
-./target/release/langspan hooks remove antigravity --root /path/to/checkout --apply
+langspan hooks remove claude-code --root /path/to/checkout --apply
+langspan hooks remove codex --root /path/to/checkout --apply
+langspan hooks remove antigravity --root /path/to/checkout --apply
 ```
 
 ### What a hook decides
@@ -373,7 +361,7 @@ boundary.
 
 ## Antigravity
 
-Antigravity is LangSpan's Google host. The adapter is verified on a real
+The adapter is verified on a real
 Antigravity CLI (`agy`) 1.5.14: edit admission, a harmless command, conflict
 and stale-source refusals, and the install with `doctor`
 ([issue #110 evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)).
@@ -387,7 +375,7 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
 
-LangSpan uses the `langspan` hook group at user level and, on trunk,
+LangSpan uses the `langspan` hook group at user level and
 `langspan-project` in the workspace. Each installed command names its
 event with `--event`. Each has a 5-second timeout:
 
@@ -418,11 +406,6 @@ an earlier install wrote it: run the install command again.
 [ADR 0035](../adr/0035-antigravity-adapter.md) lists the sources, the real-host
 evidence and what is still unverified.
 
-## Cursor
-
-Cursor also runs Claude Code's hooks. LangSpan's Claude Code hook does nothing
-on a Cursor event, so Cursor never registers as a Claude Code session.
-
 ## The LangSpan skill
 
 The LangSpan skill teaches an agent how to work with LangSpan from its first
@@ -438,9 +421,9 @@ by default.
 | Limits | What never to do. |
 
 ```sh
-./target/release/langspan install --skill                 # dry run: shows each file and its size
-./target/release/langspan install --skill --apply
-./target/release/langspan hooks install antigravity --workspace demo --root /path/to/checkout --skill --apply
+langspan install --skill                 # dry run: shows each file and its size
+langspan install --skill --apply
+langspan hooks install antigravity --workspace demo --root /path/to/checkout --skill --apply
 ```
 
 | Host | Written as | Removed by |
@@ -473,10 +456,10 @@ command and tool they name is checked against the help and the MCP tool list.
 
 | Case | Result |
 | --- | --- |
-| Lines outside LangSpan's section in `AGENTS.md` and `GEMINI.md` | Left as they are; a file that held only the section is removed with it. |
+| Lines outside LangSpan's section in `AGENTS.md` | Left as they are; a file that held only the section is removed with it. |
 | An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Stops the install before any file is written. |
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
-| A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `GEMINI.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
+| A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
 
 `langspan doctor` reports, for each host, whether the skill is not installed,
 installed and up to date, or different from this version's (then run the
@@ -506,10 +489,10 @@ tools to call. Its text is [`src/install/guidance.md`](../../src/install/guidanc
 | Without hooks | This is advice: nothing stops an edit. |
 
 ```sh
-./target/release/langspan guidance                              # print it
-./target/release/langspan guidance install --root /path/to/checkout --file AGENTS.md          # dry run: the diff
-./target/release/langspan guidance install --root /path/to/checkout --file AGENTS.md --apply
-./target/release/langspan guidance remove --root /path/to/checkout --file AGENTS.md --apply
+langspan guidance                              # print it
+langspan guidance install --root /path/to/checkout --file AGENTS.md          # dry run: the diff
+langspan guidance install --root /path/to/checkout --file AGENTS.md --apply
+langspan guidance remove --root /path/to/checkout --file AGENTS.md --apply
 ```
 
 ```mermaid

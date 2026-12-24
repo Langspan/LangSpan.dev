@@ -419,7 +419,6 @@ exact combined tree under the push turn. Tier 2 runs the full suite on that tree
 before promotion to `main`. Bind each result to the tree, verifier, platform and
 policy used. Revisit if either stage accepts a result from another tree or policy.
 [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
-[Fast landing plan](../plans/fast-landing-gate.md)
 
 A routed push is refused, on every attempt, with the exact command:
 `langspan --state-dir DIR land WORKSPACE --onto MAIN --name CHECK BRANCH --apply --rebase --check-again -- TEST_COMMAND`.

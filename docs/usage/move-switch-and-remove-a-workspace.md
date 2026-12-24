@@ -55,7 +55,7 @@ being coordinated under the ID.
 
 | Aspect | Detail |
 | --- | --- |
-| Kept | The ID, notes, pending messages, check records, landings, the automatic check and the remote setting. |
+| Kept | The ID, notes, pending messages, check records, landings and the automatic check. |
 | Canceled | An automatic check waiting or running in the old root; the next writes in NEW_ROOT are checked there. |
 | Dropped | File versions sessions read under the old root, so a session's next edit of an existing file has an unknown base until it reads it again. |
 | Restarted | The next scan and the source index start again from NEW_ROOT. |
@@ -106,7 +106,7 @@ checking that both name the same directory (same device and inode).
 `workspace remove ID` is a dry run that lists what would end: sessions,
 intents, notes, pending messages and the automatic check. `workspace remove ID
 --apply --request-id ID` takes the workspace out of `status`,
-`workspace list`, briefings and the dashboard; `langspan events` keeps its
+`workspace list` and briefings; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
 
 ## When moving and removing are refused
