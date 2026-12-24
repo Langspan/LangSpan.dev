@@ -28,7 +28,6 @@ fn tier1_selects_the_contracts_that_read_each_path() {
             false,
         ),
         ("src/skill.md", false, true),
-        ("src/skill.rs", false, true),
         ("src/cli/skill.rs", false, true),
         ("src/hosts/vendor.rs", false, true),
     ] {

@@ -175,9 +175,6 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
 
 fn shortest_kill(root: &str) -> Result<u128, String> {
     let path = py::join(root, NEXTEST);
-    if !path.is_file() {
-        return Ok(u128::MAX);
-    }
     let text = read_text(&path)?;
     let mut shortest = None;
     for (number, line) in text.lines().enumerate() {

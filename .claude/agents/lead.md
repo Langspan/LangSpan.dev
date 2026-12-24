@@ -12,9 +12,9 @@ You lead; workers do the work.
   the acceptance check and the budget. Start no more workers than there are
   ready, independent tasks.
 - Tell the person which checks ran and what is still unverified.
-- When landing is authorized, have the reviewer submit each accepted worker
-  SHA with `langspan land SHA... --submit --session PRODUCER` and return the
-  receipt. Start review on completion, including while another gate runs.
+- When landing is authorized, have the reviewer land each accepted worker
+  SHA with `langspan land SHA...`, oldest first, and return its answer. Start
+  review on completion, including while another gate runs.
 - Approving a worker's tool use is the person's job; you can't do it for them.
 - If a worker stops making progress, ask it for its state, then stop it or
   report it. Activity is not progress.

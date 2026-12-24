@@ -15,17 +15,9 @@
     "scripts/ci-changes.sh", "scripts/install-ci-tools.sh",
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh", ".github/workflows/test-integrity.yml",
-    "scripts/verify-promotion.sh", "scripts/land-gate.sh",
+    "scripts/land-gate.sh",
     "scripts/green-sha.sh",
     ".github/workflows/incident-guard.yml", "scripts/main-red.sh",
     ".github/workflows/prune-landed-branches.yml"
-  ],
-  "jobs": [
-    "Linux build", "Linux lint", "Linux",
-    "Linux tests 1", "Linux tests 2", "Linux tests 3",
-    "Linux tests 4", "Linux tests 5", "Linux tests 6",
-    "Workflows", "trunk-decisions / Frozen core decisions"
-  ],
-  "full": ["sh", "scripts/verify-promotion.sh"],
-  "platform": "macos"
+  ]
 }

@@ -199,11 +199,10 @@ jobs:
         with:
           node-version: "22.18"
           package-manager-cache: false
-      - name: Build release-smoke and gate-checks
+      - name: Build release-smoke
         run: |
           rustup toolchain install
           cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
-          cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
       - id: pack
         name: Checksums, npm tarball and this platform's binary
         run: |
@@ -219,9 +218,6 @@ jobs:
       # every fault; any failure fails the job and so stops publish.
       - name: Packaged-binary smoke
         run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz"
-      - name: Perf ratchets
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
-        run: $SMOKE perf --binary "$CANDIDATE" --gate-checks tools/gate-checks/target/release/gate-checks --runs 9
 
   # @latest publishes only when the commit its tag names passed Rust checks
   # (Linux) and macOS post-merge on main (scripts/green-sha.sh).

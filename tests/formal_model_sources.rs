@@ -3,11 +3,7 @@ use std::path::Path;
 
 mod support;
 
-fn check_rust_transitions(model: &str) {
-    check_rust_transitions_in(Path::new(env!("CARGO_MANIFEST_DIR")), model);
-}
-
-fn check_rust_transitions_in(root: &Path, model: &str) {
+fn check_rust_transitions(root: &Path, model: &str) {
     let readme = root.join(format!("docs/evidence/models/{model}/README.md"));
     let markdown = fs::read_to_string(&readme)
         .unwrap_or_else(|err| panic!("read {}: {err}", readme.display()));
@@ -43,18 +39,18 @@ fn check_rust_transitions_in(root: &Path, model: &str) {
 }
 
 #[test]
-fn lease_ownership_names_its_rust_transitions() {
-    check_rust_transitions("lease-ownership");
-}
-
-#[test]
-fn conflicting_edits_names_its_rust_transitions() {
-    check_rust_transitions("conflicting-edits");
-}
-
-#[test]
-fn stale_agent_recovery_names_its_rust_transitions() {
-    check_rust_transitions("stale-agent-recovery");
+fn every_model_names_rust_transitions_that_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let models = fs::read_dir(root.join("docs/evidence/models")).unwrap();
+    let models: Vec<_> = models
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_type().unwrap().is_dir())
+        .map(|entry| entry.file_name().into_string().unwrap())
+        .collect();
+    assert!(models.len() >= 3, "{models:?}");
+    for model in models {
+        check_rust_transitions(root, &model);
+    }
 }
 
 #[test]
@@ -66,7 +62,7 @@ fn a_model_that_names_a_missing_function_is_refused() {
     for (function, expected) in [("grant", true), ("release", false)] {
         let text = format!("Not transitions.rs::outside, but `transitions.rs::{function}`.");
         fs::write(model.join("README.md"), text).unwrap();
-        let checked = std::panic::catch_unwind(|| check_rust_transitions_in(&root, "fixture"));
+        let checked = std::panic::catch_unwind(|| check_rust_transitions(&root, "fixture"));
         assert_eq!(checked.is_ok(), expected, "{function}");
     }
     fs::remove_dir_all(root).unwrap();
