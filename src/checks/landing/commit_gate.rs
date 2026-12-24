@@ -1,9 +1,8 @@
-use super::{checkout, disk, gate_log};
+use super::{checkout, consent, disk, gate_log};
 use crate::{
     Error,
     checks::integrate::{Ran, with_checkout},
     git::landing_policy::Policy,
-    ownership::own_folder::agreed_check,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,6 +17,11 @@ pub enum Verdict {
     Unfinished(PathBuf),
 }
 
+pub fn agrees(state_dir: &Path, root: &Path, commit: &str) -> bool {
+    let policy = Policy::find(root, commit, Instant::now() + Duration::from_secs(60));
+    matches!(policy, Ok(Some(policy)) if consent::agrees(state_dir, root, &policy))
+}
+
 pub fn run(
     state_dir: &Path,
     root: &Path,
@@ -27,7 +31,7 @@ pub fn run(
     let Some(config) = Policy::find(root, base, deadline)? else {
         return Ok(Verdict::NotDeclared);
     };
-    if agreed_check(state_dir, root).as_ref() != Some(&config.gate) {
+    if !consent::agrees(state_dir, root, &config) {
         return Ok(Verdict::NotAgreed);
     }
     disk::has_room(state_dir)?;

@@ -26,9 +26,6 @@ pub(crate) fn land_commits(
     Ok(u8::from(!landed))
 }
 
-/// `catch-up`: bring the checkout's branch up to date with the integration
-/// branch file by file (`langspan::checks::integrate::catch_up`), then tell the
-/// sessions whose edits it merged into, or whose edits hold it back.
 pub(crate) fn catch_up(
     state_dir: &std::path::Path,
     apply: bool,

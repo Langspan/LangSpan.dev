@@ -12,7 +12,6 @@ use super::commit_mine::{
 };
 use super::liveness::live_in;
 use super::status_mine::current_head;
-use crate::git::landing_policy::Policy;
 use crate::ids::is_own;
 use crate::ownership::journal::{self, Entry};
 use crate::protocol::Request;
@@ -37,7 +36,8 @@ pub enum GateRun {
 /// Runs the gate the workspace declares at `base` on `commit`, whose tree
 /// is `tree`: `[checkout, base, commit, tree]`, the checkout's
 /// top directory first.
-pub type Gate<'a> = &'a mut dyn FnMut([&str; 4]) -> Result<GateRun, crate::Error>;
+type Gate<'a> = &'a mut dyn FnMut([&str; 4]) -> Result<GateRun, crate::Error>;
+type Agrees<'a> = &'a dyn Fn(&Path, &str) -> bool;
 
 /// The trailer naming each other session whose lines a shared commit took.
 pub const TRAILER: &str = "LangSpan-Co-author";
@@ -131,7 +131,7 @@ impl SharedReport {
                     .into(),
             ),
             Some("not_agreed") => lines.push(
-                "The check in .langspan/land.json did not run: the person has not agreed to it. `langspan line on`, in a terminal of their own, asks them."
+                "The check in .langspan/land.json did not run: the person has not agreed to it. `langspan line on`, in a terminal of their own, asks them. It cannot in a repository without a remote; there, run the check in a Git pre-commit hook."
                     .into(),
             ),
             _ => {}
@@ -158,7 +158,7 @@ pub fn commit_shared(
     sender: &crate::shell::sender::Sender,
     (message, names): (&str, &[String]),
     wait: Duration,
-    run_gate: Gate<'_>,
+    (agrees, run_gate): (Agrees<'_>, Gate<'_>),
 ) -> Result<SharedReport, crate::Error> {
     let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
@@ -216,9 +216,7 @@ pub fn commit_shared(
             .collect();
         let base = head.clone();
         let checkout = top.to_string_lossy();
-        let policy = Policy::find(&top, &head, deadline).ok().flatten();
-        let gate = policy.map(|policy| policy.gate);
-        let gated = gate.is_some() && gate == super::own_folder::agreed_check(state_dir, &top);
+        let gated = agrees(&top, &head);
         let mut gate = |commit: &str, tree: &str| -> Result<(), crate::Error> {
             let verdict = run_gate([&checkout, &base, commit, tree])
                 .map_err(|e| format!("the declared gate could not run: {e}"))?;
@@ -229,6 +227,9 @@ pub fn commit_shared(
                 GateRun::Failed(log) => ("failed", Some(log)),
                 GateRun::Unfinished(log) => ("unfinished", Some(log)),
             };
+            if gated && matches!(name, "not_declared" | "not_agreed") {
+                return Err("the commit hooks were told that the declared check runs, and meanwhile the person's yes to it ended; nothing was committed. Commit again".into());
+            }
             report.gate = Some(name);
             report.gate_log = log.map(|log| log.display().to_string());
             match name {

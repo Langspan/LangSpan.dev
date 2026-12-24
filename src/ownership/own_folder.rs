@@ -59,14 +59,6 @@ pub(crate) fn own_place(state_dir: &Path, common_dir: &Path) -> PathBuf {
     state_dir.join("line").join(id)
 }
 
-pub(crate) fn agreed_check(state_dir: &Path, root: &Path) -> Option<Vec<String>> {
-    let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    let common = crate::git::identity(root, deadline).ok()?.common_dir;
-    let own = own_place(&std::path::absolute(state_dir).ok()?, &common);
-    let yes: serde_json::Value = serde_json::from_slice(&fs::read(own.join(YES)).ok()?).ok()?;
-    serde_json::from_value(yes.get("gate")?.clone()).ok()
-}
-
 pub(crate) fn lines(state_dir: &Path) -> impl Iterator<Item = (PathBuf, PathBuf)> {
     places(state_dir).into_iter().filter_map(|own| {
         let root = PathBuf::from(fs::read_to_string(own.join(ON)).ok()?);

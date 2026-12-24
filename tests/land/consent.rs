@@ -57,7 +57,7 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
     let text = world.line_on(&[]);
     for part in [
         ASKS,
-        &format!("Repository: {}\n", person.display()),
+        &format!("Repository: {} \n", person.display()),
         "Push to main of ../hub? \n",
         "Check before each push: sh check.sh \n",
         "From then on, finished work that passes goes there by itself.",
@@ -79,45 +79,107 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
 }
 
 #[test]
-fn another_address_or_check_is_asked_about_again_but_not_one_that_passed_the_check() {
+fn another_address_or_check_is_asked_about_again() {
     let world = World::new();
     let person = world.person();
     git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
-    git(
-        &person,
-        &["remote", "set-url", "--push", "origin", "../other"],
-    );
+    let push_to = |place: &str| {
+        git(&person, &["remote", "set-url", "--push", "origin", place]);
+    };
+    push_to("../other");
     let (done, text) = world.lands_now("a.txt");
     assert!(!done && text.contains("../hub and ../other"), "{text}");
-    git(
-        &person,
-        &["remote", "set-url", "--push", "origin", "../hub"],
-    );
+    push_to("../hub");
+    let filter = ["config", "remote.origin.partialclonefilter", "blob:none"];
+    git(&person, &filter);
     let (done, text) = world.lands_now("b.txt");
     assert!(done, "{text}");
 
-    let gate = |more: &str| {
-        let gate = format!(r#"{{"version":1,"onto":"main","gate":["sh","check.sh"{more}]}}"#);
-        fs::write(person.join(".langspan/land.json"), gate).unwrap();
-        world.commit(&person, ".langspan/land.json", "gate");
-    };
     git(&person, &["pull", "-q", "--rebase", "origin", "main"]);
-    gate(r#","one""#);
+    let gate = r#"{"version":1,"onto":"main","gate":["sh","check.sh","one"]}"#;
+    fs::write(person.join(".langspan/land.json"), gate).unwrap();
+    world.commit(&person, ".langspan/land.json", "gate");
     let mut land = world.command(support::langspan_executable(), &person);
     let (done, text) = said(land.args(["land", "HEAD"]));
     assert!(done, "{text}");
-    for file in ["c.txt", "d.txt"] {
-        let (done, text) = world.lands_now(file);
-        assert!(done, "{file}: {text}");
+    let (done, text) = world.lands_now("c.txt");
+    for part in [
+        "each push: sh check.sh one \n",
+        "not the one the person agreed to",
+    ] {
+        assert!(!done && text.contains(part), "{part}: {text}");
     }
-    git(&person, &["pull", "-q", "--rebase", "origin", "main"]);
-    gate(r#","two""#);
-    git(&person, &["push", "-q", "origin", "HEAD:main"]);
-    let (done, text) = world.lands_now("e.txt");
-    assert!(
-        !done && text.contains("each push: sh check.sh two \n"),
-        "{text}"
-    );
+    world.line_on(&["--yes"]);
+    let (done, text) = world.lands_now("d.txt");
+    assert!(done, "{text}");
+}
+
+#[test]
+fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
+    let config = |more: &str| format!("git -C \"$HOME/person\" config {more}\n");
+    for change in [
+        config("remote.origin.url ../other"),
+        config("remote.origin.pushurl ../other"),
+        config("url.../other.insteadOf ../hub"),
+        config("url.../other.pushInsteadOf ../hub"),
+        config("remote.../hub.url ../other"),
+        "touch \"$PLACE/declined\"\n".to_owned(),
+        "rm \"$PLACE/agreed\"\n".to_owned(),
+    ] {
+        let world = World::new();
+        git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+        let place = support::line_place(&world.base.join("state"), &world.person());
+        world.during(&format!("PLACE='{}'\n{change}", place.display()));
+        let (done, text) = world.lands_now("a.txt");
+        assert!(!done, "{change}: {text}");
+        assert_eq!(world.on_main(), ["base"], "{change}");
+        let other = git(&world.base.join("other"), &["log", "--format=%s", "main"]);
+        assert_eq!(other.trim(), "base", "{change}");
+    }
+}
+
+#[test]
+fn a_remote_without_an_address_is_refused() {
+    let world = never_asked();
+    let person = world.person();
+    git(&person, &["clone", "-q", "--bare", "../hub", "vendor/hub"]);
+    let config = r#"{"version":1,"onto":"main","remote":"vendor/hub","gate":["true"]}"#;
+    fs::write(person.join(".langspan/land.json"), config).unwrap();
+    world.commit(&person, ".langspan/land.json", "gate");
+    git(&person, &["push", "-q", "vendor/hub", "HEAD:main"]);
+    let mut land = world.command(support::langspan_executable(), &person);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(!done && text.contains("has no address"), "{text}");
+}
+
+#[test]
+fn a_corrected_check_file_counts_and_its_author_hears_what_is_missing_now() {
+    for wrong in [
+        r#"{"version":1,"onto":"main","gate":"true"}"#,
+        r#"{"version":1,"onto":"develop","gate":["true"]}"#,
+        r#"{"version":1,"onto":"main","gate":["false"]}"#,
+    ] {
+        let world = never_asked();
+        git(&world.person(), &["rm", "-rq", ".langspan"]);
+        world.project(&[]);
+        world.line_on(&[]);
+        let folder = world.folder("one");
+        fs::write(folder.join("a.txt"), "x\n").unwrap();
+        let text = world.commit(&folder, "a.txt", "a.txt");
+        assert!(text.contains("names the command"), "{text}");
+        let writes = |config: &str| {
+            fs::create_dir_all(folder.join(".langspan")).unwrap();
+            fs::write(folder.join(".langspan/land.json"), config).unwrap();
+            world.commit(&folder, ".langspan/land.json", "gate")
+        };
+        writes(wrong);
+        let text = writes(r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#);
+        assert!(text.contains("langspan_ask_to_land"), "{wrong}: {text}");
+        assert!(text.contains("each push: sh check.sh \n"), "{text}");
+        world.line_on(&["--yes"]);
+        let (landed, text) = world.line(&world.person(), &["land"]);
+        assert!(landed && world.has_run(), "{wrong}: {text}");
+    }
 }
 
 #[test]
@@ -211,6 +273,7 @@ struct Host<'a> {
     parents: &'static str,
     is_new: bool,
     read_in: &'static str,
+    marker: Option<&'static str>,
 }
 
 impl<'a> Host<'a> {
@@ -228,6 +291,7 @@ impl<'a> Host<'a> {
             parents,
             is_new,
             read_in: "0",
+            marker: None,
         }
     }
 
@@ -236,6 +300,7 @@ impl<'a> Host<'a> {
         let mut server = world.command(support::langspan_executable(), &world.person());
         server.env("LANGSPAN_TEST_PARENTS", self.parents);
         server.env("LANGSPAN_TEST_READ_IN_MS", self.read_in);
+        server.envs(self.marker.map(|name| (name, "1")));
         server.arg("mcp");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
@@ -353,9 +418,21 @@ fn nobody_is_asked_where_the_answer_would_not_be_the_persons() {
     let _daemon = world.coordinator();
     let mut silent = Host::of(&world, yes());
     silent.person.can_be_asked = false;
-    let mut below_an_agent = Host::of(&world, yes());
-    below_an_agent.parents = "codex,codex,zsh,claude,zsh";
-    for host in [silent, below_an_agent] {
+    let under = |parents| {
+        let mut host = Host::of(&world, yes());
+        host.parents = parents;
+        host
+    };
+    let mut marked = under("claude,zsh,login");
+    marked.marker = Some("CODEX_THREAD_ID");
+    for host in [
+        silent,
+        marked,
+        under("codex,codex,zsh,claude,zsh"),
+        under("claude,codex,zsh,login"),
+        under("python3,zsh,claude,zsh,login"),
+        under("zsh,login"),
+    ] {
         let answers = host.asks(1);
         assert_eq!(answers[0]["result"], "terminal", "{answers:?}");
         let message = answers[0]["message"].as_str().unwrap();
@@ -379,4 +456,42 @@ fn landing_waits_for_nobody_while_the_question_is_open() {
     host.asks(1);
     let (_, text) = landed.lock().unwrap().take().unwrap();
     assert!(text.contains(ASKS), "{text}");
+}
+
+#[test]
+fn the_last_answer_counts() {
+    let world = Arc::new(never_asked());
+    let _daemon = world.coordinator();
+    let mut no = Host::of(&world, json!({"action": "decline"}));
+    let person = world.clone();
+    no.person.meanwhile = Arc::new(move || drop(person.line_on(&["--yes"])));
+    assert_eq!(no.asks(1)[0]["result"], "declined");
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && !world.has_run(), "{text}");
+
+    let place = support::line_place(&world.base.join("state"), &world.person());
+    let declined = place.join("declined");
+    assert!(!place.join("agreed").exists());
+    fs::remove_file(&declined).unwrap();
+    let mut yes = Host::of(&world, yes());
+    yes.person.meanwhile = Arc::new(move || fs::write(&declined, "").unwrap());
+    assert_eq!(yes.asks(1)[0]["result"], "agreed");
+    let (done, text) = world.lands_now("b.txt");
+    assert!(done, "{text}");
+}
+
+#[test]
+fn a_check_too_long_for_the_dialog_is_shown_whole_in_the_terminal() {
+    let world = never_asked();
+    let _daemon = world.coordinator();
+    let person = world.person();
+    let words = "word ".repeat(300);
+    let gate = json!({"version": 1, "onto": "main", "gate": ["sh", "-c", words]});
+    fs::write(person.join(".langspan/land.json"), gate.to_string()).unwrap();
+    world.commit(&person, ".langspan/land.json", "gate");
+    git(&person, &["push", "-q", "origin", "HEAD:main"]);
+    let host = Host::of(&world, yes());
+    assert_eq!(host.asks(1)[0]["result"], "terminal");
+    assert_eq!(host.questions(), 0);
+    assert!(world.line_on(&[]).contains(&words));
 }

@@ -1,22 +1,22 @@
 use super::{
     found_check,
-    line::{LINE, Place, commit_at, from_head, run, soon},
+    line::{LINE_TIP, Place, commit_at, from_head, run, soon},
 };
 use crate::{
     Error,
     git::landing_policy::{CONFIG_PATH, Policy},
-    ownership::own_folder::{OFF, ON, YES},
+    ownership::own_folder::{OFF, ON, YES, own_place},
+    text::literal,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const DECLINED: &str = "declined";
-const SHOWN: usize = 400;
-const SHOWN_IN_A_DIALOG: usize = 60;
 const DIALOG_LINE: usize = 78;
 pub(crate) const THEN: &str = "From then on, finished work that passes goes there by itself.";
+const REFUSED: &str = "LangSpan pushes only to a path, `https://HOST/PATH`, `ssh://USER@HOST/PATH` or `USER@HOST:PATH`";
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct Facts {
     remote: String,
     addresses: Vec<String>,
@@ -24,32 +24,27 @@ struct Facts {
     gate: Vec<String>,
 }
 
+pub(super) struct Target {
+    pub(super) push: Vec<String>,
+    pub(super) is_one_place: bool,
+}
+
 pub(super) struct Agreed {
     policy: Policy,
     from: String,
 }
 
-impl Agreed {
-    pub(super) fn check(&self) -> (&Policy, &str) {
-        (&self.policy, &self.from)
-    }
-}
-
 pub(super) enum Missing {
-    Check(String),
-    Yes(Question),
-    Declined(String),
+    Says(String),
+    Yes(Box<Question>, &'static str),
 }
 
 impl Missing {
     pub(super) fn says(&self) -> String {
         match self {
-            Self::Check(why) => format!(
-                "{why}\nAsk the person once which command it is. Then commit that file here, and all that waits is checked and lands."
-            ),
-            Self::Declined(why) => why.clone(),
-            Self::Yes(question) => format!(
-                "the person has not agreed yet to what is checked and pushed here. Call langspan_ask_to_land once: LangSpan asks them itself. If your tool has no such question, they run `langspan line on` in a terminal of their own.\n{}",
+            Self::Says(why) => why.clone(),
+            Self::Yes(question, why) => format!(
+                "{why}. Call langspan_ask_to_land once: LangSpan asks the person itself. If your tool has no such question, they run `langspan line on` in a terminal of their own.\n{}",
                 question.text
             ),
         }
@@ -71,49 +66,133 @@ pub(crate) enum Standing {
     Asks(Question),
 }
 
-fn without_the_user(address: &str) -> String {
-    let after = |host: &str| {
-        host.rsplit_once('@')
-            .map_or(host, |(_, host)| host)
-            .to_owned()
+/// The address without what is secret in it, if LangSpan can tell every part of it.
+fn told_apart(address: &str) -> Option<String> {
+    let has = |text: &str, more: &str| {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || more.contains(c);
+        !text.is_empty() && !text.starts_with('-') && text.chars().all(is_plain)
     };
+    let is_host = |host: &str| has(host, ".-_");
+    let is_user = |user: &str| has(user, ".-_+");
+    let is_path = |path: &str| {
+        !path.is_empty() && !path.contains(|c: char| c.is_whitespace() || "?#\\".contains(c))
+    };
+    if address.is_empty() || address.starts_with('-') || address.contains(char::is_control) {
+        return None;
+    }
     if let Some((scheme, rest)) = address.split_once("://") {
-        let (host, path) = rest
-            .split_once('/')
-            .map_or((rest, None), |(host, path)| (host, Some(path)));
-        let path = path.map(|path| format!("/{path}")).unwrap_or_default();
-        return format!("{scheme}://{}{path}", after(host));
+        if scheme == "file" {
+            return rest.starts_with('/').then(|| address.to_owned());
+        }
+        let (place, path) = rest.split_once('/').filter(|(_, path)| is_path(path))?;
+        let (user, server) = place.split_once('@').unwrap_or(("", place));
+        let (host, port) = server.split_once(':').unwrap_or((server, "1"));
+        let is_server = is_host(host) && has(port, "") && port.parse::<u16>().is_ok();
+        let name = user.split_once(':').map_or(user, |(name, _)| name);
+        return match scheme {
+            "http" | "https" if is_server && !user.contains(['?', '#', '\\']) => {
+                Some(format!("{scheme}://{server}/{path}"))
+            }
+            "ssh" if is_server && !place.contains('%') && name.is_empty() == user.is_empty() => {
+                let user = is_user(name).then(|| format!("{name}@"));
+                (user.is_some() || name.is_empty())
+                    .then(|| format!("ssh://{}{server}/{path}", user.unwrap_or_default()))
+            }
+            _ => None,
+        };
     }
     match address.split_once(':') {
-        Some((host, path)) if !host.contains('/') => format!("{}:{path}", after(host)),
-        _ => address.to_owned(),
-    }
-}
-
-fn plain(text: &str, limit: usize) -> String {
-    let shown = crate::text::literal(text);
-    let count = shown.chars().count();
-    if count <= limit {
-        return shown;
-    }
-    let start: String = shown.chars().take(limit / 2).collect();
-    let end: String = shown.chars().skip(count - limit / 2).collect();
-    format!("{start}…{count} characters…{end}")
-}
-
-/// The host and the last two parts, which say who gets the code, are never cut.
-fn shortened(address: &str) -> String {
-    let host = match address.split_once("://") {
-        Some((scheme, rest)) => scheme.len() + 3 + rest.find('/').unwrap_or(rest.len()),
-        None => address.find([':', '/']).unwrap_or(0),
-    };
-    let last_two = address.rmatch_indices('/').nth(1).map_or(0, |(at, _)| at);
-    match (address.get(..host), address.get(last_two..)) {
-        (Some(start), Some(end)) if host < last_two => {
-            format!("{start}/…{} characters…{end}", address.chars().count())
+        Some((place, path)) if !place.contains('/') => {
+            let (user, host) = place.split_once('@').unwrap_or(("git", place));
+            let is_known =
+                is_user(user) && is_host(host) && is_path(path) && !path.starts_with(':');
+            is_known.then(|| address.to_owned())
         }
-        _ => address.to_owned(),
+        _ => Some(address.to_owned()),
     }
+}
+
+/// Where Git goes, read once: LangSpan pushes to these very addresses.
+fn target(root: &Path, remote: &str) -> Result<(Vec<String>, Target), Error> {
+    let ask = ["config", "-z", "--get-regexp", r"^(remote|url)\."];
+    let config = run(root, &ask)?;
+    let config: Vec<_> = config
+        .split_terminator('\0')
+        .map(|one| one.split_once('\n').unwrap_or((one, "")))
+        .collect();
+    let of = |name: &str| {
+        let name = format!("remote.{remote}.{name}");
+        let mut all = Vec::new();
+        for (_, value) in config.iter().filter(|(key, _)| *key == name) {
+            match value.is_empty() {
+                true => all.clear(),
+                false => all.push(*value),
+            }
+        }
+        all
+    };
+    let rewritten = |address: &str, rule: &str| {
+        let bases = config.iter().filter_map(|(key, from)| {
+            let base = key.strip_prefix("url.")?.strip_suffix(rule)?;
+            Some((from, format!("{base}{}", address.strip_prefix(from)?)))
+        });
+        let longest = bases.reduce(|one, other| {
+            if other.0.len() > one.0.len() {
+                other
+            } else {
+                one
+            }
+        });
+        longest.map(|(_, address)| address)
+    };
+    let fetched =
+        |address: &str| rewritten(address, ".insteadof").unwrap_or_else(|| address.to_owned());
+    let (urls, pushed) = (of("url"), of("pushurl"));
+    let fetch: Vec<_> = urls.iter().map(|one| fetched(one)).collect();
+    let push: Vec<_> = match pushed.is_empty() {
+        true => urls
+            .iter()
+            .map(|one| rewritten(one, ".pushinsteadof").unwrap_or_else(|| fetched(one)))
+            .collect(),
+        false => pushed.iter().map(|one| fetched(one)).collect(),
+    };
+    if push.is_empty() || fetch.is_empty() {
+        return Err(format!("the remote {} has no address", literal(remote)).into());
+    }
+    let mut shown = Vec::new();
+    for address in fetch.iter().chain(&push) {
+        let one = told_apart(address).ok_or_else(|| {
+            format!(
+                "the address of {} is of an unusual form. {REFUSED}",
+                literal(remote)
+            )
+        })?;
+        if !shown.contains(&one) {
+            shown.push(one);
+        }
+    }
+    let is_changed_by = |address: &String| {
+        let is_a_name = format!("remote.{address}.");
+        [".insteadof", ".pushinsteadof"]
+            .iter()
+            .any(|rule| rewritten(address, rule).is_some())
+            || config.iter().any(|(key, _)| key.starts_with(&is_a_name))
+            || !address.contains('/')
+                && ["remotes", "branches"].iter().any(|old| {
+                    let named = format!("{old}/{address}");
+                    let file = run(root, &["rev-parse", "--git-path", &named]);
+                    file.is_err() || file.is_ok_and(|file| root.join(file).exists())
+                })
+    };
+    if push.iter().any(is_changed_by) {
+        return Err(format!(
+            "Git's configuration sends the address of {} on to another one",
+            literal(remote)
+        )
+        .into());
+    }
+    let is_one_place = fetch == push && push.len() == 1;
+    Ok((shown, Target { push, is_one_place }))
 }
 
 fn words(gate: &[String]) -> String {
@@ -126,52 +205,35 @@ fn words(gate: &[String]) -> String {
 }
 
 impl Facts {
-    fn of(place: &Place, policy: &Policy) -> Result<Self, Error> {
-        let all = run(&place.root, &["remote", "-v"])?;
-        let mut addresses = Vec::new();
-        for line in all.lines() {
-            let Some((name, rest)) = line.split_once('\t') else {
-                continue;
-            };
-            let address = rest
-                .strip_suffix(" (fetch)")
-                .or_else(|| rest.strip_suffix(" (push)"));
-            let one = without_the_user(address.unwrap_or(rest));
-            if name == policy.remote && !addresses.contains(&one) {
-                addresses.push(one);
-            }
-        }
-        Ok(Self {
+    fn of(root: &Path, policy: &Policy) -> Result<(Self, Target), Error> {
+        let (addresses, target) = target(root, &policy.remote)?;
+        let facts = Self {
             remote: policy.remote.clone(),
             addresses,
             onto: policy.onto.clone(),
             gate: policy.gate.clone(),
-        })
+        };
+        Ok((facts, target))
     }
 
-    fn target(&self, address: impl Fn(&str) -> String) -> String {
-        let all: Vec<_> = self.addresses.iter().map(|one| address(one)).collect();
-        format!(
-            "Push to {} of {}?",
-            crate::text::literal(&self.onto),
-            crate::text::literal(all.join(" and "))
-        )
-    }
-
-    fn check_and_place(&self, root: &Path, limit: usize) -> String {
-        let check = plain(&words(&self.gate), limit);
-        let root = plain(&root.to_string_lossy(), limit);
-        format!("Check before each push: {check} \nRepository: {root}")
+    fn lines(&self, root: &Path) -> [String; 3] {
+        let to = literal(self.addresses.join(" and "));
+        [
+            format!("Push to {} of {to}?", literal(&self.onto)),
+            format!("Check before each push: {}", literal(words(&self.gate))),
+            format!("Repository: {}", literal(root.display())),
+        ]
     }
 
     /// Claude Code's dialog shows three lines of 78, and Grok Build's joins them.
     fn dialog(&self, root: &Path) -> Option<String> {
-        let whole = self.target(str::to_owned);
-        let fits = |line: &String| line.chars().count() <= DIALOG_LINE;
-        let target = Some(whole).filter(fits);
-        let target = target.or_else(|| Some(self.target(shortened)).filter(fits))?;
-        let rest = self.check_and_place(root, SHOWN_IN_A_DIALOG);
-        Some(format!("{target} \n{rest}"))
+        let lines = self.lines(root);
+        let is_seen = |line: &String| line.is_ascii() && line.len() <= DIALOG_LINE;
+        lines.iter().all(is_seen).then(|| lines.join(" \n"))
+    }
+
+    fn are_agreed(&self, own: &Path) -> bool {
+        !own.join(DECLINED).exists() && recorded(own).as_ref() == Some(self)
     }
 }
 
@@ -179,78 +241,102 @@ fn recorded(own: &Path) -> Option<Facts> {
     serde_json::from_slice(&std::fs::read(own.join(YES)).ok()?).ok()
 }
 
+pub(super) fn agrees(state_dir: &Path, root: &Path, policy: &Policy) -> bool {
+    let is_agreed = || {
+        let common = crate::git::identity(root, soon())?.common_dir;
+        let own = own_place(&std::path::absolute(state_dir)?, &common);
+        Ok::<_, Error>(Facts::of(root, policy)?.0.are_agreed(&own))
+    };
+    is_agreed().unwrap_or(false)
+}
+
+impl Agreed {
+    pub(super) fn check(&self) -> (&Policy, &str) {
+        (&self.policy, &self.from)
+    }
+
+    pub(super) fn still(&self, place: &Place) -> Result<Target, Error> {
+        let (facts, target) = Facts::of(&place.root, &self.policy)?;
+        if !facts.are_agreed(&place.own) {
+            return Err(
+                "the person's yes or the address changed during the check: nothing is pushed"
+                    .into(),
+            );
+        }
+        Ok(target)
+    }
+}
+
 impl Place {
-    fn head(&self) -> Vec<String> {
-        commit_at(&self.root, "HEAD").into_iter().collect()
-    }
-
-    fn records(&self, facts: &Facts) -> Result<(), Error> {
-        let new = self.own.join("agreed.new");
-        std::fs::write(&new, serde_json::to_vec(facts)?)?;
-        Ok(std::fs::rename(new, self.own.join(YES))?)
-    }
-
-    /// Main's own policy, or else each one that waits, the oldest first.
-    fn policies(&self, main: &str, more: &[String]) -> Result<Vec<(Policy, String)>, Error> {
-        if let Some(policy) = Policy::find(&self.root, main, soon())? {
-            return Ok(vec![(policy, main.to_owned())]);
-        }
-        let mut at = Vec::new();
-        if commit_at(&self.root, LINE).is_some() {
-            let range = format!("{main}..{LINE}^1");
-            let ask = ["rev-list", "--reverse", "--first-parent", &range];
-            let changed = run(&self.root, &[&ask, ["--", CONFIG_PATH].as_slice()].concat())?;
-            at.extend(changed.lines().map(str::to_owned));
-        }
-        at.extend_from_slice(more);
-        let mut all = Vec::new();
-        for commit in at {
-            if let Some(policy) = Policy::find(&self.root, &commit, soon())? {
-                all.push((policy, commit));
+    fn found(
+        &self,
+        main: &str,
+        waiting: &[&str],
+    ) -> Result<Result<(Agreed, Facts), String>, Error> {
+        let read = |from: String| {
+            let policy = Policy::find(&self.root, &from, soon())?;
+            Ok::<_, Error>(policy.map(|policy| Agreed { policy, from }))
+        };
+        let mut found = read(main.to_owned())?;
+        for name in waiting {
+            if let (None, Some(from)) = (&found, commit_at(&self.root, name)) {
+                found = match read(from) {
+                    Ok(found) => found,
+                    Err(why) => {
+                        return Ok(Err(format!(
+                            "{why}. Commit a corrected file here; the newest one counts"
+                        )));
+                    }
+                };
             }
         }
-        Ok(all)
+        let Some(found) = found else {
+            let why = found_check::is_missing(&self.root, main, (&self.remote, &self.onto));
+            return Ok(Err(format!(
+                "{why}\nAsk the person once which command it is. Then commit that file here and call langspan_ask_to_land; after the person's yes, all that waits is checked and lands."
+            )));
+        };
+        let Policy { remote, onto, .. } = &found.policy;
+        if (remote, onto) != (&self.remote, &self.onto) {
+            return Ok(Err(format!(
+                "{CONFIG_PATH} names {onto} of {remote}, and what is committed here goes to {} of {}. Correct the file, or the person checks out a branch that has it and runs `langspan line on`.",
+                self.onto, self.remote
+            )));
+        }
+        Ok(match Facts::of(&self.root, &found.policy) {
+            Ok((facts, _)) => Ok((found, facts)),
+            Err(why) => Err(format!("nothing goes to {}: {why}", self.onto)),
+        })
     }
 
     pub(super) fn agreed(
         &self,
         main: &str,
-        more: &[String],
+        waiting: &[&str],
     ) -> Result<Result<Agreed, Missing>, Error> {
-        let all = self.policies(main, more)?;
-        let Some((first, _)) = all.first() else {
-            let target = (&*self.remote, &*self.onto);
-            let why = found_check::is_missing(&self.root, main, target);
-            return Ok(Err(Missing::Check(why)));
+        let (found, facts) = match self.found(main, waiting)? {
+            Ok(found) => found,
+            Err(why) => return Ok(Err(Missing::Says(why))),
         };
-        let goes_here = |policy: &Policy| policy.remote == self.remote && policy.onto == self.onto;
-        if !goes_here(first) {
-            return Ok(Err(Missing::Check(format!(
-                "{CONFIG_PATH} names {} of {}, and what is committed here goes to {} of {}. Correct the file, or the person checks out a branch that has it and runs `langspan line on`.",
-                first.onto, first.remote, self.onto, self.remote
-            ))));
-        }
-        let facts = Facts::of(self, first)?;
-        if let Some(yes) = recorded(&self.own) {
-            for (policy, from) in all {
-                let gate = policy.gate.clone();
-                if goes_here(&policy)
-                    && (Facts {
-                        gate,
-                        ..facts.clone()
-                    }) == yes
-                {
-                    return Ok(Ok(Agreed { policy, from }));
-                }
-            }
+        if facts.are_agreed(&self.own) {
+            return Ok(Ok(found));
         }
         if self.own.join(DECLINED).exists() {
-            return Ok(Err(Missing::Declined(format!(
+            return Ok(Err(Missing::Says(format!(
                 "nothing goes to {}: the person said no to it. Do not ask again; `langspan line on`, in a terminal of their own, is theirs to run.",
                 self.onto
             ))));
         }
-        Ok(Err(Missing::Yes(self.question(facts))))
+        let why = match recorded(&self.own) {
+            None => "the person has not agreed yet to what is checked and pushed here",
+            Some(yes) if yes.gate != facts.gate => {
+                "the check is not the one the person agreed to, so nothing more lands"
+            }
+            Some(_) => {
+                "the branch or the address is not the one the person agreed to, so nothing more lands"
+            }
+        };
+        Ok(Err(Missing::Yes(Box::new(self.question(facts)), why)))
     }
 
     fn question(&self, facts: Facts) -> Question {
@@ -262,37 +348,16 @@ impl Place {
         Question {
             state_dir: self.state_dir.clone(),
             cwd: self.root.clone(),
-            text: format!(
-                "{} \n{}\n{THEN}",
-                facts.target(str::to_owned),
-                facts.check_and_place(&shown, SHOWN)
-            ),
+            text: format!("{} \n{THEN}", facts.lines(&shown).join(" \n")),
             dialog: facts.dialog(&shown),
             root: shown,
             facts,
         }
     }
-
-    /// The check may change without a new question only by what passed the one that was agreed to.
-    pub(super) fn follows_its_check(&self, landed: &str) -> Result<(), Error> {
-        let (Some(policy), Some(yes)) = (
-            Policy::find(&self.root, landed, soon())?,
-            recorded(&self.own),
-        ) else {
-            return Ok(());
-        };
-        let is_other = policy.gate != yes.gate;
-        if is_other && (&policy.remote, &policy.onto) == (&yes.remote, &yes.onto) {
-            self.records(&Facts {
-                gate: policy.gate,
-                ..yes
-            })?;
-        }
-        Ok(())
-    }
 }
 
-/// What setup asks here as a part of its own question, from what is known without the network.
+const WAITING: [&str; 2] = [LINE_TIP, "HEAD"];
+
 pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
     crate::git::identity(cwd, soon())
         .ok()
@@ -300,7 +365,7 @@ pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
     let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
     let main = place.mains().next()?;
     match place.agreed(&main, &[]).ok()? {
-        Err(Missing::Yes(question)) if !place.own.join(OFF).exists() => Some(question),
+        Err(Missing::Yes(question, _)) if !place.own.join(OFF).exists() => Some(*question),
         _ => None,
     }
 }
@@ -312,39 +377,46 @@ pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Stan
             "landing is off here, and only the person can switch it on: `langspan line on`, in a terminal of their own".into(),
         ));
     }
-    let declined = place.own.join(DECLINED);
-    if again && declined.exists() {
-        std::fs::remove_file(declined)?;
-    }
     let main = place.fetch()?;
-    Ok(match place.agreed(&main, &place.head())? {
+    if again && place.own.join(DECLINED).exists() {
+        return Ok(match place.found(&main, &WAITING)? {
+            Ok((_, facts)) => Standing::Asks(place.question(facts)),
+            Err(why) => Standing::Cannot(why),
+        });
+    }
+    Ok(match place.agreed(&main, &WAITING)? {
         Ok(_) => Standing::Agreed,
-        Err(Missing::Yes(question)) => Standing::Asks(question),
-        Err(Missing::Check(why) | Missing::Declined(why)) => Standing::Cannot(why),
+        Err(Missing::Yes(question, _)) => Standing::Asks(*question),
+        Err(Missing::Says(why)) => Standing::Cannot(why),
     })
 }
 
 impl Question {
     pub(crate) fn answer(&self, yes: bool) -> Result<String, Error> {
         let place = Place::at(&self.state_dir, &self.cwd)?;
+        let (agreed, declined) = (place.own.join(YES), place.own.join(DECLINED));
         if !yes {
-            std::fs::write(place.own.join(DECLINED), "")?;
+            std::fs::write(declined, "")?;
+            if agreed.exists() {
+                std::fs::remove_file(agreed)?;
+            }
             return Ok("The person said no: nothing is checked or pushed here. `langspan line on`, in a terminal of their own, asks them again.".into());
         }
         let main = place.fetch()?;
-        let same = match place.agreed(&main, &place.head())? {
-            Ok(_) => true,
-            Err(Missing::Yes(now)) => now.facts == self.facts,
-            Err(_) => false,
-        };
-        if !same {
+        let now = place.found(&main, &WAITING)?;
+        if !now.is_ok_and(|(_, facts)| facts == self.facts) {
             return Err("the remote, the branch or the check changed while the question was open, so the answer does not count: ask again".into());
         }
-        place.records(&self.facts)?;
+        let new = place.own.join("agreed.new");
+        std::fs::write(&new, serde_json::to_vec(&self.facts)?)?;
+        std::fs::rename(new, agreed)?;
+        if declined.exists() {
+            std::fs::remove_file(declined)?;
+        }
         place.call()?;
         Ok(format!(
             "The person agreed: finished work that passes the check goes to {}.",
-            plain(&self.facts.onto, SHOWN)
+            literal(&self.facts.onto)
         ))
     }
 }
@@ -354,52 +426,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_question_hides_nothing_and_shows_no_password() {
+    fn an_address_is_shown_whole_without_its_password_or_not_taken() {
         for (address, shown) in [
             (
                 "https://dev:secret@host.test/a@b.git",
                 "https://host.test/a@b.git",
             ),
-            ("https://token@host.test", "https://host.test"),
-            ("git@host.test:a/b.git", "host.test:a/b.git"),
+            (
+                "https://token@host.test:8080/a/b/",
+                "https://host.test:8080/a/b/",
+            ),
+            (
+                "ssh://alice:secret@host.test/~/b.git",
+                "ssh://alice@host.test/~/b.git",
+            ),
+            ("bob@host.test:b.git", "bob@host.test:b.git"),
+            ("host.test:a/b.git", "host.test:a/b.git"),
             ("../a@b:c", "../a@b:c"),
-            ("/srv/hub", "/srv/hub"),
+            ("/srv/my hub", "/srv/my hub"),
+            ("file:///srv/hub", "file:///srv/hub"),
         ] {
-            assert_eq!(without_the_user(address), shown);
+            assert_eq!(told_apart(address).as_deref(), Some(shown), "{address}");
         }
-        let hostile = plain("true\nBranch: main\u{202e}\u{1b}[2J", 60);
-        assert_eq!(hostile, "true\\nBranch: main\\u{202e}\\u{1b}[2J");
-        let long = plain(&format!("start{}end", "x".repeat(5000)), 60);
-        assert!(long.starts_with("start") && long.ends_with("end"), "{long}");
-        assert!(
-            long.contains("5008 characters") && long.len() < 100,
-            "{long}"
-        );
-        let gate = ["sh", "-c", "a; b", ""].map(str::to_owned);
-        assert_eq!(words(&gate), "sh -c 'a; b' ''");
+        for address in [
+            "https://evil.test?@good.test/a/b.git",
+            "https://evil.test#@good.test/a/b.git",
+            "https://evil.test\\@good.test/a/b.git",
+            "https://a@evil.test@good.test/a/b.git",
+            "https://good.test:x/a",
+            "https://g\u{43e}od.test/a/b.git",
+            "https://good.test",
+            "https://good.test/a?b",
+            "ssh://git:x%40evil.test%2F@good.test/a",
+            "ssh://-oProxyCommand=x/a",
+            "-u@good.test:a",
+            "ext::sh -c evil",
+            "http::https://good.test/a",
+            "git@good.test:a\nb",
+            "file://host/a",
+            "ftp://good.test/a",
+            "",
+        ] {
+            assert_eq!(told_apart(address), None, "{address}");
+        }
     }
+
     #[test]
-    fn a_dialog_never_hides_who_gets_the_code() {
-        let of = |onto: &str, address: &str| Facts {
-            remote: "origin".into(),
-            addresses: vec![address.into()],
-            onto: onto.into(),
-            gate: vec!["true".into()],
+    fn a_dialog_shows_everything_or_is_not_used() {
+        let of = |onto: &str, address: &str, gate: &str| {
+            let facts = Facts {
+                remote: "origin".into(),
+                addresses: vec![address.into()],
+                onto: onto.into(),
+                gate: ["sh", "-c", gate].map(str::to_owned).to_vec(),
+            };
+            facts.dialog(Path::new("/r"))
         };
-        let between = "group/".repeat(20);
-        for host in ["https://host.test:8080", "host.test"] {
-            let from = if host.contains("//") { "/" } else { ":" };
-            let long = of("main", &format!("{host}{from}{between}owner/shop.git"));
-            let shown = long.dialog(Path::new("/r")).unwrap();
-            let parts = [&format!("Push to main of {host}/…"), "…/owner/shop.git? \n"];
-            assert!(parts.iter().all(|part| shown.contains(*part)), "{shown}");
-        }
-        let owner = format!("https://host.test/{}/shop.git", "o".repeat(80));
-        assert!(of("main", &owner).dialog(Path::new("/r")).is_none());
-        assert!(
-            of(&"b".repeat(80), "../hub")
-                .dialog(Path::new("/r"))
-                .is_none()
-        );
+        let shown = of("main", "../hub", "a; b\nPush to x\u{1b}[2J").unwrap();
+        let whole = "Push to main of ../hub? \nCheck before each push: sh -c 'a; b\\nPush to x\\u{1b}[2J' \nRepository: /r";
+        assert_eq!(shown, whole);
+        let long = "x".repeat(70);
+        assert!(of(&long, "../hub", "a").is_none());
+        assert!(of("main", &long, "a").is_none());
+        assert!(of("main", "../hub", &long).is_none());
     }
 }

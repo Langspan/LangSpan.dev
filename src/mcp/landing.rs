@@ -1,5 +1,3 @@
-//! The person's yes to landing, asked in the dialog of the tool they work in.
-
 use super::{McpAdapter, args::args_structs, frame::within_one_frame};
 use crate::checks::landing::{
     consent::{Question, Standing, THEN, standing},
@@ -37,7 +35,6 @@ const YES: &str = "Yes";
 
 type Open = (Question, Instant);
 
-/// What this session asked, by repository; `None` once it is over.
 pub(super) type Asked = Mutex<BTreeMap<PathBuf, Option<Open>>>;
 
 args_structs! {
@@ -150,7 +147,7 @@ impl McpAdapter {
         let state_dir = self.state_dir.clone();
         let looked = tokio::task::spawn_blocking(move || {
             let root = workspace_root(&state_dir, &args.workspace_id)?;
-            let nobody_there = crate::process::host_is_an_agents();
+            let nobody_there = !crate::process::host_asks_the_person();
             standing(&state_dir, &root, false).map(|standing| (standing, nobody_there))
         });
         let (question, nobody_there) = match looked.await {
@@ -168,7 +165,7 @@ impl McpAdapter {
             crate::hosts::vendor::quote(&root.to_string_lossy())
         );
         if nobody_there {
-            let why = "Another agent started this tool, so the answer would not be the person's.";
+            let why = "This was not started by a tool that a person works in, so the answer might not be theirs.";
             return says(("terminal", format!("{why} {command}")));
         }
         let can_ask = context
@@ -181,7 +178,7 @@ impl McpAdapter {
             ));
         }
         let Some(dialog) = &question.dialog else {
-            let why = "The branch or the address is too long for a dialog.";
+            let why = "The question is too long for a dialog.";
             return says(("terminal", format!("{why} {command}")));
         };
         let request = form(dialog)?;

@@ -5,7 +5,7 @@ use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{GIT_BUDGET, checkout, gate_log};
 use crate::{
     Error,
-    checks::integrate::{NOTED, Ran, is_ancestor, is_one_place, push_candidate, remote_tip},
+    checks::integrate::{NOTED, Ran, is_ancestor, push_candidate, remote_tip},
     fs::local,
     git::{
         self,
@@ -29,6 +29,7 @@ use std::{
 };
 
 pub(super) const LINE: &str = "refs/langspan/line";
+pub(super) const LINE_TIP: &str = "refs/langspan/line^1";
 const TURN: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
 const WATCH: Duration = Duration::from_secs(1);
@@ -201,29 +202,35 @@ impl Place {
         Some(format!("langspan: {why} Tell the person."))
     }
 
-    /// Once in an hour at most, and once for each folder.
+    /// For each reason once in an hour at most, and once for each folder.
     pub(super) fn asks(&self, by: &str) -> Result<Option<String>, Error> {
         let Some(main) = commit_at(&self.root, &self.main) else {
             return Ok(None);
         };
         let asked = self.own.join(ASKED);
+        let why = self.agreed(&main, &[LINE_TIP])?.err().map(|why| why.says());
+        let Some(why) = why else {
+            if asked.exists() {
+                std::fs::remove_file(asked)?;
+            }
+            return Ok(None);
+        };
+        let reason = format!("{}\n", crate::text::literal(&why));
         let earlier = std::fs::read_to_string(&asked).unwrap_or_default();
+        let known = earlier.strip_prefix(&reason);
         let age = asked
             .metadata()
             .ok()
             .and_then(|note| note.modified().ok()?.elapsed().ok());
-        let is_known = earlier.lines().any(|one| one == by);
-        if is_known || age.is_some_and(|age| age < ASKS_AGAIN) {
+        let is_told = |known: &str| {
+            known.lines().any(|one| one == by) || age.is_some_and(|age| age < ASKS_AGAIN)
+        };
+        if known.is_some_and(is_told) {
             return Ok(None);
         }
-        let Err(missing) = self.agreed(&main, &[])? else {
-            return Ok(None);
-        };
-        std::fs::write(asked, format!("{earlier}{by}\n"))?;
-        Ok(Some(format!(
-            "langspan: your piece waits: {}",
-            missing.says()
-        )))
+        let known = known.unwrap_or_default();
+        std::fs::write(asked, format!("{reason}{known}{by}\n"))?;
+        Ok(Some(format!("langspan: your piece waits: {why}")))
     }
 
     pub(super) fn is_off(&self) -> bool {
@@ -254,7 +261,7 @@ impl Place {
     }
 
     pub(super) fn tip(&self) -> Result<String, Error> {
-        commit_at(&self.root, &format!("{LINE}^1"))
+        commit_at(&self.root, LINE_TIP)
             .or_else(|| commit_at(&self.root, &self.main))
             .ok_or_else(|| format!("there is no {} yet", self.main).into())
     }
@@ -327,17 +334,22 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit): Passed) -> Result<Option<String>, Error> {
+    fn push(&self, Passed(commit): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
         let _ = std::fs::remove_file(self.own.join(STUCK));
         let (remote, onto) = (&self.remote, &self.onto);
         let no_hook_file = push_hook::is_only_ours(&self.root, soon());
-        match push_candidate(&self.root, remote, onto, &commit, no_hook_file, soon())? {
-            None => {}
-            Some(refusal) if refusal.stale() => return Ok(None),
-            Some(refusal) if refusal.is_final() => {
+        let to = agreed.still(self)?;
+        for address in &to.push {
+            let to = (&**remote, &**address, &**onto);
+            let refusal = push_candidate(&self.root, to, &commit, no_hook_file, soon())?;
+            let Some(refusal) = refusal else { continue };
+            if refusal.stale() {
+                return Ok(None);
+            }
+            if refusal.is_final() {
                 let why = format!(
                     "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. If it takes only pull requests, push the commits to a branch of their own and open one with `gh pr create`. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
                     refusal.cause
@@ -345,10 +357,13 @@ impl Place {
                 std::fs::write(self.own.join(REFUSED), &why)?;
                 return Err(why.into());
             }
-            Some(refusal) => return Err(refusal.cause.into()),
+            return Err(refusal.cause.into());
         }
-        self.follows_its_check(&commit)?;
-        if is_one_place(&self.root, remote, soon()) {
+        if to.is_one_place {
+            let seen = format!("refs/remotes/{remote}/{onto}");
+            if commit_at(&self.root, &seen).is_some() {
+                run(&self.root, &["update-ref", &seen, &commit])?;
+            }
             run(&self.root, &["update-ref", &self.main, &commit])?;
             return Ok(Some(commit));
         }
@@ -745,7 +760,7 @@ impl Place {
         let Some(last) = pieces.last() else {
             return Ok(Next::Rest(None));
         };
-        let agreed = match self.agreed(main, &[])? {
+        let agreed = match self.agreed(main, &[LINE_TIP])? {
             Ok(agreed) => agreed,
             Err(missing) => return Ok(Next::Rest(Some(missing.says()))),
         };
@@ -753,7 +768,7 @@ impl Place {
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let commit = passed.0.clone();
-            let moved = self.push(passed)?;
+            let moved = self.push(passed, &agreed)?;
             *taken &= moved.is_none();
             say(match moved.is_some() {
                 true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),

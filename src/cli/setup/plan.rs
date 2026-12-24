@@ -1,4 +1,3 @@
-//! Presentation of the changes planned by `setup`.
 use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
 use crate::text::literal;

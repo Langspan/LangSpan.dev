@@ -1,10 +1,10 @@
 use super::gate_log;
-use super::line::{LINE, Place, commit_at, named, run, saved, soon};
+use super::line::{LINE, LINE_TIP, Place, commit_at, named, run, saved, soon};
 use super::own_folder::Folder;
 use crate::{
     Error,
     fs::local,
-    git::{self, line_writer::Answer},
+    git::{self, landing_policy::CONFIG_PATH, line_writer::Answer},
     process::bounded::poll_until,
 };
 use std::{
@@ -31,7 +31,17 @@ pub fn land_commits(
     let folder = Folder::of_named_commits(Place::at(state_dir, cwd)?)?;
     let place = &folder.place;
     let main = place.fetch()?;
-    if let Err(missing) = place.agreed(&main, commits)? {
+    let brings = |commit: &&String| {
+        let ask = ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r"];
+        let changed = run(
+            &place.root,
+            &[&ask, [&***commit, "--", CONFIG_PATH].as_slice()].concat(),
+        );
+        changed.is_ok_and(|changed| !changed.is_empty())
+    };
+    let brought = commits.iter().rev().find(brings).map(|one| &**one);
+    let waiting: Vec<_> = brought.into_iter().chain([LINE_TIP]).collect();
+    if let Err(missing) = place.agreed(&main, &waiting)? {
         return Err(missing.says().into());
     }
     if place.is_off() {

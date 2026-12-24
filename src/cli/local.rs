@@ -74,7 +74,10 @@ fn commit_shared(
         &session,
         (&message, &paths),
         Duration::from_secs(wait),
-        &mut gate,
+        (
+            &|root, head| langspan::checks::landing::commit_gate::agrees(state_dir, root, head),
+            &mut gate,
+        ),
     )?;
     if json {
         println!("{}", serde_json::to_value(&report)?);
