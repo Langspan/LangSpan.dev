@@ -1101,6 +1101,26 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
 }
 
 #[test]
+fn a_background_tasks_notification_ends_the_limit_and_keeps_the_task() {
+    let f = World::in_a_plain_directory();
+    let prompt = |text: &str| {
+        let event = json!({"session_id": ALICE, "cwd": f.work(),
+            "hook_event_name": "UserPromptSubmit", "prompt": text});
+        f.hook("claude-code", event)
+    };
+    prompt("Fix the upload retry");
+    let mut stop = f.captured("stop-failure", ALICE);
+    stop["error"] = json!("rate_limit");
+    f.hook("claude-code", stop);
+    assert!(f.state().activity()[&claude(ALICE)].limited.is_some());
+    prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>");
+    let state = f.state();
+    let alice = &state.activity()[&claude(ALICE)];
+    assert!(alice.limited.is_none(), "{alice:?}");
+    assert_eq!(alice.summary.as_deref(), Some("Fix the upload retry"));
+}
+
+#[test]
 fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     let f = World::in_a_plain_directory();
     f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");

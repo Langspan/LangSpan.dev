@@ -20,7 +20,7 @@ use crate::state::Removed;
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
     Recipient, State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64,
-    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
+    kept_prompt, known_session, look, normalized_workspace_links, presence_paths, presence_setting,
     prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
     validate_presence_setting, validate_prompt_summary, validate_request_id,
     validate_session_registration, validate_summary, validate_workspace,
@@ -1110,19 +1110,19 @@ pub(crate) fn decide_session_prompt(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
-    validate_prompt_summary(summary)?;
-    validate_line_digests(line_digests)?;
+    let (summary, digests) = kept_prompt(state.activity.get(session_id), summary, line_digests)?;
+    validate_line_digests(digests)?;
     Ok(Decision {
         events: vec![Event::SessionPrompted {
             session_id: session_id.clone(),
             summary: summary.clone(),
-            line_digests: line_digests.clone(),
+            line_digests: digests.clone(),
             at_ms: now_ms,
             generation: state.generation,
         }],
         outcome: Outcome::SessionPrompted {
             session_id: session_id.clone(),
-            shared_lines: shared_prompt_lines(state, session_id, line_digests),
+            shared_lines: shared_prompt_lines(state, session_id, digests),
         },
     })
 }

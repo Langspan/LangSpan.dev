@@ -126,6 +126,20 @@ pub(crate) fn concerned_paths(state: &State, me: &Session, now_ms: u64) -> BTree
     concerned
 }
 
+pub(crate) fn kept_prompt<'a>(
+    activity: Option<&'a SessionActivity>,
+    summary: &'a String,
+    digests: &'a Vec<String>,
+) -> Result<(&'a String, &'a Vec<String>), CoreError> {
+    if let Some(kept) = activity
+        && let (true, Some(task)) = (summary.is_empty(), &kept.summary)
+    {
+        return Ok((task, &kept.line_digests));
+    }
+    validate_prompt_summary(summary)?;
+    Ok((summary, digests))
+}
+
 pub(crate) fn validate_prompt_summary(summary: &str) -> Result<(), CoreError> {
     if summary.is_empty()
         || summary.len() > MAX_PROMPT_SUMMARY_BYTES

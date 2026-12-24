@@ -177,10 +177,7 @@ fn subagent_started(
 fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, CodeAsk) {
     let code = prompt.filter(|_| config.code_briefing);
     (
-        prompt
-            .filter(|_| config.share_prompt)
-            .map(PromptLines::new)
-            .filter(|lines| lines.summary().is_some()),
+        prompt.filter(|_| config.share_prompt).map(PromptLines::new),
         CodeAsk {
             names: code.map(prompt_identifiers).unwrap_or_default(),
             qualifiers: code.map(prompt_qualifiers).unwrap_or_default(),
@@ -205,16 +202,18 @@ fn record_prompt(
     session_id: &str,
     lines: &PromptLines,
 ) -> Result<(), Failure> {
-    let Some(summary) = lines.summary() else {
-        return Ok(());
-    };
+    let summary = lines.summary().unwrap_or_default();
     let line_digests = lines.digests();
     let command = |summary: String| Command::SessionPrompt {
         session_id: session_id.to_owned(),
         summary,
         line_digests: line_digests.clone(),
     };
-    let response = step("prompt", command(summary.clone()))?;
+    let response = step("prompt", command(summary.clone()));
+    if summary.is_empty() {
+        return Ok(());
+    }
+    let response = response?;
     let Outcome::SessionPrompted { shared_lines, .. } = response.outcome else {
         return Ok(());
     };
@@ -361,7 +360,7 @@ fn lifecycle(
         }
         LifecycleKind::Prompt { prompt } => {
             let (lines, ask) = prompt_parts(prompt.as_deref(), config);
-            let recorded = lines.is_some();
+            let recorded = lines.as_ref().and_then(PromptLines::summary).is_some();
             if let Some(lines) = lines
                 && let Err(failure) = record_prompt(&step, &ids.session_id, &lines)
             {
