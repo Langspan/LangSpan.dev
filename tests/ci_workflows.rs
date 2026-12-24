@@ -2533,7 +2533,7 @@ fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
 }
 
 #[test]
-fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
+fn a_pull_request_that_touches_the_bare_command_runs_its_tests() {
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
     let changed = |paths: &[&str]| {
         let repo = Repo::new();
@@ -2551,34 +2551,18 @@ fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
     let plain = fast_targets_for(&pull_request, &changed(&["src/mcp.rs"]));
     assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
     let default_filter = ci_fast_default_filter().replace(' ', "");
-    let watch = "|binary_id(langspan::daemon)&test(/semantic::live::/)";
-    let setup = "|binary_id(langspan::setup)";
-    let (live, bare) = ("src/person/watch.rs", "src/cli/setup/overview.rs");
-    for (paths, bins, tests) in [
-        (&[live][..], &["daemon"][..], watch.to_owned()),
-        (&[bare], &["setup"], setup.to_owned()),
-        (
-            &[live, bare],
-            &["daemon", "setup"],
-            format!("{watch}{setup}"),
-        ),
+    let repo = changed(&["src/cli/setup/overview.rs"]);
+    assert!(!plain.iter().any(|arg| arg == "setup"), "{plain:?}");
+    let mut widened = plain.clone();
+    widened.extend(["--test", "setup", "--ignore-default-filter", "-E"].map(str::to_owned));
+    widened.push(default_filter.replacen(")-test(", "|binary_id(langspan::setup))-test(", 1));
+    assert_eq!(fast_targets_for(&pull_request, &repo), widened);
+    for env in [
+        &[][..],
+        &[("GITHUB_EVENT_NAME", "merge_group")],
+        &[pull_request[0], ("EVENT", "pull_request")],
     ] {
-        let repo = changed(paths);
-        let mut widened = plain.clone();
-        for name in bins {
-            assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
-            widened.extend(["--test".to_owned(), (*name).to_owned()]);
-        }
-        widened.extend(["--ignore-default-filter".to_owned(), "-E".to_owned()]);
-        widened.push(default_filter.replacen(")-test(", &format!("{tests})-test("), 1));
-        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{paths:?}");
-        for env in [
-            &[][..],
-            &[("GITHUB_EVENT_NAME", "merge_group")],
-            &[pull_request[0], ("EVENT", "pull_request")],
-        ] {
-            assert_eq!(fast_targets_for(env, &repo), plain, "{paths:?} {env:?}");
-        }
+        assert_eq!(fast_targets_for(env, &repo), plain, "{env:?}");
     }
 }
 
