@@ -21,13 +21,18 @@ pub(crate) struct Live(BTreeMap<String, bool>);
 
 impl Live {
     /// `session` itself if it is live, otherwise the nearest live session
-    /// it is a subagent of.
+    /// it is a subagent of. One nobody asked about is a caller's mistake: it
+    /// fails a debug build, and in every build it is held for, not let go.
     pub(crate) fn nearest<'a>(&self, session: &'a str) -> Option<&'a str> {
         debug_assert!(
             self.0.contains_key(session),
             "{session} was not asked about"
         );
-        lineage(session).find(|name| self.0.get(*name) == Some(&true))
+        self.not_known_ended(session)
+    }
+
+    fn not_known_ended<'a>(&self, session: &'a str) -> Option<&'a str> {
+        lineage(session).find(|name| self.0.get(*name) != Some(&false))
     }
 
     pub(crate) fn has(&self, session: &str) -> bool {
@@ -249,5 +254,16 @@ mod tests {
         assert_eq!(live.nearest(&agent), Some(id(1).as_str()));
         assert_eq!(live.nearest(&of_ended), None);
         assert!(!live.has(&unknown));
+    }
+
+    #[test]
+    fn a_session_nobody_asked_about_counts_as_live_and_fails_a_debug_build() {
+        let live = Live::of([("claude-code.ended", false)]);
+        assert_eq!(live.not_known_ended("claude-code.ended"), None);
+        for unasked in ["claude-code.other", "claude-code.other.agent"] {
+            assert_eq!(live.not_known_ended(unasked), Some(unasked));
+            let asked = std::panic::catch_unwind(|| live.has(unasked));
+            assert_eq!(asked.ok(), (!cfg!(debug_assertions)).then_some(true));
+        }
     }
 }
