@@ -443,19 +443,8 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "export"]),
-        values: &["--out"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.starts_with(&["plan"]),
         values: &["--units"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["graph", "import", _]),
-        values: &["--in"],
-        apply: true,
         ..Flags::NONE
     },
     Flags {
@@ -637,21 +626,6 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
         apply,
     })
 }
-/// A required file option as an absolute path, so the daemon, which runs
-/// in another directory, opens the file the owner named.
-pub(crate) fn absolute_option(
-    options: &mut BTreeMap<String, String>,
-    name: &str,
-) -> Result<String, langspan::Error> {
-    let value = options
-        .remove(name)
-        .ok_or_else(|| format!("{name} FILE is required"))?;
-    let path = std::path::absolute(&value).map_err(|e| format!("cannot resolve {name}: {e}"))?;
-    path.into_os_string()
-        .into_string()
-        .map_err(|_| format!("{name} must be a UTF-8 path").into())
-}
-
 /// The planned units of `plan --units FILE`: a JSON array of units, or an
 /// object holding it as `units`. Read here, in the caller's directory, and
 /// bounded before it is read.

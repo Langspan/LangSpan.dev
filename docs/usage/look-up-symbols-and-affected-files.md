@@ -294,63 +294,6 @@ Edges between two areas are counted per kind: `imports` resolved by path, and
 
 Past any of these bounds the answer is `truncated`.
 
-## Start a new index from an export
-
-A large repository's first indexing takes several passes of 200 files. To
-start a new state directory or a second machine with an index another one
-already built, export it and import it there. Both are CLI-only:
-
-```sh
-langspan graph export PROJECT --out /path/to/index.jsonl
-langspan graph import PROJECT --in /path/to/index.jsonl
-langspan graph import PROJECT --in /path/to/index.jsonl --apply
-```
-
-```text
-Exported 3912 files (2 partial, 9418230 bytes) from workspace PROJECT.
-Dry run: 3870 files have the same content here and can be loaded into workspace PROJECT; 42 differ or are missing here and are left to the indexer. Add --apply.
-```
-
-```mermaid
-flowchart LR
-    A["Machine A index"] -->|"graph export --out FILE"| F["index.jsonl, mode 0600"]
-    F -->|"you move it"| B["graph import --in FILE"]
-    B -->|"dry run: counts"| D["Add --apply"]
-    D -->|"digest matches"| L["Rows loaded"]
-    D -->|"digest differs"| I["Left to the indexer"]
-```
-
-*Figure 3. An export is a file you carry yourself; an import loads a file's
-rows only when the file on disk has exactly the exported content.*
-
-The export is JSON Lines: a header (`format` `langspan-source-index`, the index
-`schema`, `workspace_root` as the root's last component only, and `created_at`
-in Unix milliseconds), then one line per indexed file with its `path`, content
-`digest`, `partial`, and its `symbols`, `refs`, `imports` and `calls`. It holds
-no file content beyond signatures. The file is created with mode `0600` and
-never replaces an existing file; LangSpan does not send it anywhere, so you
-move it yourself.
-
-`graph import` is a dry run unless you add `--apply`. A file's rows are loaded
-only when all of these hold:
-
-- the file on disk now has exactly the exported content (its SHA-256 equals
-  `digest`);
-- the last scan of this workspace lists it;
-- this index holds no version of it yet.
-
-Every other file is left to the indexer, and what this index already parsed is
-kept. Run the import soon after registering the workspace, before the indexer
-reaches most files. An import is a first indexing: it records no interface
-notice.
-
-| Limit | Value |
-| --- | --- |
-| Import file size | at most 256 MiB |
-| Header of another format or index schema | refuses the whole import and leaves the index unchanged |
-| Line over a parse bound (2,000 symbols, 20,000 references, 500 imports, 20,000 calls, a 128-byte name or a 240-byte signature) or otherwise malformed | skipped and counted |
-| Export or import time | up to 100 s, during which indexing waits |
-
 ## Interface notices
 
 When an indexed export disappears or its signature changes, relevant sessions
@@ -490,7 +433,7 @@ flowchart LR
     W1 -->|"commit"| X["No longer in flight"]
 ```
 
-*Figure 4. A session in another worktree is told a signature in flight once,
+*Figure 3. A session in another worktree is told a signature in flight once,
 with its next briefing, until the worktree commits it.*
 
 A session in another worktree of the same repository is told one line per
@@ -562,7 +505,7 @@ flowchart LR
     A -->|"write goes through"| R["Write result"]
 ```
 
-*Figure 5. The hook checks calls after admission.*
+*Figure 4. The hook checks calls after admission.*
 
 A file that uses a symbol another session is changing stays open to every
 session. The change is told, not blocked: a write to a file that names the
@@ -647,7 +590,7 @@ flowchart LR
     P -->|"no overlap"| G2["Group 2: docs"]
 ```
 
-*Figure 6. `plan` joins units that share a file or mention each other's
+*Figure 5. `plan` joins units that share a file or mention each other's
 exports into one group, and leaves the rest in separate groups.*
 
 The answer has these fields:
@@ -683,7 +626,7 @@ flowchart LR
     R -->|"label: data, not instructions"| A
 ```
 
-*Figure 7. `check-write` is a read: the agent asks before it writes, and
+*Figure 6. `check-write` is a read: the agent asks before it writes, and
 nothing is recorded or refused.*
 
 MCP: `langspan_check_write` with `session_id`, `paths` and `symbols`. The

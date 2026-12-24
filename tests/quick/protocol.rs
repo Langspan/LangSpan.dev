@@ -73,7 +73,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         }
         walked += 1;
     }
-    assert!(walked >= 94, "{walked} vectors");
+    assert!(walked >= 91, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -110,7 +110,6 @@ show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
 message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
 retract-message-request-v10.json     "message_id":null       ,"all":true
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
-graph-import-request-v10.json        "apply":true            ,"x":1
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
 retracted-briefing-response-v10.json "cut":true              ,"all":1
@@ -649,41 +648,6 @@ fn the_path_and_map_vectors_keep_their_meaning() {
     assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
 }
 
-#[test]
-fn the_index_copy_vectors_keep_their_meaning() {
-    assert!(matches!(
-        command("graph-export-request-v10.json"),
-        Command::GraphExport { workspace_id, path }
-            if workspace_id == "app" && path == "/srv/index.jsonl"
-    ));
-    assert!(matches!(
-        outcome("graph-export-response-v10.json"),
-        Outcome::GraphExported {
-            files: 3912,
-            partial_files: 2,
-            ..
-        }
-    ));
-    let import = "graph-import-request-v10.json";
-    assert!(matches!(
-        command(import),
-        Command::GraphImport { apply: true, .. }
-    ));
-    assert!(matches!(
-        before::<Request>(import, r#","apply":true"#).command,
-        Command::GraphImport { apply: false, .. }
-    ));
-    assert!(matches!(
-        outcome("graph-import-response-v10.json"),
-        Outcome::GraphImported {
-            applied: true,
-            loaded: 3870,
-            different: 42,
-            ..
-        }
-    ));
-}
-
 /// Each refusal event is stored as its own line of JSON.
 #[test]
 fn the_refusal_event_vectors_keep_their_meaning() {
@@ -943,7 +907,7 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble forget_remote observe_remote observe_wake record_git_trouble \
+const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble graph_export graph_import forget_remote observe_remote observe_wake record_git_trouble \
     record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 

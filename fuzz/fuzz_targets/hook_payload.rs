@@ -66,6 +66,7 @@ fn config(vendor: Vendor, native_grok: bool) -> Config {
         vendor,
         user_level: false,
         native_grok,
+        registered: false,
     }
 }
 

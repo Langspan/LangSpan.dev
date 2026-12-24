@@ -95,8 +95,6 @@ does and names the setting:
 | Command | What it does with your authority |
 | --- | --- |
 | `langspan check auto WORKSPACE -- COMMAND` | Runs a program after a session's writes. |
-| `langspan graph export` | Writes a file at the path it names. |
-| `langspan graph import` | Reads a file at the path it names. |
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
@@ -111,7 +109,7 @@ flowchart LR
 *Figure 2. The coordinator carries out one of these commands only while
 `owner_grants` is true in `config.json`.*
 
-A dry run of `compact`, `workspace remove` or `graph import` is refused too.
+A dry run of `compact` or `workspace remove` is refused too.
 On Unix, go to the state directory named in the refusal
 (usually `~/.local/state/langspan`).
 If `config.json` is missing, create it with mode `0600`:

@@ -37,16 +37,29 @@ pub(super) fn inflight_mentioned(
     let ((found, more), coverage) = graph.with_coverage(of, |graph| {
         let imports = graph.imports_of(workspace_id, among)?;
         let mut found = Vec::new();
+        let mut common = std::collections::HashMap::new();
         for (place, (other, (path, name, kind, signature, renamed_from))) in
             offered.into_iter().enumerate()
         {
             let mut mentioned_in = std::collections::BTreeSet::new();
             let mut any_specific = false;
             for candidate in std::iter::once(&name).chain(renamed_from.as_ref()) {
-                if among.is_some()
-                    && graph.name_in_more_than(workspace_id, candidate, INFLIGHT_NAME_FILES)?
-                {
-                    continue;
+                if among.is_some() {
+                    let is_common = match common.get(candidate) {
+                        Some(known) => *known,
+                        None => {
+                            let found = graph.name_in_more_than(
+                                workspace_id,
+                                candidate,
+                                INFLIGHT_NAME_FILES,
+                            )?;
+                            common.insert(candidate.clone(), found);
+                            found
+                        }
+                    };
+                    if is_common {
+                        continue;
+                    }
                 }
                 any_specific = true;
                 mentioned_in.extend(graph.mentioning(

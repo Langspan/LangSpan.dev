@@ -36,7 +36,6 @@ role	ipc::autostart	module
 role	ipc::client	module
 namespace	store	infrastructure
 namespace	graph	infrastructure
-role	graph::index_file	feature
 namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure

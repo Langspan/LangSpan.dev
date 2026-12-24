@@ -398,9 +398,6 @@ impl Workspace {
         if comp.get(a) == comp.get(b) {
             return some("cycle");
         }
-        if a == "graph::index_file" && lb.as_deref() == Some("infrastructure") {
-            return some("index format boundary (keep storage and adapter calls in the caller)");
-        }
         let ownership = [
             "adopt",
             "commit",

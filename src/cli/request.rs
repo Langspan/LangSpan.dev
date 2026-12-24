@@ -1,7 +1,7 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
 
-use crate::flags::{absolute_option, number, plan_units};
+use crate::flags::{number, plan_units};
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
@@ -317,15 +317,6 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 units: plan_units(&mut options)?,
             },
-            ["graph", "export", workspace] => Command::GraphExport {
-                workspace_id: (*workspace).into(),
-                path: absolute_option(&mut options, "--out")?,
-            },
-            ["graph", "import", workspace] => Command::GraphImport {
-                workspace_id: (*workspace).into(),
-                path: absolute_option(&mut options, "--in")?,
-                apply,
-            },
             ["graph", "history", workspace, name] => {
                 let path = options.remove("--path");
                 Command::History {
@@ -485,8 +476,6 @@ pub(crate) fn request(
                 | Command::GraphMap { .. }
                 | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
-                | Command::GraphExport { .. }
-                | Command::GraphImport { .. }
                 | Command::CheckWrite { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
@@ -579,20 +568,7 @@ fn call(
     state_dir: &std::path::Path,
     request: &Request,
 ) -> Result<langspan::protocol::Response, langspan::Error> {
-    Ok(
-        if matches!(
-            request.command,
-            Command::GraphExport { .. } | Command::GraphImport { .. }
-        ) {
-            client::call_until(
-                state_dir,
-                request,
-                std::time::Instant::now() + std::time::Duration::from_secs(125),
-            )?
-        } else {
-            client::call(state_dir, request)?
-        },
-    )
+    Ok(client::call(state_dir, request)?)
 }
 
 /// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
