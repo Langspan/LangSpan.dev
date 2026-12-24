@@ -179,7 +179,7 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v3.json`; test
+`fixtures/graph-symbol-detail-*-v10.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
 in `tests/graph.rs`).
 
@@ -267,7 +267,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
 `tests/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v3.json`.
+in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -384,8 +384,8 @@ in `crates/langspan-graph/tests/resolve.rs`;
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
 `tests/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v4.json` and
-`fixtures/graph-map-*-v4.json`. Not yet called on a host.
+`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
