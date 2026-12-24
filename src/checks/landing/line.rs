@@ -1,4 +1,4 @@
-use super::consent::Agreed;
+use super::consent::{Agreed, Target};
 use super::found_check::{self, Packages};
 use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
@@ -307,6 +307,7 @@ impl Place {
         let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
         let env = [(NOTED, process.as_path())];
+        let mut left = String::new();
         let run = |dir: &Path| {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
@@ -316,11 +317,13 @@ impl Place {
             let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
                 packages.keep(dir)?;
+                left = checkout::left(&self.own, dir)
+                    .unwrap_or_else(|why| format!(". What it left was not looked at: {why}"));
             }
             Ok(ran)
         };
         match checkout::run(&self.own, &self.root, commit, run)? {
-            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned()))),
+            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned(), left))),
             Ran::Exited(code) if !STOPPED.contains(&code) => Ok(None),
             _ => {
                 let limit = limit.as_secs();
@@ -334,32 +337,35 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
+    fn push(&self, Passed(commit, _): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
         let _ = std::fs::remove_file(self.own.join(STUCK));
         let (remote, onto) = (&self.remote, &self.onto);
         let no_hook_file = push_hook::is_only_ours(&self.root, soon());
-        let to = agreed.still(self)?;
-        for address in &to.push {
+        let Target { push, is_one_place } = agreed.still(self)?;
+        for address in &push {
             let to = (&**remote, &**address, &**onto);
-            let refusal = push_candidate(&self.root, to, &commit, no_hook_file, soon())?;
-            let Some(refusal) = refusal else { continue };
-            if refusal.stale() {
-                return Ok(None);
+            let why = match push_candidate(&self.root, to, &commit, no_hook_file, soon()) {
+                Ok(None) => continue,
+                Ok(Some(refusal)) if refusal.stale() => return Ok(None),
+                Ok(Some(refusal)) if !refusal.is_final() => refusal.cause.into(),
+                Err(why) => why,
+                Ok(Some(refusal)) => {
+                    let why = format!(
+                        "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. If it takes only pull requests, push the commits to a branch of their own and open one with `gh pr create`. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
+                        refusal.cause
+                    );
+                    std::fs::write(self.own.join(REFUSED), &why)?;
+                    return Err(why.into());
+                }
+            };
+            if !(is_one_place && self.has_landed(&commit)) {
+                return Err(why);
             }
-            if refusal.is_final() {
-                let why = format!(
-                    "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. If it takes only pull requests, push the commits to a branch of their own and open one with `gh pr create`. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
-                    refusal.cause
-                );
-                std::fs::write(self.own.join(REFUSED), &why)?;
-                return Err(why.into());
-            }
-            return Err(refusal.cause.into());
         }
-        if to.is_one_place {
+        if is_one_place {
             let seen = format!("refs/remotes/{remote}/{onto}");
             if commit_at(&self.root, &seen).is_some() {
                 run(&self.root, &["update-ref", &seen, &commit])?;
@@ -368,14 +374,24 @@ impl Place {
             return Ok(Some(commit));
         }
         let main = self.fetch()?;
-        let moved = main == commit || is_ancestor(&self.root, &commit, &main, soon())?;
-        Ok(moved.then_some(main))
+        Ok(self.is_on(&main, &commit)?.then_some(main))
+    }
+
+    fn is_on(&self, main: &str, commit: &str) -> Result<bool, Error> {
+        Ok(main == commit || is_ancestor(&self.root, commit, main, soon())?)
+    }
+
+    fn has_landed(&self, commit: &str) -> bool {
+        self.fetch()
+            .and_then(|main| self.is_on(&main, commit))
+            .unwrap_or(false)
     }
 }
 
 fn first_error(log: &Path) -> String {
     let lines = gate_log::failure_lines(log);
-    lines.into_iter().next().unwrap_or_default()
+    let first = lines.into_iter().next().unwrap_or_default();
+    format!("{:?}", crate::text::truncate(&first, 80))
 }
 
 enum Came {
@@ -387,17 +403,19 @@ enum Came {
 impl Place {
     fn tell(&self, id: &str, kind: &str, came: &Came) {
         let subject = run(&self.root, &["log", "-1", "--format=%s", id]).unwrap_or_default();
-        let piece = format!("Your piece \"{}\"", crate::text::clean(&subject, 40));
+        let piece = format!("Your piece {:?}", crate::text::clean(&subject, 40));
         let back = format!("Run `langspan line back {id:.10}` in your folder, repair it, commit.");
         let text = match came {
             Came::Failing(error) => {
-                format!("{piece} fails the check and is off the line: {error:.80}. {back}")
+                format!(
+                    "{piece} fails the check and is off the line. The check says: {error}. {back}"
+                )
             }
             Came::Clashing(files) => {
                 format!("{piece} is off the line, it clashes in {files:.80}. {back}")
             }
             Came::Held(error) => format!(
-                "{piece} fails like the one before it, so nothing lands: {error:.80}. If it is yours, commit a repair in your folder; else tell the person."
+                "{piece} fails like the one before it, so nothing lands. The check says: {error}. If it is yours, commit a repair in your folder; else tell the person."
             ),
         };
         let Some((folder, session)) = sender_of(&self.root, id) else {
@@ -430,7 +448,7 @@ impl Place {
     }
 }
 
-struct Passed(String);
+struct Passed(String, String);
 
 pub(super) struct Waiting {
     id: String,
@@ -767,11 +785,13 @@ impl Place {
         let by = (&agreed, main);
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
-            let commit = passed.0.clone();
+            let (commit, left) = (passed.0.clone(), passed.1.clone());
             let moved = self.push(passed, &agreed)?;
             *taken &= moved.is_none();
             say(match moved.is_some() {
-                true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),
+                true => {
+                    format!("{count} piece(s) checked and on {onto}, now at {commit:.10}{left}")
+                }
                 false => format!("{onto} moved during the check: the line is made again"),
             });
             Ok::<_, Error>(moved.map_or(Next::Again, Next::On))
