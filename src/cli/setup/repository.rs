@@ -280,7 +280,7 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
 }
 
 fn workspace(state: &Path, root: &Path, register: bool) -> Result<(), Error> {
-    let config = crate::hook_workspace::resolve_swarm_workspace_at(state, root)?;
+    let config = crate::hook_workspace::resolve_folder_workspace(state, root)?;
     let id = literal(&config.workspace_id);
     if !register {
         println!("  Workspace      {id} (registered with --yes, or by the first agent session)");

@@ -4,7 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use crate::support;
@@ -82,11 +82,9 @@ impl World {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while world.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::wait_until("the daemon to answer", support::DAEMON_START_HANG, || {
+            world.cli(&["status"]).0 == 0
+        });
         let root = world.work();
         let (code, text) = world.cli(&[
             "workspace",

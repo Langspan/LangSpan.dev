@@ -1,5 +1,5 @@
 //! The exact set of Codex hooks a person is shown and says yes to.
-use super::codex::{Hook, hooks_in, recorded};
+use super::{Hook, hooks_in, recorded};
 use crate::ids::sha256;
 use crate::install::{self, Vendor, user_install::detect};
 use serde_json::{Value, json};
@@ -107,13 +107,6 @@ impl HookSet {
 
     pub(crate) fn command(&self) -> String {
         format!("{} --trust-codex-hooks {}", self.command, self.digest())
-    }
-
-    pub(crate) fn how_to_read(&self) -> String {
-        format!(
-            "Run `{}` to read what it adds and what its hooks do; then approve them.",
-            self.command.replace(" --yes", "")
-        )
     }
 
     pub(crate) fn how_to_approve(&self) -> String {

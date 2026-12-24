@@ -91,7 +91,6 @@ vectors! {
         ObserveUncoordinated => "observe-uncoordinated-command-v10.json",
         ObserveHosts => "observe-hosts-command-v10.json",
         Recall => "recall-command-v10.json",
-        History => "history-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         StatusLine => "status-line-command-v10.json",
         RecordRefusal => "record-refusal-command-v10.json",
@@ -99,15 +98,8 @@ vectors! {
         SetPolicy => "set-policy-command-v10.json",
         Holders => "holders-command-v10.json",
         RecordWait => "record-wait-command-v10.json",
-        GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
-        GraphImpact => "graph-impact-command-v10.json",
-        GraphBlindSpots => "graph-blind-spots-command-v10.json",
-        GraphPath => "graph-path-command-v10.json",
-        GraphMap => "graph-map-command-v10.json",
-        PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
-        GraphInflight => "graph-inflight-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
@@ -201,7 +193,6 @@ fn recorded_route(op: &str) -> Route {
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
         "events"
-        | "history"
         | "status_records"
         | "changes"
         | "compact"
@@ -213,7 +204,6 @@ fn recorded_route(op: &str) -> Route {
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
         | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
-        "plan_work" => Route::Index,
         _ => Route::Decide,
     }
 }

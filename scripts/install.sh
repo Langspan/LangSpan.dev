@@ -239,7 +239,7 @@ if [ -n "$yes" ]; then
 		fail "LangSpan is installed, but not set up; the lines above say why." \
 			"To try again, run the same line, or ~/.local/bin/langspan setup"
 	fi
-	printf 'LangSpan is ready. Now say to your coding tool: start a swarm on GOAL\n'
+	printf 'LangSpan is ready. Now say to your coding tool: start a team on GOAL\n'
 	exit 0
 fi
 first=$(command -v langspan 2>/dev/null || true)

@@ -23,7 +23,7 @@ its output: a `--token` value or a key-shaped argument is stored and shown as
 `[redacted]`, while the check's name and program stay readable. Prefer passing
 secrets through the environment, which is never recorded.
 
-## Land commits
+## Land your own commits under the repository's gate
 
 Run `langspan land COMMIT...` in the checkout, oldest first, with the commits
 `langspan commit --mine` printed. The repository declares the branch and the

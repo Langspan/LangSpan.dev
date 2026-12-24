@@ -468,14 +468,22 @@ fn denied(root: &Path, hit: &ToDefault, deadline: Instant) -> String {
     let name =
         |text: &str, placeholder: &str| if plain(text) { text } else { placeholder }.to_owned();
     let onto = name(&hit.onto, "DEFAULT_BRANCH");
-    if let Err(e) = Policy::read(root, "HEAD", deadline)
-        && declared(root, "HEAD", deadline)
-    {
-        return refused(&format!("unreadable landing policy: {e}"));
-    }
+    let policy = match Policy::read(root, "HEAD", deadline) {
+        Err(e) if declared(root, "HEAD", deadline) => {
+            return refused(&format!("unreadable landing policy: {e}"));
+        }
+        policy => policy.ok(),
+    };
+    let elsewhere = |policy: &Policy| policy.remote != hit.remote || policy.onto != hit.onto;
     if hit.source.is_none() {
         format!(
             "{PUSH_ROUTED} Ask the owner. This push would delete {onto}, the default branch of the remote, and LangSpan does not delete it."
+        )
+    } else if let Some(policy) = policy.filter(elsewhere) {
+        format!(
+            "{PUSH_ROUTED} Run `langspan land COMMIT...` with your commits, oldest first: .langspan/land.json sends them to {} of {}. A change reaches {onto} from there through a pull request.",
+            name(&policy.onto, "INTEGRATION_BRANCH"),
+            name(&policy.remote, "REMOTE"),
         )
     } else {
         let force = if hit.force {

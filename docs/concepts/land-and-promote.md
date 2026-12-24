@@ -48,5 +48,5 @@ that breaks it, takes only that one out and lands the rest, so one change can't
 hold back the others. If the branch moved during the check, it applies the
 commits again and checks again.
 
-[Checks and landing](../usage/checks-and-landing.md#land-commits) has every key
+[Checks and landing](../usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate) has every key
 of the file and every answer.

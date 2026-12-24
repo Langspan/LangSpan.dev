@@ -1,6 +1,8 @@
 # ADR 0023: Richer messages, presence, wake and session continuity wait
 
 **Status:** Not now. Decided 25 November 2026.
+**Removed on 24 December 2026:** `graph symbol --detail`, which listed notes with
+their definition. Briefings and `recall` still tell them.
 
 ## Context
 

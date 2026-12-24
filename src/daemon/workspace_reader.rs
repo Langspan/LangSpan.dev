@@ -42,7 +42,6 @@ impl Inputs {
 
 enum Read {
     Workspace,
-    Symbol,
     Renames,
     Standings(String, Vec<langspan_core::StandingQuestion>),
 }
@@ -56,7 +55,6 @@ impl Read {
             Command::CheckCalls { renamed, .. } if !renamed.is_empty() => {
                 return Some(Self::Renames);
             }
-            Command::GraphSymbol { detail: true, .. } => return Some(Self::Symbol),
             Command::CheckCalls {
                 session_id, calls, ..
             } if !calls.is_empty() => (
@@ -140,24 +138,6 @@ impl Read {
                     repository,
                 }))
             }
-            (Self::Symbol, _) => Inputs::Answer(Box::new(
-                match index_queries::graph_query(graph, state, command) {
-                    Ok(outcome) => Response {
-                        version: PROTOCOL_VERSION,
-                        request_id: id.clone(),
-                        replayed: false,
-                        generation: state.generation(),
-                        lease_valid: None,
-                        outcome,
-                    },
-                    Err(why) => unix::error(
-                        id.clone(),
-                        state.generation(),
-                        ErrorCode::IndexUnavailable,
-                        why,
-                    ),
-                },
-            )),
             (
                 Self::Renames,
                 Command::CheckCalls {
@@ -236,7 +216,7 @@ impl Reader {
                     "workspace-reading",
                 );
                 while let Ok((mut job, state, read)) = jobs.recv() {
-                    if matches!(read, Read::Symbol)
+                    if matches!(read, Read::Renames)
                         && let Some(gate) = gate.take()
                         && let Err(error) = crate::store::fixture_gate::wait(
                             &gate,
@@ -246,7 +226,7 @@ impl Reader {
                         refuse(job, &error.to_string());
                         continue;
                     }
-                    if graph.is_none() && matches!(read, Read::Symbol | Read::Renames) {
+                    if graph.is_none() && matches!(read, Read::Renames) {
                         graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
                     }
                     let inputs = read.perform(&state, graph.as_ref(), &job.request);

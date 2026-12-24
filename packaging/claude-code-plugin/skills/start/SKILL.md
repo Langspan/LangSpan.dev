@@ -1,11 +1,10 @@
 ---
 name: start
-description: Start a team of coding agents (Claude Code, Codex and others) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm, a team of agents, or to set up LangSpan.
+description: Start a team of coding agents (Claude Code, Codex and others) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a team or a swarm of agents, or to set up LangSpan.
 argument-hint: GOAL
-allowed-tools: Bash(langspan swarm check *), Bash(langspan swarm view *)
 ---
 
-Start a LangSpan swarm on this goal: $ARGUMENTS
+Start a team of agents on this goal: $ARGUMENTS
 
 The steps are in the skill that LangSpan's setup writes. Read them and follow them:
 

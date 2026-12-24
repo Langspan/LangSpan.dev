@@ -1,9 +1,9 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::{ask, render::coverage_text};
+use crate::cli::codex_hooks as codex_trust;
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
-use crate::swarm::requirements::codex as codex_trust;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
@@ -87,15 +87,8 @@ pub(crate) fn findings(
     let mut note = |ok: bool, text: String| findings.push((ok, text));
     note(
         true,
-        match crate::tmux::Tmux::detect(state_dir) {
-            Ok(_) => "Claude Code swarms: tmux is ready.".into(),
-            Err(error) => format!("Optional Claude Code swarms are unavailable: {error}"),
-        },
-    );
-    note(
-        true,
         format!(
-            "Source index languages: {}. Other source files are listed by `langspan graph blind-spots`.",
+            "Source index languages: {}.",
             langspan_graph::Language::ALL
                 .iter()
                 .map(|language| language.name())
@@ -523,15 +516,10 @@ fn workspace_status_findings(
         if let Ok(Outcome::Graph { coverage, .. }) = ask(
             state_dir,
             "read".into(),
-            Command::GraphSymbol {
+            Command::GraphReferences {
                 workspace_id: id.clone(),
                 name: "_".into(),
                 limit: 1,
-                detail: false,
-                blind_in_scope: true,
-                rank: false,
-                session_id: None,
-                renamed: false,
             },
         ) {
             let behind = coverage.indexable_files - coverage.current_files;
@@ -553,7 +541,7 @@ fn workspace_status_findings(
                 note(
                     false,
                     format!(
-                        "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
+                        "Workspace {id}: the index cannot read {} supported file(s) in full.",
                         coverage.blind_in_scope
                     ),
                 );

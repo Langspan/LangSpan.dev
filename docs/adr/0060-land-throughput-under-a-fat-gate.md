@@ -3,7 +3,7 @@
 **Amended 24 December 2026.** `langspan land COMMIT...` is the only landing.
 The push turn and the batches described here were removed;
 waiting commits are checked together by the line itself. See
-[checks and landing](../usage/checks-and-landing.md#land-commits).
+[checks and landing](../usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate).
 
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: packing landings into each turn of a fat gate, the

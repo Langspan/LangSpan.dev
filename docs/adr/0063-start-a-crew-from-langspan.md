@@ -30,7 +30,7 @@ Codex's hooks on to Codex only for the exact set it showed.
 Additional hosts, lifecycle actions and run limits retain proposed status until
 each has its own evidence. The lead's brief explains the limits. Launch and ledger
 operations must enforce the readiness, ownership and concurrency limits they can
-observe. [Start a swarm](../feature-map.md#start-a-swarm)
+observe.
 [Task ledger](../feature-map.md#task-ledger)
 
 Headless sessions may form a swarm for the task ledger. The lead starts it in

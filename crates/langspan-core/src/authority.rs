@@ -88,22 +88,14 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
         | Command::Recall { .. }
-        | Command::History { .. }
         | Command::StateSummary { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
-        | Command::GraphPath { .. }
-        | Command::GraphMap { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }

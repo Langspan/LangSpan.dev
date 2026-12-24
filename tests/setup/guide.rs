@@ -255,6 +255,7 @@ pub(super) fn inline_terminal(
 }
 
 include!("../critical_flows/guide.rs");
+include!("../critical_flows/session.rs");
 
 fn bare(base: &Base) -> String {
     let started = Instant::now();
@@ -297,9 +298,27 @@ fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
     let before = base.snapshot_of_setup();
     let shown = bare(&base);
     assert!(shown.contains("Connected: Claude Code"), "{shown}");
-    assert!(shown.contains("langspan status "), "{shown}");
+    assert!(shown.contains("LangSpan generation 1"), "{shown}");
     assert!(!shown.contains(PREVIEW), "{shown}");
     assert_eq!(base.snapshot_of_setup(), before);
+}
+
+#[test]
+fn bare_langspan_starts_the_coordinator_when_none_runs() {
+    let base = Base::new();
+    let home = base.home();
+    let args = ["install", "--hosts", "claude-code", "--apply", "--home"];
+    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert_eq!(super::daemons_for(&base.0), Vec::<i32>::new());
+    let program = env!("CARGO_BIN_EXE_langspan");
+    let mut command = inline_terminal(&home, &base.0, program, "xterm-256color");
+    command
+        .env_remove(langspan::ipc::autostart::ENV)
+        .env_remove("CLAUDE_CONFIG_DIR");
+    let shown = drive_inline(command, 32, &[]);
+    assert!(shown.contains("LangSpan generation 1"), "{shown}");
+    assert_eq!(super::daemons_for(&base.0).len(), 1, "{shown}");
 }
 
 #[test]
@@ -394,7 +413,7 @@ fn setup_for_grok_alone_leaves_claude_unchanged_and_reads_as_connected() {
 }
 
 #[test]
-fn bare_langspan_leaves_a_coordinator_that_never_answers() {
+fn status_leaves_a_coordinator_that_never_answers() {
     let base = Base(support::socket_fits(support::scratch_dir(
         "ls-bare-stalled",
     )));
@@ -416,9 +435,11 @@ fn bare_langspan_leaves_a_coordinator_that_never_answers() {
     let socket = state.join("daemon.sock");
     let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-    let shown = bare(&base);
-    assert!(shown.contains("did not answer"), "{shown}");
-    assert!(shown.contains("langspan doctor"), "{shown}");
+    let started = Instant::now();
+    let status = base.run(&["status"], None);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(!status.status.success(), "{}", text(&status));
+    assert!(text(&status).contains("unavailable"), "{}", text(&status));
 }
 
 #[test]

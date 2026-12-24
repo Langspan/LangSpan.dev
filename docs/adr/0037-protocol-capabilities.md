@@ -65,7 +65,6 @@ gen-docs`).
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |
-| `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) |
 | `same_task` | a briefing peer's `same_task` (issue #537) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
 | `sender_terminal` | the `sender_source` value `terminal`, and the field on `decide` and `retract_message`: who asked without a session (24 December 2026) |
