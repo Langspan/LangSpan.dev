@@ -72,29 +72,6 @@ fn every_command_the_skill_names_is_in_the_help() {
     }
 }
 
-/// A lead that read only `--help` ran one land at a time for a day, waiting
-/// a full gate for each, because nothing there said that lands waiting
-/// during a gate are gated together (field report, 21 Dec 2026).
-#[test]
-fn help_says_that_concurrent_lands_share_a_gate() {
-    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--help")
-        .output()
-        .unwrap();
-    let help = String::from_utf8(output.stdout)
-        .unwrap()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        help.contains(
-            "Landings that wait while a gate runs are gated together, up to 8 in one run"
-        ),
-        "{help}"
-    );
-}
-
 fn help_has_command(help: &str, command: &str) -> bool {
     let words = command.split_whitespace().skip(1);
     let name: Vec<&str> = words
@@ -184,14 +161,13 @@ const UNKNOWN: &str = "unknown or incomplete command; run `langspan --help`";
 /// at the edges of each command's form: an unknown host, words after `--`.
 #[test]
 fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
-    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact` and `workspace remove`";
+    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `compact` and `workspace remove`";
     let symbol = "option --symbol is not valid for this command";
     let tag = "option --tag is not valid for this command";
     let cases: &[(&[&str], &str)] = &[
         (&["status", "--apply"], apply),
         (&["install", "x", "--apply"], apply),
         (&["hooks", "install", "no-such-host", "--apply"], apply),
-        (&["land", "--apply", "--", "w"], apply),
         (&["guidance", "--apply", "--", "install"], apply),
         (&["compact", "x", "--apply"], apply),
         (&["workspace", "remove", "w", "x", "--apply"], apply),

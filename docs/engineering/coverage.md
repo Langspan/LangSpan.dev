@@ -16,12 +16,11 @@ it, for the reason its definition gives.
 | UX-002 | [Hitstop](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
 | UX-003 | [Impact frame](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
 | UX-004 | [Perceived latency](../engineering-standard.md#engineering-and-product-principles) | performance-engineering, terminal-design, usability-research, web-design-engineering | test: `tests/coordinator/hot_path_bench/bench.rs` |
-| UX-005 | [Optimistic UI](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/land/landing.rs` |
 | UX-006 | [Graceful degradation](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/hosts/spool.rs` |
 | UX-007 | [Progressive disclosure](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/setup/guide.rs` |
 | UX-008 | [Information scent](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
-| SYS-001 | [Liveness](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/landing.rs` |
-| SYS-002 | [Deadlock freedom](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/landing.rs` |
+| SYS-001 | [Liveness](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/line_by_itself.rs` |
+| SYS-002 | [Deadlock freedom](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/own_folders.rs` |
 | SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency | test: `tests/coordinator/messages/output.rs` |
 | VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | defect-diagnosis, delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` |
 | EXE-001 | [Ambitious objectives](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review |
@@ -89,8 +88,8 @@ it, for the reason its definition gives.
 | PAR-002 | [Critical path](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `crates/langspan-core/tests/core.rs` |
-| PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
-| PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
+| PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `crates/langspan-core/tests/core/properties.rs` |
+| PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/own_folders.rs` |
 | PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | defect-diagnosis, multi-agent-scaling | review |
 | PAR-008 | [Adaptive decomposition](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
@@ -118,4 +117,4 @@ it, for the reason its definition gives.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering | review |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill and 29 have an acceptance criterion that runs in a test suite.
+Of 104 principles, 104 are defined with examples, 104 are carried by a skill and 28 have an acceptance criterion that runs in a test suite.

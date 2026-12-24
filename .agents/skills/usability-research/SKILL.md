@@ -10,7 +10,7 @@ misled them. More help text is not a fix.
 
 ## Load
 
-From the [catalog](../../../docs/engineering/catalog.md): UX-001 to UX-008,
+From the [catalog](../../../docs/engineering/catalog.md): UX-001 to UX-004, UX-006 to UX-008,
 DES-001, DES-013, DES-016 to DES-019, TUI-001 to TUI-004 and ORG-010 Feature
 map. The onboarding
 [stretch target](../../../docs/engineering.md#stretch-targets) defines its

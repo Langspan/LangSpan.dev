@@ -64,10 +64,9 @@ const USAGE: &str = "Check that a green test result is real.
       A cfg newly gating a test that does not always hold flags
       (`new_cfg_gate`). A test renamed with an unchanged body is listed as
       renamed, not as a finding, unless a `::`-suffix of its full nextest
-      name matches a `test(...)` filter in .config/nextest.toml or an
-      entry of the landing quarantine (its full name, in its binary), at
-      the base or head, or either file cannot be read
-      (`renamed_into_filter`, or `renamed_into_quarantine`). If a `git
+      name matches a `test(...)` filter in .config/nextest.toml
+      at the base or head, or that file cannot be read
+      (`renamed_into_filter`). If a `git
       grep` lookup fails, what it was for is flagged and `engine_warning`
       says so.
 
@@ -1685,7 +1684,6 @@ mod tests {
             "renamed_test_file",
             "new_ignore_marker",
             "new_cfg_gate",
-            "renamed_into_quarantine",
             "renamed_into_filter",
             "changed_ci_or_selection",
             "parse_engine_incomplete",

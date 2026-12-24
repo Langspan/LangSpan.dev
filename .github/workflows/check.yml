@@ -34,12 +34,8 @@ env:
   # the build cache doesn't keep it. The cache action used before set this
   # itself.
   CARGO_INCREMENTAL: 0
-  # scripts/check.sh: a push to main and a manual run run
-  # the demonstration on the
-  # debug binary the tests built; a pull request's fast lane leaves it to
-  # them. Nothing reads a release binary there, and the release
-  # workflow builds its own, so only the nightly run also builds the release
-  # binary and runs the demonstration on it, once a day.
+  # scripts/check.sh: only the nightly run also builds the release binary; the
+  # release workflow builds its own.
   LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}
   # The lanes (docs/development-process.md#which-tests-run-when). A pull
   # request runs the fast lane on Linux: format, dependency policy, lint
@@ -47,7 +43,7 @@ env:
   # passes at once there. A main push runs the full lane
   # on Linux; macOS runs after merge on main in macos-postmerge.yml.
   # The nightly run and a manual run take the full
-  # lane on both: every test (`ci` profile) and the demonstration. Landings
+  # lane on both: every test (`ci` profile). Landings
   # reach main through `langspan land`'s Tier 1 gate. The full lane builds once per platform
   # (the `build` lane: every check but the tests, which it archives) and runs
   # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
@@ -269,7 +265,7 @@ jobs:
           "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
@@ -716,7 +712,7 @@ jobs:
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       # Without the portable checks, which Linux runs.
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst

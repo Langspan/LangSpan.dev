@@ -121,7 +121,7 @@ fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first(
 }
 
 /// Review comment 4711375989: a briefing whose lines do not all fit its
-/// budget leaves some peers out ("more session(s) not shown"). Those were
+/// budget leaves some peers out ("other session(s)"). Those were
 /// never placed in the model's context, so they are not told: the next
 /// prompt names them, though nothing about them changed, and the peers that
 /// were shown are not repeated.
@@ -142,7 +142,7 @@ fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
     f.wait_for_repository();
     let first = f.start_session(ALICE);
     let context = first.context().expect("the start carries a briefing");
-    assert!(context.contains("more session(s) not shown"), "{context}");
+    assert!(context.contains("other session(s)"), "{context}");
     let unshown: Vec<&String> = peers
         .iter()
         .filter(|peer| !context.contains(&line(peer)))

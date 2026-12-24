@@ -58,11 +58,6 @@ fn stale_agent_recovery_names_its_rust_transitions() {
 }
 
 #[test]
-fn concurrent_landing_and_promotion_names_its_rust_transitions() {
-    check_rust_transitions("concurrent-landing-and-promotion");
-}
-
-#[test]
 fn tier1_and_rust_agree_on_model_references() {
     let root = support::scratch_dir("ls-model-refs");
     let model = root.join("docs/evidence/models/fixture");

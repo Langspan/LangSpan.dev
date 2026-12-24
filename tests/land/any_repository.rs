@@ -11,7 +11,7 @@ const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
 
 impl World {
-    fn put(&self, files: &[(&str, &str)]) {
+    pub(crate) fn put(&self, files: &[(&str, &str)]) {
         for (file, text) in files {
             let file = self.person().join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -19,7 +19,7 @@ impl World {
         }
     }
 
-    fn project(&self, files: &[(&str, &str)]) {
+    pub(crate) fn project(&self, files: &[(&str, &str)]) {
         self.put(files);
         let person = self.person();
         git(&person, &["add", "."]);
@@ -174,7 +174,7 @@ fn a_main_that_takes_no_pushes_is_asked_once() {
     let said = agent.commits(&folder, "b.txt");
     let plain = "takes no pushes from here";
     assert!(
-        said.contains(plain) && said.contains("Tell the person"),
+        said.contains(plain) && said.contains("gh pr create") && said.contains("Tell the person"),
         "{said}"
     );
     let called = world.place().join("waiting");
@@ -498,7 +498,7 @@ fn a_project_with_submodules_is_told_so() {
 }
 
 impl World {
-    fn without_settings(&self, files: &[(&str, &str)]) {
+    pub(crate) fn without_settings(&self, files: &[(&str, &str)]) {
         git(&self.person(), &["rm", "-rq", ".langspan"]);
         self.project(files);
     }

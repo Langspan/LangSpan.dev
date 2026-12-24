@@ -65,7 +65,6 @@ jobs:
             scripts/check.sh
             scripts/test-foreign-home.sh
             .config/nextest.toml
-            scripts/demo-two-developers.sh
             scripts/ci-changes.sh
             scripts/install-ci-tools.sh
             .github/workflows/macos-postmerge.yml

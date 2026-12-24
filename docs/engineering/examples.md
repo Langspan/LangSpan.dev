@@ -12,7 +12,6 @@ these to its task.
 | UX-002 | Distinct feedback that doesn't block, after a confirmed landing or recovery. | Freezing input, delaying execution or celebrating every event. |
 | UX-003 | A genuinely blocked operation is unmistakable. | Flashing all routine activity, or relying on color alone. |
 | UX-004 | Show the actual holder, queue stage, elapsed time and running check. | Fake progress, or a faster spinner presented as faster execution. |
-| UX-005 | Show a requested selection as pending and correct it on failure. | Announcing an unconfirmed write, push or release as complete. |
 | UX-006 | Mark the coordinator snapshot stale, keep safe reads, and show GitHub data as unavailable on its own. | Disabling admission safety, or making up missing metrics. |
 | UX-007 | Show the setup plan first, the full configuration on demand, and the evidence from a landing on request. | Dumping every option at once, or hiding a risk until too late. |
 | UX-008 | Name a view "Refusals" and say why an edit was held. | Vague navigation such as "Solutions", or an opaque ID as the only label. |
@@ -126,8 +125,6 @@ Everyday analogies from SRC-003 that make the vocabulary memorable:
   emergency banner.
 - Perceived latency: two identical two-second waits, one blank and one with
   progress; placeholders; mirrors beside elevators.
-- Optimistic UI: likes, sent messages shown at once, cards that move
-  immediately, with undo and an explanation on failure.
 - Graceful degradation: offline maps without traffic, an escalator that
   becomes stairs, playback that continues when recommendations fail.
 - Progressive disclosure: one camera button, with advanced settings behind

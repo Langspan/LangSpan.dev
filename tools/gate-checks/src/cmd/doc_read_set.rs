@@ -15,7 +15,6 @@ const MODEL_READMES: &[&str] = &[
     "docs/evidence/models/lease-ownership/README.md",
     "docs/evidence/models/stale-agent-recovery/README.md",
     "docs/evidence/models/conflicting-edits/README.md",
-    "docs/evidence/models/concurrent-landing-and-promotion/README.md",
 ];
 const TOOL_COUNT_EXTRA: &[&str] = &[
     "README.md",

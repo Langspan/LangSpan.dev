@@ -111,12 +111,11 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Hitstop | Give a consequential action a brief, distinct response without blocking input. | Convention: a reviewer judges whether the feedback is noticeable. |
 | Impact frame | A change that needs attention breaks the routine pattern; routine refreshes stay quiet. | Convention: a reviewer judges the interruption's importance. |
 | Perceived latency | Cut elapsed time first, then show real progress. | `tests/coordinator/hot_path_bench/bench.rs`. |
-| Optimistic UI | Separate requested, pending and confirmed; "landed" means a confirmed ref update. | `tests/land/landing.rs`. |
 | Graceful degradation | Isolate a failure and name what is lost; protected writes keep their policy. | `tests/hosts/spool.rs`. |
 | Progressive disclosure | Show what the current decision needs, without hiding a consequential risk. | `tests/setup/guide.rs`. |
 | Information scent | Name actions after the user's goal. | Convention: an unfamiliar reviewer finds a blocked edit's cause unaided. |
-| Liveness | Useful work eventually progresses under stated assumptions. | `tests/land/landing.rs`. |
-| Deadlock freedom | Define who holds what, acquisition order and recovery. | `tests/land/landing.rs`. |
+| Liveness | Useful work eventually progresses under stated assumptions. | `tests/land/line_by_itself.rs`. |
+| Deadlock freedom | Define who holds what, acquisition order and recovery. | `tests/land/own_folders.rs`. |
 | Linearizability | Define the instant an operation takes effect. | `tests/coordinator/messages/output.rs`. |
 | Vacuous truth | A check that evaluates nothing passes; count what ran. | `tests/ci_workflows.rs`. |
 
@@ -168,8 +167,8 @@ On the website (owner, 4 December 2026, [SRC-001](engineering/sources.md#registr
 | Critical path | Clear a shared blocker before fanning out. | Convention: record the blocker. |
 | Role separation | One lead dispatches; workers take bounded pieces. | Convention: a person checks `.claude/agents/lead.md`'s tools when they change. |
 | Externalized shared state | Ownership and progress live in the coordinator, linked by IDs. | `crates/langspan-core/tests/core.rs`. |
-| Contention-aware coordination | Short, expiring claims; accept results only from the current claim. | `tests/land/landing.rs`. |
-| Isolation and integration | Always verify the combined tree. | `tests/land/landing.rs`. |
+| Contention-aware coordination | Short, expiring claims; accept results only from the current claim. | `crates/langspan-core/tests/core/properties.rs`. |
+| Isolation and integration | Always verify the combined tree. | `tests/land/own_folders.rs`. |
 | Partitioned diagnosis | Narrow a failure against a trusted reference, then check the whole. | Convention: record the reference. |
 | Adaptive decomposition | Split only into subtasks with their own checks. | Convention: record each check. |
 | Checker-driven completion | Done means an independent check passed on the exact tree. | Convention: report the check and tree. |

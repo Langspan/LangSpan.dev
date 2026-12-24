@@ -69,7 +69,7 @@ fn command_names(forms: &[&str]) -> BTreeSet<String> {
 }
 
 /// Whether `page` names `langspan NAME` as a whole command, not as the start
-/// of a longer one (`langspan land` in `langspan land-queue`).
+/// of a longer one (`langspan check` in `langspan check-in`).
 fn names_command(page: &str, name: &str) -> bool {
     let needle = format!("langspan {name}");
     page.match_indices(&needle).any(|(at, _)| {
@@ -89,14 +89,14 @@ fn the_command_name_reader_groups_subcommands_only() {
         "policy set w conflict refuse --request-id r1",
         "status --mine",
         "status --all",
-        "land w --onto main --name n b",
+        "land COMMIT",
         "land",
     ];
     let names: Vec<String> = command_names(&forms).into_iter().collect();
     let expected = ["graph map", "graph references", "land", "policy", "status"];
     assert_eq!(names, expected);
     assert!(names_command("Run `langspan land`.", "land"));
-    assert!(!names_command("Run `langspan land-queue`.", "land"));
+    assert!(!names_command("Run `langspan check-in`.", "check"));
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn the_command_reference_names_every_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
     let names = command_names(COMMANDS);
-    assert!(names.len() > 50, "read only {} commands", names.len());
+    assert!(names.len() > 40, "read only {} commands", names.len());
     let missing: Vec<&String> = names
         .iter()
         .filter(|name| !names_command(&page, name))
