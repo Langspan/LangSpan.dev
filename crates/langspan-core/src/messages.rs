@@ -617,7 +617,7 @@ pub(crate) fn retract(
     {
         return Err(error(
             "sender_not_in_workspace",
-            "The withdrawing session belongs to another workspace; withdraw from the session that sent it, or leave out the sender to withdraw as the owner",
+            "The withdrawing session belongs to another workspace; name the session of this one that sent the message",
         ));
     }
     let Some(message) = sent_message(state, workspace_id, from, message_id) else {
@@ -983,7 +983,7 @@ pub(crate) fn decide_send_message(
     {
         return Err(error(
             "sender_not_in_workspace",
-            "The sending session belongs to another workspace; send from a session of this one, or leave out the sender to send as the owner",
+            "The sending session belongs to another workspace; send from a session of this one; `langspan session start` registers one",
         ));
     }
     let to = match to {
