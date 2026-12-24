@@ -9,6 +9,7 @@ use std::{
 };
 
 const CHILD_CWD: &str = "LS_IDENTITY_TEST_CWD";
+const HARMLESS: &str = "LANGSPAN_TEST_HARMLESS_GIT_VARIABLE";
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -85,11 +86,6 @@ fn without_git(cwd: &Path) -> bool {
     found.is_some()
 }
 
-/// A suite run from a Git hook inherits its variables.
-fn redirected() -> bool {
-    std::env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(b"GIT_"))
-}
-
 fn agrees(cwd: &Path) -> Option<Identity> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let expected = asked(cwd);
@@ -105,7 +101,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     let main = scratch.repo("main");
     for dir in [&main, &main.join("src"), &main.join("src/deep")] {
         assert_eq!(agrees(dir).unwrap().root, main);
-        assert_eq!(without_git(dir), cfg!(unix) && !redirected());
+        assert_eq!(without_git(dir), cfg!(unix), "unset GIT_ variables");
     }
 
     let linked = scratch.0.join("linked");
@@ -130,7 +126,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     );
     for dir in [&main, &linked, &detached, &detached.join("src")] {
         agrees(dir).unwrap();
-        assert_eq!(without_git(dir), cfg!(unix) && !redirected());
+        assert_eq!(without_git(dir), cfg!(unix), "unset GIT_ variables");
     }
     let link = scratch.0.join("by-link");
     git(&main, &["worktree", "add", "-q", link.to_str().unwrap()]);
@@ -268,7 +264,8 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
 fn answers_as_git_does_in_this_environment() {
     if let Some(cwd) = std::env::var_os(CHILD_CWD) {
         agrees(Path::new(&cwd));
-        assert!(!without_git(Path::new(&cwd)));
+        let harmless = std::env::var_os(HARMLESS).is_some();
+        assert_eq!(without_git(Path::new(&cwd)), harmless && cfg!(unix));
     }
 }
 
@@ -281,12 +278,15 @@ fn git_variables_in_the_environment_are_followed() {
     let main_git = main.join(".git");
     let main_git = main_git.to_str().unwrap();
     let tree = main.to_str().unwrap();
-    let cases: [(&Path, &[(&str, &str)]); 5] = [
+    let cases: [(&Path, &[(&str, &str)]); 8] = [
         (&other, &[("GIT_DIR", main_git)]),
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
         (&main.join("src"), &[("GIT_CEILING_DIRECTORIES", tree)]),
         (&main, &[("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_EDITOR", "true")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_PAGER", "cat")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_TERMINAL_PROMPT", "0")]),
     ];
     for (cwd, variables) in cases {
         let out = Command::new(std::env::current_exe().unwrap())

@@ -779,9 +779,9 @@ fn a_moved_worktree_is_listed_where_it_is() {
     agrees(&first, &again);
 }
 
-fn in_one_second(before: fn(&Path), change: fn(&Path)) -> (Vec<u8>, Vec<u8>) {
+fn in_one_second(name: &str, before: fn(&Path), change: fn(&Path)) -> (Vec<u8>, Vec<u8>) {
     loop {
-        let checkout = Checkout::new("one-second");
+        let checkout = Checkout::new(name);
         let root = checkout.root();
         fs::write(root.join("one/old1"), "n").unwrap();
         next_second();
@@ -801,6 +801,7 @@ const LONG_AGO: Duration = Duration::from_secs(1_700_000_000);
 #[test]
 fn an_entry_renamed_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
     let (asked, plain) = in_one_second(
+        "one-second-rename",
         |root| times(&root.join("one"), SystemTime::UNIX_EPOCH + LONG_AGO),
         |root| {
             fs::rename(root.join("one/old1"), root.join("one/new1")).unwrap();
@@ -816,6 +817,7 @@ fn an_entry_renamed_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
 #[test]
 fn an_edit_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
     let (asked, plain) = in_one_second(
+        "one-second-edit",
         |root| times(&root.join("one/a.txt"), SystemTime::UNIX_EPOCH + LONG_AGO),
         |root| {
             fs::write(root.join("one/a.txt"), "z\n").unwrap();
