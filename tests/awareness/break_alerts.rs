@@ -661,8 +661,7 @@ fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
                      "before": "pub fn resize(width: u32) -> u32",
                      "after": "pub fn resize(width: u32, height: u32) -> u32",
                      "before_arity": {"min": 1, "max": 1, "receiver": false},
-                     "after_arity": {"min": 2, "max": 2, "receiver": false}}],
-        "dependents": ["src/main.rs"]}});
+                     "after_arity": {"min": 2, "max": 2, "receiver": false}}]}});
     let (code, text) = w.cli(&["request", &request.to_string(), "--json"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("interface_observed"), "{text}");

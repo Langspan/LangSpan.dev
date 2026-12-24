@@ -5,7 +5,7 @@ use langspan_core::{
     Briefing, Command, FileState, InflightSymbol, ObservedFile, Outcome, SourceOrigin, State,
     ToolIdentity, ToolResult, briefing_keys,
 };
-use records::{Brief, Change, ok, run};
+use records::{BriefPrepared, Change, ok, run};
 use std::collections::BTreeSet;
 
 const PEERS: usize = 100;
@@ -27,15 +27,22 @@ fn edited(state: &mut State, session: &str, paths: &[String], now: u64) {
     ));
 }
 
+fn changed_by_peers() -> impl Iterator<Item = String> {
+    (0..PEERS).map(|n| format!("p{n:03}"))
+}
+
 /// A hook's briefing: `keep` cuts it to what the hook's text had room for,
 /// and only that is confirmed as told.
 fn told(state: &mut State, now: u64, start: bool, keep: impl Fn(&mut Briefing)) -> Briefing {
-    let asked = Brief {
+    let asked = BriefPrepared {
         max_peers: 6,
         deliver: true,
         changes_only: !start,
         confirm: true,
-        ..Brief::default()
+        mentioned: changed_by_peers()
+            .map(|name| (name, BTreeSet::from(["src/mine.rs".to_owned()])))
+            .collect(),
+        ..BriefPrepared::default()
     };
     let mut briefing = match ok(run(state, &format!("b-{now}"), asked.of("me"), now)) {
         Outcome::Briefing { briefing } => briefing,
@@ -56,7 +63,7 @@ fn told(state: &mut State, now: u64, start: bool, keep: impl Fn(&mut Briefing)) 
 
 /// `me` and a hundred agents in one checkout.
 fn crowd() -> (State, Vec<String>) {
-    let peers: Vec<String> = (0..PEERS).map(|n| format!("p{n:03}")).collect();
+    let peers: Vec<String> = changed_by_peers().collect();
     let mut all: Vec<&str> = peers.iter().map(String::as_str).collect();
     all.push("me");
     (records::ready_with("main", "/repos/app", &all), peers)
@@ -161,7 +168,6 @@ fn changed_by_all(state: &mut State, peers: &[String], now: u64) -> Vec<String> 
                 workspace_id: "main".into(),
                 path: path.clone(),
                 changes: vec![change.of(peer.as_str(), "function", "signature_changed")],
-                dependents: vec!["src/mine.rs".into()],
                 unwatched: false,
             },
             now + n as u64,
@@ -209,7 +215,7 @@ fn a_write_is_refused_until_its_agent_heard_the_oldest_of_a_hundred_changes() {
             regions: Vec::new(),
             overwrites: Vec::new(),
             whole_file: Vec::new(),
-            called: Vec::new(),
+            called: peers.clone(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
         };
@@ -354,7 +360,7 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
             mentioned_in: vec!["src/mine.rs".into()],
             renamed_from: None,
         }],
-        mentioned: BTreeSet::new(),
+        mentioned: Default::default(),
     };
     let Outcome::Briefing { briefing } = ok(run(&mut state, "b1", brief, 3_000)) else {
         panic!("not a briefing");

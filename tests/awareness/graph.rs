@@ -2122,9 +2122,13 @@ fn rename_notice(w: &World) -> Option<Value> {
 
 /// The worktree's interface notice for `path`.
 fn notice_for(w: &World, path: &str) -> Option<Value> {
+    notice_in(w, "tree", path)
+}
+
+fn notice_in(w: &World, workspace: &str, path: &str) -> Option<Value> {
     let (_, status) = w.cli(&["status", "--json"]);
     let status: Value = serde_json::from_str(&status).unwrap();
-    status["outcome"]["state"]["interface_notices"]["tree"]
+    status["outcome"]["state"]["interface_notices"][workspace]
         .as_array()?
         .iter()
         .find(|notice| notice["path"] == path)
@@ -2476,35 +2480,48 @@ fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     );
 }
 
-/// Issue #194, second acceptance criterion: once Bob has written his caller
-/// in the checkout, the worktree's rename notice lists Bob's file among the
-/// files of other worktrees that mention the old name.
+/// Forty files call the function Alice renames. Bob works on the last of
+/// them, and his write calls nothing: only the index knows that his file does.
 #[test]
-fn a_rename_notice_lists_a_caller_written_later_in_another_worktree() {
-    let (w, _tree) = parse_config_renamed_in_another_worktree();
-    let before = rename_notice(&w).unwrap();
-    assert_eq!(before["dependents"], json!(["src/main.rs"]), "{before:#}");
-    bob_is_held_once(&w);
-    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
-    let listed = |notice: &Value, path: &str| {
-        notice["elsewhere"]
-            .as_array()
-            .is_some_and(|files| files.contains(&json!({"workspace_id": "app", "path": path})))
-    };
+fn a_rename_reaches_the_one_working_on_the_last_of_forty_callers() {
+    let callers: Vec<String> = (0..40).map(|n| format!("src/caller{n:02}.rs")).collect();
+    let mut files = PARSE_CONFIG.to_vec();
+    files.extend(
+        callers
+            .iter()
+            .map(|path| (path.as_str(), CALLS_PARSE_CONFIG)),
+    );
+    let w = World::with_files(Vec::new(), &files);
+    w.wait_for("app indexed", "references", "parse_config", |outcome| {
+        outcome["coverage"]["current_files"] == files.len()
+    });
+    w.edits("alice", "a1", "src/config.rs", LOAD_CONFIG);
     let deadline = Instant::now() + WAIT;
-    loop {
-        let notice = rename_notice(&w).unwrap();
-        if listed(&notice, "src/report.rs") {
-            assert!(listed(&notice, "src/main.rs"), "{notice:#}");
-            assert_eq!(notice["dependents"], json!(["src/main.rs"]), "{notice:#}");
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Bob's file never listed: {notice:#}"
-        );
+    while notice_in(&w, "app", "src/config.rs").is_none() {
+        assert!(Instant::now() < deadline, "no rename notice");
         std::thread::sleep(Duration::from_millis(100));
     }
+    let root = w.work();
+    let path = root.join(callers.last().unwrap());
+    let bob = |event: &str, tool: &str, input: Value| {
+        let event = json!({
+            "session_id": "bob", "cwd": root, "hook_event_name": event,
+            "tool_name": tool, "tool_use_id": tool, "tool_input": input,
+        });
+        let (coverage, reply, _) = w.hook_reply_in("app", &root, event, &[]);
+        format!("{coverage} {}", reply.unwrap_or_default())
+    };
+    let read = bob("PostToolUse", "Read", json!({"file_path": path}));
+    let text = "pub fn report() -> usize {\n    0\n}\n";
+    let write = bob(
+        "PreToolUse",
+        "Write",
+        json!({"file_path": path, "content": text}),
+    );
+    assert!(
+        read.contains("load_config") || write.contains("load_config"),
+        "never told: {read} {write}"
+    );
 }
 
 /// Alice commits her rename on her branch `feature`, and her session ends:
@@ -2668,31 +2685,6 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     );
 }
 
-/// Issue #217, third acceptance criterion: after Alice commits and ends,
-/// Bob's caller written in the checkout is listed among the rename notice's
-/// files of other worktrees.
-#[test]
-fn a_caller_written_after_a_committed_rename_is_listed_on_its_notice() {
-    let (w, tree) = parse_config_renamed_in_another_worktree();
-    alice_commits_the_rename_and_ends(&w, &tree);
-    bob_is_held_once(&w);
-    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let notice = rename_notice(&w).unwrap();
-        if notice["elsewhere"].as_array().is_some_and(|files| {
-            files.contains(&json!({"workspace_id": "app", "path": "src/report.rs"}))
-        }) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Bob's file never listed: {notice:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
 /// Roadmap D6 with D7, B10 and issue #217, in C#: Alice renames a public
 /// method in her worktree, commits on her branch and ends her session. The
 /// notice names the rename with its evidence, Bob's later write of a caller
@@ -2736,11 +2728,6 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
             &json!("LoadConfig"),
             &json!("same_body")
         ),
-        "{notice:#}"
-    );
-    assert_eq!(
-        notice["dependents"],
-        json!(["src/Program.cs"]),
         "{notice:#}"
     );
     alice_commits_the_rename_and_ends(&w, &tree);
@@ -2959,7 +2946,7 @@ mod library {
     }
 
     #[test]
-    fn a_rename_with_an_unchanged_body_is_one_renamed_change_for_the_old_names_dependents() {
+    fn a_rename_with_an_unchanged_body_is_one_renamed_change() {
         let (dir, mut index) = setup("rename");
         let caller = ("src/main.rs", "fn main() { api::fetch_user(1); }\n");
         let before = (
@@ -2990,7 +2977,6 @@ mod library {
             )
         );
         assert!(change[0].after_arity.is_some());
-        assert_eq!(notices[0].dependents, ["src/main.rs"]);
         assert_eq!(
             (
                 change[0].evidence.as_deref(),
@@ -3037,7 +3023,6 @@ mod library {
         let notices = pass(&dir, &mut index, &[("src/client.rs", api), CALLER]);
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert_eq!(notices[0].path, "src/client.rs");
-        assert_eq!(notices[0].dependents, ["src/main.rs"]);
         let mut moved: Vec<String> = notices[0]
             .changes
             .iter()
@@ -3142,7 +3127,6 @@ mod library {
                 .iter()
                 .all(|change| change.change == "removed")
         );
-        assert_eq!(notices[0].dependents, ["src/main.rs"]);
     }
 
     #[test]

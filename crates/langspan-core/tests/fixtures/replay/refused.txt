@@ -1,13 +1,13 @@
 4: events.jsonl line 13: invalid_event: A hook-run record must belong to the current daemon generation
 5: events.jsonl line 17: invalid_event: Intent must match its session's workspace and current generation
-6: events.jsonl line 75: invalid_event: Intent-ended event references no existing intent
+6: events.jsonl line 74: invalid_event: Intent-ended event references no existing intent
 7: events.jsonl line 18: invalid_event: A prompt record must belong to the current daemon generation
 8: events.jsonl line 19: invalid_event: Prompt targets must be recorded sorted and without repeats
 9: events.jsonl line 19: invalid_event: A prompt targets record must belong to the current daemon generation
-10: events.jsonl line 77: invalid_event: An adoption names two different sessions of its workspace
+10: events.jsonl line 76: invalid_event: An adoption names two different sessions of its workspace
 11: events.jsonl line 31: invalid_event: A stop record must belong to the current daemon generation
-12: events.jsonl line 45: invalid_event: A context record belongs to the current daemon generation and names at most 1 MiB
-13: events.jsonl line 43: session_not_found: Session is not registered; attach it to a workspace first
+12: events.jsonl line 44: invalid_event: A context record belongs to the current daemon generation and names at most 1 MiB
+13: events.jsonl line 42: session_not_found: Session is not registered; attach it to a workspace first
 14: events.jsonl line 24: invalid_event: A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest
 15: events.jsonl line 22: invalid_event: Granted lease must be active in its session's current workspace and generation with a positive deadline
 16: events.jsonl line 33: invalid_event: A lease-granted event cannot reuse an existing lease ID
@@ -18,16 +18,16 @@
 21: events.jsonl line 14: invalid_event: A policy record sets conflict to refuse, or to wait for 1 to 2000 milliseconds
 22: events.jsonl line 25: invalid_event: Observation must match its session's workspace and the current generation
 23: events.jsonl line 36: invalid_event: Observation names another session's admission
-24: events.jsonl line 71: invalid_event: A new uncoordinated change has not been delivered to any session
-25: events.jsonl line 73: invalid_event: An uncoordinated change is delivered to a session of its workspace
-26: events.jsonl line 54: invalid_git_oid: A Git object ID is 40 or 64 hexadecimal characters
-27: events.jsonl line 57: invalid_event: A turn is taken in the current generation, with a later deadline, for a target nobody holds
-28: events.jsonl line 58: invalid_event: A landing joins the line once, in the current generation, with later deadlines, while there is room
-29: events.jsonl line 59: invalid_event: Only a waiting landing is seen again, and never to an earlier time
-30: events.jsonl line 60: invalid_event: Only a held turn can be renewed, and never to an earlier deadline
-31: events.jsonl line 63: invalid_event: Only a waiting landing can leave the line
-32: events.jsonl line 65: invalid_event: Only a turn that is held can expire
-33: events.jsonl line 44: invalid_event: A delivery names 1 to 3 in-flight keys of at most 64 ASCII bytes
-34: events.jsonl line 81: invalid_event: A move names the workspace's current root and a different new one
-35: events.jsonl line 99: invalid_event: This session cannot take the pending handoff
-36: events.jsonl line 99: invalid_event: This session cannot take the pending handoff
+24: events.jsonl line 70: invalid_event: A new uncoordinated change has not been delivered to any session
+25: events.jsonl line 72: invalid_event: An uncoordinated change is delivered to a session of its workspace
+26: events.jsonl line 53: invalid_git_oid: A Git object ID is 40 or 64 hexadecimal characters
+27: events.jsonl line 56: invalid_event: A turn is taken in the current generation, with a later deadline, for a target nobody holds
+28: events.jsonl line 57: invalid_event: A landing joins the line once, in the current generation, with later deadlines, while there is room
+29: events.jsonl line 58: invalid_event: Only a waiting landing is seen again, and never to an earlier time
+30: events.jsonl line 59: invalid_event: Only a held turn can be renewed, and never to an earlier deadline
+31: events.jsonl line 62: invalid_event: Only a waiting landing can leave the line
+32: events.jsonl line 64: invalid_event: Only a turn that is held can expire
+33: events.jsonl line 43: invalid_event: A delivery names 1 to 3 in-flight keys of at most 64 ASCII bytes
+34: events.jsonl line 80: invalid_event: A move names the workspace's current root and a different new one
+35: events.jsonl line 98: invalid_event: This session cannot take the pending handoff
+36: events.jsonl line 98: invalid_event: This session cannot take the pending handoff

@@ -273,8 +273,6 @@ fn notice(
             workspace_id: "work".into(),
             path: path.into(),
             changes,
-            dependents: Vec::new(),
-            elsewhere: Vec::new(),
             by_session: by.map(str::to_owned),
             at_ms,
             generation,

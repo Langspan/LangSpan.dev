@@ -237,7 +237,6 @@
               "name": "send"
             }
           ],
-          "dependents": [],
           "generation": 1,
           "notice_id": "iface-rename",
           "path": "src/net.rs",
@@ -253,15 +252,6 @@
               "change": "signature_changed",
               "kind": "function",
               "name": "upload"
-            }
-          ],
-          "dependents": [
-            "src/client.rs"
-          ],
-          "elsewhere": [
-            {
-              "path": "src/caller.rs",
-              "workspace_id": "tree"
             }
           ],
           "generation": 1,

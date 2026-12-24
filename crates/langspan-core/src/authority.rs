@@ -53,7 +53,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::LeaveTurnQueue { .. }
         | Command::TurnQueue { .. }
         | Command::ObserveInterface { .. }
-        | Command::ObserveInterfaceDependents { .. }
         | Command::Remember { .. }
         | Command::ObserveNoteAnchors { .. }
         | Command::Forget { .. }

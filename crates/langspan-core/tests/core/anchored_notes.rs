@@ -328,7 +328,12 @@ fn brief(
             mcp: false,
             left: Vec::new(),
             inflight: Vec::new(),
-            mentioned: mentioned.iter().map(|name| (*name).into()).collect(),
+            mentioned: records::BriefPrepared::mentioned(
+                &mentioned
+                    .iter()
+                    .map(|name| (*name, &[][..]))
+                    .collect::<Vec<_>>(),
+            ),
         },
         now,
     );

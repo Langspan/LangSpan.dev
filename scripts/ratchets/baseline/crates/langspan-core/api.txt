@@ -125,10 +125,10 @@ MESSAGE_BRIEF_BYTES
 MESSAGE_BYTES
 MESSAGE_LINE_LIMIT
 MIN_RETENTION_DAYS
+Mentioned
 Message
 NOTE_BYTES
 NOTICE_CHANGES
-NOTICE_DEPENDENTS
 NameContext
 NameRef
 Note
@@ -231,7 +231,6 @@ WorkspaceGit
 WorkspaceId
 WorkspaceKept
 WorkspaceSummary
-WorktreeFile
 WrittenLines
 acting_session
 anchored
@@ -253,6 +252,7 @@ is_qualifier
 live_lease
 live_sessions
 live_workspaces
+names_changed_for
 owed_messages
 owner_grant_effect
 rank_definitions

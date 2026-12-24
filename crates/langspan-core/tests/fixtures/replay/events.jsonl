@@ -34,9 +34,8 @@
 {"type":"lease_expired","lease_id":"short-lease"}
 {"type":"write_refused","session_id":"bob","workspace_id":"work","kind":"commit_held","paths":["src/api.rs"],"peer_session_id":"alice","at_ms":70,"generation":1}
 {"type":"operation_observed","observation":{"observation_id":"observe-bob","session_id":"bob","workspace_id":"work","operation_id":"op-b2","source":"test","tool":"Edit","paths":["src/other.rs"],"result":"succeeded","lease_id":null,"lease_relation":"not_admitted","concurrent_holders":[],"observed_at_ms":71,"generation":1}}
-{"type":"interface_changed","notice":{"notice_id":"iface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"dependents":["src/client.rs"],"by_session":"alice","at_ms":80,"generation":1}}
-{"type":"interface_changed","notice":{"notice_id":"iface-rename","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}],"dependents":[],"by_session":null,"at_ms":80,"generation":1}}
-{"type":"interface_dependents_found","notice_workspace_id":"work","notice_id":"iface","files":[{"workspace_id":"tree","path":"src/caller.rs"}]}
+{"type":"interface_changed","notice":{"notice_id":"iface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"by_session":"alice","at_ms":80,"generation":1}}
+{"type":"interface_changed","notice":{"notice_id":"iface-rename","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}],"by_session":null,"at_ms":80,"generation":1}}
 {"type":"interface_alerted","session_id":"erin","notice_ids":["iface"]}
 {"type":"interface_notices_told","session_id":"erin","notice_ids":["iface"],"via":"briefing"}
 {"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}

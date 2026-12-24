@@ -235,7 +235,6 @@ cases! {
     TurnQueueLeft => "leave turn queue",
     TurnReleased => "release turn",
     InterfaceObserved => "observe interface",
-    InterfaceDependentsObserved => "observe interface dependents",
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
     Forgotten => "forget",
@@ -726,23 +725,12 @@ fn transcript_of_the_remaining_outcomes() {
         "r-f1",
         json!({"op": "observe_interface", "workspace_id": "w", "path": "src/lib.rs",
             "changes": [{"name": "parse", "kind": "function", "change": "signature_changed",
-                "before": "fn parse(input: &str) -> usize", "after": "fn parse(input: &[u8]) -> usize"}],
-            "dependents": []}),
+                "before": "fn parse(input: &str) -> usize", "after": "fn parse(input: &[u8]) -> usize"}]}),
     );
     let notice_id = notice["notice"]["notice_id"]
         .as_str()
         .unwrap_or("notice")
         .to_owned();
-    let other = t.base.join("other").display().to_string();
-    support::git_fixed_date(&t.work(), &["worktree", "add", "-q", "-b", "topic", &other]);
-    t.run(&["workspace", "add", "w2", &other, "--request-id", "r-ws2"]);
-    t.wait_for_scan("w2");
-    t.request(
-        "observe interface dependents",
-        "r-f2",
-        json!({"op": "observe_interface_dependents", "notice_workspace_id": "w",
-            "notice_id": notice_id, "workspace_id": "w2", "paths": ["src/lib.rs"]}),
-    );
     t.request(
         "acknowledge interface",
         "r-f3",
@@ -784,16 +772,20 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
+    let edited = json!({"version": 10, "request_id": "r-v3e", "command": {"op": "observe",
+        "session_id": "s1", "operation_id": "op-3e", "source": "cli", "tool": "Edit",
+        "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null}});
+    assert_eq!(t.run(&["request", &edited.to_string()]).0, Some(0));
     t.request(
-        "observe interface, listing a dependent",
+        "observe interface, a name removed",
         "r-v3i",
         json!({"op": "observe_interface", "workspace_id": "w", "path": "src/api.rs",
             "changes": [{"name": "parse", "kind": "function", "change": "removed",
-                "before": "fn parse(input: &str) -> usize"}],
-            "dependents": ["src/lib.rs"]}),
+                "before": "fn parse(input: &str) -> usize"}]}),
     );
     let mut held = admit("op-3i", "a", json!([]));
     held["session_id"] = json!("s3");
+    held["called"] = json!(["parse"]);
     held["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, interface held", "r-v3h", held);
     t.request(

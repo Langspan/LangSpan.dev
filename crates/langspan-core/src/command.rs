@@ -3,8 +3,6 @@
 //! banners group its variants by domain. Prepared adapter inputs are skipped
 //! both ways, so they never cross the wire.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
@@ -206,10 +204,10 @@ pub enum Command {
         /// on disk, is refused once as `stale_base`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         whole_file: Vec<String>,
-        /// The names the written text calls. A
-        /// write calling a name that another session's interface notice
-        /// changed is held as a write to a listed file is, before any scan
-        /// lists the file (issue #917).
+        /// The names the written text calls, to which the daemon adds the
+        /// changed names its index finds in the written files. A write that
+        /// uses a name another session's interface notice changed is held
+        /// (issue #917).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -298,18 +296,8 @@ pub enum Command {
         workspace_id: String,
         path: String,
         changes: Vec<InterfaceChange>,
-        dependents: Vec<String>,
         #[serde(default, skip_serializing_if = "crate::shared::is_false")]
         unwatched: bool,
-    },
-    /// Files of `workspace_id` that the index finds mention a name changed
-    /// by the notice `notice_id` of `notice_workspace_id`, another worktree
-    /// of the same repository (issue #194). Internal to the daemon's scan.
-    ObserveInterfaceDependents {
-        notice_workspace_id: String,
-        notice_id: String,
-        workspace_id: String,
-        paths: Vec<String>,
     },
     /// `symbol` anchors the note to the one indexed definition of that name
     /// in `paths` (or in the workspace when empty), roadmap E1. The daemon
@@ -739,9 +727,9 @@ pub enum Command {
         #[serde(default)]
         confirm_inflight: bool,
         inflight: Vec<InflightSymbol>,
-        /// Names of anchored notes that the session's files mention, as
-        /// the index found them (roadmap E1).
-        mentioned: BTreeSet<String>,
+        /// Which of the session's files mention an anchored note's name or
+        /// one another session changed, as the index found them.
+        mentioned: crate::Mentioned,
     },
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of

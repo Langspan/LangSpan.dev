@@ -468,7 +468,6 @@ impl Index {
                     private: false,
                 }
             })
-            .take(langspan_core::NOTICE_CHANGES)
             .collect::<Vec<_>>();
         let own = self.unreleased(workspace_id, path)?;
         let changes: Vec<InterfaceChange> = changes
@@ -477,22 +476,17 @@ impl Index {
                 !matches!(c.change.as_str(), "removed" | "renamed")
                     || !own.contains(&(c.name.clone(), c.kind.clone()))
             })
+            .take(langspan_core::NOTICE_CHANGES)
             .collect();
         if changes.is_empty() {
             return Ok(None);
         }
-        let names: Vec<&str> = changes
-            .iter()
-            .flat_map(|c| [Some(c.name.as_str()), c.after_name.as_deref()])
-            .flatten()
-            .collect();
         Ok(Some(Notice {
             unwatched: false,
             path: path.into(),
             pass: 0,
             before_digest,
             digest,
-            dependents: self.dependents(workspace_id, path, &names)?,
             changes,
         }))
     }
@@ -614,16 +608,10 @@ impl Index {
                 after_count: None,
             })
             .collect();
-        let names: Vec<&str> = changes.iter().map(|c| c.name.as_str()).collect();
         Ok(Some(Notice {
             unwatched: false,
             path: to.into(),
             pass: 0,
-            dependents: if exports {
-                self.dependents(workspace_id, from, &names)?
-            } else {
-                Vec::new()
-            },
             digest: format!("moved from {from}"),
             before_digest: digest,
             changes,

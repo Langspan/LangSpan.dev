@@ -62,8 +62,8 @@ pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use messages::reach::*;
 pub use messages::*;
-pub use notices::delivery::in_flight_delivered;
 pub(crate) use notices::delivery::*;
+pub use notices::delivery::{Mentioned, in_flight_delivered, names_changed_for};
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
@@ -492,27 +492,14 @@ fn decide_checked(
             workspace_id,
             path,
             changes,
-            dependents,
             unwatched,
         } => notices::decide_observe_interface(
             state,
             workspace_id,
             path,
-            (changes, dependents, *unwatched),
+            (changes, *unwatched),
             request_id,
             now_ms,
-        ),
-        Command::ObserveInterfaceDependents {
-            notice_workspace_id,
-            notice_id,
-            workspace_id,
-            paths,
-        } => notices::decide_observe_interface_dependents(
-            state,
-            notice_workspace_id,
-            notice_id,
-            workspace_id,
-            paths,
         ),
         Command::WorkspaceRegister { workspace_id, root }
         | Command::WorkspaceRegisterVerified {
@@ -736,13 +723,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             observation::apply_branch_observed(state, observation)?
         }
         Event::InterfaceChanged { notice } => notices::apply_interface_changed(state, notice)?,
-        Event::InterfaceDependentsFound {
-            notice_workspace_id,
-            notice_id,
-            files,
-        } => {
-            notices::apply_interface_dependents_found(state, notice_workspace_id, notice_id, files)?
-        }
         Event::InterfaceAlerted {
             session_id,
             notice_ids,

@@ -267,7 +267,6 @@ pub(super) fn index_worker(
                             workspace_id: of.workspace_id.clone(),
                             path: notice.path,
                             changes: notice.changes,
-                            dependents: notice.dependents,
                             unwatched: notice.unwatched,
                         },
                     );

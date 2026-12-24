@@ -4,13 +4,13 @@
 
 use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
-use langspan_core::NOTICE_DEPENDENTS;
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
 use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// Bytes of JSON one answer's callers take at most, a quarter of a frame.
 const CALLER_BYTES: usize = 16 * 1024;
+const NAMED_CALLERS: usize = 32;
 
 /// A `CheckCalls` answer: the break check of its calls (`check_calls`)
 /// with the peers' callers of its `renamed` names. With renamed names
@@ -89,7 +89,7 @@ impl RenameCallers {
 
 /// The files of each other worktree of `workspace_id`'s repository that
 /// differ from that worktree's `HEAD` and mention a name of `renamed`, at
-/// most `NOTICE_DEPENDENTS` per worktree and name, in workspace order. The
+/// most `NAMED_CALLERS` per worktree and name, in workspace order. The
 /// index proposes files, and Git is asked only where it proposes one; each
 /// is read on disk before it is named. What Git and the disk have not
 /// answered by `deadline` is named as the index has it, `unconfirmed`. A
@@ -138,14 +138,14 @@ pub(in crate::daemon) fn peer_callers(
         let mut by_name = vec![Vec::new(); renamed.len()];
         let mut remaining = dirty.iter();
         'batches: while Instant::now() < deadline
-            && by_name.iter().any(|paths| paths.len() < NOTICE_DEPENDENTS)
+            && by_name.iter().any(|paths| paths.len() < NAMED_CALLERS)
         {
-            let batch: Vec<_> = remaining.by_ref().take(NOTICE_DEPENDENTS).collect();
+            let batch: Vec<_> = remaining.by_ref().take(NAMED_CALLERS).collect();
             if batch.is_empty() {
                 break;
             }
             for (name, paths) in renamed.iter().zip(&mut by_name) {
-                if paths.len() == NOTICE_DEPENDENTS {
+                if paths.len() == NAMED_CALLERS {
                     continue;
                 }
                 if Instant::now() >= deadline {
@@ -159,7 +159,7 @@ pub(in crate::daemon) fn peer_callers(
                     }
                     if still_mentions(&registration.root, &path, &digest, name, deadline) {
                         paths.push(path);
-                        if paths.len() == NOTICE_DEPENDENTS {
+                        if paths.len() == NAMED_CALLERS {
                             break;
                         }
                     } else if !late(deadline) {
@@ -207,7 +207,7 @@ fn last_seen(
         .map(|(_, path)| path)
         .filter(|path| changed.as_ref().is_none_or(|now| now.contains(*path)))
         .filter(|path| root.join(path).is_file())
-        .take(NOTICE_DEPENDENTS)
+        .take(NAMED_CALLERS)
         .cloned()
         .collect()
 }
@@ -412,7 +412,7 @@ mod tests {
             name: format!("name_{name}"),
             worktree: format!("/work/tree-{worktree}"),
             sessions: vec!["claude-code.bob".into()],
-            paths: (0..NOTICE_DEPENDENTS)
+            paths: (0..NAMED_CALLERS)
                 .map(|n| format!("src/{}/{n}.rs", "d".repeat(400)))
                 .collect(),
             unconfirmed: false,
@@ -478,7 +478,7 @@ mod tests {
         let database = scratch.0.join("graph.sqlite3");
         let mut index = crate::graph::Index::open(&database).unwrap();
         let state = state(&[("main", &main), ("tree", &tree)]);
-        let paths: Vec<_> = (0..=NOTICE_DEPENDENTS)
+        let paths: Vec<_> = (0..=NAMED_CALLERS)
             .map(|n| format!("src/caller_{n:03}.rs"))
             .collect();
         let dirty: Vec<_> = paths.iter().map(String::as_str).collect();
@@ -495,7 +495,7 @@ mod tests {
         );
         let callers = in_time(&state, &index, &["parse_config".into()]).unwrap();
         assert_eq!(callers.len(), 1);
-        assert_eq!(callers[0].paths, paths[..NOTICE_DEPENDENTS]);
+        assert_eq!(callers[0].paths, paths[..NAMED_CALLERS]);
 
         db.execute(
             "UPDATE files SET digest = scan_digest WHERE workspace_id = 'tree' AND path = ?1",

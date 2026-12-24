@@ -737,56 +737,38 @@ recorded one delivery. The following prompt omitted it. A separate writable
 reader saw the rename on both builds. Repeat the check with
 `cargo test --test awareness graph::inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
 
-**Dependents in other worktrees (added later, issue #194).** A notice's
-`dependents` are files of its own workspace, fixed when the notice is
-recorded. A notice also keeps `elsewhere`: files of other worktrees of the
-same repository, each `{workspace_id, path}`, that mention a changed name
-(other than an addition), the notice's own path left out as in its own
-worktree. After each scan of a worktree, the state owner reads that
-worktree's index for the names of every held notice of the other worktrees
-of its repository from this generation and within the briefing horizon, and
-records the files not yet listed through `observe_interface_dependents`
-(event `interface_dependents_found`), at most 32 per notice. The index
-lags the scan by a pass, so a file written after the notice is listed a scan
-or two later, and one that mentioned the name before the notice is listed at
-the worktree's next scan. A replaced notice gains nothing. The paths are
-relative to the other worktree's root. Nothing of this leaves the machine
-([ADR 0042](0042-semantic-layer.md)). One command, one event, one outcome
-(`interface_dependents_observed`) and the optional `elsewhere` field: a
-store written by this build does not open in an earlier one
-([ADR 0015](0015-version-tolerance.md)), earlier stores open in this one, and
-the protocol stays at version 3. Tests:
-`a_rename_notice_lists_a_caller_written_later_in_another_worktree` in
-`tests/awareness/graph.rs`, and
-`another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap`
-and `files_found_for_a_replaced_notice_change_nothing_when_replayed` in
-`crates/langspan-core/tests/core/elsewhere.rs`. A file written after the change
-was committed on its worktree's branch is listed the same way (issue #217,
-`a_caller_written_after_a_committed_rename_is_listed_on_its_notice`); how
-long such a change alerts at write time is in
-[ADR 0029](0029-break-alerts-at-write-time.md).
+**Who uses a changed name is asked, not stored (24 December 2026).** A
+notice used to keep the files that mention its names: `dependents` in its own
+worktree and `elsewhere` in the others (issue #194), at most 32 of each. In a
+large repository the session working on the 33rd file was never told. The
+lists, the command `observe_interface_dependents` and its event are gone. When
+a session is briefed or asks to write, the daemon asks the index of that
+session's own worktree which of its files mention a name another session
+changed. The question grows with the files the session works on and the names
+changed in the last half hour, not with the repository. Tests:
+`a_rename_reaches_the_one_working_on_the_last_of_forty_callers` in
+`tests/awareness/graph.rs` and `interface_hold.rs` in
+`crates/langspan-core/tests/core/`.
 
 A session in another worktree is also briefed of the change once it has read
-or edited one of the files its worktree's scan listed in `elsewhere` (issue
-#881), through the same briefing as a notice of its
+or edited a file that mentions the name (issue #881), through the same briefing as a notice of its
 own worktree. Before this, only a write that held a call to the changed name
 told it. Test:
-`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`.
+`a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read`.
 It helps only when the change exists before the dependent file is written. The
 evidence of the live run was removed on 23 December 2026 and is in the Git
 history.
 
 A briefing can still come after the write, and a
 write-time alert reaches the agent with the write it is about. So admission
-holds a host's write to a file that a notice lists (its `dependents`, or its
-`elsewhere` files of the writer's worktree) when the writing session was not
+holds a host's write to a file that mentions a name a notice changed when the writing session was not
 yet told of that notice (issue #881). The refusal carries the notice and
 records it as told, with `via` `admission`, so the retry is admitted and no
 later briefing repeats it. This makes an invariant true by construction
-([C14](../invariants.md)): no write to a listed file is admitted from a
+([C14](../invariants.md)): no write to such a file is admitted from a
 session not yet told of the change. The cost is one refused tool call per
 notice a session had not been told. A write made before the change existed
-is not held: there was nothing to tell. A notice lists files by a name
+is not held: there was nothing to tell. A file is found by a name
 match, not a checked use, so the hold can stop a write to a file that only
 mentions the name; it is refused once.
 

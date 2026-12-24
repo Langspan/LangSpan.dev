@@ -231,7 +231,7 @@ fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
 
 struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
-    mentioned: &'a BTreeSet<String>,
+    mentioned: &'a crate::Mentioned,
     defer_messages: bool,
     left: &'a [String],
     /// Asked for at a start: whether every file is named or only this session's.
@@ -284,7 +284,7 @@ fn brief(
     let recent =
         recent.and_then(|every| peers::recent(state, &found.gone, &concerned, every, now_ms));
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &concerned, &[], now_ms)
+        interface_impacts(state, me, &concerned, mentioned, &[], now_ms)
             .filter(|(id, _)| {
                 !told_notices(state, session_id)
                     .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)
@@ -746,7 +746,7 @@ pub(crate) fn decide_brief(
             "What changed recently is told at a session's start, never mid-turn; leave out recent",
         ));
     }
-    let none = BTreeSet::new();
+    let none = crate::Mentioned::new();
     let (inflight, mentioned) = match command {
         Command::BriefPrepared {
             inflight,

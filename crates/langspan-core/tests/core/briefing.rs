@@ -1628,11 +1628,12 @@ fn brief_changes(state: &mut State, session: &str, id: &str, now: u64) -> Briefi
     match ok(run(
         state,
         id,
-        Brief {
+        records::BriefPrepared {
             max_peers: 8,
             deliver: true,
             changes_only: true,
-            ..Brief::default()
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
+            ..records::BriefPrepared::default()
         }
         .of(session),
         now,
@@ -1707,7 +1708,6 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
                 "fn save(x: &Item)",
                 "fn save(x: &Item, sync: bool)",
             )],
-            dependents: vec!["src/api.rs".into()],
             unwatched: false,
         },
         later + 1,

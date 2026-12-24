@@ -48,9 +48,8 @@
 {"id":"observe-bob","at_ms":71,"command":{"op":"observe","session_id":"bob","operation_id":"op-b2","source":"test","tool":"Edit","paths":["src/other.rs"],"result":"succeeded","lease_id":null}}
 #
 # The interface change and who hears of it.
-{"id":"iface","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"dependents":["src/client.rs"]}}
-{"id":"iface-rename","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}],"dependents":[]}}
-{"id":"iface-deps","at_ms":81,"command":{"op":"observe_interface_dependents","notice_workspace_id":"work","notice_id":"iface","workspace_id":"tree","paths":["src/caller.rs"]}}
+{"id":"iface","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}]}}
+{"id":"iface-rename","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}]}}
 {"id":"alerted-erin","at_ms":82,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
 {"id":"shown-erin","at_ms":83,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
 {"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}}

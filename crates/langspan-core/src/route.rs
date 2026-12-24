@@ -87,7 +87,6 @@ impl Command {
             | Command::ReleaseTurn { .. }
             | Command::LeaveTurnQueue { .. }
             | Command::ObserveInterface { .. }
-            | Command::ObserveInterfaceDependents { .. }
             | Command::Remember { .. }
             | Command::ObserveNoteAnchors { .. }
             | Command::Forget { .. }

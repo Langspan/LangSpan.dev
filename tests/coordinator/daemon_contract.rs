@@ -210,7 +210,7 @@ fn steady_len_counts_each_varying_number_as_one_digit() {
 }
 
 #[test]
-fn a_coordinator_out_of_open_files_goes_on_once_connections_end() {
+fn a_coordinator_short_of_open_files_answers_every_connection() {
     let mut program = Process::new("/bin/sh");
     let limited = r#"ulimit -n 64 && exec "$0" "$@""#;
     program.args(["-c", limited, env!("CARGO_BIN_EXE_langspan")]);
@@ -227,7 +227,11 @@ fn a_coordinator_out_of_open_files_goes_on_once_connections_end() {
     let open: Vec<_> = (0..120).map(connect).collect();
     let status = daemon.call("while-full", Command::Status);
     assert!(matches!(status, Outcome::Status { .. }), "{status:?}");
-    drop(open);
+    for (at, mut stream) in open.into_iter().enumerate() {
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.contains("read_timeout"), "connection {at}: {reply:?}");
+    }
 }
 
 fn error_code(outcome: &Outcome) -> &str {

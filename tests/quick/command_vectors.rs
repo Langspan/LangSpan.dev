@@ -56,7 +56,6 @@ vectors! {
         LeaveTurnQueue => "leave-turn-queue-command-v10.json",
         TurnQueue => "turn-queue-command-v10.json",
         ObserveInterface => "observe-interface-command-v10.json",
-        ObserveInterfaceDependents => "observe-interface-dependents-command-v10.json",
         Remember => "remember-command-v10.json",
         ObserveNoteAnchors => "observe-note-anchors-command-v10.json",
         Forget => "forget-command-v10.json",

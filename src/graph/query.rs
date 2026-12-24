@@ -24,30 +24,30 @@ const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported, dig
 /// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
 /// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
-    /// Files of `workspace_id` mentioning any of `names`, other than `except`,
-    /// in path order, at most `NOTICE_DEPENDENTS` (issue #194).
-    pub(crate) fn dependents(
+    /// Which of the files `among` mention which of `names`.
+    pub(crate) fn mentioned_among(
         &self,
         workspace_id: &str,
-        except: &str,
-        names: &[&str],
-    ) -> Result<Vec<String>, Failure> {
-        if names.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.query_all(
-            "SELECT DISTINCT path FROM mentioned
-             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
-               AND path != ?3
-             ORDER BY path LIMIT ?4",
+        names: &BTreeSet<String>,
+        among: &[String],
+    ) -> Result<langspan_core::Mentioned, Failure> {
+        let rows: Vec<(String, String)> = self.query_all(
+            "SELECT n.value, f.path FROM json_each(?3) d
+             CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
+             CROSS JOIN json_each(?2) n
+             CROSS JOIN mentions m ON m.name = n.value AND m.content = f.content",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
-                except,
-                langspan_core::NOTICE_DEPENDENTS as i64
+                serde_json::to_string(among)?
             ],
-            |r| r.get(0),
-        )
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let mut found = langspan_core::Mentioned::new();
+        for (name, path) in rows {
+            found.entry(name).or_default().insert(path);
+        }
+        Ok(found)
     }
 
     pub(crate) fn inflight_callers(
@@ -424,7 +424,7 @@ mod tests {
     use super::Index;
 
     #[test]
-    fn dependents_leave_out_the_file_itself() {
+    fn only_an_asked_file_that_mentions_an_asked_name_is_found() {
         let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -438,9 +438,12 @@ mod tests {
                  INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');",
             )
             .unwrap();
+        let names = ["bar", "foo"].map(str::to_owned).into();
         assert_eq!(
-            index.dependents("w", "a.rs", &["foo"]).unwrap(),
-            vec!["b.rs"]
+            index
+                .mentioned_among("w", &names, &["b.rs".into(), "c.rs".into()])
+                .unwrap(),
+            [("foo".to_owned(), ["b.rs".to_owned()].into())].into()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

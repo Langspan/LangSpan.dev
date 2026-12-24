@@ -13,7 +13,7 @@ use crate::{
     Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile, Policy,
     PolicyCase, RefusalKind, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome,
     SourceOrigin, Stamp, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult,
-    Workspace, WorkspaceGit, WorktreeFile,
+    Workspace, WorkspaceGit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -295,13 +295,6 @@ pub enum Event {
     },
     InterfaceChanged {
         notice: InterfaceNotice,
-    },
-    /// Files of another worktree found to mention a held notice's changed
-    /// names (issue #194).
-    InterfaceDependentsFound {
-        notice_workspace_id: String,
-        notice_id: String,
-        files: Vec<WorktreeFile>,
     },
     Remembered {
         note: Note,
