@@ -502,12 +502,12 @@ fn user_install(
         own_folders::leftover(&home.home, &state_dir, purge, (install, hosts.is_none()))?;
     let status_line = options.remove("--statusline");
     if status_line.is_some() && !install {
-        return Err(
-            "--statusline is valid only for `install`; `uninstall` always removes LangSpan's status line"
-                .into(),
-        );
+        return Err("--statusline is valid only for `install`".into());
     }
     let grok_choice = grok_flag::take(options)?;
+    if let Some(name) = options.keys().next() {
+        return Err(format!("option {name} is not valid for this command").into());
+    }
     let grok_only = grok_flag::allows_empty(grok_choice);
     let every_host = !install && hosts.is_none();
     let vendors: Vec<Vendor> = match hosts {

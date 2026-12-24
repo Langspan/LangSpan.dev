@@ -7,7 +7,7 @@ comment	sh	185
 fn	crates/langspan-core/src/briefing.rs decide_brief	210
 fn	crates/langspan-core/src/lib.rs apply	241
 fn	crates/langspan-core/src/lib.rs decide_checked	480
-fn	src/briefing/render.rs render_peers_placed	259
+fn	src/briefing/render.rs render_peers_placed	255
 fn	src/cli/doctor.rs findings	197
 fn	src/cli/doctor.rs user_level_findings	165
 fn	src/cli/render.rs print_human	408

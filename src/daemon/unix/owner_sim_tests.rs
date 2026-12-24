@@ -303,6 +303,7 @@ fn run_seed(seed: u64) -> Reach {
         idle_limit: (ending == Ending::Idle).then_some(idle_limit),
         clients: Arc::downgrade(&clients),
         activity: activity.clone(),
+        is_landing: Arc::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let connected = clients.clone();
