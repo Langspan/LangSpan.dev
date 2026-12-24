@@ -234,7 +234,7 @@ mod tests {
             let (live, _) = live_of(&state, &asked, size);
             for name in &asked {
                 let n: usize = name.trim_start_matches("claude-code.s").parse().unwrap();
-                let expected = n % 7 != 0 && n % 5 != 0 && n % 3 != 0;
+                let expected = [7, 5, 3].iter().all(|by| !n.is_multiple_of(*by));
                 assert_eq!(live.has(name), expected, "{name} by pages of {size}");
             }
         }
