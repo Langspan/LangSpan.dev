@@ -384,23 +384,27 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &lane-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && '0' || '2' }}
-      - name: Install the toolchain from rust-toolchain.toml
+      - &toolchain
+        name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
           rustup toolchain install
           rustc --version
       # As in the build job, which alone saves it.
-      - name: Restore the gate-checks build
+      - &gate-checks-build
+        name: Restore the gate-checks build
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-      - name: Decide what the change touches
+      - &changes
+        name: Decide what the change touches
         id: changes
         env:
           EVENT: *check-event
@@ -430,6 +434,33 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: lint
         run: sh scripts/check.sh
+      # As the build job, except that clippy builds no langspan binary: what
+      # shows this run linted is langspan-core's lint output.
+      - name: Prune the build cache and check its size
+        id: size
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        env:
+          LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
+        run: bash scripts/ci-cache-prune.sh 'debug/build/langspan-core/*/out/liblangspan_core-*.rmeta'
+      - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.keys.outputs.build }}
+  # tools/gate-checks and tools/release-smoke, beside the lint and build jobs.
+  linux-gate-checks:
+    needs: lane
+    env: *lane-env
+    name: Linux gate-checks
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
+    permissions:
+      contents: read
+    steps:
+      - *lane-checkout
+      - *toolchain
+      - *gate-checks-build
+      - *changes
       - name: Install the test runner
         if: steps.changes.outputs.code == 'true'
         run: |
@@ -441,9 +472,8 @@ jobs:
       # in the build job. Its target directory is its own, outside the
       # checkout and the cache. Its tests run under cargo-nextest, every
       # binary at once: `cargo test` ran its 15 test binaries one after
-      # another, 264 s of the lint job's 416 in merge group run 49187505588
-      # (golden.rs 52 s, test_integrity_parse.rs 114 s), which made the lint
-      # job the slowest required one on a pull request. No retry and nextest's
+      # another, 264 s of the lint job's 416 in merge group run 49187505588.
+      # No retry and nextest's
       # default profile: the workflow's NEXTEST_ variables name the main
       # suite's profiles, which this workspace doesn't have.
       - name: Check tools/gate-checks
@@ -467,19 +497,6 @@ jobs:
           cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check
           cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
-      # As the build job, except that clippy builds no langspan binary: what
-      # shows this run linted is langspan-core's lint output.
-      - name: Prune the build cache and check its size
-        id: size
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
-        env:
-          LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
-        run: bash scripts/ci-cache-prune.sh 'debug/build/langspan-core/*/out/liblangspan_core-*.rmeta'
-      - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.CACHE_PATHS }}
-          key: ${{ steps.keys.outputs.build }}
   # The full lane's tests, in shards of the archive the build job made:
   # gate-checks ci-shards gives each test to one shard by the measured times
   # in scripts/ci-test-times.tsv, so every test runs exactly once and each
@@ -599,7 +616,7 @@ jobs:
     name: Linux
     env:
       FAST_LANE: ${{ needs.linux.outputs.fast }}
-    needs: [linux, linux-lint, linux-tests]
+    needs: [linux, linux-lint, linux-gate-checks, linux-tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -636,7 +653,7 @@ jobs:
           EVENT: *check-event
           CODE: ${{ needs.linux.outputs.code }}
           BUILD: ${{ needs.linux.result }}
-          LINT: ${{ needs.linux-lint.result }}
+          LINT: ${{ needs.linux-gate-checks.result == 'success' && needs.linux-lint.result || needs.linux-gate-checks.result }}
           TESTS: ${{ needs.linux-tests.result }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

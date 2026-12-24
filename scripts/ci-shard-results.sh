@@ -40,7 +40,7 @@ fi
 if [ "${BUILD:-}" != success ]; then
   verdict="the build job ended with '${BUILD:-}', so no shard's result counts; its log says what failed"
 elif [ -n "${LINT+set}" ] && [ "$LINT" != success ]; then
-  verdict="the lint job ended with '$LINT'; its log says what failed"
+  verdict="the lint or gate-checks job ended with '$LINT'; its log says what failed"
 elif [ "${TESTS:-}" = success ]; then
   verdict=""
 elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" != true ]; }; then

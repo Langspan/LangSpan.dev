@@ -832,13 +832,13 @@ fn release_and_next_share_one_uncached_build() {
 #[test]
 fn release_smoke_is_linted_tested_and_audited() {
     let text = workflow("check.yml");
-    let lint = job(&text, "linux-lint");
+    let lint = job(&text, "linux-gate-checks");
     for command in [
         "cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check",
         "cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings",
         "cargo test --manifest-path tools/release-smoke/Cargo.toml --locked",
     ] {
-        assert!(lint.contains(command), "linux-lint lacks {command}");
+        assert!(lint.contains(command), "linux-gate-checks lacks {command}");
     }
     let e2e = job(&text, "release-smoke");
     assert!(e2e.contains("platform: [Linux, macOS]"), "{e2e}");
@@ -2702,9 +2702,12 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
         let result = job(&text, id);
         let needs = match lint {
             Some(lint) => {
-                let line = format!("          LINT: ${{{{ needs.{lint}.result }}}}\n");
+                let tools = "needs.linux-gate-checks.result";
+                let line = format!(
+                    "          LINT: ${{{{ {tools} == 'success' && needs.{lint}.result || {tools} }}}}\n"
+                );
                 assert!(result.contains(&line), "{id} lacks {line}");
-                format!("{build}, {lint}, {tests}")
+                format!("{build}, {lint}, linux-gate-checks, {tests}")
             }
             None => {
                 assert!(!result.contains("LINT:"), "{result}");
@@ -2822,7 +2825,7 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
             let (passed, _, stderr) = with_lint(event, "true", tests, lint);
             assert!(!passed, "{event} with lint '{lint}'");
             assert!(
-                stderr.contains(&format!("the lint job ended with '{lint}'")),
+                stderr.contains(&format!("the lint or gate-checks job ended with '{lint}'")),
                 "{stderr}"
             );
         }
@@ -4200,7 +4203,7 @@ fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_pus
         let all = steps(&job(&text, id));
         let restore = all
             .iter()
-            .position(|step| step.contains("- name: Restore the gate-checks build\n"))
+            .position(|step| step.contains("name: Restore the gate-checks build\n"))
             .unwrap_or_else(|| panic!("{id} does not restore the gate-checks build"));
         let step = &all[restore];
         assert!(
@@ -4298,11 +4301,11 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
 #[test]
 fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outside_the_workspace() {
     let text = workflow("check.yml");
-    let lint = job(&text, "linux-lint");
+    let lint = job(&text, "linux-gate-checks");
     let step = steps(&lint)
         .into_iter()
         .find(|step| step.contains("- name: Check tools/gate-checks\n"))
-        .expect("linux-lint has a Check tools/gate-checks step");
+        .expect("linux-gate-checks has a Check tools/gate-checks step");
     for line in [
         "if: steps.changes.outputs.code == 'true'\n",
         "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
@@ -4326,7 +4329,7 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         .position(|step| {
             step.contains("bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n")
         })
-        .expect("linux-lint installs cargo-nextest");
+        .expect("linux-gate-checks installs cargo-nextest");
     let runs = steps(&lint)
         .into_iter()
         .position(|step| step.contains("- name: Check tools/gate-checks\n"))
