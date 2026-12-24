@@ -1,10 +1,9 @@
 # release-smoke
 
-`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has four commands:
+`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has three commands:
 
 - `release-smoke packaged` installs a candidate the way the npm package does and runs it end to end.
 - `release-smoke upgrade` runs a candidate on a store an earlier release wrote.
-- `release-smoke perf` times the candidate against the ceilings in `perf-ceilings.tsv`.
 - `release-smoke golden` writes a new golden store from a released binary.
 
 This crate is its own Cargo workspace, so a plain `cargo test` at the repository root never builds it. Every command runs on macOS and Linux.
@@ -28,18 +27,19 @@ The test uses the packaging path the release uses:
 
 Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR` and a few Git and npm settings. From the installed `langspan` command, the test then:
 
-- runs `--version`;
+- runs `--version`, and times it before a coordinator runs;
 - starts the coordinator in its default state directory under the new `HOME`;
 - runs `doctor`, which must find no problem;
 - creates a Git repository with `.langspan/land.json`, a gate script and a local bare remote, and registers it as a workspace;
 - lands a commit onto the bare remote through the gate;
-- runs `replay`;
+- runs `replay`, and times it;
 - sends the hook calls of two sessions that edit one file, to a coordinator of their own: the second is refused with the conflict notice while the first holds the file and admitted afterwards, and nothing is left behind;
 - stops the coordinator.
 
 The test fails if any of these happens:
 
 - the npm tarball or the release archive lacks a packaged file, or holds one outside its allowlist (`NPM_REQUIRED`, `ARCHIVE_REQUIRED`), such as a source map;
+- the median of 9 runs is over its limit: 20 ms for `--version`, 15 ms for `replay`;
 - the second session is not refused and then admitted, or its coordinator or files stay behind;
 - the release archive packs `langspan` without every execute bit, which `install.sh` and Homebrew would install as packed;
 - an installed file is not executable;
@@ -76,25 +76,9 @@ It restores the golden store in `fixtures/golden-0.70.0`, which LangSpan 0.70.0 
 
 With `--from-npm-latest`, the test installs the published `langspan@latest` from npm into the new `HOME`. It records the same kinds of state with that release, then runs the candidate on that store. This mode needs the npm registry and GitHub. When `npm view langspan@latest` cannot reach the registry, the test reports `skip` with the reason and exits 0. That covers a failed name lookup, a refused, reset or timed-out connection, and an unreachable network. Any other `npm view` error fails the step `npm-latest` with npm's message, such as `E404` when the registry has no `langspan` or `E401` when it requires authentication. `--npm-registry URL` points it at a mirror.
 
-## Perf ratchets
+## The time limits
 
-```sh
-cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
-release-smoke perf --binary target/release/langspan \
-  --gate-checks tools/gate-checks/target/release/gate-checks --out perf.tsv
-```
-
-The binary paths depend on your Cargo target directory. Each metric is the median of `--runs` runs (default 5):
-
-- `startup` is `langspan --version` from a fresh copy of the binary, with no coordinator. The first run is reported on stderr and not counted, because it includes the operating system's first-run checks.
-- `gate-checks` is `gate-checks ratchets --check .` on a fixed repository that the command writes: 64 Rust modules and 16 tests. Without `--gate-checks`, it is not measured.
-- `replay` is `langspan replay` on the golden store.
-
-`perf-ceilings.tsv` holds one line per metric: the metric, its ceiling in milliseconds or `-`, and `enforced` or `record-only`. A run fails only when an `enforced` metric's median is over its ceiling. Since #1409 every metric is `enforced`: `startup` 20 ms, `gate-checks` 300 ms and `replay` 15 ms.
-
-Each ceiling is about 3 times the slowest runner's median. On three pre-releases of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians of 9 runs were `startup` 1 ms, `gate-checks` 27 ms and `replay` 1 to 2 ms on Linux, and `startup` 2 to 5 ms, `gate-checks` 53 to 93 ms and `replay` 3 to 4 ms on macOS. The `startup` and `replay` ceilings keep a floor above 3 times, since a 1 ms step is a large share of a 5 ms median. To change a ceiling, measure again on the same runners and keep that headroom. `perf` does not run on Windows yet: the bounded process runner it shares with the other commands is Unix-only, so it needs a Windows port first.
-
-One local data point, not a baseline: on an Apple Silicon Mac that was building other lanes at the time, on 10 December 2026, the medians of 9 runs were `startup` 4 ms, `gate-checks` 34 ms and `replay` 2 ms. The first `startup` run took about 780 ms.
+`startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`, a little over 3 times the slowest runner's median. On three pre-releases of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians were 1 ms for both on Linux, at most 5 ms for `--version` and 4 ms for `replay` on macOS. To change a limit, measure on the release's runners and keep that headroom.
 
 ## Tests
 
@@ -113,7 +97,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - the golden store passes `upgrade`;
 - a store with one field changed in place fails at `events-verify`;
 - a store whose schema version says 99 fails when the coordinator opens it;
-- a `startup` ceiling of 0 ms fails `perf`, and the committed enforced ceilings pass;
+- a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load;
 - `--from-npm-latest` skips, with its reason, when the registry is unreachable;
 - `--from-npm-latest` fails with npm's `E404` or `E401` when a local test registry answers 404 or 401.
 
@@ -123,13 +107,6 @@ The fast checks include the golden archive's tar headers: every owner and group 
 
 `--report FILE` writes one line per step, with five tab-separated fields: suite, step, `pass`, `fail` or `skip`, milliseconds, and detail. The last line of a suite is its `total` step.
 
-A perf file, as `perf --out` writes it, has one line per metric, with four tab-separated fields:
-
-- the metric;
-- the measured milliseconds;
-- the ceiling in milliseconds, or `-`;
-- `enforced` or `record-only`.
-
 ## In CI
 
-`release.yml` runs `packaged`, both `upgrade` forms and `perf --runs 9` on each release's own archives, on Linux and macOS, before it publishes the release. `check.yml` runs the end-to-end tests on `main`, each night and on a manual run.
+`release.yml` runs `packaged` and both `upgrade` forms on each release's own archives, on Linux and macOS, before it publishes the release. `check.yml` runs the end-to-end tests on `main`, each night and on a manual run.

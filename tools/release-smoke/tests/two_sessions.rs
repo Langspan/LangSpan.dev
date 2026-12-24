@@ -79,6 +79,12 @@ fn a_hold_that_never_ends_or_a_hook_that_says_nothing_fails() {
 }
 
 #[test]
+fn a_hook_that_crashes_fails() {
+    let error = judged("crashes", STAYS, "kill -SEGV $$", ADMITTED).unwrap_err();
+    assert!(error.contains("SIGSEGV"), "{error}");
+}
+
+#[test]
 fn a_process_left_behind_fails() {
     let leaves = r#"perl -e 'setpgrp(0, 0); $0 = "@ARGV"; sleep 5' "$3" </dev/null >/dev/null 2>&1 &
   exec sleep 60"#;
