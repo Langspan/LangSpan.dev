@@ -183,6 +183,7 @@ fn workspace_resolution_uses_the_test_call_budget() {
     fixture.install_hooks();
     let out = cli(&fixture)
         .env("LANGSPAN_TEST_SWARM_CALL_MS", "1")
+        .env("GIT_CEILING_DIRECTORIES", "/asks-git-for-the-checkout")
         .args(["--json", "swarm", "start", "--lead", "claude-code"])
         .output()
         .unwrap();
