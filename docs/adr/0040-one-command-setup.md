@@ -52,9 +52,9 @@ accepting connections starts `langspan daemon --state-dir DIR` itself:
   caller starts a process only while it holds `autostart.lock`, checks again
   under it, and records the start on the sleep-inclusive monotonic clock
   (`crate::time::clock`). A coordinator that became ready clears
-  the record. Within 30 seconds of a start that never did, no caller starts
-  another, so a coordinator that cannot start costs each hook a lock and a
-  small read, not a process and a wait. A record from before a reboot is
+  the record. A caller waits for a start whose process still runs. Within 30
+  seconds of one that ended without becoming ready, no caller starts another,
+  so a coordinator that cannot start costs each hook a lock and a small read, not a process and a wait. A record from before a reboot is
   larger than the clock and is ignored.
 - **Bounded.** A hook spends at most half of what is left of its budget on
   this, including waiting for the lock and for the new coordinator to accept,
